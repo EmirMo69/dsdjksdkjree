@@ -1,21 +1,38 @@
 use serde::{Deserialize, Serialize};
 
-/// Match Equity Table (MET) supporting standard Kazaross-XG2 (up to 15-away exact + Woolsey formula extension)
-/// and custom user-loaded tables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MetLookupStatus {
+    Exact,
+    Approximate,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetLookupResult {
+    pub mwc: Option<f64>,
+    pub status: MetLookupStatus,
+    pub source_note: String,
+}
+
+/// Match Equity Table (MET) separating exact Kazaross-XG2 tabulated data (1..=11 away pre-Crawford,
+/// 1..=10 away Post-Crawford) from computational approximations (>11 away).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchEquityTable {
     pub name: String,
+    pub exact_max_away: usize,
+    pub exact_post_crawford_max: usize,
     pub max_away: usize,
-    /// `table[a][b]` = MWC (0.0..=1.0) for player A when A is `a`-away and B is `b`-away (1-indexed; 0 = already won/lost).
+    /// `table[a][b]` = MWC (0.0..=1.0) for player A when A is `a`-away and B is `b`-away.
     pub table: Vec<Vec<f64>>,
     /// Post-Crawford table `post_crawford[b]` = MWC for 1-away leader against `b`-away trailer.
     pub post_crawford: Vec<f64>,
 }
 
 impl MatchEquityTable {
-    /// Standard Kazaross-XG2 Match Equity Table (1..=15 away, with smooth Woolsey extension up to 25-away).
+    /// Standard Kazaross-XG2 Match Equity Table.
+    /// Exact tabulated data covers 1..=11 away (pre-Crawford) and 1..=10 away (Post-Crawford).
+    /// Values beyond 11-away use a separate Woolsey-style logistic approximation and are explicitly marked Approximate.
     pub fn kazaross_xg2() -> Self {
-        // Pre-Crawford 1..=11 away core from standard Kazaross-XG2 (in %)
         #[rustfmt::skip]
         let core_pct: [[f64; 11]; 11] = [
             // 1     2     3     4     5     6     7     8     9     10    11  (B-away)
@@ -32,15 +49,17 @@ impl MatchEquityTable {
             [ 3.0,  7.4, 12.4, 17.2, 22.1, 27.0, 31.9, 36.6, 41.2, 45.7, 50.0], // A=11
         ];
 
+        let exact_max_away = 11;
+        let exact_post_crawford_max = 10;
         let max_away = 25;
         let mut table = vec![vec![0.5; max_away + 1]; max_away + 1];
 
         for a in 1..=max_away {
             for b in 1..=max_away {
-                if a <= 11 && b <= 11 {
+                if a <= exact_max_away && b <= exact_max_away {
                     table[a][b] = core_pct[a - 1][b - 1] / 100.0;
                 } else {
-                    // Standard logistic match equity approximation for >11 away
+                    // Logistic approximation ONLY for >11-away (never labeled as exact Kazaross-XG2)
                     let diff = (b as f64) - (a as f64);
                     let sum = (a as f64) + (b as f64);
                     let z = diff / (0.85 * sum.sqrt());
@@ -49,11 +68,10 @@ impl MatchEquityTable {
             }
         }
 
-        // Post-Crawford MWC for 1-away leader vs b-away trailer (index = b-away)
         let mut post_crawford = vec![0.5; max_away + 1];
         let pc_core = [0.0, 0.50, 0.750, 0.815, 0.867, 0.905, 0.933, 0.953, 0.967, 0.977, 0.984];
         for b in 1..=max_away {
-            if b <= 10 {
+            if b <= exact_post_crawford_max {
                 post_crawford[b] = pc_core[b];
             } else {
                 post_crawford[b] = 1.0 - 0.5 * (0.68_f64).powi((b as i32) - 1);
@@ -61,29 +79,98 @@ impl MatchEquityTable {
         }
 
         Self {
-            name: "Kazaross-XG2 (Standard)".into(),
+            name: "Kazaross-XG2 (1-11 away exact)".into(),
+            exact_max_away,
+            exact_post_crawford_max,
             max_away,
             table,
             post_crawford,
         }
     }
 
-    pub fn mwc(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> f64 {
+    pub fn lookup(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> MetLookupResult {
         if away_a == 0 {
-            return 1.0;
+            return MetLookupResult {
+                mwc: Some(1.0),
+                status: MetLookupStatus::Exact,
+                source_note: "Match already won by player A (0-away).".into(),
+            };
         }
         if away_b == 0 {
-            return 0.0;
+            return MetLookupResult {
+                mwc: Some(0.0),
+                status: MetLookupStatus::Exact,
+                source_note: "Match already lost by player A (opponent 0-away).".into(),
+            };
         }
-        let a = (away_a as usize).min(self.max_away);
-        let b = (away_b as usize).min(self.max_away);
+
+        let a = away_a as usize;
+        let b = away_b as usize;
+        if a > self.max_away || b > self.max_away {
+            return MetLookupResult {
+                mwc: None,
+                status: MetLookupStatus::Unavailable,
+                source_note: format!(
+                    "Score ({}-away, {}-away) exceeds MET maximum ({}-away).",
+                    a, b, self.max_away
+                ),
+            };
+        }
+
         if is_post_crawford && a == 1 && b >= 2 {
-            return self.post_crawford[b];
+            let is_exact = b <= self.exact_post_crawford_max;
+            return MetLookupResult {
+                mwc: Some(self.post_crawford[b]),
+                status: if is_exact {
+                    MetLookupStatus::Exact
+                } else {
+                    MetLookupStatus::Approximate
+                },
+                source_note: if is_exact {
+                    "Kazaross-XG2 Post-Crawford exact table".into()
+                } else {
+                    "Post-Crawford exponential extrapolation (>10-away, Approximate)".into()
+                },
+            };
         }
+
         if is_post_crawford && b == 1 && a >= 2 {
-            return 1.0 - self.post_crawford[a];
+            let is_exact = a <= self.exact_post_crawford_max;
+            return MetLookupResult {
+                mwc: Some(1.0 - self.post_crawford[a]),
+                status: if is_exact {
+                    MetLookupStatus::Exact
+                } else {
+                    MetLookupStatus::Approximate
+                },
+                source_note: if is_exact {
+                    "Kazaross-XG2 Post-Crawford exact table".into()
+                } else {
+                    "Post-Crawford exponential extrapolation (>10-away, Approximate)".into()
+                },
+            };
         }
-        self.table[a][b]
+
+        let is_exact = a <= self.exact_max_away && b <= self.exact_max_away;
+        MetLookupResult {
+            mwc: Some(self.table[a][b]),
+            status: if is_exact {
+                MetLookupStatus::Exact
+            } else {
+                MetLookupStatus::Approximate
+            },
+            source_note: if is_exact {
+                self.name.clone()
+            } else {
+                "Logistic approximation (>11-away, NOT Kazaross-XG2 data)".into()
+            },
+        }
+    }
+
+    pub fn mwc(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> f64 {
+        self.lookup(away_a, away_b, is_post_crawford)
+            .mwc
+            .unwrap_or(0.5)
     }
 
     /// MWC step value of 1 cube unit at `(away_a, away_b)` for EMG conversion.
@@ -95,7 +182,6 @@ impl MatchEquityTable {
         ((mwc_win - mwc_lose) / 2.0).max(0.0001)
     }
 
-    /// Parses a custom CSV MET where row `i` col `j` is MWC percentage (0..100) or fraction (0..1).
     pub fn from_csv(name: String, csv_text: &str) -> Result<Self, String> {
         let mut rows: Vec<Vec<f64>> = Vec::new();
         for line in csv_text.lines() {
@@ -131,6 +217,8 @@ impl MatchEquityTable {
         let post_crawford = table[1].clone();
         Ok(Self {
             name,
+            exact_max_away: max_away,
+            exact_post_crawford_max: max_away,
             max_away,
             table,
             post_crawford,

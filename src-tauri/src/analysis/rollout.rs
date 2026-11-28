@@ -6,9 +6,9 @@ use crate::core::{generate_legal_moves, Board, DiceRoll, GameOutcomeType, Player
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RolloutProfile {
-    NativeFast,     // 42 trials (2x21 balanced), 5-move truncation
-    NativeStandard, // 180..360 trials, CI_half <= 0.010
-    NativeDeep,     // 216..576 trials, CI_half <= 0.008
+    NativeFast,     // 42 trials
+    NativeStandard, // 180..360 trials, adaptive CI_half <= 0.010
+    NativeDeep,     // 216..576 trials, adaptive CI_half <= 0.008
     Custom,
 }
 
@@ -19,6 +19,7 @@ pub struct RolloutConfig {
     pub max_trials: usize,
     pub target_ci_half_width: Option<f64>,
     pub stratified_first_roll: bool,
+    pub max_steps_per_game: usize,
     pub seed: u64,
 }
 
@@ -31,6 +32,7 @@ impl RolloutConfig {
                 max_trials: 42,
                 target_ci_half_width: None,
                 stratified_first_roll: true,
+                max_steps_per_game: 2000,
                 seed: 20261128,
             },
             RolloutProfile::NativeStandard => Self {
@@ -39,6 +41,7 @@ impl RolloutConfig {
                 max_trials: 360,
                 target_ci_half_width: Some(0.010),
                 stratified_first_roll: true,
+                max_steps_per_game: 2000,
                 seed: 20261128,
             },
             RolloutProfile::NativeDeep => Self {
@@ -47,6 +50,7 @@ impl RolloutConfig {
                 max_trials: 576,
                 target_ci_half_width: Some(0.008),
                 stratified_first_roll: true,
+                max_steps_per_game: 2000,
                 seed: 20261128,
             },
             RolloutProfile::Custom => Self {
@@ -55,6 +59,7 @@ impl RolloutConfig {
                 max_trials: 1000,
                 target_ci_half_width: Some(0.010),
                 stratified_first_roll: true,
+                max_steps_per_game: 2000,
                 seed: 20261128,
             },
         }
@@ -67,21 +72,26 @@ pub struct RolloutCheckpoint {
     pub xgid: String,
     pub config: RolloutConfig,
     pub completed_trials: usize,
+    pub unfinished_games: usize,
+    pub total_attempts: usize,
     pub sum_x: f64,
     pub sum_x2: f64,
     pub wins: usize,
     pub gammons: usize,
     pub backgammons: usize,
-    pub rng_step: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RolloutResult {
+    pub policy_name: String,
+    pub cubeful_supported: bool,
     pub completed_trials: usize,
+    pub unfinished_games: usize,
     pub mean_equity: f64,
     pub std_dev: f64,
     pub ci_95_half_width: f64,
     pub ci_95_full_width: f64,
+    pub ci_status: String,
     pub win_rate: f64,
     pub gammon_rate: f64,
     pub backgammon_rate: f64,
@@ -91,7 +101,7 @@ pub struct RolloutResult {
     pub checkpoint: RolloutCheckpoint,
 }
 
-/// Simple deterministic heuristic playout policy for fast untruncated rollouts when no NN is attached.
+/// Heuristic Playout Policy (No Neural Network).
 fn pick_playout_move(board: &Board, player: Player, dice: DiceRoll) -> Board {
     let moves = generate_legal_moves(board, player, dice);
     if moves.len() <= 1 {
@@ -101,7 +111,6 @@ fn pick_playout_move(board: &Board, player: Player, dice: DiceRoll) -> Board {
             .map(|m| m.resulting_board)
             .unwrap_or_else(|| board.clone());
     }
-    // Score by pip advantage + made home points - blots
     let mut best_board = moves[0].resulting_board.clone();
     let mut best_score = i32::MIN;
     for m in moves {
@@ -135,31 +144,43 @@ fn all_36_rolls() -> Vec<DiceRoll> {
     v
 }
 
-/// Runs a resumable Monte Carlo rollout with Stratified Sampling on the first roll
-/// and exact 95% CI Half-Width / Full-Width tracking.
+/// Runs a deterministic, resumable rollout where each attempt uses `seed + total_attempts`
+/// so pausing and resuming produces bit-for-bit identical results to a continuous run.
+/// Unfinished games exceeding `max_steps_per_game` are excluded (never recorded as 0.0).
 pub fn run_rollout_sync(
     mut checkpoint: RolloutCheckpoint,
     initial_board: &Board,
     perspective: Player,
     cancel_flag: &AtomicBool,
 ) -> RolloutResult {
-    let mut rng = StdRng::seed_from_u64(checkpoint.config.seed.wrapping_add(checkpoint.rng_step));
     let rolls_36 = all_36_rolls();
     let mut stopped_reason = "Completed max_trials".to_string();
+    let max_attempts_guard = checkpoint.config.max_trials.saturating_mul(3).max(100);
 
     while checkpoint.completed_trials < checkpoint.config.max_trials {
         if cancel_flag.load(Ordering::SeqCst) {
             stopped_reason = "Paused / Cancelled (checkpoint saved)".into();
             break;
         }
+        if checkpoint.total_attempts >= max_attempts_guard {
+            stopped_reason = "Stopped: too many unfinished games".into();
+            break;
+        }
+
+        // Per-attempt deterministic RNG guarantees exact Pause/Resume reproducibility
+        let mut rng = StdRng::seed_from_u64(
+            checkpoint.config.seed.wrapping_add(checkpoint.total_attempts as u64),
+        );
+        let attempt_idx = checkpoint.total_attempts;
+        checkpoint.total_attempts += 1;
 
         let mut board = initial_board.clone();
         let mut turn = perspective.opponent();
         let mut step = 0usize;
 
-        while !board.is_game_over() && step < 400 {
+        while !board.is_game_over() && step < checkpoint.config.max_steps_per_game {
             let dice = if step == 0 && checkpoint.config.stratified_first_roll {
-                rolls_36[checkpoint.completed_trials % 36]
+                rolls_36[attempt_idx % 36]
             } else {
                 DiceRoll {
                     d1: rng.gen_range(1..=6),
@@ -171,33 +192,37 @@ pub fn run_rollout_sync(
             step += 1;
         }
 
-        let outcome_val = match board.outcome() {
-            Some((winner, otype)) => {
-                let mult = match otype {
-                    GameOutcomeType::Normal => 1.0,
-                    GameOutcomeType::Gammon => 2.0,
-                    GameOutcomeType::Backgammon => 3.0,
-                };
-                if winner == perspective {
-                    checkpoint.wins += 1;
-                    if otype == GameOutcomeType::Gammon || otype == GameOutcomeType::Backgammon {
-                        checkpoint.gammons += 1;
-                    }
-                    if otype == GameOutcomeType::Backgammon {
-                        checkpoint.backgammons += 1;
-                    }
-                    mult
-                } else {
-                    -mult
-                }
+        // Never record 0.0 for unfinished games!
+        let outcome = match board.outcome() {
+            Some(o) => o,
+            None => {
+                checkpoint.unfinished_games += 1;
+                continue;
             }
-            None => 0.0,
+        };
+
+        let (winner, otype) = outcome;
+        let mult = match otype {
+            GameOutcomeType::Normal => 1.0,
+            GameOutcomeType::Gammon => 2.0,
+            GameOutcomeType::Backgammon => 3.0,
+        };
+        let outcome_val = if winner == perspective {
+            checkpoint.wins += 1;
+            if otype == GameOutcomeType::Gammon || otype == GameOutcomeType::Backgammon {
+                checkpoint.gammons += 1;
+            }
+            if otype == GameOutcomeType::Backgammon {
+                checkpoint.backgammons += 1;
+            }
+            mult
+        } else {
+            -mult
         };
 
         checkpoint.completed_trials += 1;
         checkpoint.sum_x += outcome_val;
         checkpoint.sum_x2 += outcome_val * outcome_val;
-        checkpoint.rng_step += 1;
 
         if checkpoint.completed_trials >= checkpoint.config.min_trials {
             if let Some(target_ci) = checkpoint.config.target_ci_half_width {
@@ -207,7 +232,7 @@ pub fn run_rollout_sync(
                 let ci_half = 1.96 * (var / n).sqrt();
                 if ci_half <= target_ci {
                     stopped_reason = format!(
-                        "Reached target 95% CI half-width <= {:.3} at {} trials",
+                        "Reached target Approximate 95% CI half-width <= {:.3} at {} trials",
                         target_ci, checkpoint.completed_trials
                     );
                     break;
@@ -217,7 +242,11 @@ pub fn run_rollout_sync(
     }
 
     let n = checkpoint.completed_trials.max(1) as f64;
-    let mean_equity = checkpoint.sum_x / n;
+    let mean_equity = if checkpoint.completed_trials > 0 {
+        checkpoint.sum_x / n
+    } else {
+        0.0
+    };
     let std_dev = if checkpoint.completed_trials > 1 {
         ((checkpoint.sum_x2 - n * mean_equity * mean_equity) / (n - 1.0))
             .max(0.0)
@@ -225,18 +254,46 @@ pub fn run_rollout_sync(
     } else {
         0.0
     };
-    let ci_95_half_width = 1.96 * std_dev / n.sqrt();
+    let ci_95_half_width = if checkpoint.completed_trials > 1 {
+        1.96 * std_dev / n.sqrt()
+    } else {
+        0.0
+    };
+
+    let is_approx_ci = checkpoint.config.stratified_first_roll
+        || checkpoint.config.target_ci_half_width.is_some();
+    let ci_status = if is_approx_ci {
+        "Approximate 95% CI (Stratified / Adaptive Stopping)".into()
+    } else {
+        "Standard i.i.d. 95% CI".into()
+    };
 
     RolloutResult {
+        policy_name: "Heuristic Playout Policy (No NN, Cubeless Only)".into(),
+        cubeful_supported: false,
         completed_trials: checkpoint.completed_trials,
+        unfinished_games: checkpoint.unfinished_games,
         mean_equity,
         std_dev,
         ci_95_half_width,
         ci_95_full_width: 2.0 * ci_95_half_width,
-        win_rate: checkpoint.wins as f64 / n,
-        gammon_rate: checkpoint.gammons as f64 / n,
-        backgammon_rate: checkpoint.backgammons as f64 / n,
-        variance_reduction_applied: false, // Pure Monte Carlo playout; VR control variates attach in Phase 4 NN
+        ci_status,
+        win_rate: if checkpoint.completed_trials > 0 {
+            checkpoint.wins as f64 / n
+        } else {
+            0.0
+        },
+        gammon_rate: if checkpoint.completed_trials > 0 {
+            checkpoint.gammons as f64 / n
+        } else {
+            0.0
+        },
+        backgammon_rate: if checkpoint.completed_trials > 0 {
+            checkpoint.backgammons as f64 / n
+        } else {
+            0.0
+        },
+        variance_reduction_applied: false,
         stratified_sampling_applied: checkpoint.config.stratified_first_roll,
         stopped_reason,
         checkpoint,

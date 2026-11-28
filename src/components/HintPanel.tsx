@@ -210,12 +210,21 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           {rolloutResult && (
             <div className="rollout-stats muted">
               <div>
-                Trials: <strong>{rolloutResult.completed_trials}</strong> | Mean Eq:{" "}
+                <strong>Policy:</strong> {rolloutResult.policy_name}
+              </div>
+              <div>
+                <strong>Cubeful / Doubling Cube:</strong>{" "}
+                {rolloutResult.cubeful_supported ? "Supported" : "Not Supported (Cubeless Only)"}
+              </div>
+              <div>
+                Trials: <strong>{rolloutResult.completed_trials}</strong> (Unfinished:{" "}
+                {rolloutResult.unfinished_games}) | Mean Eq:{" "}
                 <strong>{rolloutResult.mean_equity.toFixed(3)}</strong>
               </div>
               <div>
-                95% CI Half: <strong>±{rolloutResult.ci_95_half_width.toFixed(3)}</strong> (Full:{" "}
-                {rolloutResult.ci_95_full_width.toFixed(3)})
+                <strong>{rolloutResult.ci_status}:</strong> Half{" "}
+                <strong>±{rolloutResult.ci_95_half_width.toFixed(3)}</strong> | Full{" "}
+                {rolloutResult.ci_95_full_width.toFixed(3)}
               </div>
               <div>
                 Win: {(rolloutResult.win_rate * 100).toFixed(1)}% | G:{" "}

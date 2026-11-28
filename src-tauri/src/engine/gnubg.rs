@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -126,39 +126,59 @@ impl GnuBgAdapter {
                 .map_err(|e| format!("Failed to write commands to GNU Backgammon: {}", e))?;
         }
 
-        loop {
+        // Concurrently drain stdout and stderr to prevent OS pipe buffer deadlocks
+        let mut stdout_pipe = child.stdout.take().ok_or("Missing stdout pipe")?;
+        let mut stderr_pipe = child.stderr.take().ok_or("Missing stderr pipe")?;
+        let stdout_handle = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout_pipe.read_to_end(&mut buf);
+            buf
+        });
+        let stderr_handle = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stderr_pipe.read_to_end(&mut buf);
+            buf
+        });
+
+        let exit_status = loop {
             if self.cancel_requested.load(Ordering::SeqCst) {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
                 return Err("Analysis request was cancelled by user.".into());
             }
             if started.elapsed() > Duration::from_millis(timeout_ms) {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
                 return Err(format!(
                     "GNU Backgammon analysis timed out after {} ms.",
                     timeout_ms
                 ));
             }
             match child.try_wait() {
-                Ok(Some(_status)) => break,
+                Ok(Some(status)) => break status,
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-                Err(e) => return Err(format!("Error waiting for GNU Backgammon process: {}", e)),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("Error waiting for GNU Backgammon process: {}", e));
+                }
             }
-        }
-
-        let output = child
-            .wait_with_output()
-            .map_err(|e| format!("Failed to read GNU Backgammon output: {}", e))?;
+        };
 
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let stdout_bytes = stdout_handle.join().unwrap_or_default();
+        let stderr_bytes = stderr_handle.join().unwrap_or_default();
+        let stdout = String::from_utf8_lossy(&stdout_bytes).to_string();
+        let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
 
-        if !output.status.success() {
+        if !exit_status.success() {
             return Err(format!(
                 "GNU Backgammon exited with status {:?}: {}",
-                output.status.code(),
+                exit_status.code(),
                 stderr.trim()
             ));
         }

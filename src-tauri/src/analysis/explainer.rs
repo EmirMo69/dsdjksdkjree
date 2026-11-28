@@ -1,16 +1,16 @@
 use crate::core::{Board, Player};
 
-#[derive(Debug, Clone)]
-struct BoardFeatures {
-    blots: u32,
-    direct_hit_shots: u32, // out of 36 rolls
-    longest_prime: u32,
-    home_points_made: u32,
-    anchors: u32,
-    pip_count: u32,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardFeatures {
+    pub blots: u32,
+    pub direct_hit_shots: u32, // out of 36 rolls
+    pub longest_prime: u32,
+    pub home_points_made: u32,
+    pub anchors: u32,
+    pub pip_count: u32,
 }
 
-fn extract_features(board: &Board, player: Player) -> BoardFeatures {
+pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
     let opp = player.opponent();
     let mut blots = 0u32;
     let mut direct_hit_points = Vec::new();
@@ -81,8 +81,8 @@ pub fn explain_move_difference_fa(
     player: Player,
     equity_loss: f64,
 ) -> String {
-    let f_played = extract_features(board_played, player);
-    let f_best = extract_features(board_best, player);
+    let f_played = extract_board_features(board_played, player);
+    let f_best = extract_board_features(board_best, player);
 
     let mut reasons = Vec::new();
 

@@ -134,19 +134,25 @@ export interface HintAnalysisResult {
 
 export interface MatchMwcInfo {
   met_name: string;
-  mwc_white: number;
-  mwc_black: number;
+  status: string;
+  source_note: string;
+  mwc_white: number | null;
+  mwc_black: number | null;
   is_post_crawford: boolean;
 }
 
 export type RolloutProfile = "NativeFast" | "NativeStandard" | "NativeDeep" | "Custom";
 
 export interface RolloutResult {
+  policy_name: string;
+  cubeful_supported: boolean;
   completed_trials: number;
+  unfinished_games: number;
   mean_equity: number;
   std_dev: number;
   ci_95_half_width: number;
   ci_95_full_width: number;
+  ci_status: string;
   win_rate: number;
   gammon_rate: number;
   backgammon_rate: number;

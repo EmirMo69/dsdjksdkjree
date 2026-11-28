@@ -233,9 +233,12 @@ export function App() {
             <div>
               <strong>Pips:</strong> W {pip_white} / B {pip_black}
               {mwcInfo && uiMode === "expert" && (
-                <span className="mwc-tag">
+                <span className="mwc-tag" title={mwcInfo.source_note}>
                   {" "}
-                  | <strong>MWC:</strong> {(mwcInfo.mwc_white * 100).toFixed(1)}%
+                  | <strong>MWC:</strong>{" "}
+                  {mwcInfo.mwc_white !== null
+                    ? `${(mwcInfo.mwc_white * 100).toFixed(1)}% (${mwcInfo.status})`
+                    : `Unavailable (${mwcInfo.status})`}
                 </span>
               )}
             </div>

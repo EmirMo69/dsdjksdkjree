@@ -37,9 +37,18 @@ jobs:
           npm install
           npm run build
 
-      - name: Run Rust regression tests (Phase 0, 1 & 2 offline)
+      - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
         working-directory: src-tauri
         run: cargo test --verbose
+
+      - name: Build Windows Tauri Desktop Binary (--no-bundle) & Smoke Test
+        run: |
+          npx tauri build --no-bundle
+          if (!(Test-Path "src-tauri\target\release\backgammon-studio.exe")) {
+            Write-Error "Compiled Windows executable not found!"
+            exit 1
+          }
+          Get-Item "src-tauri\target\release\backgammon-studio.exe" | Select-Object Name, Length
 
   gnubg-integration:
     runs-on: ubuntu-latest

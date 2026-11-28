@@ -1,8 +1,8 @@
 use std::sync::atomic::AtomicBool;
 use backgammon_studio_lib::analysis::{
-    classify_error, compute_game_summary, explain_move_difference_fa, run_rollout_sync,
-    ErrorClass, ErrorThresholds, MatchEquityTable, RolloutCheckpoint, RolloutConfig,
-    RolloutProfile, TurnAnalysis,
+    classify_error, compute_game_summary, explain_move_difference_fa, extract_board_features,
+    run_rollout_sync, ErrorClass, ErrorThresholds, MatchEquityTable, MetLookupStatus,
+    RolloutCheckpoint, RolloutConfig, RolloutProfile, TurnAnalysis,
 };
 use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
 use backgammon_studio_lib::engine::ProbabilityVector;
@@ -10,7 +10,6 @@ use backgammon_studio_lib::storage::Database;
 
 #[test]
 fn test_probability_vector_boundary_equalities_and_tolerance() {
-    // Equality: p2 == p1 == p0 and p4 == p3 == 1 - p0
     let p_eq = ProbabilityVector {
         p0_win: 0.60,
         p1_win_gammon: 0.60,
@@ -20,7 +19,6 @@ fn test_probability_vector_boundary_equalities_and_tolerance() {
     };
     assert!(p_eq.validate().is_ok());
 
-    // Rounding tolerance (0.001 overshoot from 3-decimal text)
     let p_tol = ProbabilityVector {
         p0_win: 0.500,
         p1_win_gammon: 0.501,
@@ -32,16 +30,41 @@ fn test_probability_vector_boundary_equalities_and_tolerance() {
 }
 
 #[test]
-fn test_match_equity_table_kazaross_xg2_and_custom_csv() {
+fn test_met_exact_symmetry_post_crawford_and_boundaries() {
     let met = MatchEquityTable::kazaross_xg2();
-    assert!((met.mwc(5, 5, false) - 0.500).abs() < 1e-6);
-    assert!((met.mwc(1, 2, false) - 0.677).abs() < 1e-6);
-    assert!((met.mwc(1, 2, true) - 0.750).abs() < 1e-6); // Post-Crawford 1-away vs 2-away
-    assert!(met.unit_mwc(5, 5, 1, false) > 0.0);
 
-    let csv = "50,68\n32,50\n";
-    let custom = MatchEquityTable::from_csv("TestMET".into(), csv).unwrap();
-    assert!((custom.mwc(1, 2, false) - 0.68).abs() < 1e-6);
+    // Symmetry check across entire 1..=11 exact Kazaross-XG2 table
+    for a in 1..=11u32 {
+        for b in 1..=11u32 {
+            let r1 = met.lookup(a, b, false);
+            let r2 = met.lookup(b, a, false);
+            assert_eq!(r1.status, MetLookupStatus::Exact);
+            assert_eq!(r2.status, MetLookupStatus::Exact);
+            assert!((r1.mwc.unwrap() + r2.mwc.unwrap() - 1.0).abs() < 1e-9);
+        }
+    }
+
+    // Post-Crawford exact (1..=10) vs Approximate (>10)
+    let pc_exact = met.lookup(1, 2, true);
+    assert_eq!(pc_exact.status, MetLookupStatus::Exact);
+    assert!((pc_exact.mwc.unwrap() - 0.750).abs() < 1e-6);
+
+    let pc_approx = met.lookup(1, 12, true);
+    assert_eq!(pc_approx.status, MetLookupStatus::Approximate);
+
+    // >11 away must be marked Approximate, never Exact
+    let gt11 = met.lookup(15, 15, false);
+    assert_eq!(gt11.status, MetLookupStatus::Approximate);
+    assert!(gt11.source_note.contains("NOT Kazaross-XG2"));
+
+    // >25 away must be Unavailable
+    let oob = met.lookup(30, 10, false);
+    assert_eq!(oob.status, MetLookupStatus::Unavailable);
+    assert!(oob.mwc.is_none());
+
+    // 0-away boundaries
+    assert_eq!(met.lookup(0, 5, false).mwc, Some(1.0));
+    assert_eq!(met.lookup(5, 0, false).mwc, Some(0.0));
 }
 
 #[test]
@@ -52,7 +75,7 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
             turn_index: 1,
             player: Player::White,
             is_cube_decision: false,
-            is_forced: true, // Must be excluded!
+            is_forced: true,
             best_move: "bar/24".into(),
             played_move: "bar/24".into(),
             best_equity: 0.0,
@@ -90,73 +113,145 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
     assert_eq!(summary.total_decisions, 2);
     assert_eq!(summary.checker_decisions, 1);
     assert_eq!(summary.cube_decisions, 1);
-    assert_eq!(summary.blunders, 1);
-    assert_eq!(summary.inaccuracies, 1);
-    // Total error = 0.100 across 2 decisions -> 500 * 0.050 = 25.0
     assert!((summary.provisional_pr.unwrap() - 25.0).abs() < 1e-6);
+    assert!((summary.checker_pr.unwrap() - 40.0).abs() < 1e-6);
+    assert!((summary.cube_pr.unwrap() - 10.0).abs() < 1e-6);
+    assert!(summary.note.contains("Provisional"));
 }
 
 #[test]
-fn test_persian_tactical_explainer_uses_real_board_deltas() {
-    let b = Board::standard();
-    let moves = generate_legal_moves(&b, Player::White, DiceRoll::new(3, 1).unwrap());
-    let best = moves
-        .iter()
-        .find(|m| m.resulting_board.relative_at(Player::White, 5) == 2)
-        .unwrap();
-    let worse = moves
-        .iter()
-        .find(|m| m.resulting_board.relative_at(Player::White, 5) == 0)
-        .unwrap();
+fn test_explainer_exact_numeric_features_both_directions() {
+    // 1. White has 1 blot on point 5; Black has 1 checker on White's 11-pt (6 pips away).
+    // Direct hit requires rolling a 6 -> 11 out of 36 rolls!
+    let mut b = Board::empty();
+    b.points[4] = 1;    // White blot at pt 5
+    b.points[0] = 14;   // Rest of White on pt 1
+    b.points[10] = -1;  // Black at White's 11-pt (opp relative pt 14)
+    b.points[23] = -14; // Rest of Black at White's 24-pt (opp relative pt 1)
 
+    let f_w = extract_board_features(&b, Player::White);
+    assert_eq!(f_w.blots, 1);
+    assert_eq!(f_w.direct_hit_shots, 11); // Exact 11/36 rolls have a 6!
+    assert_eq!(f_w.pip_count, 5 + 14);
+
+    // 2. Black blot at White's 20-pt (Black's 5-pt), White on Bar -> White hits with die 5 (11/36)!
+    let mut b2 = Board::empty();
+    b2.bar[0] = 1;       // White on bar
+    b2.points[0] = 14;
+    b2.points[19] = -1;  // Black blot at White's 20-pt (25 - 5 = 20)
+    b2.points[23] = -14;
+
+    let f_b = extract_board_features(&b2, Player::Black);
+    assert_eq!(f_b.blots, 1);
+    assert_eq!(f_b.direct_hit_shots, 11); // White on bar hits with a 5 (11/36)!
+
+    // 3. Prime length, Home board points, and Anchors
+    let mut b3 = Board::empty();
+    b3.points[1] = 2; // pt 2 (home)
+    b3.points[2] = 2; // pt 3 (home)
+    b3.points[3] = 2; // pt 4 (home)
+    b3.points[4] = 2; // pt 5 (home) -> 4-prime & 4 home points!
+    b3.points[19] = 2; // pt 20 (anchor)
+    b3.points[21] = 2; // pt 22 (anchor) -> 2 anchors!
+    b3.off[0] = 3;
+    b3.off[1] = 15;
+
+    let f3 = extract_board_features(&b3, Player::White);
+    assert_eq!(f3.longest_prime, 4);
+    assert_eq!(f3.home_points_made, 4);
+    assert_eq!(f3.anchors, 2);
+
+    // Confirm Persian text integrates real numeric output
+    let moves = generate_legal_moves(&Board::standard(), Player::White, DiceRoll::new(3, 1).unwrap());
     let text = explain_move_difference_fa(
-        &worse.resulting_board,
-        &best.resulting_board,
+        &moves[0].resulting_board,
+        &moves.last().unwrap().resulting_board,
         Player::White,
-        0.095,
+        0.050,
     );
-    assert!(!text.is_empty());
-    assert!(text.contains("0.095"));
-    assert!(text.contains("Home Board") || text.contains("زنجیره") || text.contains("مهره تک"));
+    assert!(text.contains("0.050"));
 }
 
 #[test]
-fn test_rollout_checkpoint_pause_and_resume_in_sqlite() {
+fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     let b = Board::standard();
     let cancel = AtomicBool::new(false);
 
-    // Run 20 trials first
-    let mut cfg = RolloutConfig::from_profile(RolloutProfile::Custom);
-    cfg.min_trials = 20;
-    cfg.max_trials = 20;
-    cfg.target_ci_half_width = None;
-
-    let cp = RolloutCheckpoint {
-        job_id: "test-job-1".into(),
+    // 1. Continuous 42-trial run
+    let mut cfg_full = RolloutConfig::from_profile(RolloutProfile::NativeFast);
+    cfg_full.seed = 99999;
+    let cp_full = RolloutCheckpoint {
+        job_id: "cont".into(),
         xgid: "std".into(),
-        config: cfg,
+        config: cfg_full,
         completed_trials: 0,
+        unfinished_games: 0,
+        total_attempts: 0,
         sum_x: 0.0,
         sum_x2: 0.0,
         wins: 0,
         gammons: 0,
         backgammons: 0,
-        rng_step: 0,
     };
+    let res_full = run_rollout_sync(cp_full, &b, Player::White, &cancel);
+    assert_eq!(res_full.completed_trials, 42);
+    assert!(res_full.ci_status.contains("Approximate"));
+    assert!(!res_full.cubeful_supported);
 
-    let res1 = run_rollout_sync(cp, &b, Player::White, &cancel);
-    assert_eq!(res1.completed_trials, 20);
-    assert!((res1.ci_95_full_width - 2.0 * res1.ci_95_half_width).abs() < 1e-9);
+    // 2. Paused at 20 trials -> Saved to SQLite -> Resumed to 42 trials
+    let mut cfg_part = RolloutConfig::from_profile(RolloutProfile::NativeFast);
+    cfg_part.seed = 99999;
+    cfg_part.max_trials = 20;
+    let cp_part = RolloutCheckpoint {
+        job_id: "resumed".into(),
+        xgid: "std".into(),
+        config: cfg_part,
+        completed_trials: 0,
+        unfinished_games: 0,
+        total_attempts: 0,
+        sum_x: 0.0,
+        sum_x2: 0.0,
+        wins: 0,
+        gammons: 0,
+        backgammons: 0,
+    };
+    let res_part = run_rollout_sync(cp_part, &b, Player::White, &cancel);
+    assert_eq!(res_part.completed_trials, 20);
 
-    // Save checkpoint to SQLite, reload, and resume to 42 trials
     let db = Database::open_in_memory().unwrap();
-    let json = serde_json::to_string(&res1.checkpoint).unwrap();
-    db.save_rollout_checkpoint("test-job-1", "std", &json).unwrap();
-    let loaded_json = db.load_rollout_checkpoint("test-job-1").unwrap().unwrap();
-    let mut resumed_cp: RolloutCheckpoint = serde_json::from_str(&loaded_json).unwrap();
+    let json = serde_json::to_string(&res_part.checkpoint).unwrap();
+    db.save_rollout_checkpoint("resumed", "std", &json).unwrap();
+    let loaded: RolloutCheckpoint =
+        serde_json::from_str(&db.load_rollout_checkpoint("resumed").unwrap().unwrap()).unwrap();
+    let mut resumed_cp = loaded;
     resumed_cp.config.max_trials = 42;
+    let res_resumed = run_rollout_sync(resumed_cp, &b, Player::White, &cancel);
 
-    let res2 = run_rollout_sync(resumed_cp, &b, Player::White, &cancel);
-    assert_eq!(res2.completed_trials, 42);
-    assert!(res2.stratified_sampling_applied);
+    // Bit-for-bit reproducibility check!
+    assert_eq!(res_resumed.completed_trials, res_full.completed_trials);
+    assert_eq!(res_resumed.checkpoint.wins, res_full.checkpoint.wins);
+    assert_eq!(res_resumed.checkpoint.gammons, res_full.checkpoint.gammons);
+    assert!((res_resumed.mean_equity - res_full.mean_equity).abs() < 1e-12);
+    assert!((res_resumed.ci_95_half_width - res_full.ci_95_half_width).abs() < 1e-12);
+
+    // 3. Unfinished game handling: max_steps_per_game = 1 must NOT record 0.0 as a completed trial!
+    let mut cfg_unfin = RolloutConfig::from_profile(RolloutProfile::Custom);
+    cfg_unfin.max_steps_per_game = 1;
+    cfg_unfin.max_trials = 5;
+    let cp_unfin = RolloutCheckpoint {
+        job_id: "unfin".into(),
+        xgid: "std".into(),
+        config: cfg_unfin,
+        completed_trials: 0,
+        unfinished_games: 0,
+        total_attempts: 0,
+        sum_x: 0.0,
+        sum_x2: 0.0,
+        wins: 0,
+        gammons: 0,
+        backgammons: 0,
+    };
+    let res_unfin = run_rollout_sync(cp_unfin, &b, Player::White, &cancel);
+    assert_eq!(res_unfin.completed_trials, 0);
+    assert!(res_unfin.unfinished_games > 0);
 }

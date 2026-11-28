@@ -184,8 +184,10 @@ pub fn cancel_engine_analysis(app: State<AppState>) -> Result<(), String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchMwcInfo {
     pub met_name: String,
-    pub mwc_white: f64,
-    pub mwc_black: f64,
+    pub status: String,
+    pub source_note: String,
+    pub mwc_white: Option<f64>,
+    pub mwc_black: Option<f64>,
     pub is_post_crawford: bool,
 }
 
@@ -199,11 +201,13 @@ pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, Str
     let away_b = state.target_score.saturating_sub(state.score[1]);
     let is_post_crawford = !state.is_crawford && (away_w == 1 || away_b == 1);
     let met = MatchEquityTable::kazaross_xg2();
-    let mwc_w = met.mwc(away_w, away_b, is_post_crawford);
+    let res = met.lookup(away_w, away_b, is_post_crawford);
     Ok(Some(MatchMwcInfo {
         met_name: met.name,
-        mwc_white: mwc_w,
-        mwc_black: 1.0 - mwc_w,
+        status: format!("{:?}", res.status),
+        source_note: res.source_note,
+        mwc_white: res.mwc,
+        mwc_black: res.mwc.map(|v| 1.0 - v),
         is_post_crawford,
     }))
 }
@@ -261,12 +265,13 @@ pub fn run_position_rollout(
         xgid: xgid.clone(),
         config: RolloutConfig::from_profile(profile),
         completed_trials: 0,
+        unfinished_games: 0,
+        total_attempts: 0,
         sum_x: 0.0,
         sum_x2: 0.0,
         wins: 0,
         gammons: 0,
         backgammons: 0,
-        rng_step: 0,
     });
 
     let res = run_rollout_sync(checkpoint, &board, turn.opponent(), &app.rollout_cancel);

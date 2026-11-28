@@ -10,9 +10,18 @@
    - GnuBG `0-ply` = static evaluation (0-roll lookahead); GnuBG `1-ply` = 1-roll lookahead; GnuBG `2-ply` = 2-roll lookahead. UI labels explicitly display `GnuBG N-ply (N-roll lookahead)`.
 
 3. **PR Calculation Status (Provisional):**
-   - Phase 3 implements the deterministic PR, Checker PR, Cube PR, and EMG conversion formulas from `engine_technical_specification.md` backed by the active engine adapter.
-   - Marked **Provisional** until calibrated against a large XG2 reference match corpus in Phase 5.
+   - Phase 3 implements `Provisional PR = 500 * (checker_error + cube_error) / (N_checker + N_cube)` and separate `Checker PR` / `Cube PR` with forced-move exclusion and `Unit_MWC` EMG conversion.
+   - Marked **Provisional** and **NOT equivalent to XG2 PR** until calibrated against an XG2 reference match corpus in Phase 5.
 
-4. **GNU Backgammon Distribution (GPLv3):**
+4. **Match Equity Table (Kazaross-XG2) Boundaries:**
+   - Exact tabulated data covers `1..=11` away (pre-Crawford) and `1..=10` away (Post-Crawford) from published Kazaross-XG2 tables (Neil Kazaross / eXtreme Gammon 2 documentation).
+   - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate` (never labeled as Kazaross-XG2 data); `>25` away returns `MetLookupStatus::Unavailable`.
+
+5. **Rollout Engine (Phase 3.1):**
+   - Uses `Heuristic Playout Policy (No NN, Cubeless Only)` — Doubling Cube & Cubeful Rollout are not supported yet.
+   - Stratified first-roll sampling + optional adaptive CI stopping -> CI is explicitly labeled `Approximate 95% CI (Stratified / Adaptive Stopping)`.
+   - Unfinished games exceeding `max_steps_per_game` (2000) are excluded and counted in `unfinished_games` (never recorded as `0.0`).
+
+6. **GNU Backgammon Distribution (GPLv3):**
    - Integrated strictly via External Process (`gnubg -t -q`) with zero static/dynamic linking.
    - Installer/distribution packaging of optional GnuBG binary must comply with GPLv3 separate-program & source-offer requirements before release.
