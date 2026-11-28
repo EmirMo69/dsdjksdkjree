@@ -2,6 +2,7 @@ pub mod analysis;
 pub mod commands;
 pub mod core;
 pub mod engine;
+pub mod neural;
 pub mod storage;
 
 use std::sync::atomic::AtomicBool;

@@ -41,7 +41,7 @@
 
 **اولویت طبقه‌بندی:** `Invalid` $\rightarrow$ `Terminal` $\rightarrow$ `Regime(Race)` $\rightarrow$ `Regime(Backgame)` $\rightarrow$ `Regime(Contact)`.
 
-### ۱.۴. سناریوهای تست قابل بازتولید (همگی با مجموع دقیق ۱۵ مهره سفید و ۱۵ مهره سیاه)
+### ۱.۴. سناریوهای تست قابل بازتولید (سناریوهای ۱ تا ۱۲ با مجموع دقیق ۱۵ مهره سفید و ۱۵ مهره سیاه؛ سناریوی ۱۳ استثنای عمدی تخته نامعتبر)
 *(اندیس‌های ذکرنشده برابر `0` و `bar=[0,0], off=[0,0]` مگر خلاف آن ذکر شود.)*
 1. **شروع استاندارد:** `Board::standard()` $\rightarrow$ `Contact`.
 2. **Race قطعی:** `points[5]=15, points[18]=-15` (`pip_w=90, pip_b=90`) $\rightarrow$ `Race`.
