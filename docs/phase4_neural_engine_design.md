@@ -1,4 +1,4 @@
-# سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 4.1)
+# سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 4.2)
 
 > **وضعیت:** سند طراحی پیش از کدنویسی. هیچ فایل کد، تست اجرایی، اسکریپت آموزشی یا فایل مدل ایجاد نشده است و Phase 4A همچنان متوقف است.
 
@@ -11,18 +11,21 @@
 - مقادیر مثبت (`> 0`) = سفید (حرکت `23 -> 0` و خروج زیر `0`)؛ مقادیر منفی (`< 0`) = سیاه (حرکت `0 -> 23` و خروج بالای `23`).
 - `bar[0]` = سفید روی Bar (ورود در `23..=18`)؛ `bar[1]` = سیاه روی Bar (ورود در `0..=5`).
 
-### ۱.۲. وضعیت پایانی (`Terminal`) و شرط قطعی Race (عدم تماس)
-- **مرحله اول — تشخیص وضعیت پایانی (`Terminal`):**
-  - اگر `board.off[0] == 15 || board.off[1] == 15` (یا مجموعه مهره‌های یک بازیکن روی تخته و Bar خالی باشد)، خروجی `BoardClassifier` برابر **`BoardClassification::Terminal`** (مستقل از سه رژیم شبکه عصبی) است.
-  - وضعیت‌های `Terminal` **هرگز** به شبکه عصبی ارسال نمی‌شوند و مستقیماً از طریق `board.outcome()` ارزیابی می‌گردند.
+### ۱.۲. اعتبارسنجی (`Invalid`)، وضعیت پایانی (`Terminal`) و شرط قطعی Race
+- **مرحله اول — اعتبارسنجی وضعیت (`Invalid`):**
+  - ابتدا `board.is_valid()` (`total_checkers(White) == 15 && total_checkers(Black) == 15`) بررسی می‌شود.
+  - اگر تخته نامعتبر باشد (مثلاً مجموع مهره‌های هر طرف ۱۵ نباشد، حتی اگر مهره‌های روی تخته و Bar خالی باشند)، خروجی **`BoardClassification::Invalid`** برگردانده می‌شود. وضعیت نامعتبر **هرگز** `Terminal` یا `Race` تلقی نمی‌شود.
+- **مرحله دوم — تشخیص وضعیت پایانی معتبر (`Terminal`):**
+  - تنها پس از عبور از `board.is_valid()`، شرط قطعی `board.is_game_over()` یعنی **`board.off[0] == 15 || board.off[1] == 15`** بررسی می‌شود.
+  - در صورت برقراری، خروجی **`BoardClassification::Terminal`** است و مستقیماً توسط `board.outcome()` ارزیابی می‌شود (هرگز به شبکه عصبی ارسال نمی‌شود).
 - **رفتار `max_white_idx` و `min_black_idx`:**
   - `max_white_idx`: اگر `bar[0] > 0` باشد `Some(24)`؛ در غیر این صورت `max { i in 0..24 | points[i] > 0 }` (`None` در صورت خالی بودن تخته و Bar).
   - `min_black_idx`: اگر `bar[1] > 0` باشد `Some(-1)`؛ در غیر این صورت `min { i in 0..24 | points[i] < 0 }` (`None` در صورت خالی بودن تخته و Bar).
-  - اگر به هر دلیل یکی از این دو `None` باشد (تخته پایان‌یافته یا نامعتبر)، پیش از بررسی Race در مرحله `Terminal` متوقف می‌شود و هرگز به‌عنوان `Race` معمولی طبقه‌بندی نمی‌گردد.
-- **شرط قطعی Race:** پس از رد شدن `Terminal`، اگر `bar[0] == 0 && bar[1] == 0` و `(Some(w_max), Some(b_min))` برقرار بوده و **`w_max < b_min`** باشد، خروجی **`BoardClassification::Regime(Regime::Race)`** است.
+  - پس از عبور از دو مرحله `Invalid` و `Terminal`، هر دو مجموعه به‌طور قطعی غیرتهی هستند؛ با این حال در صورت مشاهده `None` به‌صورت دفاعی، خروجی **`BoardClassification::Invalid`** برگردانده می‌شود و هرگز وارد `Race` نمی‌شود.
+- **شرط قطعی Race:** پس از رد شدن `Invalid` و `Terminal`، اگر `bar[0] == 0 && bar[1] == 0` و `(Some(w_max), Some(b_min))` برقرار بوده و **`w_max < b_min`** باشد، خروجی **`BoardClassification::Regime(Regime::Race)`** است.
 
 ### ۱.۳. طبقه‌بند Backgame (Heuristic Regime Classifier نسخه ۱ — Hard Routing)
-> **تصریح:** در نسخه ۱، مسیریابی به‌صورت **طبقه بندی سخت (Hard Routing)** انجام می‌شود (`Terminal` $\rightarrow$ `Regime(Race)` $\rightarrow$ `Regime(Backgame)` $\rightarrow$ `Regime(Contact)`). قاعده زیر یک **Heuristic Regime Classifier نسخه اول** است، نه تعریف جهانشمول Backgame.
+> **تصریح:** در نسخه ۱، مسیریابی به‌صورت **طبقه بندی سخت (Hard Routing)** انجام می‌شود (`Invalid` $\rightarrow$ `Terminal` $\rightarrow$ `Regime(Race)` $\rightarrow$ `Regime(Backgame)` $\rightarrow$ `Regime(Contact)`). قاعده زیر یک **Heuristic Regime Classifier نسخه اول** است، نه تعریف جهانشمول Backgame.
 
 - **تعریف دقیق `swap_colors(board)` روی نمایش Canonical:**
   - برای هر `i in 0..24`: `swapped.points[i] = -board.points[23 - i]`.
@@ -36,7 +39,7 @@
 - **شرط Heuristic Backgame:** برای حداقل یکی از دو طرف:
   `((anchors(P) >= 2 && deep_checkers(P) >= 4 && pip_deficit(P) >= 20) || (anchors(P) >= 1 && deep_checkers(P) >= 4 && pip_deficit(P) >= 35))`
 
-**اولویت طبقه‌بندی:** `Terminal` $\rightarrow$ `Regime(Race)` $\rightarrow$ `Regime(Backgame)` $\rightarrow$ `Regime(Contact)`.
+**اولویت طبقه‌بندی:** `Invalid` $\rightarrow$ `Terminal` $\rightarrow$ `Regime(Race)` $\rightarrow$ `Regime(Backgame)` $\rightarrow$ `Regime(Contact)`.
 
 ### ۱.۴. سناریوهای تست قابل بازتولید (همگی با مجموع دقیق ۱۵ مهره سفید و ۱۵ مهره سیاه)
 *(اندیس‌های ذکرنشده برابر `0` و `bar=[0,0], off=[0,0]` مگر خلاف آن ذکر شود.)*
@@ -58,6 +61,7 @@
 10. **تست تقارن:** برای تمام موارد ۱ تا ۹، `classify(swap_colors(B)) == classify(B)`.
 11. **تست پایان بازی سفید (`Terminal`):** `off=[15, 3], points[18]=-12` $\rightarrow$ `BoardClassification::Terminal` (هرگز `Race` نیست).
 12. **تست پایان بازی سیاه (`Terminal`):** `off=[2, 15], points[5]=13` $\rightarrow$ `BoardClassification::Terminal` (هرگز `Race` نیست).
+13. **تست موقعیت نامعتبر با مجموعه خالی (`Invalid`):** `off=[0, 0], bar=[0, 0], points[18]=-15` (تعداد مهره سفید = `0 != 15` و `max_white_idx == None`) $\rightarrow$ `BoardClassification::Invalid` (هرگز `Terminal` یا `Race` نیست).
 
 ---
 
