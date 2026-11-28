@@ -1,6 +1,6 @@
 # سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 4.2)
 
-> **وضعیت:** سند طراحی پیش از کدنویسی. هیچ فایل کد، تست اجرایی، اسکریپت آموزشی یا فایل مدل ایجاد نشده است و Phase 4A همچنان متوقف است.
+> **وضعیت:** Phase 4A (`BoardClassifier`, `FeatureEncoder fe-216-v1`, `.bgmodel` Loader و `NativeNnSkeleton` با قفل امنیتی `is_ready = false`) تکمیل و در کامیت `ce9c5d4` تأیید نهایی شده است. طراحی تفصیلی Phase 4B در [docs/phase4b_training_and_signing_design.md](docs/phase4b_training_and_signing_design.md) ثبت شده است.
 
 ---
 
