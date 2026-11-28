@@ -1,4 +1,4 @@
-# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 2)
+# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 3)
 
 > **وضعیت:** سند طراحی پیش از کدنویسی. هیچ کد اجرایی، تست، اسکریپت آموزشی، دیتاست یا فایل مدلی ایجاد نشده است؛ Phase 4B.1 هنوز مجوز اجرا ندارد و قفل امنیتی Phase 4A.2 (`trusted_public_key = None`, `is_ready = false` در `src-tauri/src/neural/model.rs`) دست‌نخورده باقی می‌ماند.
 
@@ -124,7 +124,8 @@ pub struct SignedModelManifest {
 - **Test-Only RFC 8032 Private Seed (هرگز عملیاتی نیست):** `9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`
 - **Public Key (32B Hex):** `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`
 - **Ed25519 Signature روی `d` (64B Hex):** `08be83dc26b41e7f847995d46504947a3e978e8c445be3ac767f13ab26d78db0ffa52f4a26195d2fd23909dc1b3cd3c7c6d253f1e62031f05d21d406cee6e30b`
-- **نتیجه Verify در Python و Rust:** `True` / `Ok(())`
+- **وضعیت تأیید در Python:** تأییدشده (`verify = True` با RFC 8032 Ed25519 + SHA-256).
+- **وضعیت تأیید در Rust:** **تأییدنشده (Pending Phase 4B.3)** — پیاده‌سازی فعلی `verify_operational_provenance()` در `src-tauri/src/neural/model.rs` همچنان خطای `Err("Cryptographic signature verification not yet enabled in Phase 4A.".into())` را برمی‌گرداند؛ پیاده‌سازی رمزنگاری و اجرای واقعی آزمون Rust در Phase 4B.3 انجام خواهد شد.
 
 ---
 
@@ -161,22 +162,26 @@ hint <max_moves>
 
 ---
 
-## ۴. اعتبارسنجی قانونی موقعیت‌ها (تفکیک `SelfPlay` و مصنوعی)
+## ۴. اعتبارسنجی قانونی موقعیت‌ها (تفکیک `Structural Validity` از `Legal Reachability`)
 
 > **محدودیت صریح کد فعلی (`src-tauri/src/core/board.rs`):** متد فعلی `Board::is_valid()` تنها شرط `total_checkers(White) == 15 && total_checkers(Black) == 15` (مجموع مهره‌های روی تخته، Bar و Off) را بررسی می‌کند. این متد به تنهایی قانونی بودن تاریخچه حرکت‌ها، قابل‌دستیابی بودن چیدمان یا معتبر بودن موقعیت‌های مصنوعی `SyntheticRace` و `SeededBackgame` را **تضمین نمی‌کند**.
 
-بنابراین در Phase 4B.1 اعتبارسنجی به‌صورت سه‌گانه و مجزا انجام می‌شود:
-1. **`SelfPlay` (تاریخچه کامل قانونی):**
+در این سند دو سطح اعتبارسنجی صریحاً از هم تفکیک می‌شوند:
+- **`Legal Reachability` (قابل‌دستیابی قانونی):** موقعیت از `Board::standard()` با زنجیره حرکت‌های قانونی `MoveGen` تولید شده و تاریخچه کامل آن قابل اثبات است.
+- **`Synthetic Structural Validated` (اعتبارسنجی ساختاری مصنوعی):** موقعیت تمام قیدهای ساختاری تخته و رژیم هدف را رعایت می‌کند، اما اثبات قابل‌دستیابی بودن از شروع استاندارد بازی برای آن وجود ندارد.
+
+اعتبارسنجی به‌صورت سه‌گانه و مجزا انجام می‌شود:
+1. **`SelfPlay` (`Legal Reachability` کامل):**
    - صرفاً از `Board::standard()` با زنجیره انتقال‌های قانونی `MoveGen` تولید می‌شود؛ هر گام باید `board.is_valid()`, `!board.is_game_over()`, عدم هم‌پوشانی دو رنگ در یک خانه و قوانین اجباری ورود از Bar و Bear-off را رعایت کند.
-2. **`SyntheticRace` (اعتبارسنج مستقل Race):**
-   - `board.is_valid() && !board.is_game_over()`
-   - `bar == [0, 0]` و هیچ خانه‌ای دارای مهره هم‌زمان هر دو رنگ نباشد.
+2. **`SyntheticRace` (`Synthetic Structural Validated`):**
+   - `board.is_valid() && !board.is_game_over()`، `bar == [0, 0]` و عدم هم‌پوشانی رنگ‌ها در خانه‌ها.
    - شرط قطعی `w_max < b_min` و `classify_board(board) == Regime::Race`.
    - تعداد مهره‌های روی تخته برای هر بازیکن بین `1..=15` (`off < 15`) و انطباق با قوانین Bear-off (مهره‌ای پشت نقطه ۶ نباشد اگر مهره‌ای قبلاً `off` شده است).
-3. **`SeededBackgame` (اعتبارسنج مستقل Backgame):**
+   - *محدودیت تضمین:* قابل‌دستیابی بودن از شروع استاندارد تضمین نمی‌شود.
+3. **`SeededBackgame` (`Synthetic Structural Validated`):**
    - `board.is_valid() && !board.is_game_over()` و عدم هم‌پوشانی رنگ‌ها در خانه‌ها.
-   - دارا بودن حداقل ۲ لنگر ($\ge 2$ مهره در هر نقطه) در خانه حریف (`19..=24` در مختصات نسبی بازیکن عقب‌افتاده)، `pip_deficit >= 20` و `classify_board(board) == Regime::Backgame`.
-   - **تضمین قانونی بودن وضعیت مصنوعی:** پس از ساخت بذر، حداقل ۱ تا ۴ نیم‌حرکت قانونی از طریق `MoveGen` روی آن اجرا شده و فقط موقعیت‌های دارای حداقل یک حرکت قانونی در تاس‌های ممکن پذیرفته می‌شوند تا موقعیت بن‌بست یا غیرممکن وارد دیتاست نشود.
+   - مطابقت دقیق با `classifier.rs`: برای بازیکن عقب‌افتاده $p$، داشتن حداقل ۲ لنگر ($\ge 2$ مهره در هر نقطه) در خانه حریف (`19..=24` در مختصات نسبی بازیکن $p$)، `deep_checkers >= 4` در `13..=24` بعلاوه `bar[p]`، و **`pip_deficit(p) = pip_count(p) - pip_count(p.opponent()) >= 20`** (یعنی بازیکن $p$ حداقل ۲۰ پیپ از حریف عقب‌تر است) و `classify_board(board) == Regime::Backgame`.
+   - پس از ساخت بذر، ۱ تا ۴ نیم‌حرکت قانونی با `MoveGen` اجرا می‌شود تا صرفاً وجود حرکت قانونی رو به جلو و بن‌بست نبودن چیدمان کنترل شود؛ **این بررسی به‌هیچ‌وجه اثبات `Legal Reachability` موقعیت اولیه از شروع استاندارد بازی نیست** و تمام نمونه‌های حاصل همچنان با برچسب `Synthetic Structural Validated` ثبت می‌شوند.
 - **گزارش‌دهی مجزا:** تمام آمارهای Pilot، دیتاست و ارزیابی روی `Internal Test` علاوه بر گزارش تجمیعی، به‌صورت **تفکیک‌شده برای `SelfPlay` خالص** در برابر `SyntheticRace` / `SeededBackgame` گزارش می‌شوند.
 
 ---
@@ -189,14 +194,15 @@ hint <max_moves>
 3. **`CheckerStateKey`:** `(XGID_board(B), turn)`.
 4. **`BoardKeyCanonical`:** `min(XGID_board(B), XGID_board(swap_colors(B)))` — تشخیص تقارن رنگ‌ها.
 
-### ۵.۲. سیاست قطعی Split و حذف هم‌پوشانی (بدون سوگیری به نفع Train)
+### ۵.۲. سیاست قطعی Split و کنترل هم‌پوشانی بین‌مجموعه‌ای برای هر ۳ کلید
 1. **گام ۱ (Split):** تقسیم `80% Train / 10% Validation / 10% Internal Test` در سطح `GameGroupId` (برای `SyntheticRace` نیز هر بذر یک `GameGroupId` مستقل دارد).
-2. **گام ۲ (کنترل تکرار درون‌بخشی):** حذف تکراری‌های `FeatureHash` و `CheckerStateKey` **به‌طور مستقل درون هر مجموعه** (`Train`, `Val`, `Test`).
-3. **گام ۳ (کنترل تقارن و هم‌پوشانی بین‌مجموعه‌ای با `BoardKeyCanonical`):**
-   - هر نمونه که `BoardKeyCanonical` آن در `Blind Benchmark Corpus` (`benchmarks/blind_corpus_v1.jsonl`) وجود داشته باشد از هر سه مجموعه حذف می‌شود.
-   - اگر یک `BoardKeyCanonical` به‌طور هم‌زمان در بیش از یک مجموعه ظاهر شود، بر اساس سیاست قطعی زیر عمل شده و شمارش دقیق حذفیات هر مجموعه در گزارش ثبت می‌شود:
-     - هم‌پوشانی `(Train, Test)` یا `(Train, Val)` $\implies$ **حذف از `Train`** (تا `Train` هرگز موقعیت‌های ارزیابی را ندیده باشد).
+2. **گام ۲ (کنترل تکرار درون‌بخشی):** حذف تکراری‌های `FeatureHash`، `CheckerStateKey` و `BoardKeyCanonical` **به‌طور مستقل درون هر مجموعه** (`Train`, `Val`, `Test`).
+3. **گام ۳ (کنترل هم‌پوشانی بین‌مجموعه‌ای برای هر سه کلید `FeatureHash`، `CheckerStateKey` و `BoardKeyCanonical`):**
+   - هر نمونه که در **هر یک از سه کلید** با `Blind Benchmark Corpus` (`benchmarks/blind_corpus_v1.jsonl`) هم‌پوشانی داشته باشد، از `Train`، `Val` و `Test` حذف می‌شود.
+   - اگر هر یک از سه کلید `FeatureHash`، `CheckerStateKey` یا `BoardKeyCanonical` هم‌زمان در بیش از یک مجموعه ظاهر شود، بر اساس سیاست قطعی زیر عمل می‌شود:
+     - هم‌پوشانی `(Train, Test)` یا `(Train, Val)` $\implies$ **حذف از `Train`** (تا `Train` هرگز موقعیت، ویژگی یا تقارن مشابه با ارزیابی را نبیند).
      - هم‌پوشانی `(Val, Test)` $\implies$ **حذف از `Val`** (حفظ خلوص `Internal Test`).
+   - **ثبت آمار حذفیات:** تعداد دقیق نمونه‌های حذف‌شده به تفکیک کلید (`FeatureHash`، `CheckerStateKey`، `BoardKeyCanonical`) و به تفکیک مجموعه (`Train`, `Val`, `Test`) در گزارش دیتاست ثبت می‌شود.
 
 ---
 
@@ -204,10 +210,10 @@ hint <max_moves>
 
 ### ۶.۱. معماری سه شبکه MLP (منطبق با `FEATURE_DIM = 216`, `MODEL_OUTPUT_DIM = 6`)
 همه لایه‌های پنهان از `Activation::SiLU` و لایه خروجی از `Activation::Linear` (Logits خام) استفاده می‌کنند:
-- **`Race`:** `216 -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`36,358` پارامتر)
-- **`Contact`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`96,838` پارامتر)
-- **`Backgame`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`96,838` پارامتر)
-- مجموع کل پارامترهای ۳ مدل (~`230k`) کاملاً درون سقف `MAX_LAYER_DIM = 2048` و `MAX_TOTAL_PARAMS = 10_000_000` در `model.rs` است. ورودی قبل از لایه اول با `mean_opt` و `scale_opt` محاسبه‌شده **صرفاً روی مجموعه `Train`** استانداردسازی می‌شود.
+- **`Race`:** `216 -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (**`36,422`** پارامتر با احتساب وزن‌ها و Bias: `27,776 + 8,256 + 390`)
+- **`Contact`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (**`97,094`** پارامتر با احتساب وزن‌ها و Bias: `55,552 + 32,896 + 8,256 + 390`)
+- **`Backgame`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (**`97,094`** پارامتر با احتساب وزن‌ها و Bias: `55,552 + 32,896 + 8,256 + 390`)
+- مجموع کل پارامترهای ۳ مدل دقیقاً **`230,610`** پارامتر است (~`922 KB` به صورت `f32` خام و زیر `1.1 MB` در مجموع ۳ فایل `.bgmodel`) که کاملاً درون سقف `MAX_LAYER_DIM = 2048` و `MAX_TOTAL_PARAMS = 10_000_000` در `model.rs` قرار دارد. ورودی قبل از لایه اول با `mean_opt` و `scale_opt` محاسبه‌شده **صرفاً روی مجموعه `Train`** استانداردسازی می‌شود.
 
 ### ۶.۲. تابع هزینه، بهینه‌ساز و بازتولیدپذیری (`Reproducibility`)
 - **تابع Loss (میانگین روی Batch — `reduction = "mean"`):**
@@ -235,12 +241,23 @@ hint <max_moves>
    $$\text{ECE} = \sum_{b=1}^{M} \frac{n_b}{N} \left| \bar{p}^{\text{pred}}_b - \bar{p}^{\text{target}}_b \right|$$
 5. **MAED:** $\text{MAED} = \frac{1}{N} \sum_{i=1}^{N} |\hat{E}_i - E^{\text{target}}_i|$.
 
-### ۷.۲. Cluster Bootstrap در سطح `GameGroupId` و مقایسه زوجی با Baselineها
-- تمامی بازه‌های اطمینان `95% CI` با **$B = 2,000$ بار نمونه‌گیری با جایگزینی در سطح `GameGroupId`** (نه نمونه‌های منفرد) محاسبه می‌شوند تا وابستگی آماری موقعیت‌های یک بازی حفظ شود.
-- **مقایسه زوجی (Paired Difference):** روی مجموعه دقیقاً یکسان `Internal Test`، اختلاف $\Delta = \text{Metric}(\text{Model}) - \text{Metric}(\text{Baseline})$ برای هر دو Baseline (**توزیع تجربی Train** و **Ridge Regression روی `fe-216-v1`**) محاسبه و `95% Cluster Bootstrap CI` برای $\Delta$ گزارش می‌شود:
-  - **معیار اصلی (Primary Outcome Gate):** برتری معنادار آماری در **Multi-class Log Loss** نسبت به هر دو Baseline با اصلاح **Holm-Bonferroni** ($\alpha = 0.05$, دو مقایسه $\implies \alpha_1 = 0.025, \alpha_2 = 0.05$).
-  - **معیارهای مکمل پیش‌بینی نتیجه (Secondary):** گزارش `Multi-class Brier`، `Binary Win Brier` و `MAED` (با تفکیک از Calibration).
-  - **دروازه Calibration (جداگانه از Outcome):** تحقق `ECE <= 0.025` برای هر سه خروجی تجمعی `Win`، `Gammon` و `Backgammon` پس از کالیبراسیون Temperature.
+### ۷.۲. تعریف دقیق Baselineها، Paired Cluster Bootstrap و Holm-Bonferroni
+- **تعریف دو Baseline:**
+  1. **Baseline 1 (توزیع تجربی Train):** پیش‌بینی ثابت $\mathbf{q}_{\text{emp}} = \frac{1}{N_{\text{train}}}\sum_{i \in \text{Train}} \mathbf{q}^{\text{target}}_i$ که **صرفاً از میانگین برچسب‌های مجموعه `Train`** محاسبه می‌شود.
+  2. **Baseline 2 (Ridge Regression روی `fe-216-v1`):** مدل خطی $L_2$-منظم‌شده با تابع هدف:
+     $$\min_{W, b} \frac{1}{N_{\text{train}}} \| X_{\text{train}} W + b - Y_{\text{train}} \|_F^2 + \lambda \|W\|_F^2$$
+     که خروجی پیش‌بینی‌شده پس از Clip به $[10^{-15}, 1]$ روی سیمپلکس ۶ بعدی نرمال‌سازی می‌شود ($\sum \hat{q}_k = 1$). پارامتر منظم‌سازی $\lambda \in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}, 1, 10, 100\}$ **صرفاً بر اساس کمترین Multi-class Log Loss روی مجموعه `Validation`** انتخاب می‌شود؛ مجموعه `Internal Test` به هیچ وجه در انتخاب $\lambda$ استفاده نمی‌شود.
+- **Paired Cluster Bootstrap در سطح `GameGroupId` ($B = 2,000$):**
+  - در هر تکرار $b \in \{1..2000\}$، تعداد $G$ شناسه `GameGroupId` با جایگزینی از مجموعه `Internal Test` نمونه‌گیری می‌شوند (تمام موقعیت‌های هر بازی انتخاب‌شده با هم وارد نمونه بوت‌استرپ $S^{(b)}$ می‌شوند).
+  - اختلاف زوجی $\Delta^{(b)} = \text{Metric}(\text{Model}; S^{(b)}) - \text{Metric}(\text{Baseline}; S^{(b)})$ روی دقیقاً همان نمونه $S^{(b)}$ محاسبه می‌شود.
+- **محاسبه p-value و اعمال Holm-Bonferroni:**
+  - برای آزمون دوطرفه در مقایسه زوجی، p-value بر پایه توزیع Paired Cluster Bootstrap به صورت $p = \frac{1 + 2 \cdot \min(\#\{\Delta^{(b)} \ge 0\},\; \#\{\Delta^{(b)} \le 0\})}{B + 1}$ محاسبه می‌شود (همراه با بررسی جهت $\bar{\Delta} < 0$ برای برتری مدل).
+  - اصلاح **Holm-Bonferroni** دقیقاً روی **دو p-value مربوط به معیار اصلی (`Multi-class Log Loss` در برابر Baseline 1 و Baseline 2)** اعمال می‌شود: پس از مرتب‌سازی $p_{(1)} \le p_{(2)}$، شرط پذیرش $p_{(1)} \le 0.025$ و $p_{(2)} \le 0.05$ است.
+- **نوع CIهای گزارش‌شده:** بازه‌های اطمینان `95% CI` (صدک‌های `2.5%` و `97.5%` توزیع Paired Cluster Bootstrap) **CIهای خام (Unadjusted / Nominal 95%)** برای برآورد اندازه اثر و دقت تخمین هستند، در حالی که تصمیم‌گیری رسمی آزمون فرض بر پایه **p-value اصلاح‌شده با Holm-Bonferroni** انجام می‌شود.
+- **تفکیک معیارها:**
+  - **معیار اصلی (Primary Outcome Gate):** برتری معنادار آماری در **Multi-class Log Loss** نسبت به هر دو Baseline با اصلاح Holm-Bonferroni ($\alpha = 0.05$).
+  - **معیارهای مکمل پیش‌بینی نتیجه (Secondary):** گزارش `Multi-class Brier`، `Binary Win Brier` و `MAED`.
+  - **دروازه Calibration (جداگانه از Outcome):** تحقق `ECE <= 0.025` برای هر سه خروجی تجمعی `Win`، `Gammon` و `Backgammon` روی `Internal Test` پس از کالیبراسیون Temperature.
 - معیارهای Move Ranking (`Best-Move Agreement` / `Top-2`) همچنان در **Phase 4C/4D** قرار دارند.
 
 ---
