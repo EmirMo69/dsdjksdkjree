@@ -1,6 +1,6 @@
-# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 1)
+# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 2)
 
-> **وضعیت:** سند طراحی پیش از کدنویسی. هیچ کد اجرایی، تست، اسکریپت آموزشی، دیتاست یا فایل مدلی ایجاد نشده است؛ Phase 4B.1 هنوز مجوز اجرا ندارد و قفل امنیتی Phase 4A.2 (`is_ready = false`) دست‌نخورده است.
+> **وضعیت:** سند طراحی پیش از کدنویسی. هیچ کد اجرایی، تست، اسکریپت آموزشی، دیتاست یا فایل مدلی ایجاد نشده است؛ Phase 4B.1 هنوز مجوز اجرا ندارد و قفل امنیتی Phase 4A.2 (`trusted_public_key = None`, `is_ready = false` در `src-tauri/src/neural/model.rs`) دست‌نخورده باقی می‌ماند.
 
 ---
 
@@ -8,136 +8,245 @@
 
 ```mermaid
 flowchart TB
-    Gen["1. تولید موقعیت (Self-Play + Synthetic Race + Seeded Backgame)"] --> Valid["2. اعتبارسنجی قانونی + برچسب منشأ (origin_kind)"]
-    Valid --> Dedup["3. جداسازی GameGroupId + کنترل BoardKeyCanonical و CheckerStateKey"]
+    Gate["0. پیش‌شرط 4B.1: ثبت Transcript واقعی gnubg در محیط هدف"] --> Gen["1. تولید موقعیت (SelfPlay + SyntheticRace + SeededBackgame)"]
+    Gen --> Valid["2. اعتبارسنجی قانونی اختصاصی هر منشأ + برچسب origin_kind"]
+    Valid --> Dedup["3. Split روی GameGroupId + FeatureHash + BoardKeyCanonical"]
     Dedup --> Teacher["4. برچسب‌گذاری Teacher (gnubg -t -q @ 2-ply Cubeless)"]
-    Teacher --> LCheck["5. تبدیل ریاضی به target_q6 و اعتبارسنجی (Sum=1 ± 0.003)"]
-    LCheck --> Pilot["6. ارزیابی Pilot (5,000 per regime) و برآورد واقعی منابع"]
-    Pilot --> Train["7. آموزش PyTorch (3 مدل) + کالیبراسیون Temperature"]
-    Train --> Eval["8. ارزیابی آماری (Log Loss, Brier, ECE, MAED + 95% CI vs Baseline)"]
-    Eval --> Sign["9. امضای باینری متعارف Ed25519 (خارج از Git) -> .bgmodel"]
-    Sign --> Verify["10. تأیید Keyring در Rust Loader -> is_ready = true (فاز 4B.3)"]
+    Teacher --> LCheck["5. تبدیل به target_q6 و اعتبارسنجی (Sum=1 ± 0.003)"]
+    LCheck --> Pilot["6. Pilot (5,000 per regime) و برآورد واقعی منابع"]
+    Pilot --> Train["7. آموزش PyTorch (3 MLP با AdamW + Cosine + EarlyStop)"]
+    Train --> Calib["8. کالیبراسیون Temperature صرفاً روی Validation"]
+    Calib --> Eval["9. ارزیابی آماری (Log Loss, Brier, ECE, MAED + GameGroupId Bootstrap CI)"]
+    Eval --> Sign["10. امضای باینری متعارف Ed25519 روی SignedModelManifest -> .bgmodel"]
+    Sign --> Verify["11. تطبیق Manifest با Header/Tensors + Keyring در Rust Loader (فاز 4B.3)"]
 ```
 
 ---
 
-## ۲. قرارداد امضای دیجیتال `Ed25519` و سریالایزیشن باینری متعارف
+## ۲. قرارداد کامل `SignedModelManifest` و امضای `Ed25519`
 
-### ۲.۱. پیام متعارف باینری مستقل از زبان (`BGMODEL1-SIG-V1`)
-برای حذف کامل ابهام‌های JSON (ترتیب کلیدها، `null`، فاصله‌ها، نمایش `f32` و Enumها) بین Python و Rust، پیام امضا به‌صورت یک بایت‌رشته باینری **Little-Endian** قطعی ساخته می‌شود (`str` با `u32 LE len` + UTF-8 بدون BOM):
+### ۲.۱. نگاشت به ساختار واقعی `.bgmodel` (`src-tauri/src/neural/model.rs`)
+قالب باینری فعلی `.bgmodel` تغییر ساختاری نمی‌دهد:
+```text
+[8B magic "BGMODEL1"][32B sha256_payload][4B header_len u32 LE][header_json][tensor_bytes f32 LE]
+```
+در **Phase 4B.3**، ساختار `BgModelHeader` فیلد اختیاری `manifest: Option<SignedModelManifest>` را دریافت می‌کند (همگام با `provenance.signature_hex`) تا تمام فراداده‌های مورد نیاز امضا و بازبینی یکجا در `header_json` (تحت پوشش `sha256_payload`) ذخیره و توسط Rust Loader بازیابی شوند:
+
+```rust
+pub struct SignedModelManifest {
+    pub manifest_version: u32,          // = 1
+    pub key_id: String,                 // شناسه کلید امضاکننده در TrustedKeyring
+    pub format_version: String,         // "1.0"
+    pub model_version: String,
+    pub feature_schema_version: String, // "fe-216-v1"
+    pub model_role: ModelRole,          // TrainedOperational
+    pub regime_id: Regime,              // Race | Backgame | Contact
+    pub layer_spec: Vec<LayerSpec>,
+    pub mean_opt: Option<Vec<f32>>,     // پوشش کامل بردار نرمال‌سازی (216 float)
+    pub scale_opt: Option<Vec<f32>>,    // پوشش کامل بردار مقیاس (216 float)
+    pub temperature: f32,
+    pub training_run_id: String,
+    pub dataset_id: String,
+    pub dataset_sha256_hex: String,     // 64 hex chars (32B)
+    pub training_games: u64,
+    pub validation_ece: f64,
+    pub eval_report_sha256_hex: String, // 64 hex chars (32B)
+    pub declared_weight_l2_norm: f32,
+    pub tensor_sha256_hex: String,      // 64 hex chars = SHA-256(tensor_bytes)
+}
+```
+
+### ۲.۲. پیام متعارف باینری مستقل از زبان (`BGMODEL1-SIG-V1`)
+تمام رشته‌ها با پیشوند طول `u32 LE` + بایت‌های UTF-8 بدون BOM و تمام اعداد به‌صورت **Little-Endian** بسته‌بندی می‌شوند:
 
 1. `prefix`: `"BGMODEL1-SIG-V1"` (`15 bytes` ASCII)
-2. `key_id`: `u32 len + UTF-8` (مثلاً `"emirmo69-op-2026-v1"`)
-3. `format_version`: `u32 len + UTF-8` (`"1.0"`)
-4. `model_version`: `u32 len + UTF-8`
-5. `feature_schema_version`: `u32 len + UTF-8` (`"fe-216-v1"`)
-6. `regime_id`: `u8` (`0 = Race`, `1 = Backgame`, `2 = Contact`)
-7. `layer_count`: `u32 LE`، و برای هر لایه: `(in_dim: u32 LE, out_dim: u32 LE, activation: u8 {0=Linear, 1=ReLU, 2=SiLU})`
-8. `temperature_bits`: `u32 LE` (`f32::to_bits()`)
-9. `training_run_id`: `u32 len + UTF-8`
-10. `dataset_id`: `u32 len + UTF-8`
-11. `dataset_sha256`: `32 bytes` (هش فایل Manifest دیتاست آموزش)
-12. `training_games`: `u64 LE`
-13. `validation_ece_bits`: `u64 LE` (`f64::to_bits()`)
-14. `eval_report_sha256`: `32 bytes` (هش گزارش ارزیابی JSON)
-15. `actual_weight_l2_bits`: `u32 LE` (`f32::to_bits()`)
-16. `tensor_sha256`: `32 bytes` (`SHA-256(tensor_bytes)`)
+2. `manifest_version`: `u32 LE` (`1`)
+3. `key_id`: `u32 len + UTF-8`
+4. `format_version`: `u32 len + UTF-8`
+5. `model_version`: `u32 len + UTF-8`
+6. `feature_schema_version`: `u32 len + UTF-8`
+7. `model_role`: `u8` (`0 = TestSynthetic`, `1 = TrainedOperational`)
+8. `regime_id`: `u8` (`0 = Race`, `1 = Backgame`, `2 = Contact`)
+9. `layer_count`: `u32 LE`، و برای هر لایه: `(in_dim: u32 LE, out_dim: u32 LE, activation: u8 {0=Linear, 1=ReLU, 2=SiLU})`
+10. `has_mean_opt`: `u8` (`0` یا `1`)؛ در صورت `1`: `mean_len: u32 LE` + `mean_len × 4 bytes` (`f32::to_le_bytes()`)
+11. `has_scale_opt`: `u8` (`0` یا `1`)؛ در صورت `1`: `scale_len: u32 LE` + `scale_len × 4 bytes` (`f32::to_le_bytes()`)
+12. `temperature_bits`: `u32 LE` (`f32::to_bits()`)
+13. `training_run_id`: `u32 len + UTF-8`
+14. `dataset_id`: `u32 len + UTF-8`
+15. `dataset_sha256`: `32 bytes`
+16. `training_games`: `u64 LE`
+17. `validation_ece_bits`: `u64 LE` (`f64::to_bits()`)
+18. `eval_report_sha256`: `32 bytes`
+19. `declared_weight_l2_bits`: `u32 LE` (`f32::to_bits()`)
+20. `tensor_sha256`: `32 bytes` (`SHA-256(tensor_bytes)`)
 
 - **فرآیند امضا:** $\mathbf{d} = \text{SHA-256}(\text{canonical\_bytes})$؛ امضای ۶۴ بایتی `Ed25519` روی $\mathbf{d}$ تولید و به‌صورت ۱۲۸ کاراکتر Hex در `provenance.signature_hex` ذخیره می‌شود.
-- **بردار آزمایشی ثابت (Cross-Language Test Vector برای 4B.3):**
-  - با ورودی ثابت `key_id="k1"`, `format_version="1.0"`, `model_version="m1"`, `feature_schema_version="fe-216-v1"`, `regime_id=2`, `layers=[(216,6,0)]`, `temperature=1.0 (0x3f800000)`, `training_run_id="r1"`, `dataset_id="d1"`, `dataset_sha256=[0x00;32]`, `training_games=1`, `validation_ece=0.01 (0x3f847ae147ae147b)`, `eval_report_sha256=[0x00;32]`, `actual_weight_l2=1.0 (0x3f800000)`, `tensor_sha256=[0x00;32]`:
-  - پیشوند بایتی آغازین (۲۴ بایت اول): `42474d4f44454c312d5349472d5631` + `02000000 6b31` + `03000000 312e30`؛ تطابق دقیق ۱۰۰٪ `SHA-256` این بایت‌رشته در Python و Rust در تست‌های 4B.3 اجباری است.
 
-### ۲.۲. مدیریت کلید، چرخش (`Rotation`) و ابطال (`Revocation`)
-- **نگهداری کلید خصوصی:** کلید خصوصی `Ed25519` **مطلقاً خارج از مخزن Git و خارج از محیط عمومی CI** نگهداری می‌شود.
-- **Trusted Keyring در Rust:** آرایه‌ای از `(key_id, public_key_32B, is_revoked)` در کلاینت تعریف می‌شود تا امکان چرخش کلید جدید و ابطال کلیدهای قدیمی/لو رفته (`is_revoked = true`) بدون شکستن ساختار وجود داشته باشد. تا زمان پیادهسازی و تأیید رمزنگاری در 4B.3، `is_ready = false` باقی می‌ماند.
+### ۲.۳. الزام تطبیق کامل در Rust Loader (Phase 4B.3)
+پیش از پذیرش هر مدل به‌عنوان `TrainedOperational`، Loader موظف است به ترتیب زیر عمل کند و در کوچک‌ترین عدم تطابق، مدل را رد (`Err`) کند:
+1. تأیید `sha256_payload` فایل `.bgmodel` و پارس `BgModelHeader` و `tensor_bytes`.
+2. الزام وجود `manifest: Some(m)` و `provenance: Some(p)` و `header.model_role == ModelRole::TrainedOperational`.
+3. **تطبیق فیلدبه‌فیلد Manifest با Header و Tensorهای واقعی:**
+   - برابری دقیق `m.format_version == header.format_version`، `m.model_version == header.model_version`، `m.feature_schema_version == header.feature_schema_version`، `m.model_role == header.model_role`، `m.regime_id == header.regime_id`، و `m.layer_spec == header.layer_spec`.
+   - برابری بیت‌به‌بیت `m.temperature.to_bits() == header.temperature.to_bits()`.
+   - برابری بیت‌به‌بیت `m.mean_opt` با `header.mean_opt` و `m.scale_opt` با `header.scale_opt` (با استفاده از `f32::to_bits()`).
+   - برابری `m.training_run_id == p.training_run_id`، `m.dataset_id == p.dataset_id`، `m.training_games == p.training_games`، `m.validation_ece.to_bits() == p.validation_ece.to_bits()` و `m.declared_weight_l2_norm.to_bits() == p.declared_weight_l2_norm.to_bits()`.
+   - محاسبه `actual_tensor_sha256 = SHA-256(tensor_bytes)` و الزام برابری دقیق با `m.tensor_sha256_hex`.
+   - کنترل `actual_weight_l2_norm > MIN_OPERATIONAL_WEIGHT_L2` و تطابق با `declared_weight_l2_norm` با تلرانس `1e-2`.
+4. **Keyring، چرخش (`Rotation`) و ابطال (`Revocation`):**
+   - جستجوی `m.key_id` در جدول `TRUSTED_KEYRING: &[TrustedKeyringEntry]` شامل `{ key_id, public_key_32b, min_manifest_version, is_revoked }`.
+   - رد فوری اگر `key_id` یافت نشود، `is_revoked == true` باشد، یا `m.manifest_version < entry.min_manifest_version` باشد.
+   - کلید خصوصی `Ed25519` **مطلقاً خارج از مخزن Git و خارج از CI عمومی** نگهداری می‌شود.
+5. **تأیید رمزنگاری:** بازسازی `canonical_bytes` از مقادیر تأییدشده، محاسبه `d = SHA-256(canonical_bytes)` و اجرای `VerifyingKey::verify_strict(&d, &sig)`.
+
+### ۲.۴. بردار آزمایشی کامل بین‌زبانی (Cross-Language Test Vector)
+با ورودی ثابت زیر (مجموع دقیق **۲۰۰ بایت**):
+- `prefix = "BGMODEL1-SIG-V1"` (`15B`)
+- `manifest_version = 1` (`4B`)
+- `key_id = "k1"` (`4+2 = 6B`)
+- `format_version = "1.0"` (`4+3 = 7B`)
+- `model_version = "m1"` (`4+2 = 6B`)
+- `feature_schema_version = "fe-216-v1"` (`4+9 = 13B`)
+- `model_role = 1 (TrainedOperational)` (`1B`), `regime_id = 2 (Contact)` (`1B`)
+- `layer_count = 1` (`4B`), `layer[0] = (216, 6, Linear=0)` (`9B`)
+- `has_mean_opt = 0` (`1B`), `has_scale_opt = 0` (`1B`)
+- `temperature = 1.0` (`0x3f800000`, `4B`)
+- `training_run_id = "r1"` (`4+2 = 6B`), `dataset_id = "d1"` (`4+2 = 6B`)
+- `dataset_sha256 = [0x00; 32]` (`32B`)
+- `training_games = 1` (`8B`), `validation_ece = 0.01` (`0x3f847ae147ae147b`, `8B`)
+- `eval_report_sha256 = [0x00; 32]` (`32B`)
+- `declared_weight_l2 = 1.0` (`0x3f800000`, `4B`)
+- `tensor_sha256 = [0x00; 32]` (`32B`)
+
+خروجی‌های قطعی محاسبه‌شده (شمارش ۳۲ بایت نخست شامل `15 + 4 + 6 + 7 = 32 bytes`):
+- **۳۲ بایت اول (Hex):** `42474d4f44454c312d5349472d563101000000020000006b3103000000312e30`
+- **SHA-256 Digest (`d`, 32B Hex):** `2195b91568d7362435d316f00acbc40276141bdc3a7edb135d5437edd884e36c`
+- **Test-Only RFC 8032 Private Seed (هرگز عملیاتی نیست):** `9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`
+- **Public Key (32B Hex):** `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`
+- **Ed25519 Signature روی `d` (64B Hex):** `08be83dc26b41e7f847995d46504947a3e978e8c445be3ac767f13ab26d78db0ffa52f4a26195d2fd23909dc1b3cd3c7c6d253f1e62031f05d21d406cee6e30b`
+- **نتیجه Verify در Python و Rust:** `True` / `Ok(())`
 
 ---
 
-## ۳. قرارداد برچسب‌گذاری Teacher (`GNU Backgammon`)
+## ۳. قرارداد برچسب‌گذاری Teacher (`GNU Backgammon`) — نیازمند اثبات عملی پیش از 4B.1
 
-### ۳.۱. دستور اجرایی دقیق و تنظیمات
-فراخوانی فرآیند خارجی `gnubg -t -q` با دستورات زیر (همواره در حالت **Cubeless** و عمق **`GnuBG 2-ply` = `lookahead_rolls = 2`**):
+### ۳.۱. هم‌ترازی با `GnuBgAdapter` و وضعیت فعلی (`PENDING REAL TRANSCRIPT`)
+در کد فعلی `src-tauri/src/engine/gnubg.rs`، فرآیند خارجی با `gnubg -t -q` اجرا می‌شود و متد `analyze_hint` دستورات زیر را می‌فرستد:
 ```text
 set confirm new off
-set evaluation chequerplay evaluation cubeful off
-set evaluation chequerplay evaluation plies 2
+set evaluation chequerplay evaluation plies <plies>
+set evaluation cube evaluation plies <plies>
 set xgid <XGID>
-eval
+set dice <d1> <d2>
+hint <max_moves>
 ```
-- **پرسپکتیو:** `XGID` نوبت بازیکن فعال (`turn = 1` یا `-1`) را تنظیم می‌کند و خروجی `eval` همواره از دید **Player-on-Roll (`Self`)** است.
-- **ثبت تنظیمات Teacher:** نسخه دقیق `gnubg` (مثلاً `1.08.003`)، وضعیت `bearoff_db` (`6-point exact` پیش‌فرض GnuBG)، `cubeful = off` و `plies = 2` در متادیتای دیتاست ثبت می‌شوند.
+و خروجی احتمال‌ها با `parse_prob_line` در قالب `0.542  0.142  0.008 - 0.458  0.051  0.003` پارس می‌شود.
 
-### ۳.۲. نمونه واقعی خروجی خام و فرمول تبدیل به `target_q6`
-خروجی `gnubg eval` شش احتمال `(Win, Wg, Wbg, Lose, Lg, Lbg)` را می‌دهد که در آن `Win = p0`, `Wg = p1` (گمن یا بک‌گمن), `Wbg = p2`, `Lose = 1 - p0`, `Lg = p3`, `Lbg = p4` هستند. تبدیل دقیق به ۶ کلاس مجزا و ناسازگار:
-- `q_W1  = Win - Wg`
-- `q_WG  = Wg - Wbg`
-- `q_WBG = Wbg`
-- `q_L1  = Lose - Lg`
-- `q_LG  = Lg - Lbg`
-- `q_LBG = Lbg`
+> **تصریح صریح وضعیت فعلی:** باینری `gnubg` / `gnubg-cli` در محیط فعلی سیستم نصب **نیست**؛ بنابراین در این نسخه هیچ Transcript واقعی از اجرای `gnubg` روی دیسک تولید نشده است. دستورات ارزیابی موقعیت بدون تاس (`eval` و `set evaluation chequerplay evaluation cubeful off`) در وضعیت **پیش‌نویسِ تأییدنشده (`DRAFT — PENDING REAL TRANSCRIPT`)** قرار دارند و **به‌عنوان قرارداد قطعی معرفی نمی‌شوند**.
 
-**نمونه خام:**
-`0.542  0.142  0.008 - 0.458  0.113  0.008`
-$\implies$ `target_q6 = [0.400, 0.134, 0.008, 0.345, 0.105, 0.008]` (جمع دقیق = `1.000`).
-**اعتبارسنجی:** تمام مقادیر در `[-0.002, 1.002]` و $|\sum q_i - 1.0| \le 0.003$ بررسی و در صورت نقض رد می‌شوند.
+### ۳.۲. پیش‌شرط اجباری پیش از شروع Phase 4B.1 (Teacher Verification Gate)
+پیش از اجرای Pilot 4B.1، نصب `gnubg` در محیط اجرا و ثبت یک Transcript واقعی و کامل الزامی است تا ۴ مورد زیر تجربی اثبات شوند:
+1. نسخه دقیق `gnubg --version` (و وضعیت پیش‌فرض Bearoff DB).
+2. پذیرفته شدن دستور `set evaluation chequerplay evaluation cubeful off` و `eval` برای یک `XGID` مشخص و تولید خط ۶ احتمالی `(Win, Wg, Wbg, Lose, Lg, Lbg)`.
+3. اثبات اینکه خروجی `eval` برای `XGID` با `turn = 1` و `turn = -1` همواره از دید **Player-on-Roll (`Self`)** است (بدون نیاز به معکوس‌سازی بردار، یا تعیین فرمول تبدیل دقیق در صورت تفاوت).
+4. اثبات هم‌ارزی `plies = 2` با `lookahead_rolls = 2` در گزارش خروجی (`Cubeless 2-ply`).
 
-### ۳.۳. مرز حقوقی GPLv3
-- هیچ کد منبع، باینری یا فایل `.weights` پروژه `GNU Backgammon` کپی یا وارد محصول نمی‌شود.
-- نسخه و مجوز `GNU Backgammon (GPLv3)` در دیتاست ثبت می‌گردد و **وضعیت حقوقی بازتوزیع دیتاست و مدل‌های حاصل پیش از انتشار عمومی/تجاری محصول به‌طور مستقل بررسی و تعیین خواهد شد**.
+- **روش جایگزین معتبر (Fallback) در صورت عدم پشتیبانی `eval`:** اگر در نسخه هدف `gnubg` دستور `eval` خط ۶ احتمالی مدنظر را تولید نکند، برچسب‌گذاری از مسیر اثبات‌شده `hint` (مشابه `GnuBgAdapter::analyze_hint` با ارزیابی نتیجه هر حرکت یا پارس مستقیم خروجی `hint` / اسکریپت `gnubg` در حالت CLI) بازطراحی و مجدداً پیش از Pilot مستند خواهد شد.
+
+### ۳.۳. تبدیل ریاضی به `target_q6` و مرز حقوقی GPLv3
+با فرض تأیید خط ۶ احتمالی `(Win, Wg, Wbg, Lose, Lg, Lbg)`:
+- `q_W1 = Win - Wg`, `q_WG = Wg - Wbg`, `q_WBG = Wbg`, `q_L1 = Lose - Lg`, `q_LG = Lg - Lbg`, `q_LBG = Lbg`
+- اعتبارسنجی: تمام مقادیر در `[-0.002, 1.002]` و $|\sum q_i - 1.0| \le 0.003$.
+- **مرز حقوقی GPLv3:** هیچ کد منبع، باینری یا `.weights` از `GNU Backgammon` کپی نمی‌شود. وضعیت حقوقی بازتوزیع دیتاست و وزن‌های حاصل پیش از انتشار عمومی/تجاری به‌طور مستقل بررسی خواهد شد.
 
 ---
 
-## ۴. جلوگیری از نشت داده (`Data Leakage`) با ۳ کلید مجزا
+## ۴. اعتبارسنجی قانونی موقعیت‌ها (تفکیک `SelfPlay` و مصنوعی)
 
-1. **`BoardKeyCanonical`:** `min(XGID_board(B), XGID_board(swap_colors(B)))` — تشخیص یکسانی هندسی تخته مستقل از رنگ و پرسپکتیو.
-2. **`CheckerStateKey`:** `(XGID_board(B), turn)` — تشخیص ورودی دقیق `FeatureEncoder (fe-216-v1)`.
-3. **`GameGroupId`:** شناسه یکتای دست بازی (`game_id`) — تمام موقعیت‌های یک دست منحصراً در یک Split قرار می‌گیرند.
+> **محدودیت صریح کد فعلی (`src-tauri/src/core/board.rs`):** متد فعلی `Board::is_valid()` تنها شرط `total_checkers(White) == 15 && total_checkers(Black) == 15` (مجموع مهره‌های روی تخته، Bar و Off) را بررسی می‌کند. این متد به تنهایی قانونی بودن تاریخچه حرکت‌ها، قابل‌دستیابی بودن چیدمان یا معتبر بودن موقعیت‌های مصنوعی `SyntheticRace` و `SeededBackgame` را **تضمین نمی‌کند**.
 
-**پروتکل Split و حذف تکراری:**
-- تقسیم `80% Train / 10% Validation / 10% Internal Test` در سطح `GameGroupId`.
-- حذف تکراری‌های `CheckerStateKey` **درون هر مجموعه** (Train, Val, Test).
-- حذف هر نمونه که `BoardKeyCanonical` آن در بیش از یک مجموعه یا در فایل قفل‌شده **`Blind Benchmark Corpus`** (`benchmarks/blind_corpus_v1.jsonl`) ظاهر شود. `Blind Corpus` در تمام طول آموزش و تنظیم Hyperparameter غیرقابل دسترس می‌ماند.
-
----
-
-## ۵. تولید دیتاست و تفکیک منشأ موقعیت‌ها
-
-- **روش تولید:**
-  - `SelfPlay` (سیاست پایه + تنوع تاس و عمق): منبع اصلی `Contact`، `Race` و `Backgame`های طبیعی.
-  - `SyntheticRace` (موقعیت‌های Race قانونی با ۶ تا ۱۵ مهره، غیر پایانی) و `SeededBackgame` (بذرهای قانونی با ۲ لنگر و ادامه Self-Play برای پوشش موقعیت‌های نادر).
-- **اعتبارسنجی قانونی:** تمام موقعیت‌ها باید `board.is_valid()`، `!board.is_game_over()` و `classify_board(board)` منطبق با رژیم هدف را پاس کنند.
-- **طرح کامل رکورد دیتاست:** `game_id`, `board_key_canonical`, `checker_state_key`, `origin_kind ("SelfPlay" | "SyntheticRace" | "SeededBackgame")`, `generator_policy_version`, `encoder_version ("fe-216-v1")`, `teacher_version`, `teacher_eval_settings`, `seed`, `regime`, `player_perspective`, `target_q6`, `target_cubeless_eq`, `label_contract_version ("lc-6class-v1")`.
+بنابراین در Phase 4B.1 اعتبارسنجی به‌صورت سه‌گانه و مجزا انجام می‌شود:
+1. **`SelfPlay` (تاریخچه کامل قانونی):**
+   - صرفاً از `Board::standard()` با زنجیره انتقال‌های قانونی `MoveGen` تولید می‌شود؛ هر گام باید `board.is_valid()`, `!board.is_game_over()`, عدم هم‌پوشانی دو رنگ در یک خانه و قوانین اجباری ورود از Bar و Bear-off را رعایت کند.
+2. **`SyntheticRace` (اعتبارسنج مستقل Race):**
+   - `board.is_valid() && !board.is_game_over()`
+   - `bar == [0, 0]` و هیچ خانه‌ای دارای مهره هم‌زمان هر دو رنگ نباشد.
+   - شرط قطعی `w_max < b_min` و `classify_board(board) == Regime::Race`.
+   - تعداد مهره‌های روی تخته برای هر بازیکن بین `1..=15` (`off < 15`) و انطباق با قوانین Bear-off (مهره‌ای پشت نقطه ۶ نباشد اگر مهره‌ای قبلاً `off` شده است).
+3. **`SeededBackgame` (اعتبارسنج مستقل Backgame):**
+   - `board.is_valid() && !board.is_game_over()` و عدم هم‌پوشانی رنگ‌ها در خانه‌ها.
+   - دارا بودن حداقل ۲ لنگر ($\ge 2$ مهره در هر نقطه) در خانه حریف (`19..=24` در مختصات نسبی بازیکن عقب‌افتاده)، `pip_deficit >= 20` و `classify_board(board) == Regime::Backgame`.
+   - **تضمین قانونی بودن وضعیت مصنوعی:** پس از ساخت بذر، حداقل ۱ تا ۴ نیم‌حرکت قانونی از طریق `MoveGen` روی آن اجرا شده و فقط موقعیت‌های دارای حداقل یک حرکت قانونی در تاس‌های ممکن پذیرفته می‌شوند تا موقعیت بن‌بست یا غیرممکن وارد دیتاست نشود.
+- **گزارش‌دهی مجزا:** تمام آمارهای Pilot، دیتاست و ارزیابی روی `Internal Test` علاوه بر گزارش تجمیعی، به‌صورت **تفکیک‌شده برای `SelfPlay` خالص** در برابر `SyntheticRace` / `SeededBackgame` گزارش می‌شوند.
 
 ---
 
-## ۶. آموزش، معیارهای ارزیابی و حذف `Best-Move Agreement` از Phase 4B
+## ۵. جلوگیری از نشت داده (`Data Leakage`) و Cluster Bootstrap
 
-- **تابع Loss و Equity:** $\mathcal{L} = \text{CrossEntropy}(\mathbf{q}_{\text{pred}}, \mathbf{q}_{\text{target}}) + 0.25 \cdot \text{Huber}(E_{\text{pred}}, E_{\text{target}})$ که $E_{\text{pred}}$ مستقیماً از $\mathbf{q}_{\text{pred}}$ محاسبه می‌شود.
-- **تغییر معیار پذیرش (حذف Move Ranking از 4B):** به دلیل نبود موتور Search در Phase 4B، معیارهای `Best-Move Agreement` و `Top-2 Agreement` به **Phase 4C/4D** منتقل می‌شوند.
-- **معیارهای کمی Phase 4B (به‌تفکیک رژیم، با گزارش `N` و `95% Bootstrap CI`):**
-  1. **Multi-class Log Loss** (روی ۶ کلاس مجزا).
-  2. **Multi-class Brier Score** (روی ۶ کلاس) + **Binary Win Brier Score**.
-  3. **ECE (Expected Calibration Error):** با ۱۵ Bin یکنواخت (یا Adaptive در Binهای با $< 30$ نمونه) به‌طور جداگانه برای `Win`، `Gammon` و `Backgammon`.
-  4. **MAED:** میانگین قدرمطلق اختلاف `Cubeless Equity` نسبت به Teacher.
-  - **مبنای پذیرش نسبت به Baseline:** هر مدل باید روی `Internal Test` از دو Baseline ساده (**توزیع یکنواخت/پیش‌فرض** و **رگرسیون خطی/Ridge روی ویژگی‌های `fe-216-v1`**) در تمام شاخص‌های Log Loss، Brier و MAED با فاصله اطمینان `95% CI` برتری معنادار داشته باشد و پس از کالیبراسیون Temperature به `ECE <= 0.025` برسد.
+### ۵.۱. چهار کلید شناسایی و تفکیک
+1. **`GameGroupId`:** شناسه یکتای بازی (`game_id`)؛ واحد پایه Split و Bootstrap.
+2. **`FeatureHash`:** `SHA-256` روی بایت‌های دقیق `864B` خروجی `encode_features(board, perspective)` (`fe-216-v1` به صورت `216 × f32 LE`).
+3. **`CheckerStateKey`:** `(XGID_board(B), turn)`.
+4. **`BoardKeyCanonical`:** `min(XGID_board(B), XGID_board(swap_colors(B)))` — تشخیص تقارن رنگ‌ها.
 
----
-
-## ۷. برنامه Pilot مقدماتی (پیش از هرگونه تولید انبوه ۳۰۰ هزارتایی)
-
-پیش از تولید دیتاست اصلی، در مرحله **4B.1** فقط یک **Pilot محدود (`5,000` موقعیت از هر رژیم = `15,000` موقعیت کل)** اجرا می‌شود تا موارد زیر به‌صورت واقعی اندازه‌گیری شوند:
-1. سرعت واقعی برچسب‌گذاری `gnubg 2-ply` (`ms / position`) و برآورد زمان کل.
-2. نرخ خطا/رد شدن خروجی Teacher (`%`).
-3. نرخ حذف نمونه‌ها بر اثر تکراری بودن `BoardKeyCanonical` / `CheckerStateKey`.
-4. حجم واقعی فایل خام `JSONL` در برابر `Parquet` فشرده (یادآوری: تنها ذخیره خام ۳۰۰k بردار `216 × f32` معادل ~۲۵۹ مگابایت است).
-5. توزیع متغیرهای کلیدی (Pip Count، تعداد مهره و درصد `origin_kind`).
-
-**تولید دیتاست کامل (`300k` یا عدد اصلاح‌شده) تنها پس از بررسی و تأیید گزارش Pilot مجاز خواهد بود.**
+### ۵.۲. سیاست قطعی Split و حذف هم‌پوشانی (بدون سوگیری به نفع Train)
+1. **گام ۱ (Split):** تقسیم `80% Train / 10% Validation / 10% Internal Test` در سطح `GameGroupId` (برای `SyntheticRace` نیز هر بذر یک `GameGroupId` مستقل دارد).
+2. **گام ۲ (کنترل تکرار درون‌بخشی):** حذف تکراری‌های `FeatureHash` و `CheckerStateKey` **به‌طور مستقل درون هر مجموعه** (`Train`, `Val`, `Test`).
+3. **گام ۳ (کنترل تقارن و هم‌پوشانی بین‌مجموعه‌ای با `BoardKeyCanonical`):**
+   - هر نمونه که `BoardKeyCanonical` آن در `Blind Benchmark Corpus` (`benchmarks/blind_corpus_v1.jsonl`) وجود داشته باشد از هر سه مجموعه حذف می‌شود.
+   - اگر یک `BoardKeyCanonical` به‌طور هم‌زمان در بیش از یک مجموعه ظاهر شود، بر اساس سیاست قطعی زیر عمل شده و شمارش دقیق حذفیات هر مجموعه در گزارش ثبت می‌شود:
+     - هم‌پوشانی `(Train, Test)` یا `(Train, Val)` $\implies$ **حذف از `Train`** (تا `Train` هرگز موقعیت‌های ارزیابی را ندیده باشد).
+     - هم‌پوشانی `(Val, Test)` $\implies$ **حذف از `Val`** (حفظ خلوص `Internal Test`).
 
 ---
 
-## ۸. ریسک‌ها و وابستگی‌های اجرایی
-- **ریسک زمان Teacher (`gnubg 2-ply`):** کنترل با Pilot 15k تایی و موازی‌سازی فرآیندهای `gnubg`.
-- **ریسک توزیع غیراصلی در موقعیت‌های `SeededBackgame`:** تفکیک صریح `origin_kind` و سنجش جداگانه عملکرد روی زیرمجموعه `SelfPlay` خالص.
-- **وابستگی‌های خارجی:** Python `PyTorch`، `pyarrow/parquet` و `cryptography` (برای آموزش و امضای آفلاین)، و `ed25519-dalek` در Rust (در 4B.3).
+## ۶. معماری دقیق ۳ مدل، تنظیمات آموزش و کالیبراسیون
+
+### ۶.۱. معماری سه شبکه MLP (منطبق با `FEATURE_DIM = 216`, `MODEL_OUTPUT_DIM = 6`)
+همه لایه‌های پنهان از `Activation::SiLU` و لایه خروجی از `Activation::Linear` (Logits خام) استفاده می‌کنند:
+- **`Race`:** `216 -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`36,358` پارامتر)
+- **`Contact`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`96,838` پارامتر)
+- **`Backgame`:** `216 -> 256 (SiLU) -> 128 (SiLU) -> 64 (SiLU) -> 6 (Linear)` (~`96,838` پارامتر)
+- مجموع کل پارامترهای ۳ مدل (~`230k`) کاملاً درون سقف `MAX_LAYER_DIM = 2048` و `MAX_TOTAL_PARAMS = 10_000_000` در `model.rs` است. ورودی قبل از لایه اول با `mean_opt` و `scale_opt` محاسبه‌شده **صرفاً روی مجموعه `Train`** استانداردسازی می‌شود.
+
+### ۶.۲. تابع هزینه، بهینه‌ساز و بازتولیدپذیری (`Reproducibility`)
+- **تابع Loss (میانگین روی Batch — `reduction = "mean"`):**
+  $$\mathcal{L} = \text{CrossEntropy}(\mathbf{z}_{\text{pred}}, \mathbf{q}_{\text{target}}) + 0.25 \cdot \text{Huber}_{\delta=0.1}(E_{\text{pred}}, E_{\text{target}})$$
+  که در آن $\mathbf{q}_{\text{pred}} = \text{Softmax}(\mathbf{z}_{\text{pred}})$ و $E_{\text{pred}} = (q_{W1} - q_{L1}) + 2(q_{WG} - q_{LG}) + 3(q_{WBG} - q_{LBG})$.
+- **بهینه‌ساز و زمان‌بند:** `AdamW` (`lr = 1e-3`, `weight_decay = 1e-4`), `CosineAnnealingLR` (`T_max = 60`, `eta_min = 1e-5`), `batch_size = 256`, `Early Stopping` با `patience = 10` روی `Validation Loss`.
+- **کالیبراسیون Temperature Scaling:** پارامتر $T > 0$ **صرفاً روی مجموعه `Validation`** با کمینه‌سازی Negative Log-Likelihood بهینه‌سازی می‌شود.
+- **ممنوعیت مطلق استفاده از `Internal Test`:** مجموعه `Internal Test` هرگز برای انتخاب معماری، تنظیم Hyperparameter، Early Stopping یا تعیین `Temperature` استفاده نمی‌شود و فقط یک‌بار برای گزارش نهایی ارزیابی می‌گردد.
+- **Reproducibility:** ثبت `seed` ثابت (`seed = 42` برای Split/Training و ثبت در متادیتا)، `torch.use_deterministic_algorithms(True)` و ذخیره کامل نسخه‌های کتابخانه‌ها در گزارش ارزیابی.
+
+---
+
+## ۷. معیارهای آماری، Baselineها و تفکیک Calibration از Outcome
+
+### ۷.۱. فرمول‌های دقیق معیارها (روی `Internal Test` با $N$ موقعیت)
+1. **Multi-class Log Loss (روی ۶ کلاس مجزا $k \in \{1..6\}$):**
+   $$\text{LogLoss} = -\frac{1}{N} \sum_{i=1}^{N} \sum_{k=1}^{6} q^{\text{target}}_{i,k} \log(\text{clip}(\hat{q}_{i,k}, 10^{-15}, 1))$$
+2. **Multi-class Brier Score (روی ۶ کلاس مجزا):**
+   $$\text{Brier}_6 = \frac{1}{N} \sum_{i=1}^{N} \sum_{k=1}^{6} (\hat{q}_{i,k} - q^{\text{target}}_{i,k})^2$$
+3. **Binary Brier Score (برای احتمال‌های تجمعی `Win`, `Gammon`, `Backgammon`):**
+   $$\text{Brier}_{\text{bin}}(p) = \frac{1}{N} \sum_{i=1}^{N} (\hat{p}_i - p^{\text{target}}_i)^2$$
+   که $\hat{p}_{\text{Win}} = \hat{q}_{W1} + \hat{q}_{WG} + \hat{q}_{WBG}$، $\hat{p}_{\text{Gammon}} = \hat{q}_{WG} + \hat{q}_{WBG}$ و $\hat{p}_{\text{Backgammon}} = \hat{q}_{WBG}$ است (و به‌همین ترتیب برای هدف Teacher).
+4. **ECE (جداگانه برای تجمعی `Win`, `Gammon`, `Backgammon`):**
+   با $M = 15$ بازه یکنواخت روی $[0, 1]$ (یا ادغام بازه‌های مجاور به روش Adaptive در صورت $n_b < 30$):
+   $$\text{ECE} = \sum_{b=1}^{M} \frac{n_b}{N} \left| \bar{p}^{\text{pred}}_b - \bar{p}^{\text{target}}_b \right|$$
+5. **MAED:** $\text{MAED} = \frac{1}{N} \sum_{i=1}^{N} |\hat{E}_i - E^{\text{target}}_i|$.
+
+### ۷.۲. Cluster Bootstrap در سطح `GameGroupId` و مقایسه زوجی با Baselineها
+- تمامی بازه‌های اطمینان `95% CI` با **$B = 2,000$ بار نمونه‌گیری با جایگزینی در سطح `GameGroupId`** (نه نمونه‌های منفرد) محاسبه می‌شوند تا وابستگی آماری موقعیت‌های یک بازی حفظ شود.
+- **مقایسه زوجی (Paired Difference):** روی مجموعه دقیقاً یکسان `Internal Test`، اختلاف $\Delta = \text{Metric}(\text{Model}) - \text{Metric}(\text{Baseline})$ برای هر دو Baseline (**توزیع تجربی Train** و **Ridge Regression روی `fe-216-v1`**) محاسبه و `95% Cluster Bootstrap CI` برای $\Delta$ گزارش می‌شود:
+  - **معیار اصلی (Primary Outcome Gate):** برتری معنادار آماری در **Multi-class Log Loss** نسبت به هر دو Baseline با اصلاح **Holm-Bonferroni** ($\alpha = 0.05$, دو مقایسه $\implies \alpha_1 = 0.025, \alpha_2 = 0.05$).
+  - **معیارهای مکمل پیش‌بینی نتیجه (Secondary):** گزارش `Multi-class Brier`، `Binary Win Brier` و `MAED` (با تفکیک از Calibration).
+  - **دروازه Calibration (جداگانه از Outcome):** تحقق `ECE <= 0.025` برای هر سه خروجی تجمعی `Win`، `Gammon` و `Backgammon` پس از کالیبراسیون Temperature.
+- معیارهای Move Ranking (`Best-Move Agreement` / `Top-2`) همچنان در **Phase 4C/4D** قرار دارند.
+
+---
+
+## ۸. برنامه Pilot مقدماتی و ریسک‌ها
+
+پیش از تولید انبوه ۳۰۰ هزارتایی، در **Phase 4B.1** (تنها پس از عبور از دروازه Transcript واقعی `gnubg` در بخش ۳.۲) یک **Pilot محدود (`5,000` موقعیت از هر رژیم = `15,000` موقعیت کل)** اجرا می‌شود تا سرعت `gnubg 2-ply`، نرخ خطا، نرخ حذف `FeatureHash`/`BoardKeyCanonical`، حجم `JSONL` در برابر `Parquet` فشرده و توزیع `SelfPlay` در برابر مصنوعی اندازه‌گیری شوند. تولید کامل فقط پس از تأیید گزارش Pilot مجاز است.
+
+- **ریسک‌ها و وابستگی‌ها:** نبود `gnubg` در محیط فعلی (مانع بازدارنده پیش از 4B.1)، زمان اجرای Teacher، توزیع مصنوعی در `SeededBackgame` (کنترل با گزارش مجزای `SelfPlay`) و وابستگی‌های `PyTorch`، `pyarrow`، `cryptography` و `ed25519-dalek` (در 4B.3).
