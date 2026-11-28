@@ -75,6 +75,13 @@ impl Database {
                     value TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS rollout_checkpoints (
+                    job_id TEXT PRIMARY KEY,
+                    xgid TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 ",
             )
             .map_err(|e| format!("Failed to initialize SQLite schema: {}", e))?;
@@ -203,5 +210,30 @@ impl Database {
             )
             .map_err(|e| format!("Failed to save setting '{}': {}", key, e))?;
         Ok(())
+    }
+
+    pub fn save_rollout_checkpoint(&self, job_id: &str, xgid: &str, checkpoint_json: &str) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO rollout_checkpoints (job_id, xgid, checkpoint_json, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(job_id) DO UPDATE SET xgid = excluded.xgid, checkpoint_json = excluded.checkpoint_json, updated_at = excluded.updated_at",
+                params![job_id, xgid, checkpoint_json, now],
+            )
+            .map_err(|e| format!("Failed to save rollout checkpoint: {}", e))?;
+        Ok(())
+    }
+
+    pub fn load_rollout_checkpoint(&self, job_id: &str) -> Result<Option<String>, String> {
+        let res = self.conn.query_row(
+            "SELECT checkpoint_json FROM rollout_checkpoints WHERE job_id = ?1",
+            params![job_id],
+            |row| row.get::<_, String>(0),
+        );
+        match res {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to load rollout checkpoint: {}", e)),
+        }
     }
 }

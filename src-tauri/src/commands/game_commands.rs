@@ -1,7 +1,12 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::analysis::{
+    explain_move_difference_fa, run_rollout_sync, MatchEquityTable, RolloutCheckpoint,
+    RolloutConfig, RolloutProfile, RolloutResult,
+};
 use crate::core::{
     decode_xgid, encode_xgid, generate_legal_moves, CheckerStep, DiceRoll, GameMode, MatchState,
     MoveSequence, Player,
@@ -13,6 +18,7 @@ pub struct AppState {
     pub current_match: Mutex<MatchState>,
     pub db: Mutex<Database>,
     pub gnubg: GnuBgAdapter,
+    pub rollout_cancel: AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,7 +158,8 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         db.set_setting("gnubg_path", &trimmed)?;
     }
-    app.gnubg.set_path(if trimmed.is_empty() { None } else { Some(trimmed) });
+    app.gnubg
+        .set_path(if trimmed.is_empty() { None } else { Some(trimmed) })?;
     Ok(app.gnubg.info())
 }
 
@@ -171,5 +178,108 @@ pub fn analyze_current_hint(
 #[tauri::command]
 pub fn cancel_engine_analysis(app: State<AppState>) -> Result<(), String> {
     app.gnubg.cancel_active();
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchMwcInfo {
+    pub met_name: String,
+    pub mwc_white: f64,
+    pub mwc_black: f64,
+    pub is_post_crawford: bool,
+}
+
+#[tauri::command]
+pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, String> {
+    let state = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if state.mode != GameMode::MatchPlay || state.target_score == 0 {
+        return Ok(None);
+    }
+    let away_w = state.target_score.saturating_sub(state.score[0]);
+    let away_b = state.target_score.saturating_sub(state.score[1]);
+    let is_post_crawford = !state.is_crawford && (away_w == 1 || away_b == 1);
+    let met = MatchEquityTable::kazaross_xg2();
+    let mwc_w = met.mwc(away_w, away_b, is_post_crawford);
+    Ok(Some(MatchMwcInfo {
+        met_name: met.name,
+        mwc_white: mwc_w,
+        mwc_black: 1.0 - mwc_w,
+        is_post_crawford,
+    }))
+}
+
+#[tauri::command]
+pub fn explain_move_persian(
+    app: State<AppState>,
+    played_steps: Vec<CheckerStep>,
+    best_steps: Vec<CheckerStep>,
+    equity_loss: f64,
+) -> Result<String, String> {
+    let state = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let dice = state.dice.ok_or("No dice rolled.")?;
+    let legal = generate_legal_moves(&state.board, state.turn, dice);
+    let played_board = legal
+        .iter()
+        .find(|m| m.steps == played_steps)
+        .map(|m| &m.resulting_board)
+        .ok_or("Played move not found in legal moves.")?;
+    let best_board = legal
+        .iter()
+        .find(|m| m.steps == best_steps)
+        .map(|m| &m.resulting_board)
+        .unwrap_or(&state.board);
+
+    Ok(explain_move_difference_fa(
+        played_board,
+        best_board,
+        state.turn,
+        equity_loss,
+    ))
+}
+
+#[tauri::command]
+pub fn run_position_rollout(
+    app: State<AppState>,
+    profile: RolloutProfile,
+    job_id: Option<String>,
+) -> Result<RolloutResult, String> {
+    app.rollout_cancel.store(false, Ordering::SeqCst);
+    let (board, turn, xgid) = {
+        let state = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (state.board.clone(), state.turn, encode_xgid(&state))
+    };
+
+    let jid = job_id.unwrap_or_else(|| format!("rollout-{}", xgid));
+    let existing_cp: Option<RolloutCheckpoint> = {
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.load_rollout_checkpoint(&jid)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+    };
+
+    let checkpoint = existing_cp.unwrap_or_else(|| RolloutCheckpoint {
+        job_id: jid.clone(),
+        xgid: xgid.clone(),
+        config: RolloutConfig::from_profile(profile),
+        completed_trials: 0,
+        sum_x: 0.0,
+        sum_x2: 0.0,
+        wins: 0,
+        gammons: 0,
+        backgammons: 0,
+        rng_step: 0,
+    });
+
+    let res = run_rollout_sync(checkpoint, &board, turn.opponent(), &app.rollout_cancel);
+    if let Ok(cp_json) = serde_json::to_string(&res.checkpoint) {
+        if let Ok(db) = app.db.lock() {
+            let _ = db.save_rollout_checkpoint(&jid, &xgid, &cp_json);
+        }
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
+    app.rollout_cancel.store(true, Ordering::SeqCst);
     Ok(())
 }

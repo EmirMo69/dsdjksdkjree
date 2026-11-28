@@ -29,20 +29,28 @@ impl GnuBgAdapter {
         }
     }
 
-    pub fn set_path(&self, path: Option<String>) {
+    pub fn set_path(&self, path: Option<String>) -> Result<(), String> {
+        if self.is_busy.load(Ordering::SeqCst) {
+            return Err("Cannot change engine path while analysis is running.".into());
+        }
         if let Ok(mut guard) = self.executable_path.lock() {
             *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
         }
+        Ok(())
     }
 
     pub fn get_path(&self) -> Option<String> {
         self.executable_path.lock().ok().and_then(|g| g.clone())
     }
 
-    pub fn set_timeout_ms(&self, ms: u64) {
+    pub fn set_timeout_ms(&self, ms: u64) -> Result<(), String> {
+        if self.is_busy.load(Ordering::SeqCst) {
+            return Err("Cannot change timeout while analysis is running.".into());
+        }
         if let Ok(mut guard) = self.timeout_ms.lock() {
             *guard = ms.max(10);
         }
+        Ok(())
     }
 
     pub fn cancel_active(&self) {
@@ -92,7 +100,10 @@ impl GnuBgAdapter {
             }
         }
         let _guard = BusyGuard(&self.is_busy);
-        self.cancel_requested.store(false, Ordering::SeqCst);
+        // Check if cancellation was requested right as the job started
+        if self.cancel_requested.swap(false, Ordering::SeqCst) {
+            return Err("Analysis request was cancelled before process spawn.".into());
+        }
 
         let exe = self
             .get_path()
@@ -279,10 +290,17 @@ impl GnuBgAdapter {
                 })?;
                 probabilities.validate()?;
 
+                let equity_kind = if depth_label.starts_with("Cubeless") {
+                    "Cubeless".to_string()
+                } else {
+                    "Cubeful".to_string()
+                };
+
                 results.push(RankedMoveEval {
                     rank,
                     move_notation,
                     probabilities,
+                    equity_kind,
                     engine_equity,
                     equity_diff,
                     cubeless_equity: probabilities.cubeless_money_equity(),

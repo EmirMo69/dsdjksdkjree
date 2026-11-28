@@ -136,7 +136,7 @@ fn test_gnubg_timeout_and_cancellation() {
     m.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).unwrap();
 
     // 1. Timeout test: 10ms is far shorter than 4-ply GnuBG evaluation
-    adapter.set_timeout_ms(10);
+    adapter.set_timeout_ms(10).unwrap();
     let timeout_res = adapter.analyze_hint(&m, 4, 10);
     assert!(timeout_res.is_err());
     assert!(
@@ -146,7 +146,7 @@ fn test_gnubg_timeout_and_cancellation() {
     );
 
     // 2. Cancellation test on 4-ply evaluation
-    adapter.set_timeout_ms(15_000);
+    adapter.set_timeout_ms(15_000).unwrap();
     let adapter_clone = Arc::clone(&adapter);
     let handle = thread::spawn(move || {
         thread::sleep(Duration::from_millis(50));

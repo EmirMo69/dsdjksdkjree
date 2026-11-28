@@ -1,7 +1,8 @@
 import React from "react";
-import { EngineInfo, HintAnalysisResult } from "../types/game";
+import { EngineInfo, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
 
 interface HintPanelProps {
+  uiMode: "simple" | "expert";
   engineInfo: EngineInfo | null;
   enginePathInput: string;
   onEnginePathInputChange: (val: string) => void;
@@ -14,9 +15,14 @@ interface HintPanelProps {
   onAnalyze: () => void;
   onCancel: () => void;
   analysisError: string | null;
+  rolloutResult: RolloutResult | null;
+  isRollingOut: boolean;
+  onRunRollout: (profile: RolloutProfile) => void;
+  onCancelRollout: () => void;
 }
 
 export const HintPanel: React.FC<HintPanelProps> = ({
+  uiMode,
   engineInfo,
   enginePathInput,
   onEnginePathInputChange,
@@ -29,56 +35,64 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onAnalyze,
   onCancel,
   analysisError,
+  rolloutResult,
+  isRollingOut,
+  onRunRollout,
+  onCancelRollout,
 }) => {
   const isReady = engineInfo?.capabilities.is_ready ?? false;
 
   return (
     <div className="panel hint-panel">
       <div className="hint-header">
-        <h3>Hint &amp; Engine Analysis</h3>
+        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint, Equity & Rollout"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
           {isReady ? "Connected" : "Not Installed"}
         </span>
       </div>
 
-      <div className="engine-meta">
-        <div>
-          <strong>Engine:</strong>{" "}
-          {engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
-        </div>
-        <div>
-          <strong>Version:</strong>{" "}
-          {engineInfo?.capabilities.version ?? "Unavailable"}
-        </div>
-      </div>
+      {uiMode === "expert" && (
+        <>
+          <div className="engine-meta">
+            <div>
+              <strong>Engine:</strong>{" "}
+              {engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
+            </div>
+            <div>
+              <strong>Version:</strong>{" "}
+              {engineInfo?.capabilities.version ?? "Unavailable"}
+            </div>
+          </div>
 
-      <div className="engine-path-row">
-        <input
-          type="text"
-          placeholder="Path to gnubg-cli.exe (auto-detect if blank)"
-          value={enginePathInput}
-          onChange={(e) => onEnginePathInputChange(e.target.value)}
-        />
-        <button onClick={onSaveEnginePath}>Set Path</button>
-      </div>
+          <div className="engine-path-row">
+            <input
+              type="text"
+              placeholder="Path to gnubg-cli.exe (auto-detect if blank)"
+              value={enginePathInput}
+              onChange={(e) => onEnginePathInputChange(e.target.value)}
+            />
+            <button onClick={onSaveEnginePath}>Set Path</button>
+          </div>
+        </>
+      )}
 
       {!isReady && (
         <p className="muted">
-          GNU Backgammon was not detected. Install GNU Backgammon separately and set its CLI path above. Game play remains fully functional offline.
+          GNU Backgammon was not detected. Install GNU Backgammon separately and set its CLI path in Expert Mode.
         </p>
       )}
 
       <div className="analyze-controls">
-        <label>
-          Lookahead:
+        <label title="GNUbg counts plies from 0 (0-ply = static NN eval; 1-ply = 1-roll lookahead; 2-ply = 2-roll lookahead)">
+          Depth:
           <select
             value={lookaheadRolls}
             onChange={(e) => onLookaheadChange(Number(e.target.value))}
             disabled={isAnalyzing}
           >
-            <option value={0}>GnuBG 0-ply (0-roll / static)</option>
-            <option value={1}>GnuBG 1-ply (1-roll lookahead)</option>
-            <option value={2}>GnuBG 2-ply (2-roll lookahead)</option>
+            <option value={0}>GNUbg 0-ply (Static NN)</option>
+            <option value={1}>GNUbg 1-ply (1-roll lookahead)</option>
+            <option value={2}>GNUbg 2-ply (2-roll lookahead)</option>
           </select>
         </label>
 
@@ -111,48 +125,104 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           </div>
 
           <div className="best-move-box">
-            <strong>Best Move:</strong> {hintResult.moves[0]?.move_notation ?? "Unavailable"}
+            <strong>Best:</strong> {hintResult.moves[0]?.move_notation ?? "Unavailable"}
             {" | "}
-            <strong>Eq:</strong>{" "}
+            <strong>Win:</strong>{" "}
             {hintResult.moves[0]
-              ? (hintResult.moves[0].engine_equity >= 0 ? "+" : "") +
-                hintResult.moves[0].engine_equity.toFixed(3)
+              ? `${(hintResult.moves[0].probabilities.p0_win * 100).toFixed(1)}%`
               : "Unavailable"}
+            {uiMode === "expert" && hintResult.moves[0] && (
+              <>
+                {" | "}
+                <strong>{hintResult.moves[0].equity_kind} Eq:</strong>{" "}
+                {(hintResult.moves[0].engine_equity >= 0 ? "+" : "") +
+                  hintResult.moves[0].engine_equity.toFixed(3)}
+              </>
+            )}
           </div>
 
-          <div className="hint-table-wrap">
-            <table className="hint-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Move</th>
-                  <th title="Cubeful/Engine Equity from Player-on-Roll perspective">Eq</th>
-                  <th title="Total probability of winning the game (Normal + Gammon + Backgammon)">Win</th>
-                  <th title="Probability of winning a Gammon or Backgammon">W(g)</th>
-                  <th title="Probability of winning a Backgammon">W(bg)</th>
-                  <th title="Probability of losing a Gammon or Backgammon">L(g)</th>
-                  <th title="Probability of losing a Backgammon">L(bg)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hintResult.moves.map((m) => (
-                  <tr key={m.rank}>
-                    <td>{m.rank}</td>
-                    <td className="mono">{m.move_notation}</td>
-                    <td className="mono">
-                      {m.engine_equity >= 0 ? "+" : ""}
-                      {m.engine_equity.toFixed(3)}
-                    </td>
-                    <td className="mono">{(m.probabilities.p0_win * 100).toFixed(1)}%</td>
-                    <td className="mono">{(m.probabilities.p1_win_gammon * 100).toFixed(1)}%</td>
-                    <td className="mono">{(m.probabilities.p2_win_bg * 100).toFixed(1)}%</td>
-                    <td className="mono">{(m.probabilities.p3_lose_gammon * 100).toFixed(1)}%</td>
-                    <td className="mono">{(m.probabilities.p4_lose_bg * 100).toFixed(1)}%</td>
+          {uiMode === "expert" && (
+            <div className="hint-table-wrap">
+              <table className="hint-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Move</th>
+                    <th title="Engine-reported Cubeful/Cubeless Equity (not substituted by Cubeless formula)">
+                      {hintResult.moves[0]?.equity_kind ?? "Engine"} Eq
+                    </th>
+                    <th title="Cubeless Money Equity calculated from 5-element ProbabilityVector: (2p0-1)+(p1-p3)+(p2-p4)">
+                      Cubeless
+                    </th>
+                    <th title="Total probability of winning (Normal + Gammon + Backgammon)">Win</th>
+                    <th title="Probability of winning a Gammon or Backgammon">W(g)</th>
+                    <th title="Probability of winning a Backgammon">W(bg)</th>
+                    <th title="Probability of losing a Gammon or Backgammon">L(g)</th>
+                    <th title="Probability of losing a Backgammon">L(bg)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {hintResult.moves.map((m) => (
+                    <tr key={m.rank}>
+                      <td>{m.rank}</td>
+                      <td className="mono">{m.move_notation}</td>
+                      <td className="mono">
+                        {m.engine_equity >= 0 ? "+" : ""}
+                        {m.engine_equity.toFixed(3)}
+                      </td>
+                      <td className="mono">
+                        {m.cubeless_equity >= 0 ? "+" : ""}
+                        {m.cubeless_equity.toFixed(3)}
+                      </td>
+                      <td className="mono">{(m.probabilities.p0_win * 100).toFixed(1)}%</td>
+                      <td className="mono">{(m.probabilities.p1_win_gammon * 100).toFixed(1)}%</td>
+                      <td className="mono">{(m.probabilities.p2_win_bg * 100).toFixed(1)}%</td>
+                      <td className="mono">{(m.probabilities.p3_lose_gammon * 100).toFixed(1)}%</td>
+                      <td className="mono">{(m.probabilities.p4_lose_bg * 100).toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {uiMode === "expert" && (
+        <div className="rollout-box">
+          <div className="rollout-actions">
+            <strong>Independent Rollout:</strong>
+            {!isRollingOut ? (
+              <>
+                <button className="btn-small" onClick={() => onRunRollout("NativeFast")}>
+                  Fast (42)
+                </button>
+                <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
+                  Standard (360)
+                </button>
+              </>
+            ) : (
+              <button className="btn-small btn-danger" onClick={onCancelRollout}>
+                Pause / Save
+              </button>
+            )}
           </div>
+          {rolloutResult && (
+            <div className="rollout-stats muted">
+              <div>
+                Trials: <strong>{rolloutResult.completed_trials}</strong> | Mean Eq:{" "}
+                <strong>{rolloutResult.mean_equity.toFixed(3)}</strong>
+              </div>
+              <div>
+                95% CI Half: <strong>±{rolloutResult.ci_95_half_width.toFixed(3)}</strong> (Full:{" "}
+                {rolloutResult.ci_95_full_width.toFixed(3)})
+              </div>
+              <div>
+                Win: {(rolloutResult.win_rate * 100).toFixed(1)}% | G:{" "}
+                {(rolloutResult.gammon_rate * 100).toFixed(1)}% | {rolloutResult.stopped_reason}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,15 +1,18 @@
+pub mod analysis;
 pub mod commands;
 pub mod core;
 pub mod engine;
 pub mod storage;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, apply_move, cancel_engine_analysis, get_engine_info, get_match_snapshot,
-    list_saved_matches, load_saved_match, load_xgid_position, new_match, offer_double,
-    respond_double, roll_dice, save_current_match, set_engine_path, start_next_game, AppState,
+    analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, explain_move_persian,
+    get_current_mwc, get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
+    load_xgid_position, new_match, offer_double, respond_double, roll_dice, run_position_rollout,
+    save_current_match, set_engine_path, start_next_game, AppState,
 };
 use core::{GameMode, MatchState};
 use engine::GnuBgAdapter;
@@ -36,6 +39,7 @@ pub fn run() {
                 current_match: Mutex::new(MatchState::new(GameMode::FreePlay, 0, false, false)),
                 db: Mutex::new(db),
                 gnubg: GnuBgAdapter::new(saved_gnubg_path),
+                rollout_cancel: AtomicBool::new(false),
             });
             Ok(())
         })
@@ -54,7 +58,11 @@ pub fn run() {
             get_engine_info,
             set_engine_path,
             analyze_current_hint,
-            cancel_engine_analysis
+            cancel_engine_analysis,
+            get_current_mwc,
+            explain_move_persian,
+            run_position_rollout,
+            cancel_rollout
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

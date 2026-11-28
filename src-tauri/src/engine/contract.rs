@@ -91,6 +91,7 @@ pub struct RankedMoveEval {
     pub rank: usize,
     pub move_notation: String,
     pub probabilities: ProbabilityVector,
+    pub equity_kind: String, // "Cubeful" | "Cubeless"
     pub engine_equity: f64,
     pub equity_diff: Option<f64>,
     pub cubeless_equity: f64,

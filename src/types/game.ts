@@ -115,6 +115,7 @@ export interface RankedMoveEval {
   rank: number;
   move_notation: string;
   probabilities: ProbabilityVector;
+  equity_kind: string; // "Cubeful" | "Cubeless"
   engine_equity: number;
   equity_diff: number | null;
   cubeless_equity: number;
@@ -129,4 +130,27 @@ export interface HintAnalysisResult {
   elapsed_ms: number;
   moves: RankedMoveEval[];
   raw_output: string;
+}
+
+export interface MatchMwcInfo {
+  met_name: string;
+  mwc_white: number;
+  mwc_black: number;
+  is_post_crawford: boolean;
+}
+
+export type RolloutProfile = "NativeFast" | "NativeStandard" | "NativeDeep" | "Custom";
+
+export interface RolloutResult {
+  completed_trials: number;
+  mean_equity: number;
+  std_dev: number;
+  ci_95_half_width: number;
+  ci_95_full_width: number;
+  win_rate: number;
+  gammon_rate: number;
+  backgammon_rate: number;
+  variance_reduction_applied: boolean;
+  stratified_sampling_applied: boolean;
+  stopped_reason: string;
 }

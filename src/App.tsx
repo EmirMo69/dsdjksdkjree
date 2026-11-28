@@ -7,13 +7,23 @@ import {
   EngineInfo,
   GameMode,
   HintAnalysisResult,
+  MatchMwcInfo,
   MatchSnapshot,
+  RolloutProfile,
+  RolloutResult,
   SavedMatchSummary,
 } from "./types/game";
 import "./styles/app.css";
 
 export function App() {
+  const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
+  const [tutorEnabled, setTutorEnabled] = useState(false);
+  const [tutorWarning, setTutorWarning] = useState<{
+    messageFa: string;
+    pendingSteps: CheckerStep[];
+  } | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
@@ -21,6 +31,8 @@ export function App() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [lookaheadRolls, setLookaheadRolls] = useState(0);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
+  const [isRollingOut, setIsRollingOut] = useState(false);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -35,6 +47,8 @@ export function App() {
       const eng = await invoke<EngineInfo>("get_engine_info");
       setEngineInfo(eng);
       setEnginePathInput(eng.executable_path ?? "");
+      const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+      setMwcInfo(mwc);
       setErrorMsg(null);
     } catch (e) {
       setErrorMsg(String(e));
@@ -49,7 +63,11 @@ export function App() {
     try {
       const snap = await invoke<MatchSnapshot>(cmd, args);
       setSnapshot(snap);
+      const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+      setMwcInfo(mwc);
       setHintResult(null);
+      setRolloutResult(null);
+      setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
       if (msg) setStatusMsg(msg);
@@ -90,6 +108,49 @@ export function App() {
     }
   };
 
+  const handleRunRollout = async (profile: RolloutProfile) => {
+    setIsRollingOut(true);
+    try {
+      const res = await invoke<RolloutResult>("run_position_rollout", { profile, jobId: null });
+      setRolloutResult(res);
+    } catch (e) {
+      setAnalysisError(String(e));
+    } finally {
+      setIsRollingOut(false);
+    }
+  };
+
+  const handleCancelRollout = async () => {
+    await invoke("cancel_rollout");
+  };
+
+  const handlePlayMoveWithTutor = async (steps: CheckerStep[]) => {
+    if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
+      try {
+        const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+        setHintResult(res);
+        const notation = steps
+          .map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`)
+          .join(" ");
+        const played = res.moves.find((m) => m.move_notation === notation);
+        const best = res.moves[0];
+        if (played && best && best.engine_equity - played.engine_equity >= 0.08) {
+          const loss = best.engine_equity - played.engine_equity;
+          const faMsg = await invoke<string>("explain_move_persian", {
+            playedSteps: steps,
+            bestSteps: steps,
+            equityLoss: loss,
+          });
+          setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
+          return;
+        }
+      } catch {
+        // If engine fails, allow move to proceed offline
+      }
+    }
+    await runAction("apply_move", { steps });
+  };
+
   const handleSave = async () => {
     try {
       const id = await invoke<string>("save_current_match");
@@ -113,7 +174,21 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <h1>Backgammon Studio</h1>
-          <span className="badge">Phase 1: Core Rules & Board</span>
+          <span className="badge">Phase 3: Tutor, MET &amp; Rollout</span>
+          <button
+            className="btn-small"
+            onClick={() => setUiMode(uiMode === "expert" ? "simple" : "expert")}
+          >
+            {uiMode === "expert" ? "Switch to Simple Mode" : "Switch to Expert Mode"}
+          </button>
+          <label className="tutor-toggle">
+            <input
+              type="checkbox"
+              checked={tutorEnabled}
+              onChange={(e) => setTutorEnabled(e.target.checked)}
+            />
+            Tutor Mode
+          </label>
         </div>
         <div className="mode-controls">
           <button onClick={() => runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play")}>
@@ -157,15 +232,38 @@ export function App() {
             </div>
             <div>
               <strong>Pips:</strong> W {pip_white} / B {pip_black}
+              {mwcInfo && uiMode === "expert" && (
+                <span className="mwc-tag">
+                  {" "}
+                  | <strong>MWC:</strong> {(mwcInfo.mwc_white * 100).toFixed(1)}%
+                </span>
+              )}
             </div>
           </div>
+
+          {tutorWarning && (
+            <div className="alert alert-warn" dir="rtl">
+              <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
+              <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
+                <button className="btn-small" onClick={() => setTutorWarning(null)}>
+                  بازگشت و اصلاح حرکت
+                </button>
+                <button
+                  className="btn-small btn-warn"
+                  onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                >
+                  ثبت همین حرکت
+                </button>
+              </div>
+            </div>
+          )}
 
           <Board
             board={state.board}
             turn={state.turn}
             legalMoves={legal_moves}
             canInteract={state.phase === "NeedMove"}
-            onPlayMove={(steps: CheckerStep[]) => runAction("apply_move", { steps })}
+            onPlayMove={handlePlayMoveWithTutor}
           />
 
           <div className="action-bar">
@@ -214,6 +312,7 @@ export function App() {
 
         <aside className="sidebar">
           <HintPanel
+            uiMode={uiMode}
             engineInfo={engineInfo}
             enginePathInput={enginePathInput}
             onEnginePathInputChange={setEnginePathInput}
@@ -226,6 +325,10 @@ export function App() {
             onAnalyze={handleAnalyze}
             onCancel={handleCancelAnalysis}
             analysisError={analysisError}
+            rolloutResult={rolloutResult}
+            isRollingOut={isRollingOut}
+            onRunRollout={handleRunRollout}
+            onCancelRollout={handleCancelRollout}
           />
 
           <div className="panel">

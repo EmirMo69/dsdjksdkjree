@@ -108,3 +108,8 @@ button:hover { background: #475569; }
 .hint-table th:first-child, .hint-table td:first-child,
 .hint-table th:nth-child(2), .hint-table td:nth-child(2) { text-align: left; }
 .mono { font-family: monospace; }
+.tutor-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.alert-warn { background: #78350f; border: 1px solid #f59e0b; }
+.rollout-box { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.rollout-actions { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.btn-small { padding: 3px 8px; font-size: 11px; }
