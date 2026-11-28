@@ -68,7 +68,7 @@ fn test_bearoff_exact_and_overshoot() {
     let mut b = Board::empty();
     b.points[3] = 2; // White 4-pt
     b.off[0] = 13;
-    b.points[23] = -15;
+    b.points[0] = -15; // Black on White's 1-pt (White's home board) -> Backgammon
 
     let moves = generate_legal_moves(&b, Player::White, DiceRoll::new(6, 5).unwrap());
     assert_eq!(moves.len(), 1);
