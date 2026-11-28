@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicBool;
 use backgammon_studio_lib::analysis::{
     classify_error, compute_game_summary, explain_move_difference_fa, extract_board_features,
     run_rollout_sync, ErrorClass, ErrorThresholds, MatchEquityTable, MetLookupStatus,
-    RolloutCheckpoint, RolloutConfig, RolloutProfile, TurnAnalysis,
+    RolloutCheckpoint, RolloutConfig, RolloutProfile, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
 use backgammon_studio_lib::engine::ProbabilityVector;
@@ -57,14 +57,16 @@ fn test_met_exact_symmetry_post_crawford_and_boundaries() {
     assert_eq!(gt11.status, MetLookupStatus::Approximate);
     assert!(gt11.source_note.contains("NOT Kazaross-XG2"));
 
-    // >25 away must be Unavailable
+    // >25 away must be Unavailable and mwc()/unit_mwc() must propagate Err without returning 0.5
     let oob = met.lookup(30, 10, false);
     assert_eq!(oob.status, MetLookupStatus::Unavailable);
     assert!(oob.mwc.is_none());
+    assert!(met.mwc(30, 10, false).is_err());
+    assert!(met.unit_mwc(30, 10, 1, false).is_err());
 
     // 0-away boundaries
-    assert_eq!(met.lookup(0, 5, false).mwc, Some(1.0));
-    assert_eq!(met.lookup(5, 0, false).mwc, Some(0.0));
+    assert_eq!(met.mwc(0, 5, false).unwrap(), 1.0);
+    assert_eq!(met.mwc(5, 0, false).unwrap(), 0.0);
 }
 
 #[test]
@@ -182,7 +184,8 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     cfg_full.seed = 99999;
     let cp_full = RolloutCheckpoint {
         job_id: "cont".into(),
-        xgid: "std".into(),
+        xgid: "xgid-pos-A".into(),
+        policy_version: HEURISTIC_POLICY_VERSION.into(),
         config: cfg_full,
         completed_trials: 0,
         unfinished_games: 0,
@@ -204,8 +207,9 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     cfg_part.max_trials = 20;
     let cp_part = RolloutCheckpoint {
         job_id: "resumed".into(),
-        xgid: "std".into(),
-        config: cfg_part,
+        xgid: "xgid-pos-A".into(),
+        policy_version: HEURISTIC_POLICY_VERSION.into(),
+        config: cfg_part.clone(),
         completed_trials: 0,
         unfinished_games: 0,
         total_attempts: 0,
@@ -220,14 +224,23 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
 
     let db = Database::open_in_memory().unwrap();
     let json = serde_json::to_string(&res_part.checkpoint).unwrap();
-    db.save_rollout_checkpoint("resumed", "std", &json).unwrap();
+    db.save_rollout_checkpoint("resumed", "xgid-pos-A", &json).unwrap();
     let loaded: RolloutCheckpoint =
         serde_json::from_str(&db.load_rollout_checkpoint("resumed").unwrap().unwrap()).unwrap();
+
+    // Integrity checks: Position B, wrong seed, or wrong policy version MUST be rejected!
+    assert!(loaded.validate_match("xgid-pos-B", &cfg_part, HEURISTIC_POLICY_VERSION).is_err());
+    assert!(loaded.validate_match("xgid-pos-A", &cfg_part, "old-policy-v0").is_err());
+    let mut wrong_seed_cfg = cfg_part.clone();
+    wrong_seed_cfg.seed = 11111;
+    assert!(loaded.validate_match("xgid-pos-A", &wrong_seed_cfg, HEURISTIC_POLICY_VERSION).is_err());
+
+    // Valid match with Position A succeeds bit-for-bit!
+    assert!(loaded.validate_match("xgid-pos-A", &cfg_part, HEURISTIC_POLICY_VERSION).is_ok());
     let mut resumed_cp = loaded;
     resumed_cp.config.max_trials = 42;
     let res_resumed = run_rollout_sync(resumed_cp, &b, Player::White, &cancel);
 
-    // Bit-for-bit reproducibility check!
     assert_eq!(res_resumed.completed_trials, res_full.completed_trials);
     assert_eq!(res_resumed.checkpoint.wins, res_full.checkpoint.wins);
     assert_eq!(res_resumed.checkpoint.gammons, res_full.checkpoint.gammons);
@@ -241,6 +254,7 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     let cp_unfin = RolloutCheckpoint {
         job_id: "unfin".into(),
         xgid: "std".into(),
+        policy_version: HEURISTIC_POLICY_VERSION.into(),
         config: cfg_unfin,
         completed_trials: 0,
         unfinished_games: 0,

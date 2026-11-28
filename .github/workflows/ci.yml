@@ -41,7 +41,7 @@ jobs:
         working-directory: src-tauri
         run: cargo test --verbose
 
-      - name: Build Windows Tauri Desktop Binary (--no-bundle) & Smoke Test
+      - name: Build Windows Tauri Desktop Binary (--no-bundle) & Build Verification
         run: |
           npx tauri build --no-bundle
           if (!(Test-Path "src-tauri\target\release\backgammon-studio.exe")) {

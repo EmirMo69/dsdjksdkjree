@@ -30,6 +30,8 @@ pub struct MatchEquityTable {
 
 impl MatchEquityTable {
     /// Standard Kazaross-XG2 Match Equity Table.
+    /// Source: Publicly published Kazaross-XG2 table compiled by Neil Kazaross
+    /// (eXtreme Gammon 2 manual, extremegammon.com/extremegammon2.pdf & bkgm.com).
     /// Exact tabulated data covers 1..=11 away (pre-Crawford) and 1..=10 away (Post-Crawford).
     /// Values beyond 11-away use a separate Woolsey-style logistic approximation and are explicitly marked Approximate.
     pub fn kazaross_xg2() -> Self {
@@ -167,19 +169,30 @@ impl MatchEquityTable {
         }
     }
 
-    pub fn mwc(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> f64 {
-        self.lookup(away_a, away_b, is_post_crawford)
-            .mwc
-            .unwrap_or(0.5)
+    /// Returns MWC as `Result<f64, String>`.
+    /// Never returns a fabricated fallback (such as 0.5) when the score is Unavailable.
+    pub fn mwc(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> Result<f64, String> {
+        let res = self.lookup(away_a, away_b, is_post_crawford);
+        match res.mwc {
+            Some(v) => Ok(v),
+            None => Err(res.source_note),
+        }
     }
 
     /// MWC step value of 1 cube unit at `(away_a, away_b)` for EMG conversion.
-    pub fn unit_mwc(&self, away_a: u32, away_b: u32, cube_val: u32, is_post_crawford: bool) -> f64 {
+    /// Propagates `Unavailable` errors without substituting dummy MWC values.
+    pub fn unit_mwc(
+        &self,
+        away_a: u32,
+        away_b: u32,
+        cube_val: u32,
+        is_post_crawford: bool,
+    ) -> Result<f64, String> {
         let win_a = away_a.saturating_sub(cube_val);
         let win_b = away_b.saturating_sub(cube_val);
-        let mwc_win = self.mwc(win_a, away_b, is_post_crawford);
-        let mwc_lose = self.mwc(away_a, win_b, is_post_crawford);
-        ((mwc_win - mwc_lose) / 2.0).max(0.0001)
+        let mwc_win = self.mwc(win_a, away_b, is_post_crawford)?;
+        let mwc_lose = self.mwc(away_a, win_b, is_post_crawford)?;
+        Ok(((mwc_win - mwc_lose) / 2.0).max(0.0001))
     }
 
     pub fn from_csv(name: String, csv_text: &str) -> Result<Self, String> {

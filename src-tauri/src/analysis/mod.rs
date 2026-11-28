@@ -10,4 +10,5 @@ pub use pr::{
 };
 pub use rollout::{
     run_rollout_sync, RolloutCheckpoint, RolloutConfig, RolloutProfile, RolloutResult,
+    HEURISTIC_POLICY_VERSION,
 };

@@ -13,9 +13,13 @@
    - Phase 3 implements `Provisional PR = 500 * (checker_error + cube_error) / (N_checker + N_cube)` and separate `Checker PR` / `Cube PR` with forced-move exclusion and `Unit_MWC` EMG conversion.
    - Marked **Provisional** and **NOT equivalent to XG2 PR** until calibrated against an XG2 reference match corpus in Phase 5.
 
-4. **Match Equity Table (Kazaross-XG2) Boundaries:**
-   - Exact tabulated data covers `1..=11` away (pre-Crawford) and `1..=10` away (Post-Crawford) from published Kazaross-XG2 tables (Neil Kazaross / eXtreme Gammon 2 documentation).
-   - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate` (never labeled as Kazaross-XG2 data); `>25` away returns `MetLookupStatus::Unavailable`.
+4. **Match Equity Table (Kazaross-XG2) Source & Boundaries:**
+   - Source: Publicly published Kazaross-XG2 table compiled by Neil Kazaross (published in the eXtreme Gammon 2 manual `extremegammon.com/extremegammon2.pdf` and `bkgm.com`, freely used as standard reference match equity data).
+   - Exact tabulated data covers `1..=11` away (pre-Crawford) and `1..=10` away (Post-Crawford).
+   - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate` (never labeled as Kazaross-XG2 data); `>25` away returns `MetLookupStatus::Unavailable` and `mwc()` / `unit_mwc()` propagate `Err` without ever substituting `0.5`.
+
+5. **Windows Build Verification:**
+   - CI runs `npx tauri build --no-bundle` and verifies `backgammon-studio.exe` is produced (**Build Verification**). Interactive GUI launch smoke-testing on a Windows desktop session remains a manual/future verification step.
 
 5. **Rollout Engine (Phase 3.1):**
    - Uses `Heuristic Playout Policy (No NN, Cubeless Only)` — Doubling Cube & Cubeful Rollout are not supported yet.

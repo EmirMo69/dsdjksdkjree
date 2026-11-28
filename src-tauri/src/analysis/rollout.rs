@@ -66,10 +66,13 @@ impl RolloutConfig {
     }
 }
 
+pub const HEURISTIC_POLICY_VERSION: &str = "heuristic-playout-v1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RolloutCheckpoint {
     pub job_id: String,
     pub xgid: String,
+    pub policy_version: String,
     pub config: RolloutConfig,
     pub completed_trials: usize,
     pub unfinished_games: usize,
@@ -79,6 +82,36 @@ pub struct RolloutCheckpoint {
     pub wins: usize,
     pub gammons: usize,
     pub backgammons: usize,
+}
+
+impl RolloutCheckpoint {
+    pub fn validate_match(
+        &self,
+        expected_xgid: &str,
+        expected_config: &RolloutConfig,
+        expected_policy_version: &str,
+    ) -> Result<(), String> {
+        if self.xgid != expected_xgid {
+            return Err(format!(
+                "Checkpoint XGID mismatch: saved '{}' != current '{}'. Refusing to resume.",
+                self.xgid, expected_xgid
+            ));
+        }
+        if self.policy_version != expected_policy_version {
+            return Err(format!(
+                "Checkpoint policy version mismatch: saved '{}' != current '{}'.",
+                self.policy_version, expected_policy_version
+            ));
+        }
+        if self.config.profile != expected_config.profile
+            || self.config.seed != expected_config.seed
+            || self.config.stratified_first_roll != expected_config.stratified_first_roll
+            || self.config.max_steps_per_game != expected_config.max_steps_per_game
+        {
+            return Err("Checkpoint configuration/seed mismatch. Refusing to resume.".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

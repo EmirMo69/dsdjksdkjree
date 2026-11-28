@@ -5,7 +5,7 @@ use tauri::State;
 
 use crate::analysis::{
     explain_move_difference_fa, run_rollout_sync, MatchEquityTable, RolloutCheckpoint,
-    RolloutConfig, RolloutProfile, RolloutResult,
+    RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
     decode_xgid, encode_xgid, generate_legal_moves, CheckerStep, DiceRoll, GameMode, MatchState,
@@ -254,16 +254,25 @@ pub fn run_position_rollout(
     };
 
     let jid = job_id.unwrap_or_else(|| format!("rollout-{}", xgid));
+    let expected_config = RolloutConfig::from_profile(profile);
     let existing_cp: Option<RolloutCheckpoint> = {
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.load_rollout_checkpoint(&jid)?
-            .and_then(|json| serde_json::from_str(&json).ok())
+        match db.load_rollout_checkpoint(&jid)? {
+            Some(json) => {
+                let cp: RolloutCheckpoint = serde_json::from_str(&json)
+                    .map_err(|e| format!("Corrupted rollout checkpoint: {}", e))?;
+                cp.validate_match(&xgid, &expected_config, HEURISTIC_POLICY_VERSION)?;
+                Some(cp)
+            }
+            None => None,
+        }
     };
 
     let checkpoint = existing_cp.unwrap_or_else(|| RolloutCheckpoint {
         job_id: jid.clone(),
         xgid: xgid.clone(),
-        config: RolloutConfig::from_profile(profile),
+        policy_version: HEURISTIC_POLICY_VERSION.to_string(),
+        config: expected_config,
         completed_trials: 0,
         unfinished_games: 0,
         total_attempts: 0,
