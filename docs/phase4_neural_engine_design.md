@@ -1,4 +1,4 @@
-# سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 2)
+# سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 3)
 
 > **وضعیت:** سند طراحی پیش از کدنویسی. هیچ فایل کد، تست اجرایی، اسکریپت آموزشی یا فایل مدل ایجاد نشده است و Phase 4A همچنان متوقف است.
 
@@ -15,176 +15,144 @@
 - `max_white_idx`: اگر `bar[0] > 0` باشد `Some(24)`؛ در غیر این صورت `max { i in 0..24 | points[i] > 0 }`.
 - `min_black_idx`: اگر `bar[1] > 0` باشد `Some(-1)`؛ در غیر این صورت `min { i in 0..24 | points[i] < 0 }`.
 - **شرط Race:** بازی تمام نشده، `bar[0] == 0 && bar[1] == 0`، و (`max_white_idx < min_black_idx` یا یکی از طرفین تمام ۱۵ مهره خود را خارج کرده باشد).
-- در هر وضعیت دیگری (`max_white_idx > min_black_idx` یا وجود مهره روی Bar)، موقعیت دارای تماس است.
 
-### ۱.۳. طبقه‌بند Backgame (Heuristic Regime Classifier نسخه ۱)
-> **تصریح:** قاعده زیر یک **Heuristic Regime Classifier نسخه اول** برای مسیریابی به شبکه تخصصی است، نه یک تعریف جهانشمول از Backgame.
-> **تقارن:** این طبقه‌بندی نسبت به جابه جایی رنگ سفید و سیاه (`swap_colors`) **کاملاً متقارن** است (`classify(B) == classify(swap_colors(B))`).
+### ۱.۳. طبقه‌بند Backgame (Heuristic Regime Classifier نسخه ۱ — Hard Routing)
+> **تصریح:** در نسخه ۱، مسیریابی به‌صورت **طبقه بندی سخت (Hard Routing)** انجام می‌شود (`Race` $\rightarrow$ `Backgame` $\rightarrow$ `Contact`). قاعده زیر یک **Heuristic Regime Classifier نسخه اول** است، نه تعریف جهانشمول Backgame.
+
+- **تعریف دقیق `swap_colors(board)` روی نمایش Canonical:**
+  - برای هر `i in 0..24`: `swapped.points[i] = -board.points[23 - i]` (آینه‌کردن اندیس‌ها + معکوس‌کردن علامت مهره‌ها).
+  - `swapped.bar = [board.bar[1], board.bar[0]]` و `swapped.off = [board.off[1], board.off[0]]`.
+  - با این تبدیل، `classify(board) == classify(swap_colors(board))` به‌صورت کامل برقرار است.
 
 اگر `is_race == false` باشد، برای هر بازیکن $P \in \{\text{White}, \text{Black}\}$:
 - `anchors(P)` = تعداد `pt in 19..=24` (نسبی $P$) با `relative_at(P, pt) >= 2`.
 - `deep_checkers(P)` = `bar[P] + sum_{pt=13..=24} max(0, relative_at(P, pt))`.
 - `pip_deficit(P)` = `pip_count(P) as i32 - pip_count(P.opponent()) as i32`.
-- **شرط Heuristic Backgame:** برای حداقل یکی از دو طرف:
-  `(anchors(P) >= 2) || (anchors(P) >= 1 && deep_checkers(P) >= 4 && pip_deficit(P) >= 35)`
+- **شرط اصلاح‌شده Heuristic Backgame:** برای حداقل یکی از دو طرف:
+  `((anchors(P) >= 2 && deep_checkers(P) >= 4 && pip_deficit(P) >= 20) || (anchors(P) >= 1 && deep_checkers(P) >= 4 && pip_deficit(P) >= 35))`
+  *(بنابراین وجود ۲ لنگر به‌تنهایی بدون عقب‌ماندگی `pip_deficit >= 20` هرگز به شبکه Backgame هدایت نمی‌شود و به `Contact` می‌رود.)*
 
-**اولویت طبقه‌بندی:** `Race` $\rightarrow$ `Backgame` $\rightarrow$ `Contact`.
-
-### ۱.۴. سناریوهای تست مثبت و منفی `BoardClassifier` (همگی با ۱۵ مهره معتبر برای هر دو طرف)
-1. **شروع استاندارد** $\rightarrow$ `Contact`.
-2. **Race قطعی** (`points[5]=15`, `points[18]=-15`) $\rightarrow$ `Race`.
-3. **آخرین موقعیت Contact** (`points[7]=1, points[0]=14`, `points[6]=-1, points[23]=-14`) $\rightarrow$ `Contact`.
-4. **مرزی یک‌طرفه** (`points[7]=1, points[0]=14`, `points[6]=-2, points[23]=-13`) $\rightarrow$ `Contact`.
-5. **مهره روی Bar** (`bar[0]=1, points[0]=14`, `points[23]=-15`) $\rightarrow$ `Contact`.
-6. **تست منفی — Holding Game با ۱ لنگر** (`points[19]=2, points[5]=13` در برابر `points[18]=-15`؛ `anchors=1`, `deep_checkers=2 < 4`) $\rightarrow$ `Contact` (نه `Backgame`).
-7. **تست منفی — Prime-vs-Prime بدون ۲ لنگر** (ساخت ۳ خانه متوالی در `5..=7` و ۱ لنگر در `20` با `deep_checkers=2`) $\rightarrow$ `Contact` (نه `Backgame`).
-8. **تست منفی — دو لنگر خارج از خانه حریف** (لنگر در `18` و `20`؛ `18` خارج از `19..=24` است پس `anchors=1`) $\rightarrow$ `Contact` (اگر `deep_checkers < 4`).
-9. **Backgame مثبت ۲ لنگره** (`points[23]=2, points[21]=2, points[5]=11`, حریف `points[0]=-2, points[18]=-13`) $\rightarrow$ `Backgame`.
-10. **تست تقارن سفید/سیاه:** جابه‌جایی رنگ‌ها در تمام موارد ۱ تا ۹ باید دقیقاً خروجی یکسان بدهد.
+### ۱.۴. سناریوهای تست قابل بازتولید (همگی با مجموع دقیق ۱۵ مهره سفید و ۱۵ مهره سیاه)
+*(در تمام آرایه‌های زیر، اندیس‌های ذکرنشده برابر `0` هستند و `bar=[0,0], off=[0,0]` مگر خلاف آن ذکر شود.)*
+1. **شروع استاندارد:** `Board::standard()` $\rightarrow$ `Contact`.
+2. **Race قطعی:** `points[5]=15, points[18]=-15` (هر طرف ۱۵، `pip_w=90, pip_b=90`) $\rightarrow$ `Race`.
+3. **آخرین موقعیت Contact:** `points[7]=1, points[0]=14, points[6]=-1, points[23]=-14` $\rightarrow$ `Contact`.
+4. **مرزی یک‌طرفه:** `points[7]=1, points[0]=14, points[6]=-2, points[23]=-13` $\rightarrow$ `Contact`.
+5. **مهره روی Bar:** `bar=[1,0], points[0]=14, points[23]=-15` $\rightarrow$ `Contact`.
+6. **تست منفی — Holding ۱-لنگری:** `points[19]=2, points[5]=13, points[18]=-15` (`anchors_w=1, deep_checkers_w=2 < 4`) $\rightarrow$ `Contact`.
+7. **تست منفی — ۲ لنگر در خانه حریف اما بدون عقب‌ماندگی کافی (`pip_deficit < 20`):**
+   `points[23]=2, points[21]=2, points[0]=11` (`pip_w=48+44+11=103`),
+   `points[0]` پر است پس سیاه در `points[18]=-15` (`pip_b=90`, `pip_deficit_w = 13 < 20`) $\rightarrow$ **`Contact`** (نه `Backgame`).
+8. **تست منفی — Prime-vs-Prime با ۲ لنگر خارج از خانه حریف:**
+   `points[17]=2, points[15]=2, points[5]=3, points[4]=3, points[3]=5` (`anchors_w=0` در `19..=24`),
+   `points[6]=-2, points[8]=-2, points[18]=-11` $\rightarrow$ `Contact`.
+9. **تست مثبت — Backgame واقعی ۲-لنگری:**
+   `points[23]=2, points[21]=2, points[12]=5, points[5]=6` (`pip_w=48+44+65+36=193`),
+   `points[0]=-2, points[18]=-13` (`pip_b=2+78=80`, `pip_deficit_w=113 >= 20`) $\rightarrow$ `Backgame`.
+10. **تست تقارن:** برای تمام موارد ۱ تا ۹، `classify(swap_colors(B)) == classify(B)`.
 
 ---
 
 ## ۲. قرارداد `FeatureEncoder` (دقیقاً `D_checker = 222` بُعد `f32`)
 
-### ۲.۱. زمان دقیق فراخوانی Encoder و تکلیف تاس
-- `FeatureEncoder` **همیشه روی یک وضعیت ایستا پس از اعمال حرکت قانونی (یا وضعیت پیش از تاس)** و از دید بازیکنی که نوبت بعدی اوست (`Self`) فراخوانی می‌شود؛ یعنی **در لحظه ارزیابی توسط شبکه، تاس جدید هنوز ریخته نشده است**.
-- به همین دلیل:
-  1. هیچ ویژگی‌ای مربوط به `dice` در بردار ورودی وجود ندارد (تاس قبلاً در `Decision Node` برای تولید `board_after` مصرف شده است).
-  2. ویژگی ثابت `1.0` حذف شده است (زیرا تمام لایه‌های `Linear` دارای بردار `bias` قابل آموزش هستند و ثابت `1.0` هیچ اطلاعاتی اضافه نمی‌کند).
+### ۲.۱. زمان فراخوانی Encoder و حذف ویژگی‌های زائد
+- `FeatureEncoder` **همیشه روی یک وضعیت ایستا پس از اعمال حرکت قانونی (یا وضعیت پیش از تاس)** از دید بازیکنی که نوبت بعدی اوست (`Self`) فراخوانی می‌شود؛ یعنی **تاس بعدی هنوز ریخته نشده است**.
+- ویژگی‌های `dice` و ثابت `1.0` در بردار ورودی وجود ندارند.
 
-### ۲.۲. جدول کامل و دقیق `222` ویژگی (به‌ترتیب اندیس `0..222`)
+### ۲.۲. جدول کامل `222` ویژگی (اندیس `0..222`)
+- `0..96`: `self_points[1..=24][0..4]` — `[c>=1, c>=2, c>=3, max(0, c-3)/2.0]` (دامنه `[0.0, 6.0]`).
+- `96..192`: `opp_points[1..=24][0..4]` — همان ۴ نورون برای مهره‌های `Opp` در خانه‌های `Self`-relative.
+- `192..196`: `bar_self / 2.0`, `bar_opp / 2.0`, `off_self / 15.0`, `off_opp / 15.0`.
+- `196..200`: `clamp(pip_self / 375.0, 0, 1)`, `clamp(pip_opp / 375.0, 0, 1)`, `clamp((pip_opp - pip_self)/200.0, -1, 1)`, `is_race_flag`.
+- `200..216` (به ترتیب دقیق):
+  - `200`: `blots_self / 15.0`، `201`: `blots_opp / 15.0`
+  - `202`: **`unblocked_single_die_shots_against_self / 36.0`**
+  - `203`: **`unblocked_single_die_shots_against_opp / 36.0`**
+  - `204`: `longest_prime_self / 6.0` (`min(6, len)/6.0`)، `205`: `longest_prime_opp / 6.0`
+  - `206`: `home_pts_self / 6.0`، `207`: `home_pts_opp / 6.0`
+  - `208`: `anchors_self / 6.0`، `209`: `anchors_opp / 6.0`
+  - `210`: `can_bear_off_self`، `211`: `can_bear_off_opp`
+  - `212`: `opp_home_checkers_self / 15.0`، `213`: `opp_home_checkers_opp / 15.0`
+  - `214`: `made_pts_self / 7.0`، `215`: `made_pts_opp / 7.0`
+- `216..222`: `cube_log2_norm`, `cube_owned_self`, `cube_owned_opp`, `is_match_play`, `is_crawford`, `jacoby_active`.
 
-| اندیس | نام ویژگی | تعریف محاسباتی دقیق (از دید `Self`) | دامنه / نرمال‌سازی |
-|---|---|---|---|
-| `0..96` | `self_points[1..=24][0..4]` | برای هر `pt` از `1` تا `24`، با `c = max(0, relative_at(Self, pt))`: `[c>=1, c>=2, c>=3, max(0, c-3)/2.0]` | `[0.0, 6.0]` |
-| `96..192` | `opp_points[1..=24][0..4]` | برای هر `pt` از `1` تا `24`، با `k = max(0, -relative_at(Self, pt))`: `[k>=1, k>=2, k>=3, max(0, k-3)/2.0]` | `[0.0, 6.0]` |
-| `192` | `bar_self` | `bar[Self] / 2.0` | `[0.0, 7.5]` |
-| `193` | `bar_opp` | `bar[Opp] / 2.0` | `[0.0, 7.5]` |
-| `194` | `off_self` | `off[Self] / 15.0` | `[0.0, 1.0]` |
-| `195` | `off_opp` | `off[Opp] / 15.0` | `[0.0, 1.0]` |
-| `196` | `pip_self_norm` | `clamp(pip_count(Self) / 375.0, 0.0, 1.0)` (سقف تئوری ۱۵ مهره روی Bar = ۳۷۵) | `[0.0, 1.0]` |
-| `197` | `pip_opp_norm` | `clamp(pip_count(Opp) / 375.0, 0.0, 1.0)` | `[0.0, 1.0]` |
-| `198` | `pip_diff_norm` | `clamp((pip_count(Opp) - pip_count(Self)) / 200.0, -1.0, 1.0)` | `[-1.0, 1.0]` |
-| `199` | `is_race_flag` | `1.0` اگر `Regime::Race`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `200` | `blots_self` | تعداد `pt in 1..=24` با `relative_at(Self, pt) == 1`، تقسیم بر `15.0` | `[0.0, 1.0]` |
-| `201` | `blots_opp` | تعداد `pt in 1..=24` با `relative_at(Opp, pt) == 1`، تقسیم بر `15.0` | `[0.0, 1.0]` |
-| `202` | `direct_hits_against_self` | تعداد جفت‌تاس‌های مرتب `(d1, d2) ∈ {1..6}²` از ۳۶ حالت که در آن `Opp` حداقل یک گام تک‌تاسه قانونی برای زدن یک Blot از `Self` دارد، تقسیم بر `36.0` | `[0.0, 1.0]` |
-| `203` | `direct_hits_against_opp` | تعداد جفت‌تاس‌های مرتب `(d1, d2)` از ۳۶ حالت که `Self` یک Blot از `Opp` را با یک گام می‌زند، تقسیم بر `36.0` | `[0.0, 1.0]` |
-| `204` | `longest_prime_self` | `min(6, max_consecutive_points(relative_at(Self, pt) >= 2)) / 6.0` | `[0.0, 1.0]` |
-| `205` | `longest_prime_opp` | `min(6, max_consecutive_points(relative_at(Opp, pt) >= 2)) / 6.0` | `[0.0, 1.0]` |
-| `206` | `home_pts_self` | تعداد `pt in 1..=6` با `relative_at(Self, pt) >= 2`، تقسیم بر `6.0` | `[0.0, 1.0]` |
-| `207` | `home_pts_opp` | تعداد `pt in 1..=6` با `relative_at(Opp, pt) >= 2`، تقسیم بر `6.0` | `[0.0, 1.0]` |
-| `208` | `anchors_self` | تعداد `pt in 19..=24` با `relative_at(Self, pt) >= 2`، تقسیم بر `6.0` | `[0.0, 1.0]` |
-| `209` | `anchors_opp` | تعداد `pt in 19..=24` با `relative_at(Opp, pt) >= 2`، تقسیم بر `6.0` | `[0.0, 1.0]` |
-| `210` | `can_bear_off_self` | `1.0` اگر `can_bear_off(Self)`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `211` | `can_bear_off_opp` | `1.0` اگر `can_bear_off(Opp)`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `212` | `opp_home_checkers_self` | `(bar[Self] + sum_{pt=19..=24} max(0, relative_at(Self, pt))) / 15.0` | `[0.0, 1.0]` |
-| `213` | `opp_home_checkers_opp` | `(bar[Opp] + sum_{pt=19..=24} max(0, relative_at(Opp, pt))) / 15.0` | `[0.0, 1.0]` |
-| `214` | `made_pts_self` | تعداد `pt in 1..=24` با `relative_at(Self, pt) >= 2`، تقسیم بر `7.0` (حداکثر ۷ خانه با ۱۵ مهره) | `[0.0, 1.0]` |
-| `215` | `made_pts_opp` | تعداد `pt in 1..=24` با `relative_at(Opp, pt) >= 2`، تقسیم بر `7.0` | `[0.0, 1.0]` |
-| `216` | `cube_log2_norm` | `log2(cube_value) / 6.0` | `[0.0, 1.0]` |
-| `217` | `cube_owned_self` | `1.0` اگر `cube.owner == Some(Self)`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `218` | `cube_owned_opp` | `1.0` اگر `cube.owner == Some(Opp)`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `219` | `is_match_play` | `1.0` اگر `MatchPlay`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `220` | `is_crawford` | `1.0` اگر `is_crawford`، وگرنه `0.0` | `{0.0, 1.0}` |
-| `221` | `jacoby_active` | `1.0` اگر `MoneyGame && jacoby && cube.value == 1`، وگرنه `0.0` | `{0.0, 1.0}` |
+### ۲.۳. تعریف دقیق `unblocked_single_die_shots` (اندیس‌های ۲۰۲ و ۲۰۳) و مثال‌های مرزی
+- **تعریف صریح:** این ویژگی **فقط تعداد جفت‌تاس‌های مرتب `(d1, d2) ∈ {1..6}²` از ۳۶ حالت را می‌شمارد که در آن حریف حداقل یک گام تک‌تاسه `d1` یا `d2` برای زدن مستقیم یک Blot دارد** (با رعایت ورود اجباری از Bar: اگر `bar[Opp] > 0` باشد، فقط ورود از Bar با تاس `25 - opp_blot` بررسی می‌شود و مهره‌های روی تخته حریف نادیده گرفته می‌شوند).
+- **محدودیت صریح:** این ویژگی به عمد برای سرعت $O(1)$ در درخت جستجو، **حرکت قانونی کامل ۲تاسه (`generate_legal_moves`)** را اجرا نمی‌کند؛ بنابراین:
+  1. **مثال مرزی ۱ (ورود از Bar):** اگر `bar[Opp] >= 1` باشد و `Self` روی خانه ۱۵ `Opp` یک Blot داشته باشد، شمارش = `0` (چون `Opp` ابتدا باید از Bar به `19..=24` وارد شود).
+  2. **مثال مرزی ۲ (ضربه ۲تاسه غیرمستقیم):** اگر مهره `Self` در فاصله ۷ پیپ از مهره `Opp` باشد (`6+1` یا `5+2`)، در `unblocked_single_die_shots` شمارش نمی‌شود (زیرا نیاز به ۲ گام دارد).
+  3. **مثال مرزی ۳ (قانون تاس بزرگ‌تر):** اگر `Opp` بتواند با تاس `3` بزند ولی به دلیل قانون اجبار استفاده از تاس بزرگ‌تر `5` در نوبت واقعی مجاز به بازی `3` نباشد، این ویژگی همچنان `3` را به‌عنوان یک Single-Die Shot خام می‌شمارد.
 
 ---
 
-## ۳. `ProbabilityVector`، Equity و رفع تناقض Jacoby
+## ۳. قرارداد `TD(λ)` و تبدیل دقیق دید بازیکن
 
-1. **تک‌خروجی Softmax:** شبکه فقط Logitهای ۶تایی $\mathbf{z} \in \mathbb{R}^6$ تولید می‌کند؛ پس از اعمال `Temperature Scaling` ($\mathbf{q} = \text{Softmax}(\mathbf{z}/T)$)، بردار ۵تایی `ProbabilityVector` استخراج می‌شود. هیچ Head مستقل دومی برای Equity وجود ندارد.
-2. **رفع تناقض قانون Jacoby در Cubeless Money Equity:**
-   - **حالت `jacoby_active == true` (`MoneyGame && jacoby && cube_value == 1`):** طبق قانون Jacoby، وقتی مکعب هنوز دوبل نشده است، گمن و بک‌گمن **به‌جای ۲ یا ۳ امتیاز، دقیقاً ۱ امتیاز (هم‌ارز برد/باخت عادی)** حساب می‌شوند. بنابراین:
-     $$E_{\text{cubeless, jacoby\_c1}} = p_0 - (1 - p_0) = 2p_0 - 1$$
-   - **حالت عادی (`cube_value >= 2` یا `!jacoby`):**
-     $$E_{\text{cubeless}} = (2p_0 - 1) + (p_1 - p_3) + (p_2 - p_4)$$
-3. **دقت `f32 -> f64`:** استنتاج `f32` در پایان به `f64` تبدیل می‌شود و از `ProbabilityVector::validate()` عبور می‌کند.
+### ۳.۱. عملگر جابه‌جایی دید ۶کلاسه (`flip_6class_perspective`)
+خروجی شبکه همواره از دید بازیکن نوبت‌دار (`Self`) است:
+$$\mathbf{q} = (q_{\text{W1}}, q_{\text{WG}}, q_{\text{WBG}}, q_{\text{L1}}, q_{\text{LG}}, q_{\text{LBG}})$$
+تبدیل دقیق به دید بازیکن مقابل (`Opp`):
+$$\mathcal{F}(\mathbf{q}) = (q_{\text{L1}},\; q_{\text{LG}},\; q_{\text{LBG}},\; q_{\text{W1}},\; q_{\text{WG}},\; q_{\text{WBG}})$$
 
----
+### ۳.۲. فرمول `TD(λ)` با مرجع ثابت `turn(s_t)`
+در محاسبه هدف آموزشی برای نمونه گام $t$، **بازیکن مرجع $P_{\text{ref}} = \text{turn}(s_t)$ ثابت می‌ماند**، اما شبکه در گام‌های بعدی $s_{t+k}$ از دید بازیکن نوبت‌دار همان گام ($\text{turn}(s_{t+k})$) استنتاج می‌کند. بنابراین پیش از ترکیب، بردار خروجی شبکه با دید $P_{\text{ref}}$ هم‌تراز می‌شود:
 
-## ۴. معماری مستقل تصمیم‌گیری Cube (`CubeDecisionModule`)
+$$\mathbf{q}^{(t)}(s_{t+k}) = \begin{cases} \mathbf{q}_{\text{net}}(s_{t+k}) & \text{if } \text{turn}(s_{t+k}) = \text{turn}(s_t) \\ \mathcal{F}(\mathbf{q}_{\text{net}}(s_{t+k})) & \text{if } \text{turn}(s_{t+k}) \ne \text{turn}(s_t) \end{cases}$$
 
-### ۴.۱. قرارداد واحد Equity
-تمام مقادیر Equity در `CubeDecisionModule` برای **Money Game** در واحد **«مکعب جاری $C$»** نرمال‌سازی می‌شوند (به‌طوری که `1.0` واحد = بردن یا باختن به اندازه ارزش فعلی مکعب $C$ است). بنابراین:
-- اگر `Self` از $C$ به $2C$ دوبل کند و `Opp` Pass بدهد، `Self` مقدار $+1 \times C$ برنده می‌شود که در واحد نرمال‌سازی‌شده برابر **`+1.0`** است.
+$$\mathbf{y}_t^{\text{TD}} = (1 - \lambda)\sum_{k=1}^{T-t-1} \lambda^{k-1}\,\mathbf{q}^{(t)}(s_{t+k}) + \lambda^{T-t-1}\,\mathbf{e}_{\text{outcome}}^{(t)}$$
 
-### ۴.۲. فرمول‌های Janowski در Money Game
-با داشتن $E_{\text{dead}}$ (= `cubeless_money_equity` در حالت غیر-Jacoby؛ و روی مکعب دوبل‌شده $2C$ قانون Jacoby دیگر گمن‌ها را ۱ امتیازی نمی‌کند) و پارامتر کارایی مکعب $\lambda \in [0, 1]$:
-- **نقطه Take مکعب مرده:** $TP_0 = \frac{1 - G_{\text{adj}}}{2}$ (برای بازی بدون گمن $0.5$؛ و با در نظر گرفتن نرخ گمن در حالت کلی، **تعیین دقیق $\lambda$ بر اساس رژیم یک فرض حل‌نشده است که باید در Phase 4C با کالیبراسیون روی داده‌های واقعی تثبیت شود** — در مدل خطی Janowski برای حالت پایه بدون گمن: $E_{\text{live}}(p) = \text{piecewise\_linear}(p_0, \lambda)$ و برای حالت‌های دارای گمن از نسخه تعمیم‌یافته گمن-دار استفاده می‌شود و فرمول ساختگی جایگزین آن نمی‌گردد).
-
-### ۴.۳. نگاشت دقیق ۶ پیامد در Match Play به MWC
-با امتیاز باقی‌مانده $(a, b)$ و مکعب فعلی $C$:
-- **حالت No Double (مکعب $C$):**
-  $$\text{MWC}_{\text{ND}} = q_{\text{W1}}\text{MET}(a-C, b) + q_{\text{WG}}\text{MET}(a-2C, b) + q_{\text{WBG}}\text{MET}(a-3C, b) + q_{\text{L1}}\text{MET}(a, b-C) + q_{\text{LG}}\text{MET}(a, b-2C) + q_{\text{LBG}}\text{MET}(a, b-3C)$$
-  *(هر منفی شدن به `0` محدود می‌شود: `a.saturating_sub(k*C)` که در `MET` مقدار `1.0` برای `a==0` و `0.0` برای `b==0` برمی‌گرداند. اگر `MET` وضعیت `Unavailable` برگرداند، تصمیم Cube متوقف و خطای `Unavailable` گزارش می‌شود.)*
-- **مثال عددی (`a=3, b=3, C=1`):** برد عادی $\rightarrow \text{MET}(2,3)=0.598$؛ گمن $\rightarrow \text{MET}(1,3)=0.751$؛ بک‌گمن $\rightarrow \text{MET}(0,3)=1.000$.
-- **حالت Double / Take (مکعب $2C$):** همین فرمول با جایگزینی $C \leftarrow 2C$.
-- **حالت Double / Pass:** $\text{MWC}_{\text{DP}} = \text{MET}(a - C, b)$.
-- **قواعد تصمیم و مالکیت:**
-  - مجوز Double: `!is_crawford && (cube.owner == None || cube.owner == Some(Self)) && cube.value < 64 && (!is_match_play || away_self > cube.value)`.
-  - `Opp` Take می‌کند اگر $\text{MWC}_{\text{DT}} \ge \text{MWC}_{\text{DP}}$ (در Money Game اگر `beaver && cube.value < 32` می‌تواند Beaver را نیز بررسی کند).
-  - `Self` Double می‌دهد اگر `Opp` Take کند و $\text{MWC}_{\text{DT}} > \text{MWC}_{\text{ND}}$، یا `Opp` Pass کند و $\text{MWC}_{\text{DP}} > \text{MWC}_{\text{ND}}$.
-  - `Too Good`: زمانی که `Opp` Pass می‌کند ($\text{MWC}_{\text{DT}} < \text{MWC}_{\text{DP}}$) **اما** $\text{MWC}_{\text{ND}} > \text{MWC}_{\text{DP}}$.
+### ۳.۳. مثال عددی ۳-انتقالی (`λ = 0.5`, بازی در $T = t+3$ با برد عادی سفید تمام می‌شود)
+فرض: در $s_t$ نوبت **سفید** است ($\mathbf{e}_{\text{outcome}}^{(t)} = (1, 0, 0, 0, 0, 0)$).
+- گام $t+1$ (نوبت **سیاه** $\ne$ سفید): شبکه از دید سیاه خروجی $\mathbf{q}_{\text{net}}(s_{t+1}) = (0.30, 0.05, 0.00, 0.55, 0.10, 0.00)$ می‌دهد. تبدیل به دید سفید:
+  $$\mathbf{q}^{(t)}(s_{t+1}) = \mathcal{F}(\mathbf{q}_{\text{net}}(s_{t+1})) = (0.55, 0.10, 0.00, 0.30, 0.05, 0.00)$$
+- گام $t+2$ (نوبت **سفید** $=$ سفید): شبکه از دید سفید خروجی $\mathbf{q}_{\text{net}}(s_{t+2}) = (0.70, 0.15, 0.00, 0.12, 0.03, 0.00)$ می‌دهد. بدون تغییر:
+  $$\mathbf{q}^{(t)}(s_{t+2}) = (0.70, 0.15, 0.00, 0.12, 0.03, 0.00)$$
+- هدف نهایی $\mathbf{y}_t^{\text{TD}}$ با $\lambda = 0.5$:
+  - وزن $t+1$: $(1 - 0.5) \cdot 0.5^0 = 0.50$
+  - وزن $t+2$: $(1 - 0.5) \cdot 0.5^1 = 0.25$
+  - وزن ترمینال $t+3$: $0.5^2 = 0.25$
+  - جمع مولفه اول ($W1$): $0.50(0.55) + 0.25(0.70) + 0.25(1.00) = 0.275 + 0.175 + 0.250 = \mathbf{0.700}$ (جمع کل ۶ مولفه دقیقاً `1.000`).
 
 ---
 
-## ۵. پروتکل داده‌های آموزشی و رفع ابهام TD($\lambda$)
+## ۴. یکسان‌سازی قرارداد Ply و عمق تولید داده نسل ۰
 
-1. **رفع ابهام نسل ۰ (`Cold Start`):** نسل ۰ از **سیاست ابتکاری فعلی + ارزیابی ایستا (۰ رول نگاه به جلو، یعنی `1-ply` در قرارداد جستجوی این سند / `0-ply` در قرارداد GNUbg)** استفاده می‌کند.
-2. **تعداد ۵۰,۰۰۰ بازی نسل ۰:** صرفاً یک **فرض اولیه تجربی** است و کفایت آن پس از ارزیابی Loss و Validation در Phase 4B بررسی می‌شود.
-3. **چگونگی تبدیل TD($\lambda$) به هدف آموزشی ۶کلاسه:**
-   شبکه بردار ۶احتمالی $\mathbf{q}(s_t) \in \Delta^5$ را پیش‌بینی می‌کند. هدف TD($\lambda$) در گام $t$ یک **بردار ۶بعدی احتمالاتی** از بازده‌های ترکیبی است:
-   $$\mathbf{y}_t^{\text{TD}} = (1 - \lambda)\sum_{k=1}^{T-t-1} \lambda^{k-1}\mathbf{q}(s_{t+k}) + \lambda^{T-t-1}\mathbf{e}_{\text{outcome}}$$
-   که $\mathbf{e}_{\text{outcome}} \in \{0, 1\}^6$ بردار One-Hot نتیجه واقعی پایان دست بازی است.
-4. **تفکیک دقیق برچسب‌ها:**
-   - `GameOutcome`: بردار One-Hot نتیجه واقعی بازی (واریانس بالا، بدون بایاس مدل).
-   - `TD_Lambda`: بردار ۶تایی ترکیبی میان پیش‌بینی‌های گام‌های بعدی و نتیجه نهایی (کاهش واریانس با بایاس بوت‌استرپ).
-   - `Rollout_Stat`: میانگین آماری ۶تایی روی $N$ بازی شبیه‌سازی‌شده با سیاست مشخص و `uncertainty_ci_half` (`1.96 * s / sqrt(N)` یا برچسب `Approximate` در صورت Stratified/Adaptive).
-5. **متادیتای اجباری هر نمونه:** `game_id`, `position_id` (هش `FullStateKey`), `player_perspective`, `generator_policy_version`, `model_version`, `label_contract_version` (`"lc-6class-v1"`), `seed`, `sample_count`, `uncertainty_ci_half`, `label_source`.
+برای حذف کامل دوگانگی، در تمام کدها و اسناد این پروژه **تنها یک معیار عملیاتی واحد** وجود دارد:
+- **`lookahead_rolls` ($L \in \{0, 1, 2, 3, 4\}$):** تعداد لایه‌های کامل رول تاس آینده (`Chance Nodes`) که پس از حرکات قانونی تاس فعلی گسترش داده می‌شوند:
+  - $L = 0$ (**ارزیابی ایستا / Static Evaluation**): بدون گسترش رول‌های آینده. *(مقایسه تاریخی: در GNUbg با عنوان `0-ply` و در XG با عنوان `1-ply` نمایش داده می‌شود.)*
+  - $L = 1$ (**۱ رول نگاه به جلو**): گسترش ۲۱ تاس حریف. *(در GNUbg `1-ply`، در XG `2-ply`.)*
+  - $L = 2$ (**۲ رول نگاه به جلو**): گسترش ۲۱×۲۱ رول. *(در GNUbg `2-ply`، در XG `3-ply`.)*
+- **تولید داده نسل ۰:** از **`Heuristic Playout Policy` + `lookahead_rolls = 0` (ارزیابی ایستا، بدون نگاه به جلو)** استفاده می‌کند. تعداد `50,000` بازی صرفاً یک فرض اولیه است.
+- **تفاوت برچسب‌ها و متادیتای اجباری:** `GameOutcome` (One-Hot تک‌بازی)، `TD_Lambda` (بازده ترکیبی بوت‌استرپ)، `Rollout_Stat` (میانگین $N$ رول‌اوت با `uncertainty_ci_half`). متادیتای هر نمونه: `game_id`, `position_id` (`FullStateKey` hash), `player_perspective`, `generator_policy_version`, `model_version`, `label_contract_version ("lc-6class-v1")`, `seed`, `sample_count`, `uncertainty_ci_half`, `label_source`.
 
 ---
 
-## ۶. `FullStateKey` و `Transposition Table` بدون ابهام
+## ۵. فرمول Janowski و تست‌های عددی `CubeDecisionModule`
 
-- **`BoardKey`:** فقط شامل `points[0..24]`، `bar[0..2]` و `off[0..2]` (برای جلوگیری از نشت موقعیت‌های تخته مشابه بین Train و Test/Blind Corpus).
-- **`FullStateKey`:** شامل تمام فیلدهای مؤثر در ارزش و قوانین وضعیت:
-  `(BoardKey, turn, dice, mode, target_score, score[0], score[1], cube.value, cube.owner, cube.offered_by, is_crawford, crawford_used, jacoby, beaver, phase)`.
-- **مدیریت Hash Collision در `Transposition Table`:** کلید جدول هش ۶۴ بیتی `(FullStateKey, remaining_lookahead_rolls)` است و در کنار آن **کلید کامل `FullStateKey` در خانه جدول ذخیره و پیش از استفاده مقایسه می‌شود**؛ در صورت Collision هش، ورودی رد و بازمحاسبه انجام می‌شود.
+### ۵.۱. فرمول Janowski در Money Game (بر حسب واحد مکعب جاری $C$)
+با احتمال برد $p_0 > 0$ و $p_0 < 1$:
+- میانگین ارزش برد Cubeless: $W = 1 + \frac{p_1}{p_0} + \frac{p_2}{p_0}$
+- میانگین ارزش باخت Cubeless: $L = 1 + \frac{p_3}{1 - p_0} + \frac{p_4}{1 - p_0}$
+- نقطه Take با کارایی مکعب $x \in [0, 1]$ (معروف به $\lambda$):
+  $$\text{TP}(x) = \frac{L - 0.5}{W + L + 0.5x}$$
+  *(در حالت بدون گمن $W=1, L=1$: برای Dead Cube با $x=0 \implies \text{TP}=0.25$ و برای Live Cube با $x=1 \implies \text{TP}=0.20$.)*
+- تخمین Equity با مکعب زنده: $E_{\text{cubeful}} = (1 - x) E_{\text{dead}} + x E_{\text{live}}(p, x)$ که $E_{\text{live}}$ از درونیابی خطی تکه‌ای Janowski بین آستانه‌های $(0, \text{TP}(x), \text{DP}(x), \text{TG}(x), 1)$ بر حسب مالکیت مکعب (`Center`, `Self`, `Opp`) به‌دست می‌آید.
+- **تصمیم باز (Unresolved):** مقادیر دقیق $x$ ($\lambda$) برای رژیم‌های `Contact/Race/Backgame` و کالیبراسیون حالات چندگمنی پیچیده، **تا Phase 4C به‌عنوان فرض حل‌نشده** باقی می‌ماند و در Phase 4A پیاده‌سازی نمی‌شود.
 
----
-
-## ۷. قرارداد قطعی فایل مدل (`.bgmodel`)
-
-**قالب نهایی انتخاب‌شده:** باینری مستقل **`.bgmodel`** (بدون نیاز به کتابخانه خارجی `safetensors`):
-
-| بخش | اندازه / نوع | توضیح و ترتیب بایت (Little-Endian) |
-|---|---|---|
-| `magic` | `8 bytes` | `"BGMODEL1"` |
-| `sha256_payload` | `32 bytes` | هش SHA-256 محاسبه‌شده روی `[header_len \|\| header_json \|\| tensor_bytes]` (بدون خودارجاعی به `magic` و `sha256_payload`) |
-| `header_len` | `u32` (4 bytes LE) | طول بایتی `header_json` |
-| `header_json` | `header_len bytes` | JSON شامل: `format_version`, `model_version`, `feature_schema_version ("fe-222-v1")`, `regime_id`, `layer_spec` (نوع لایه، ابعاد ورودی/خروجی، Activation), `mean_opt`, `scale_opt`, `temperature` |
-| `tensor_bytes` | متغیر (`f32` LE) | وزن‌ها و بایاس‌های تمام لایه‌ها به ترتیب دقیق `layer_spec` |
-
-- **Loader عمومی مستقل از اندازه لایه‌ها:** لودر Rust ابعاد `layer_spec` را به‌صورت پویا می‌خواند (با شرط `input_dim == 222` و `output_dim == 6`). معماری پایه پیشنهادی برای Phase 4B: `256` نورون برای `Contact/Backgame` و `128` نورون برای `Race`.
-- در Phase 4A، در نبود فایل `.bgmodel` معتبر و کالیبره‌شده، `NativeNnAdapter` وضعیت `is_ready = false` برمی‌گرداند و **هیچ عدد ساختگی نمایش نمی‌دهد**.
+### ۵.۲. تست‌های عددی الزامی `CubeDecisionModule` (در Phase 4C)
+1. **Money Game غیر-Jacoby (`cube=1`, بدون گمن, $p_0=0.25$):** Dead-cube Take Point دقیقاً `0.25` ($E_{\text{dead}} = -0.500$) و با Double به `2` در واحد مکعب جاری $E_{\text{double/pass}} = +1.0$.
+2. **Money Game با Jacoby (`cube=1`, `p0=0.60, p1=0.30`):** $E_{\text{cubeless, jacoby\_c1}} = 2(0.60) - 1 = +0.200$ (گمن‌ها ۱ امتیاز شمرده می‌شوند، نه ۰).
+3. **Match Play (`3-3` با `C=1`, برد عادی/گمن/بک‌گمن):** $\text{MWC}_{\text{DP}} = \text{MET}(2,3) = 0.598$.
+4. **Post-Crawford (`1-2`, `is_post_crawford=true`):** $\text{MWC}(1,2) = 0.750$؛ در صورت `MET Unavailable` (`>25-away`)، خطای `Unavailable` برگردانده می‌شود.
 
 ---
 
-## ۸. معیارهای Search، Pruning و Transposition
+## ۶. `FullStateKey`، قرارداد `.bgmodel` و معیار آماری Pruning
 
-- **معیار پذیرش Pruning (`3-ply+`):** روی حداقل **`N >= 500` موقعیت در هر رژیم** (`Race`, `Contact`, `Backgame` — مجموعاً `>= 1,500` موقعیت از مجموعه Validation)، جستجوی Pruned در برابر جستجوی کامل Unpruned در همان عمق نباید بیش از **`0.5%` افت Best-Move Agreement** داشته باشد (با بررسی کران پایین `95% CI >= 99.5%`).
-- **محافظت از حرکات حیاتی:** تمام حرکات در فاصله $\Delta E \le 0.050$ از حرکت اول `1-ply` و حداقل `min_keep = 8` حرکت هرگز Prune نمی‌شوند.
-- **شرط استفاده از Transposition:** تطابق دقیق `FullStateKey` (برای حذف Collision) + `entry.remaining_lookahead_rolls >= current_remaining_lookahead_rolls`.
-- **ممنوعیت VR:** اتصال `Variance Reduction` به Rollout تا زمان اثبات کالیبراسیون مدل و آزمایش کنترل‌شده کاهش واریانس غیرفعال می‌ماند.
-
----
-
-## ۹. فهرست تصمیم‌های قطعی، فرضیات حل‌نشده و ریسک‌ها
-
-- **تصمیم‌های قطعی:** `D_checker = 222`، حذف ثابت `1.0` و `dice` از ورودی ایستا، قالب `.bgmodel` با Checksum غیرخودارجاعی، `FullStateKey` کامل با بررسی Collision، عدم نمایش هیچ خروجی در نبود مدل معتبر (`is_ready = false`).
-- **فرضیات حل‌نشده (نیازمند تعیین در Phase 4B/4C):**
-  1. مقادیر دقیق پارامتر کارایی مکعب $\lambda_{\text{regime}}$ در مدل Janowski برای وضعیت‌های دارای گمن.
-  2. کفایت `50,000` بازی نسل ۰ برای عبور از Cold Start.
-  3. تعادل نهایی بین پهنای لایه `128` و `256` بر اساس پروفایلینگ سرعت CPU ویندوز ۱۱.
-- **مرزبندی قطعی:** `Phase 4A` فقط شامل `BoardClassifier`، `FeatureEncoder (222)` و `ModelLoader/Inference` است و هیچ مجوزی برای شروع `4B`، `4C` یا `4D` بدون تأیید مجدد ندارد.
+1. **`FullStateKey`:** شامل تمام فیلدهای مؤثر:
+   `(BoardKey, turn, dice, mode, target_score, score[0], score[1], cube.value, cube.owner, cube.offered_by, is_crawford, crawford_used, jacoby, beaver, phase)`.
+   در `Transposition Table`، علاوه بر هش ۶۴ بیتی `(FullStateKey, remaining_lookahead_rolls)`، **کلید کامل `FullStateKey` ذخیره و پیش از استفاده مقایسه می‌شود** تا Hash Collision هرگز رخ ندهد.
+2. **قالب `.bgmodel`:** تک‌قالب باینری Little-Endian (`magic = "BGMODEL1"`, `sha256_payload` روی `[header_len || header_json || tensor_bytes]`, `header_len`, `header_json` شامل `feature_schema_version = "fe-222-v1"`, `layer_spec`, `temperature`, و `tensor_bytes`). Loader مستقل از پهنای لایه است؛ در نبود مدل معتبر، `is_ready = false`.
+3. **اصلاح معیار آماری Pruning (`3-ply+`):**
+   - **روش:** مقایسه **زوجی (Paired)** روی موقعیت‌های یکسان (`Pruned` vs `Unpruned` در همان `lookahead_rolls`) به تفکیک ۳ رژیم (`Race`, `Contact`, `Backgame`).
+   - **حجم نمونه و فاصله اطمینان Wilson 95%:** برای هر رژیم **`N = 1,500` موقعیت** از مجموعه Validation (مجموعاً `4,500` موقعیت). با **۰ خطا** در `1,500` موقعیت، کران پایین **Wilson Score 95% CI** برابر `99.74% >= 99.5%` است؛ با حداکثر `<= 2` اختلاف در `1,500` موقعیت، کران پایین $\ge 99.5\%$ (و در `N = 1,000` با $\le 1$ اختلاف، کران پایین `99.44%`). بنابراین **هدف پذیرش:** `N = 1,500` در هر رژیم با **Wilson 95% Lower Bound >= 99.5%** (یعنی حداکثر ۲ اختلاف از ۱۵۰۰ موقعیت).
+   - **VR:** تا زمان اثبات کالیبراسیون و آزمایش کنترل‌شده کاهش واریانس در Phase 4C غیرفعال است.
