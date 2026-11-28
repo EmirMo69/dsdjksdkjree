@@ -32,6 +32,8 @@ pub struct ModelProvenance {
     pub training_games: u64,
     pub validation_ece: f64,
     pub declared_weight_l2_norm: f32,
+    /// Cryptographic signature over canonical model digest + provenance (required in Phase 4B+).
+    pub signature_hex: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,14 +240,15 @@ impl LoadedBgModel {
             actual_weight_l2_norm,
         };
 
-        if model.header.model_role == ModelRole::TrainedOperational {
-            model.verify_operational_provenance()?;
-        }
-
         Ok(model)
     }
 
-    pub fn verify_operational_provenance(&self) -> Result<(), String> {
+    /// Validates structural provenance AND requires an externally provisioned trusted public key.
+    /// In Phase 4A, `trusted_public_key` is `None`, so NO model can pass as operational.
+    pub fn verify_operational_provenance(
+        &self,
+        trusted_public_key: Option<&[u8; 32]>,
+    ) -> Result<(), String> {
         if self.header.model_role != ModelRole::TrainedOperational {
             return Err("Model is not marked TrainedOperational.".into());
         }
@@ -272,11 +275,23 @@ impl LoadedBgModel {
         {
             return Err("TrainedOperational provenance declared_weight_l2_norm mismatch.".into());
         }
-        Ok(())
+
+        // Independent trust gate: self-declared provenance & SHA-256 are never sufficient.
+        let _pub_key = trusted_public_key.ok_or_else(|| {
+            "Operational model rejected: no trusted signing key provisioned (trust gate locked in Phase 4A)."
+                .to_string()
+        })?;
+        let sig = prov
+            .signature_hex
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("Operational model rejected: missing cryptographic signature_hex.")?;
+        let _ = sig;
+        Err("Cryptographic signature verification not yet enabled in Phase 4A.".into())
     }
 
-    pub fn is_trained_operational(&self) -> bool {
-        self.verify_operational_provenance().is_ok()
+    pub fn is_trained_operational(&self, trusted_public_key: Option<&[u8; 32]>) -> bool {
+        self.verify_operational_provenance(trusted_public_key).is_ok()
     }
 
     pub fn forward_logits(&self, input: &[f32; FEATURE_DIM]) -> Result<[f32; MODEL_OUTPUT_DIM], String> {

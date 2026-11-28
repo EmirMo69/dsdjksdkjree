@@ -9,12 +9,14 @@ use super::model::LoadedBgModel;
 
 /// Phase 4A Inference Skeleton for the Native Neural Network.
 /// Remains `is_ready = false` until all three regime models (`Race`, `Backgame`, `Contact`)
-/// are loaded from valid `.bgmodel` files. Never returns synthetic or random predictions.
+/// are loaded with valid cryptographic provenance verified against `trusted_public_key`.
+/// In Phase 4A, `trusted_public_key` is `None`, so NO model can make the engine ready.
 #[derive(Debug, Default)]
 pub struct NativeNnSkeleton {
     race_model: Option<LoadedBgModel>,
     backgame_model: Option<LoadedBgModel>,
     contact_model: Option<LoadedBgModel>,
+    trusted_public_key: Option<[u8; 32]>,
 }
 
 impl NativeNnSkeleton {
@@ -24,7 +26,7 @@ impl NativeNnSkeleton {
 
     pub fn load_model_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         let model = LoadedBgModel::from_bytes(bytes)?;
-        model.verify_operational_provenance()?;
+        model.verify_operational_provenance(self.trusted_public_key.as_ref())?;
         match model.header.regime_id {
             Regime::Race => self.race_model = Some(model),
             Regime::Backgame => self.backgame_model = Some(model),
@@ -40,9 +42,10 @@ impl NativeNnSkeleton {
         if !all_present {
             return false;
         }
-        self.race_model.as_ref().unwrap().is_trained_operational()
-            && self.backgame_model.as_ref().unwrap().is_trained_operational()
-            && self.contact_model.as_ref().unwrap().is_trained_operational()
+        let key = self.trusted_public_key.as_ref();
+        self.race_model.as_ref().unwrap().is_trained_operational(key)
+            && self.backgame_model.as_ref().unwrap().is_trained_operational(key)
+            && self.contact_model.as_ref().unwrap().is_trained_operational(key)
     }
 
     fn model_for_regime(&self, regime: Regime) -> Option<&LoadedBgModel> {

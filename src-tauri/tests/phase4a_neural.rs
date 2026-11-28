@@ -204,10 +204,14 @@ fn test_bgmodel_loader_validation_and_synthetic_cannot_ready_engine() {
         activation: Activation::Linear,
     }];
 
-    // 2. Three TestSynthetic zero-weight models MUST NOT make the operational engine ready!
+    // 2. TestSynthetic (both zero and non-zero weights) MUST NOT make the operational engine ready!
     let syn_contact = make_test_model_bytes(
         Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
         single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
+    let syn_nonzero = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.25,
     );
     let syn_race = make_test_model_bytes(
         Regime::Race, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
@@ -219,24 +223,71 @@ fn test_bgmodel_loader_validation_and_synthetic_cannot_ready_engine() {
     );
 
     assert!(skel.load_model_bytes(&syn_contact).is_err());
+    assert!(skel.load_model_bytes(&syn_nonzero).is_err());
     assert!(skel.load_model_bytes(&syn_race).is_err());
     assert!(skel.load_model_bytes(&syn_bg).is_err());
     assert!(!skel.is_ready(), "TestSynthetic models must NEVER make NativeNnSkeleton ready");
     assert!(skel.evaluate_position(&Board::standard(), Player::White, 0).is_err());
 
-    // 3. Fake TrainedOperational with zero weights is also rejected by independent L2 norm check
-    let fake_prov = ModelProvenance {
+    // 3. Forged TrainedOperational with zero weights -> rejected
+    let fake_prov_zero = ModelProvenance {
         training_run_id: "fake-run".into(),
         dataset_id: "fake-ds".into(),
         training_games: 1000,
         validation_ece: 0.02,
         declared_weight_l2_norm: 0.0,
+        signature_hex: None,
     };
-    let fake_op = make_test_model_bytes(
+    let fake_op_zero = make_test_model_bytes(
         Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
-        single_layer.clone(), ModelRole::TrainedOperational, Some(fake_prov), 0.0,
+        single_layer.clone(), ModelRole::TrainedOperational, Some(fake_prov_zero), 0.0,
     );
-    assert!(LoadedBgModel::from_bytes(&fake_op).unwrap_err().contains("near-zero weights"));
+    let loaded_zero = LoadedBgModel::from_bytes(&fake_op_zero).unwrap();
+    assert!(loaded_zero.verify_operational_provenance(None).unwrap_err().contains("near-zero weights"));
+    assert!(skel.load_model_bytes(&fake_op_zero).is_err());
+
+    // 4. Forged TrainedOperational with NON-ZERO weights & matching L2 norm & valid SHA-256 -> STILL REJECTED!
+    let w_count = 216 * 6;
+    let non_zero_val = 0.05f32;
+    let exact_l2 = ((w_count as f64) * (non_zero_val as f64) * (non_zero_val as f64)).sqrt() as f32;
+
+    for &regime in &[Regime::Contact, Regime::Race, Regime::Backgame] {
+        let forged_prov = ModelProvenance {
+            training_run_id: "forged-run-999".into(),
+            dataset_id: "forged-ds-999".into(),
+            training_games: 50_000,
+            validation_ece: 0.015,
+            declared_weight_l2_norm: exact_l2,
+            signature_hex: Some("deadbeef".into()),
+        };
+        let forged_bytes = make_test_model_bytes(
+            regime, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+            single_layer.clone(), ModelRole::TrainedOperational, Some(forged_prov), non_zero_val,
+        );
+        let err = skel.load_model_bytes(&forged_bytes).unwrap_err();
+        assert!(
+            err.contains("no trusted signing key"),
+            "Forged non-zero model for {:?} must be rejected by trust gate, got: {}",
+            regime, err
+        );
+    }
+    assert!(!skel.is_ready(), "Forged non-zero models across all 3 regimes must NEVER make engine ready");
+    assert!(skel.evaluate_position(&Board::standard(), Player::White, 0).is_err());
+
+    // 5. Forged L2 norm mismatch -> rejected
+    let bad_l2_prov = ModelProvenance {
+        training_run_id: "run-1".into(),
+        dataset_id: "ds-1".into(),
+        training_games: 1000,
+        validation_ece: 0.02,
+        declared_weight_l2_norm: 999.0,
+        signature_hex: None,
+    };
+    let bad_l2_bytes = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TrainedOperational, Some(bad_l2_prov), non_zero_val,
+    );
+    assert!(skel.load_model_bytes(&bad_l2_bytes).unwrap_err().contains("l2_norm mismatch"));
 
     // 4. Reject bad magic, bad checksum, bad format_version, bad schema, zero/oversized dims, non-linear output, trailing bytes
     let mut bad_magic = syn_contact.clone();
