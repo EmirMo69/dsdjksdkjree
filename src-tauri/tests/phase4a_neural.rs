@@ -2,7 +2,8 @@ use backgammon_studio_lib::core::{Board, Player};
 use backgammon_studio_lib::engine::EngineAdapter;
 use backgammon_studio_lib::neural::{
     classify_board, encode_features, swap_colors, Activation, BgModelHeader, BoardClassification,
-    LayerSpec, LoadedBgModel, NativeNnSkeleton, Regime, FEATURE_DIM, FEATURE_SCHEMA_VERSION,
+    LayerSpec, LoadedBgModel, ModelProvenance, ModelRole, NativeNnSkeleton, Regime, FEATURE_DIM,
+    FEATURE_SCHEMA_VERSION, MAX_LAYER_DIM, SUPPORTED_FORMAT_VERSION,
 };
 
 fn build_valid_boards_for_all_regimes() -> Vec<(&'static str, Board, BoardClassification)> {
@@ -164,65 +165,164 @@ fn test_feature_encoder_216_dims_and_golden_vectors() {
     assert!(encode_features(&b_term, Player::White).is_err());
 }
 
-fn make_synthetic_model_bytes(regime: Regime, schema: &str, in_dim: usize, out_dim: usize) -> Vec<u8> {
+fn make_test_model_bytes(
+    regime: Regime,
+    format_version: &str,
+    schema: &str,
+    layers: Vec<LayerSpec>,
+    role: ModelRole,
+    provenance: Option<ModelProvenance>,
+    fill_val: f32,
+) -> Vec<u8> {
     let header = BgModelHeader {
-        format_version: "1.0".into(),
+        format_version: format_version.into(),
         model_version: "test-skeleton-v0".into(),
         feature_schema_version: schema.into(),
+        model_role: role,
+        provenance,
         regime_id: regime,
-        layer_spec: vec![LayerSpec {
-            in_dim,
-            out_dim,
-            activation: Activation::Linear,
-        }],
+        layer_spec: layers.clone(),
         mean_opt: None,
         scale_opt: None,
         temperature: 1.0,
     };
-    let floats = vec![0.0f32; in_dim * out_dim + out_dim];
+    let total: usize = layers.iter().map(|l| l.in_dim * l.out_dim + l.out_dim).sum();
+    let floats = vec![fill_val; total];
     LoadedBgModel::serialize_bytes(&header, &floats).unwrap()
 }
 
 #[test]
-fn test_bgmodel_loader_validation_and_skeleton_readiness() {
+fn test_bgmodel_loader_validation_and_synthetic_cannot_ready_engine() {
     // 1. Empty skeleton must report is_ready = false and refuse evaluation
     let mut skel = NativeNnSkeleton::empty();
     assert!(!skel.info().capabilities.is_ready);
     assert!(skel.evaluate_position(&Board::standard(), Player::White, 0).is_err());
 
-    // 2. Reject bad magic, bad checksum, bad schema, bad dims
-    let mut valid_contact = make_synthetic_model_bytes(Regime::Contact, FEATURE_SCHEMA_VERSION, 216, 6);
-    assert!(LoadedBgModel::from_bytes(&valid_contact).is_ok());
+    let single_layer = vec![LayerSpec {
+        in_dim: 216,
+        out_dim: 6,
+        activation: Activation::Linear,
+    }];
 
-    let mut bad_magic = valid_contact.clone();
+    // 2. Three TestSynthetic zero-weight models MUST NOT make the operational engine ready!
+    let syn_contact = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
+    let syn_race = make_test_model_bytes(
+        Regime::Race, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
+    let syn_bg = make_test_model_bytes(
+        Regime::Backgame, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
+
+    assert!(skel.load_model_bytes(&syn_contact).is_err());
+    assert!(skel.load_model_bytes(&syn_race).is_err());
+    assert!(skel.load_model_bytes(&syn_bg).is_err());
+    assert!(!skel.is_ready(), "TestSynthetic models must NEVER make NativeNnSkeleton ready");
+    assert!(skel.evaluate_position(&Board::standard(), Player::White, 0).is_err());
+
+    // 3. Fake TrainedOperational with zero weights is also rejected by independent L2 norm check
+    let fake_prov = ModelProvenance {
+        training_run_id: "fake-run".into(),
+        dataset_id: "fake-ds".into(),
+        training_games: 1000,
+        validation_ece: 0.02,
+        declared_weight_l2_norm: 0.0,
+    };
+    let fake_op = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TrainedOperational, Some(fake_prov), 0.0,
+    );
+    assert!(LoadedBgModel::from_bytes(&fake_op).unwrap_err().contains("near-zero weights"));
+
+    // 4. Reject bad magic, bad checksum, bad format_version, bad schema, zero/oversized dims, non-linear output, trailing bytes
+    let mut bad_magic = syn_contact.clone();
     bad_magic[0] = b'X';
     assert!(LoadedBgModel::from_bytes(&bad_magic).is_err());
 
-    let mut bad_sha = valid_contact.clone();
+    let mut bad_sha = syn_contact.clone();
     *bad_sha.last_mut().unwrap() ^= 0xFF;
     assert!(LoadedBgModel::from_bytes(&bad_sha).is_err());
 
-    let bad_schema = make_synthetic_model_bytes(Regime::Contact, "fe-999-v0", 216, 6);
+    let bad_fmt = make_test_model_bytes(
+        Regime::Contact, "2.0", FEATURE_SCHEMA_VERSION,
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
+    assert!(LoadedBgModel::from_bytes(&bad_fmt).unwrap_err().contains("format_version"));
+
+    let bad_schema = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, "fe-999-v0",
+        single_layer.clone(), ModelRole::TestSynthetic, None, 0.0,
+    );
     assert!(LoadedBgModel::from_bytes(&bad_schema).unwrap_err().contains("feature_schema_version"));
 
-    let bad_in = make_synthetic_model_bytes(Regime::Contact, FEATURE_SCHEMA_VERSION, 200, 6);
-    assert!(LoadedBgModel::from_bytes(&bad_in).unwrap_err().contains("in_dim"));
+    let zero_dim = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        vec![LayerSpec { in_dim: 0, out_dim: 6, activation: Activation::Linear }],
+        ModelRole::TestSynthetic, None, 0.0,
+    );
+    assert!(LoadedBgModel::from_bytes(&zero_dim).unwrap_err().contains("> 0"));
 
-    let bad_out = make_synthetic_model_bytes(Regime::Contact, FEATURE_SCHEMA_VERSION, 216, 5);
-    assert!(LoadedBgModel::from_bytes(&bad_out).unwrap_err().contains("out_dim"));
+    let over_dim = vec![
+        LayerSpec { in_dim: 216, out_dim: MAX_LAYER_DIM + 1, activation: Activation::ReLU },
+        LayerSpec { in_dim: MAX_LAYER_DIM + 1, out_dim: 6, activation: Activation::Linear },
+    ];
+    let over_header = BgModelHeader {
+        format_version: SUPPORTED_FORMAT_VERSION.into(),
+        model_version: "over".into(),
+        feature_schema_version: FEATURE_SCHEMA_VERSION.into(),
+        model_role: ModelRole::TestSynthetic,
+        provenance: None,
+        regime_id: Regime::Contact,
+        layer_spec: over_dim,
+        mean_opt: None,
+        scale_opt: None,
+        temperature: 1.0,
+    };
+    let over_bytes = LoadedBgModel::serialize_bytes(&over_header, &[]).unwrap();
+    assert!(LoadedBgModel::from_bytes(&over_bytes).unwrap_err().contains("MAX_LAYER_DIM"));
 
-    // 3. Loading all 3 regimes makes skeleton ready and produces valid ProbabilityVector
-    let valid_race = make_synthetic_model_bytes(Regime::Race, FEATURE_SCHEMA_VERSION, 216, 6);
-    let valid_bg = make_synthetic_model_bytes(Regime::Backgame, FEATURE_SCHEMA_VERSION, 216, 6);
-    skel.load_model_bytes(&valid_contact).unwrap();
-    assert!(!skel.is_ready()); // Still missing Race & Backgame!
-    skel.load_model_bytes(&valid_race).unwrap();
-    skel.load_model_bytes(&valid_bg).unwrap();
-    assert!(skel.is_ready());
+    let bad_out_act = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        vec![LayerSpec { in_dim: 216, out_dim: 6, activation: Activation::ReLU }],
+        ModelRole::TestSynthetic, None, 0.0,
+    );
+    assert!(LoadedBgModel::from_bytes(&bad_out_act).unwrap_err().contains("Linear"));
 
-    let eval = skel.evaluate_position(&Board::standard(), Player::White, 0).unwrap();
-    assert!(eval.probabilities.validate().is_ok());
-    // Zero weights -> uniform 1/6 across 6 outcomes -> p0 = 0.5, p1 = 1/3, p2 = 1/6, p3 = 1/3, p4 = 1/6
-    assert!((eval.probabilities.p0_win - 0.5).abs() < 1e-6);
-    assert!(eval.cubeless_equity.abs() < 1e-6);
+    // Trailing extra byte must be rejected (and re-signed payload so it hits tensor_bytes check)
+    let mut extra_header = BgModelHeader {
+        format_version: SUPPORTED_FORMAT_VERSION.into(),
+        model_version: "extra".into(),
+        feature_schema_version: FEATURE_SCHEMA_VERSION.into(),
+        model_role: ModelRole::TestSynthetic,
+        provenance: None,
+        regime_id: Regime::Contact,
+        layer_spec: single_layer,
+        mean_opt: None,
+        scale_opt: None,
+        temperature: 1.0,
+    };
+    extra_header.mean_opt = Some(vec![0.0; 216]);
+    let extra_bytes = LoadedBgModel::serialize_bytes(&extra_header, &[0.0f32; 216 * 6 + 6 + 1]).unwrap();
+    assert!(LoadedBgModel::from_bytes(&extra_bytes).unwrap_err().contains("trailing data"));
+
+    // 5. Multi-layer TestSynthetic forward pass & Softmax -> ProbabilityVector invariants
+    let multi_layers = vec![
+        LayerSpec { in_dim: 216, out_dim: 16, activation: Activation::SiLU },
+        LayerSpec { in_dim: 16, out_dim: 8, activation: Activation::ReLU },
+        LayerSpec { in_dim: 8, out_dim: 6, activation: Activation::Linear },
+    ];
+    let multi_bytes = make_test_model_bytes(
+        Regime::Contact, SUPPORTED_FORMAT_VERSION, FEATURE_SCHEMA_VERSION,
+        multi_layers, ModelRole::TestSynthetic, None, 0.01,
+    );
+    let multi_model = LoadedBgModel::from_bytes(&multi_bytes).unwrap();
+    let features = encode_features(&Board::standard(), Player::White).unwrap();
+    let pv = multi_model.predict_probabilities(&features).unwrap();
+    assert!(pv.validate().is_ok());
+    // Still cannot make operational skeleton ready!
+    assert!(!skel.is_ready());
 }

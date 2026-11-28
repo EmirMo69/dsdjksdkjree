@@ -6,13 +6,32 @@ use super::classifier::Regime;
 use super::encoder::{FEATURE_DIM, FEATURE_SCHEMA_VERSION};
 
 pub const BGMODEL_MAGIC: &[u8; 8] = b"BGMODEL1";
+pub const SUPPORTED_FORMAT_VERSION: &str = "1.0";
 pub const MODEL_OUTPUT_DIM: usize = 6;
+pub const MAX_LAYER_DIM: usize = 2048;
+pub const MAX_TOTAL_PARAMS: usize = 10_000_000;
+pub const MIN_OPERATIONAL_WEIGHT_L2: f32 = 1e-4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Activation {
     Linear,
     ReLU,
     SiLU,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelRole {
+    TestSynthetic,
+    TrainedOperational,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelProvenance {
+    pub training_run_id: String,
+    pub dataset_id: String,
+    pub training_games: u64,
+    pub validation_ece: f64,
+    pub declared_weight_l2_norm: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +46,8 @@ pub struct BgModelHeader {
     pub format_version: String,
     pub model_version: String,
     pub feature_schema_version: String,
+    pub model_role: ModelRole,
+    pub provenance: Option<ModelProvenance>,
     pub regime_id: Regime,
     pub layer_spec: Vec<LayerSpec>,
     pub mean_opt: Option<Vec<f32>>,
@@ -45,6 +66,7 @@ struct LoadedLayer {
 pub struct LoadedBgModel {
     pub header: BgModelHeader,
     layers: Vec<LoadedLayer>,
+    actual_weight_l2_norm: f32,
 }
 
 impl LoadedBgModel {
@@ -80,6 +102,12 @@ impl LoadedBgModel {
         let header: BgModelHeader = serde_json::from_slice(&payload[4..4 + header_len])
             .map_err(|e| format!("Invalid .bgmodel header JSON: {}", e))?;
 
+        if header.format_version != SUPPORTED_FORMAT_VERSION {
+            return Err(format!(
+                "Unsupported .bgmodel format_version: expected '{}', got '{}'.",
+                SUPPORTED_FORMAT_VERSION, header.format_version
+            ));
+        }
         if header.feature_schema_version != FEATURE_SCHEMA_VERSION {
             return Err(format!(
                 "Incompatible feature_schema_version: expected '{}', got '{}'.",
@@ -92,6 +120,19 @@ impl LoadedBgModel {
         if header.layer_spec.is_empty() {
             return Err("Invalid .bgmodel: layer_spec cannot be empty.".into());
         }
+
+        for spec in &header.layer_spec {
+            if spec.in_dim == 0 || spec.out_dim == 0 {
+                return Err("Invalid .bgmodel: layer dimensions must be > 0.".into());
+            }
+            if spec.in_dim > MAX_LAYER_DIM || spec.out_dim > MAX_LAYER_DIM {
+                return Err(format!(
+                    "Invalid .bgmodel: layer dimension exceeds MAX_LAYER_DIM ({}).",
+                    MAX_LAYER_DIM
+                ));
+            }
+        }
+
         if header.layer_spec.first().unwrap().in_dim != FEATURE_DIM {
             return Err(format!(
                 "Invalid .bgmodel: first layer in_dim must be {}, got {}.",
@@ -99,21 +140,25 @@ impl LoadedBgModel {
                 header.layer_spec.first().unwrap().in_dim
             ));
         }
-        if header.layer_spec.last().unwrap().out_dim != MODEL_OUTPUT_DIM {
+        let last_layer = header.layer_spec.last().unwrap();
+        if last_layer.out_dim != MODEL_OUTPUT_DIM {
             return Err(format!(
                 "Invalid .bgmodel: final layer out_dim must be {}, got {}.",
-                MODEL_OUTPUT_DIM,
-                header.layer_spec.last().unwrap().out_dim
+                MODEL_OUTPUT_DIM, last_layer.out_dim
             ));
+        }
+        if last_layer.activation != Activation::Linear {
+            return Err("Invalid .bgmodel: final output layer activation must be Linear (raw logits).".into());
         }
         for pair in header.layer_spec.windows(2) {
             if pair[0].out_dim != pair[1].in_dim {
                 return Err("Invalid .bgmodel: layer dimension mismatch between consecutive layers.".into());
             }
         }
+
         if let Some(ref m) = header.mean_opt {
-            if m.len() != FEATURE_DIM {
-                return Err("Invalid .bgmodel: mean_opt length mismatch.".into());
+            if m.len() != FEATURE_DIM || m.iter().any(|&v| !v.is_finite()) {
+                return Err("Invalid .bgmodel: mean_opt length or finiteness invalid.".into());
             }
         }
         if let Some(ref s) = header.scale_opt {
@@ -122,22 +167,42 @@ impl LoadedBgModel {
             }
         }
 
-        let tensor_bytes = &payload[4 + header_len..];
-        let expected_floats: usize = header
-            .layer_spec
-            .iter()
-            .map(|l| l.in_dim * l.out_dim + l.out_dim)
-            .sum();
-        if tensor_bytes.len() != expected_floats * 4 {
+        // Overflow-safe parameter count calculation
+        let mut expected_floats: usize = 0;
+        for spec in &header.layer_spec {
+            let w_count = spec
+                .in_dim
+                .checked_mul(spec.out_dim)
+                .ok_or("Invalid .bgmodel: weight count overflow.")?;
+            let layer_count = w_count
+                .checked_add(spec.out_dim)
+                .ok_or("Invalid .bgmodel: layer parameter count overflow.")?;
+            expected_floats = expected_floats
+                .checked_add(layer_count)
+                .ok_or("Invalid .bgmodel: total parameter count overflow.")?;
+        }
+        if expected_floats > MAX_TOTAL_PARAMS {
             return Err(format!(
-                "Invalid .bgmodel: expected {} tensor bytes, got {}.",
-                expected_floats * 4,
+                "Invalid .bgmodel: total parameters ({}) exceed MAX_TOTAL_PARAMS ({}).",
+                expected_floats, MAX_TOTAL_PARAMS
+            ));
+        }
+        let expected_bytes = expected_floats
+            .checked_mul(4)
+            .ok_or("Invalid .bgmodel: byte size overflow.")?;
+
+        let tensor_bytes = &payload[4 + header_len..];
+        if tensor_bytes.len() != expected_bytes {
+            return Err(format!(
+                "Invalid .bgmodel: expected {} tensor bytes, got {} (truncated or trailing data).",
+                expected_bytes,
                 tensor_bytes.len()
             ));
         }
 
         let mut offset = 0usize;
         let mut layers = Vec::with_capacity(header.layer_spec.len());
+        let mut weight_sq_sum: f64 = 0.0;
         for spec in &header.layer_spec {
             let w_len = spec.in_dim * spec.out_dim;
             let mut weights = Vec::with_capacity(w_len);
@@ -146,6 +211,7 @@ impl LoadedBgModel {
                 if !f.is_finite() {
                     return Err("Invalid .bgmodel: non-finite weight detected.".into());
                 }
+                weight_sq_sum += (f as f64) * (f as f64);
                 weights.push(f);
                 offset += 4;
             }
@@ -165,7 +231,52 @@ impl LoadedBgModel {
             });
         }
 
-        Ok(Self { header, layers })
+        let actual_weight_l2_norm = weight_sq_sum.sqrt() as f32;
+        let model = Self {
+            header,
+            layers,
+            actual_weight_l2_norm,
+        };
+
+        if model.header.model_role == ModelRole::TrainedOperational {
+            model.verify_operational_provenance()?;
+        }
+
+        Ok(model)
+    }
+
+    pub fn verify_operational_provenance(&self) -> Result<(), String> {
+        if self.header.model_role != ModelRole::TrainedOperational {
+            return Err("Model is not marked TrainedOperational.".into());
+        }
+        let prov = self
+            .header
+            .provenance
+            .as_ref()
+            .ok_or("TrainedOperational model is missing ModelProvenance.")?;
+
+        if prov.training_run_id.trim().is_empty() || prov.dataset_id.trim().is_empty() {
+            return Err("TrainedOperational provenance has empty training_run_id or dataset_id.".into());
+        }
+        if prov.training_games == 0 {
+            return Err("TrainedOperational provenance must have training_games > 0.".into());
+        }
+        if !prov.validation_ece.is_finite() || prov.validation_ece <= 0.0 || prov.validation_ece > 0.25 {
+            return Err("TrainedOperational provenance validation_ece out of valid range (0, 0.25].".into());
+        }
+        if self.actual_weight_l2_norm <= MIN_OPERATIONAL_WEIGHT_L2 {
+            return Err("TrainedOperational model rejected: near-zero weights detected.".into());
+        }
+        if !prov.declared_weight_l2_norm.is_finite()
+            || (prov.declared_weight_l2_norm - self.actual_weight_l2_norm).abs() > 1e-2
+        {
+            return Err("TrainedOperational provenance declared_weight_l2_norm mismatch.".into());
+        }
+        Ok(())
+    }
+
+    pub fn is_trained_operational(&self) -> bool {
+        self.verify_operational_provenance().is_ok()
     }
 
     pub fn forward_logits(&self, input: &[f32; FEATURE_DIM]) -> Result<[f32; MODEL_OUTPUT_DIM], String> {
@@ -219,7 +330,6 @@ impl LoadedBgModel {
         }
         let q: Vec<f64> = exps.iter().map(|&e| e / sum_exp).collect();
 
-        // q = [W1, WG, WBG, L1, LG, LBG]
         let pv = ProbabilityVector {
             p0_win: (q[0] + q[1] + q[2]).clamp(0.0, 1.0),
             p1_win_gammon: (q[1] + q[2]).clamp(0.0, 1.0),
@@ -231,7 +341,6 @@ impl LoadedBgModel {
         Ok(pv)
     }
 
-    /// Helper to serialize a `.bgmodel` byte payload for unit testing loader validation.
     pub fn serialize_bytes(header: &BgModelHeader, tensor_floats: &[f32]) -> Result<Vec<u8>, String> {
         let header_json = serde_json::to_vec(header)
             .map_err(|e| format!("Failed to serialize BgModelHeader: {}", e))?;

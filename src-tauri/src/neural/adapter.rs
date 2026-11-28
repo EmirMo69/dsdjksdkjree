@@ -24,6 +24,7 @@ impl NativeNnSkeleton {
 
     pub fn load_model_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         let model = LoadedBgModel::from_bytes(bytes)?;
+        model.verify_operational_provenance()?;
         match model.header.regime_id {
             Regime::Race => self.race_model = Some(model),
             Regime::Backgame => self.backgame_model = Some(model),
@@ -33,9 +34,15 @@ impl NativeNnSkeleton {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.race_model.is_some()
+        let all_present = self.race_model.is_some()
             && self.backgame_model.is_some()
-            && self.contact_model.is_some()
+            && self.contact_model.is_some();
+        if !all_present {
+            return false;
+        }
+        self.race_model.as_ref().unwrap().is_trained_operational()
+            && self.backgame_model.as_ref().unwrap().is_trained_operational()
+            && self.contact_model.as_ref().unwrap().is_trained_operational()
     }
 
     fn model_for_regime(&self, regime: Regime) -> Option<&LoadedBgModel> {
