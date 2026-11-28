@@ -13,8 +13,9 @@
    - Phase 3 implements `Provisional PR = 500 * (checker_error + cube_error) / (N_checker + N_cube)` and separate `Checker PR` / `Cube PR` with forced-move exclusion and `Unit_MWC` EMG conversion.
    - Marked **Provisional** and **NOT equivalent to XG2 PR** until calibrated against an XG2 reference match corpus in Phase 5.
 
-4. **Match Equity Table (Kazaross-XG2) Source & Boundaries:**
-   - Source: Publicly published Kazaross-XG2 table compiled by Neil Kazaross (published in the eXtreme Gammon 2 manual `extremegammon.com/extremegammon2.pdf` and `bkgm.com`, freely used as standard reference match equity data).
+4. **Match Equity Table (Kazaross-XG2) Source & License Status:**
+   - Source: Published Kazaross-XG2 table compiled by Neil Kazaross (documented in the eXtreme Gammon 2 manual `extremegammon.com/extremegammon2.pdf` and `bkgm.com`).
+   - Redistribution License Note: Although widely published as a standard reference table, its formal redistribution license for commercial/bundled distribution has not been independently verified yet and must be confirmed before public release.
    - Exact tabulated data covers `1..=11` away (pre-Crawford) and `1..=10` away (Post-Crawford).
    - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate` (never labeled as Kazaross-XG2 data); `>25` away returns `MetLookupStatus::Unavailable` and `mwc()` / `unit_mwc()` propagate `Err` without ever substituting `0.5`.
 

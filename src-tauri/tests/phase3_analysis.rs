@@ -201,15 +201,14 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     assert!(res_full.ci_status.contains("Approximate"));
     assert!(!res_full.cubeful_supported);
 
-    // 2. Paused at 20 trials -> Saved to SQLite -> Resumed to 42 trials
-    let mut cfg_part = RolloutConfig::from_profile(RolloutProfile::NativeFast);
-    cfg_part.seed = 99999;
-    cfg_part.max_trials = 20;
-    let cp_part = RolloutCheckpoint {
+    // 2. Real Cancel-based Pause (with constant max_trials = 42) -> Saved to SQLite -> Resumed to 42
+    let mut cfg_cancel = RolloutConfig::from_profile(RolloutProfile::NativeFast);
+    cfg_cancel.seed = 99999;
+    let cp_cancel = RolloutCheckpoint {
         job_id: "resumed".into(),
         xgid: "xgid-pos-A".into(),
         policy_version: HEURISTIC_POLICY_VERSION.into(),
-        config: cfg_part.clone(),
+        config: cfg_cancel.clone(),
         completed_trials: 0,
         unfinished_games: 0,
         total_attempts: 0,
@@ -219,8 +218,16 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
         gammons: 0,
         backgammons: 0,
     };
-    let res_part = run_rollout_sync(cp_part, &b, Player::White, &cancel);
-    assert_eq!(res_part.completed_trials, 20);
+
+    let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
+    let cancel_trigger = std::sync::Arc::clone(&cancel_flag);
+    let handle = std::thread::spawn(move || {
+        // Trigger cancel mid-rollout (~5ms)
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        cancel_trigger.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let res_part = run_rollout_sync(cp_cancel, &b, Player::White, &cancel_flag);
+    handle.join().unwrap();
 
     let db = Database::open_in_memory().unwrap();
     let json = serde_json::to_string(&res_part.checkpoint).unwrap();
@@ -228,24 +235,24 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     let loaded: RolloutCheckpoint =
         serde_json::from_str(&db.load_rollout_checkpoint("resumed").unwrap().unwrap()).unwrap();
 
-    // Integrity checks: Position B, wrong seed, or wrong policy version MUST be rejected!
-    assert!(loaded.validate_match("xgid-pos-B", &cfg_part, HEURISTIC_POLICY_VERSION).is_err());
-    assert!(loaded.validate_match("xgid-pos-A", &cfg_part, "old-policy-v0").is_err());
-    let mut wrong_seed_cfg = cfg_part.clone();
-    wrong_seed_cfg.seed = 11111;
-    assert!(loaded.validate_match("xgid-pos-A", &wrong_seed_cfg, HEURISTIC_POLICY_VERSION).is_err());
+    // Valid Resume with identical config & cancel cleared
+    assert!(loaded.validate_match("xgid-pos-A", &cfg_cancel, HEURISTIC_POLICY_VERSION).is_ok());
+    let cancel_off = AtomicBool::new(false);
+    let res_resumed = run_rollout_sync(loaded, &b, Player::White, &cancel_off);
 
-    // Valid match with Position A succeeds bit-for-bit!
-    assert!(loaded.validate_match("xgid-pos-A", &cfg_part, HEURISTIC_POLICY_VERSION).is_ok());
-    let mut resumed_cp = loaded;
-    resumed_cp.config.max_trials = 42;
-    let res_resumed = run_rollout_sync(resumed_cp, &b, Player::White, &cancel);
-
+    // Compare ALL statistical fields between continuous run and cancel-resumed run!
     assert_eq!(res_resumed.completed_trials, res_full.completed_trials);
+    assert_eq!(res_resumed.unfinished_games, res_full.unfinished_games);
+    assert_eq!(res_resumed.checkpoint.total_attempts, res_full.checkpoint.total_attempts);
     assert_eq!(res_resumed.checkpoint.wins, res_full.checkpoint.wins);
     assert_eq!(res_resumed.checkpoint.gammons, res_full.checkpoint.gammons);
+    assert_eq!(res_resumed.checkpoint.backgammons, res_full.checkpoint.backgammons);
+    assert!((res_resumed.checkpoint.sum_x - res_full.checkpoint.sum_x).abs() < 1e-12);
+    assert!((res_resumed.checkpoint.sum_x2 - res_full.checkpoint.sum_x2).abs() < 1e-12);
     assert!((res_resumed.mean_equity - res_full.mean_equity).abs() < 1e-12);
+    assert!((res_resumed.std_dev - res_full.std_dev).abs() < 1e-12);
     assert!((res_resumed.ci_95_half_width - res_full.ci_95_half_width).abs() < 1e-12);
+    assert!((res_resumed.ci_95_full_width - res_full.ci_95_full_width).abs() < 1e-12);
 
     // 3. Unfinished game handling: max_steps_per_game = 1 must NOT record 0.0 as a completed trial!
     let mut cfg_unfin = RolloutConfig::from_profile(RolloutProfile::Custom);
@@ -268,4 +275,59 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     let res_unfin = run_rollout_sync(cp_unfin, &b, Player::White, &cancel);
     assert_eq!(res_unfin.completed_trials, 0);
     assert!(res_unfin.unfinished_games > 0);
+}
+
+#[test]
+fn test_rollout_checkpoint_rejects_every_config_mismatch() {
+    let base_cfg = RolloutConfig::from_profile(RolloutProfile::NativeStandard);
+    let cp = RolloutCheckpoint {
+        job_id: "cfg-test".into(),
+        xgid: "xgid-A".into(),
+        policy_version: HEURISTIC_POLICY_VERSION.into(),
+        config: base_cfg.clone(),
+        completed_trials: 10,
+        unfinished_games: 0,
+        total_attempts: 10,
+        sum_x: 1.0,
+        sum_x2: 10.0,
+        wins: 6,
+        gammons: 1,
+        backgammons: 0,
+    };
+
+    // Baseline match passes
+    assert!(cp.validate_match("xgid-A", &base_cfg, HEURISTIC_POLICY_VERSION).is_ok());
+
+    // 1. xgid mismatch
+    assert!(cp.validate_match("xgid-B", &base_cfg, HEURISTIC_POLICY_VERSION).is_err());
+    // 2. policy_version mismatch
+    assert!(cp.validate_match("xgid-A", &base_cfg, "v0").is_err());
+    // 3. profile mismatch
+    let mut c = base_cfg.clone();
+    c.profile = RolloutProfile::NativeDeep;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 4. min_trials mismatch
+    let mut c = base_cfg.clone();
+    c.min_trials = 999;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 5. max_trials mismatch
+    let mut c = base_cfg.clone();
+    c.max_trials = 999;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 6. target_ci_half_width mismatch
+    let mut c = base_cfg.clone();
+    c.target_ci_half_width = Some(0.005);
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 7. seed mismatch
+    let mut c = base_cfg.clone();
+    c.seed = 42;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 8. stratified_first_roll mismatch
+    let mut c = base_cfg.clone();
+    c.stratified_first_roll = false;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
+    // 9. max_steps_per_game mismatch
+    let mut c = base_cfg.clone();
+    c.max_steps_per_game = 500;
+    assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
 }

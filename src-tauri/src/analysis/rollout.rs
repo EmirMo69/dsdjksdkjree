@@ -103,12 +103,23 @@ impl RolloutCheckpoint {
                 self.policy_version, expected_policy_version
             ));
         }
+        let ci_matches = match (
+            self.config.target_ci_half_width,
+            expected_config.target_ci_half_width,
+        ) {
+            (None, None) => true,
+            (Some(a), Some(b)) => (a - b).abs() <= 1e-12,
+            _ => false,
+        };
         if self.config.profile != expected_config.profile
+            || self.config.min_trials != expected_config.min_trials
+            || self.config.max_trials != expected_config.max_trials
+            || !ci_matches
             || self.config.seed != expected_config.seed
             || self.config.stratified_first_roll != expected_config.stratified_first_roll
             || self.config.max_steps_per_game != expected_config.max_steps_per_game
         {
-            return Err("Checkpoint configuration/seed mismatch. Refusing to resume.".into());
+            return Err("Checkpoint configuration/seed/trial-bounds mismatch. Refusing to resume.".into());
         }
         Ok(())
     }
