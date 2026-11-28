@@ -185,5 +185,7 @@ fn test_beaver_and_crawford_post_crawford() {
     m.phase = TurnPhase::GameOver;
     m.start_next_game().unwrap();
     assert!(!m.is_crawford, "Post-Crawford must allow doubling again");
+    // White is 1-away so White doesn't need to double; Black is 2-away so Black can double!
+    m.turn = Player::Black;
     assert!(m.can_double());
 }
