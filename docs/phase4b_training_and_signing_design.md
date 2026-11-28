@@ -1,4 +1,4 @@
-# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 3)
+# سند طراحی Phase 4B (نسخه بازبینی‌شده — Revision 4)
 
 > **وضعیت:** سند طراحی پیش از کدنویسی. هیچ کد اجرایی، تست، اسکریپت آموزشی، دیتاست یا فایل مدلی ایجاد نشده است؛ Phase 4B.1 هنوز مجوز اجرا ندارد و قفل امنیتی Phase 4A.2 (`trusted_public_key = None`, `is_ready = false` در `src-tauri/src/neural/model.rs`) دست‌نخورده باقی می‌ماند.
 
@@ -241,23 +241,38 @@ hint <max_moves>
    $$\text{ECE} = \sum_{b=1}^{M} \frac{n_b}{N} \left| \bar{p}^{\text{pred}}_b - \bar{p}^{\text{target}}_b \right|$$
 5. **MAED:** $\text{MAED} = \frac{1}{N} \sum_{i=1}^{N} |\hat{E}_i - E^{\text{target}}_i|$.
 
-### ۷.۲. تعریف دقیق Baselineها، Paired Cluster Bootstrap و Holm-Bonferroni
+### ۷.۲. تعریف دقیق Baselineها، Centered Paired Cluster Bootstrap و Holm-Bonferroni
 - **تعریف دو Baseline:**
   1. **Baseline 1 (توزیع تجربی Train):** پیش‌بینی ثابت $\mathbf{q}_{\text{emp}} = \frac{1}{N_{\text{train}}}\sum_{i \in \text{Train}} \mathbf{q}^{\text{target}}_i$ که **صرفاً از میانگین برچسب‌های مجموعه `Train`** محاسبه می‌شود.
   2. **Baseline 2 (Ridge Regression روی `fe-216-v1`):** مدل خطی $L_2$-منظم‌شده با تابع هدف:
      $$\min_{W, b} \frac{1}{N_{\text{train}}} \| X_{\text{train}} W + b - Y_{\text{train}} \|_F^2 + \lambda \|W\|_F^2$$
      که خروجی پیش‌بینی‌شده پس از Clip به $[10^{-15}, 1]$ روی سیمپلکس ۶ بعدی نرمال‌سازی می‌شود ($\sum \hat{q}_k = 1$). پارامتر منظم‌سازی $\lambda \in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}, 1, 10, 100\}$ **صرفاً بر اساس کمترین Multi-class Log Loss روی مجموعه `Validation`** انتخاب می‌شود؛ مجموعه `Internal Test` به هیچ وجه در انتخاب $\lambda$ استفاده نمی‌شود.
-- **Paired Cluster Bootstrap در سطح `GameGroupId` ($B = 2,000$):**
-  - در هر تکرار $b \in \{1..2000\}$، تعداد $G$ شناسه `GameGroupId` با جایگزینی از مجموعه `Internal Test` نمونه‌گیری می‌شوند (تمام موقعیت‌های هر بازی انتخاب‌شده با هم وارد نمونه بوت‌استرپ $S^{(b)}$ می‌شوند).
-  - اختلاف زوجی $\Delta^{(b)} = \text{Metric}(\text{Model}; S^{(b)}) - \text{Metric}(\text{Baseline}; S^{(b)})$ روی دقیقاً همان نمونه $S^{(b)}$ محاسبه می‌شود.
-- **محاسبه p-value و اعمال Holm-Bonferroni:**
-  - برای آزمون دوطرفه در مقایسه زوجی، p-value بر پایه توزیع Paired Cluster Bootstrap به صورت $p = \frac{1 + 2 \cdot \min(\#\{\Delta^{(b)} \ge 0\},\; \#\{\Delta^{(b)} \le 0\})}{B + 1}$ محاسبه می‌شود (همراه با بررسی جهت $\bar{\Delta} < 0$ برای برتری مدل).
-  - اصلاح **Holm-Bonferroni** دقیقاً روی **دو p-value مربوط به معیار اصلی (`Multi-class Log Loss` در برابر Baseline 1 و Baseline 2)** اعمال می‌شود: پس از مرتب‌سازی $p_{(1)} \le p_{(2)}$، شرط پذیرش $p_{(1)} \le 0.025$ و $p_{(2)} \le 0.05$ است.
-- **نوع CIهای گزارش‌شده:** بازه‌های اطمینان `95% CI` (صدک‌های `2.5%` و `97.5%` توزیع Paired Cluster Bootstrap) **CIهای خام (Unadjusted / Nominal 95%)** برای برآورد اندازه اثر و دقت تخمین هستند، در حالی که تصمیم‌گیری رسمی آزمون فرض بر پایه **p-value اصلاح‌شده با Holm-Bonferroni** انجام می‌شود.
-- **تفکیک معیارها:**
-  - **معیار اصلی (Primary Outcome Gate):** برتری معنادار آماری در **Multi-class Log Loss** نسبت به هر دو Baseline با اصلاح Holm-Bonferroni ($\alpha = 0.05$).
-  - **معیارهای مکمل پیش‌بینی نتیجه (Secondary):** گزارش `Multi-class Brier`، `Binary Win Brier` و `MAED`.
+- **واحد آماری و وزن‌دهی:**
+  - واحد نمونه‌گیری و بازنمونه‌گیری منحصراً **`GameGroupId`** است (نه موقعیت منفرد).
+  - مدل و Baseline در هر تکرار روی **دقیقاً همان بازی‌های انتخاب‌شده** ارزیابی می‌شوند تا مقایسه زوجی حفظ گردد.
+  - معیار نهایی به‌صورت **میانگین روی تمام موقعیت‌های بازی‌های انتخاب‌شده** محاسبه می‌شود؛ بنابراین بازی‌های دارای موقعیت بیشتر وزن متناسب بیشتری در برآورد دارند.
+  - تکرار یک `GameGroupId` در یک نمونه بازنمونه‌گیری‌شده، به‌عنوان تکرار یک خوشه مستقل در نمونه $S_b^*$ لحاظ می‌شود.
+- **Centered Paired Cluster Bootstrap در سطح `GameGroupId` ($B = 10,000$):**
+  1. روی مجموعه ثابت `Internal Test` (دارای $G$ بازی مجزا)، اختلاف مشاهده‌شده محاسبه می‌شود:
+     $$\hat{\Delta} = \text{Metric}(\text{Model}) - \text{Metric}(\text{Baseline})$$
+  2. در هر تکرار $b \in \{1..10,000\}$ (با **Seed ثابت و ثبت‌شده `bootstrap_seed = 20260401`** در `eval_report`)، تعداد $G$ شناسه `GameGroupId` با جایگزینی انتخاب می‌شوند و تمام موقعیت‌های هر بازی انتخاب‌شده با هم وارد نمونه $S_b^*$ می‌شوند.
+  3. اختلاف زوجی در هر تکرار روی دقیقاً همان $S_b^*$ محاسبه می‌شود:
+     $$\Delta_b^* = \text{Metric}(\text{Model}; S_b^*) - \text{Metric}(\text{Baseline}; S_b^*)$$
+  4. توزیع تحت فرض صفر با مرکزکردن اختلاف‌های Bootstrap ساخته می‌شود:
+     $$\Delta_b^{\text{null}} = \Delta_b^* - \hat{\Delta}$$
+  5. مقدار **p-value دوطرفه** به شکل زیر محاسبه می‌شود:
+     $$p = \frac{1 + \text{count}(|\Delta_b^{\text{null}}| \ge |\hat{\Delta}|)}{B + 1}$$
+  - **شرط اجباری جهت برتری:** از آنجا که Log Loss کمتر بهتر است، تنها زمانی می‌توان نتیجه معنادار آماری را به‌عنوان **برتری مدل** تفسیر کرد که **$\hat{\Delta} < 0$** باشد؛ معناداری آماری به تنهایی (مثلاً با $\hat{\Delta} > 0$) به معنای برتری مدل نیست.
+  - **محدودیت دقت p-value و جایگاه CI:** با $B = 10,000$، کوچک‌ترین p-value قابل‌حصول برابر $\frac{1}{10001} \approx 9.999 \times 10^{-5}$ (دقت تفکیک $\approx 10^{-4}$) است. بازه اطمینان صدکی `95% CI` (صدک‌های `2.5%` و `97.5%` از $\Delta_b^*$) همچنان به‌عنوان **CI خام (Unadjusted / Nominal 95%)** برای برآورد اندازه اثر گزارش می‌شود و جایگزین آزمون فرض فوق نیست.
+- **اصلاح Holm-Bonferroni (فقط روی دو مقایسه اصلی):**
+  - تنها دو مقایسه اصلی در آزمون فرض رسمی قرار دارند: (۱) مدل در برابر Baseline 1 از نظر `Multi-class Log Loss` و (۲) مدل در برابر Baseline 2 از نظر `Multi-class Log Loss`.
+  - دو p-value معتبر مرتب می‌شوند ($p_{(1)} \le p_{(2)}$): کوچک‌ترین p-value با $0.025$ مقایسه می‌شود؛ در صورت عبور از مرحله اول ($p_{(1)} \le 0.025$ و $\hat{\Delta}_{(1)} < 0$)، p-value دوم با $0.05$ مقایسه می‌شود.
+  - برای هر مقایسه، موارد زیر به‌طور کامل گزارش می‌شوند: $\hat{\Delta}$، `95% Percentile CI`، `p-value خام`، `p-value تعدیل‌شده Holm-Bonferroni` و `نتیجه آزمون`.
+- **تفکیک معیارها و محدودیت‌های اعتبارسنجی:**
+  - **معیار اصلی (Primary Outcome Gate):** برتری معنادار آماری در `Multi-class Log Loss` با شرط جهت $\hat{\Delta} < 0$ و عبور از Holm-Bonferroni ($\alpha = 0.05$) نسبت به هر دو Baseline.
+  - **معیارهای مکمل (Secondary):** گزارش `Multi-class Brier`، `Binary Win Brier` و `MAED`.
   - **دروازه Calibration (جداگانه از Outcome):** تحقق `ECE <= 0.025` برای هر سه خروجی تجمعی `Win`، `Gammon` و `Backgammon` روی `Internal Test` پس از کالیبراسیون Temperature.
+  - **`Internal Test` و قفل روش آماری:** `Internal Test` صرفاً برای ارزیابی نهایی استفاده می‌شود؛ هیچ انتخابی درباره معماری، Hyperparameter، `Temperature` یا Baseline ($\lambda$) با استفاده از `Internal Test` انجام نمی‌شود و روش آماری پیش از مشاهده نتایج Test نهایی و ثابت است. در صورتی که فرضیات آزمون (از جمله استقلال بازی‌ها، کفایت تعداد خوشه‌های $G$ یا تقارن تقریبی توزیع مرکزشده تحت $H_0$) در داده‌های واقعی برقرار یا قابل دفاع نباشد، موضوع صریحاً به‌عنوان محدودیت ثبت شده و ادعای برتری آماری مطرح نخواهد شد.
 - معیارهای Move Ranking (`Best-Move Agreement` / `Top-2`) همچنان در **Phase 4C/4D** قرار دارند.
 
 ---
