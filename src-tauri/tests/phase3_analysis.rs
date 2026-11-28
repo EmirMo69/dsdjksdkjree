@@ -121,18 +121,18 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
 
 #[test]
 fn test_explainer_exact_numeric_features_both_directions() {
-    // 1. White has 1 blot on point 5; Black has 1 checker on White's 11-pt (6 pips away).
-    // Direct hit requires rolling a 6 -> 11 out of 36 rolls!
+    // 1. White has 1 blot on White's 8-pt; Black has 1 checker on White's 2-pt (6 pips behind).
+    // Black moves 1 -> 24, so hitting White's 8-pt from 2-pt requires rolling a 6 -> 11/36 rolls!
     let mut b = Board::empty();
-    b.points[4] = 1;    // White blot at pt 5
-    b.points[0] = 14;   // Rest of White on pt 1
-    b.points[10] = -1;  // Black at White's 11-pt (opp relative pt 14)
-    b.points[23] = -14; // Rest of Black at White's 24-pt (opp relative pt 1)
+    b.points[7] = 1;    // White blot at White's 8-pt
+    b.points[0] = 14;   // Rest of White on White's 1-pt
+    b.points[1] = -1;   // Black at White's 2-pt (Black's 23-pt)
+    b.points[23] = -14; // Rest of Black at White's 24-pt (Black's 1-pt)
 
     let f_w = extract_board_features(&b, Player::White);
     assert_eq!(f_w.blots, 1);
     assert_eq!(f_w.direct_hit_shots, 11); // Exact 11/36 rolls have a 6!
-    assert_eq!(f_w.pip_count, 5 + 14);
+    assert_eq!(f_w.pip_count, 8 + 14);
 
     // 2. Black blot at White's 20-pt (Black's 5-pt), White on Bar -> White hits with die 5 (11/36)!
     let mut b2 = Board::empty();
