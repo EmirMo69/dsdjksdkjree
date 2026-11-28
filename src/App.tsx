@@ -1,12 +1,26 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
-import { CheckerStep, GameMode, MatchSnapshot, SavedMatchSummary } from "./types/game";
+import { HintPanel } from "./components/HintPanel";
+import {
+  CheckerStep,
+  EngineInfo,
+  GameMode,
+  HintAnalysisResult,
+  MatchSnapshot,
+  SavedMatchSummary,
+} from "./types/game";
 import "./styles/app.css";
 
 export function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
+  const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
+  const [enginePathInput, setEnginePathInput] = useState("");
+  const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [lookaheadRolls, setLookaheadRolls] = useState(0);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -18,6 +32,9 @@ export function App() {
       setSnapshot(snap);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
+      const eng = await invoke<EngineInfo>("get_engine_info");
+      setEngineInfo(eng);
+      setEnginePathInput(eng.executable_path ?? "");
       setErrorMsg(null);
     } catch (e) {
       setErrorMsg(String(e));
@@ -32,10 +49,44 @@ export function App() {
     try {
       const snap = await invoke<MatchSnapshot>(cmd, args);
       setSnapshot(snap);
+      setHintResult(null);
+      setAnalysisError(null);
       setErrorMsg(null);
       if (msg) setStatusMsg(msg);
     } catch (e) {
       setErrorMsg(String(e));
+    }
+  };
+
+  const handleSaveEnginePath = async () => {
+    try {
+      const info = await invoke<EngineInfo>("set_engine_path", { path: enginePathInput });
+      setEngineInfo(info);
+      setAnalysisError(null);
+      setStatusMsg(info.capabilities.is_ready ? "Engine connected." : "Engine path saved (not ready).");
+    } catch (e) {
+      setAnalysisError(String(e));
+    }
+  };
+
+  const handleAnalyze = async () => {
+    setIsAnalyzing(true);
+    setAnalysisError(null);
+    try {
+      const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      setHintResult(res);
+    } catch (e) {
+      setAnalysisError(String(e));
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleCancelAnalysis = async () => {
+    try {
+      await invoke("cancel_engine_analysis");
+    } catch (e) {
+      setAnalysisError(String(e));
     }
   };
 
@@ -162,12 +213,20 @@ export function App() {
         </section>
 
         <aside className="sidebar">
-          <div className="panel">
-            <h3>Engine Adapter Status</h3>
-            <p className="muted">
-              Phase 1 active: Core Rules &amp; SQLite verified. Analysis Engine (GNU Backgammon External Process / Native NN) is scheduled for Phase 2+. No mock equities are displayed.
-            </p>
-          </div>
+          <HintPanel
+            engineInfo={engineInfo}
+            enginePathInput={enginePathInput}
+            onEnginePathInputChange={setEnginePathInput}
+            onSaveEnginePath={handleSaveEnginePath}
+            hintResult={hintResult}
+            isAnalyzing={isAnalyzing}
+            canAnalyze={state.phase === "NeedMove" && state.dice !== null}
+            lookaheadRolls={lookaheadRolls}
+            onLookaheadChange={setLookaheadRolls}
+            onAnalyze={handleAnalyze}
+            onCancel={handleCancelAnalysis}
+            analysisError={analysisError}
+          />
 
           <div className="panel">
             <h3>Legal Moves ({legal_moves.length})</h3>

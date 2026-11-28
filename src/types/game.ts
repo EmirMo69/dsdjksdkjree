@@ -85,3 +85,48 @@ export interface SavedMatchSummary {
   game_number: number;
   updated_at: string;
 }
+
+export interface ProbabilityVector {
+  p0_win: number;
+  p1_win_gammon: number;
+  p2_win_bg: number;
+  p3_lose_gammon: number;
+  p4_lose_bg: number;
+}
+
+export interface EngineCapabilities {
+  engine_id: string;
+  display_name: string;
+  version: string | null;
+  integration_kind: string;
+  max_lookahead_rolls: number;
+  supports_rollout: boolean;
+  supports_bearoff_db: boolean;
+  is_ready: boolean;
+}
+
+export interface EngineInfo {
+  capabilities: EngineCapabilities;
+  executable_path: string | null;
+  notes: string;
+}
+
+export interface RankedMoveEval {
+  rank: number;
+  move_notation: string;
+  probabilities: ProbabilityVector;
+  engine_equity: number;
+  equity_diff: number | null;
+  cubeless_equity: number;
+  depth_label: string;
+}
+
+export interface HintAnalysisResult {
+  engine_id: string;
+  engine_version: string | null;
+  lookahead_rolls: number;
+  native_ply_label: string;
+  elapsed_ms: number;
+  moves: RankedMoveEval[];
+  raw_output: string;
+}

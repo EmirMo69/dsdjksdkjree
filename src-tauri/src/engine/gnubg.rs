@@ -1,0 +1,359 @@
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::core::{encode_xgid, MatchState};
+use super::contract::{
+    EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector, RankedMoveEval,
+};
+
+#[derive(Debug)]
+pub struct GnuBgAdapter {
+    executable_path: Mutex<Option<String>>,
+    is_busy: AtomicBool,
+    cancel_requested: Arc<AtomicBool>,
+    timeout_ms: Mutex<u64>,
+}
+
+impl GnuBgAdapter {
+    pub fn new(custom_path: Option<String>) -> Self {
+        let resolved = custom_path.or_else(Self::auto_detect_path);
+        Self {
+            executable_path: Mutex::new(resolved),
+            is_busy: AtomicBool::new(false),
+            cancel_requested: Arc::new(AtomicBool::new(false)),
+            timeout_ms: Mutex::new(15_000),
+        }
+    }
+
+    pub fn set_path(&self, path: Option<String>) {
+        if let Ok(mut guard) = self.executable_path.lock() {
+            *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
+        }
+    }
+
+    pub fn get_path(&self) -> Option<String> {
+        self.executable_path.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_timeout_ms(&self, ms: u64) {
+        if let Ok(mut guard) = self.timeout_ms.lock() {
+            *guard = ms.max(10);
+        }
+    }
+
+    pub fn cancel_active(&self) {
+        self.cancel_requested.store(true, Ordering::SeqCst);
+    }
+
+    pub fn auto_detect_path() -> Option<String> {
+        let candidates = [
+            "gnubg-cli.exe",
+            "gnubg.exe",
+            "gnubg",
+            r"C:\Program Files (x86)\gnubg\gnubg-cli.exe",
+            r"C:\Program Files\gnubg\gnubg-cli.exe",
+            r"C:\Program Files (x86)\gnubg\gnubg.exe",
+            r"C:\Program Files\gnubg\gnubg.exe",
+        ];
+        for cand in candidates {
+            let p = PathBuf::from(cand);
+            if p.is_absolute() && p.exists() {
+                return Some(cand.to_string());
+            }
+            if !p.is_absolute() {
+                if let Ok(out) = Command::new(cand).arg("--version").output() {
+                    if out.status.success() {
+                        return Some(cand.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn run_cli_session(&self, commands: &str) -> Result<(String, u64), String> {
+        if self
+            .is_busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Another GNU Backgammon analysis request is already running.".into());
+        }
+
+        // Ensure `is_busy` is always released on exit
+        struct BusyGuard<'a>(&'a AtomicBool);
+        impl<'a> Drop for BusyGuard<'a> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _guard = BusyGuard(&self.is_busy);
+        self.cancel_requested.store(false, Ordering::SeqCst);
+
+        let exe = self
+            .get_path()
+            .ok_or_else(|| "GNU Backgammon executable is not installed or configured.".to_string())?;
+        let timeout_ms = self.timeout_ms.lock().map(|g| *g).unwrap_or(15_000);
+
+        let started = Instant::now();
+        let mut child = Command::new(&exe)
+            .args(["-t", "-q"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to launch GNU Backgammon ('{}'): {}", exe, e))?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            let full_input = format!("{}\nquit\n", commands.trim());
+            stdin
+                .write_all(full_input.as_bytes())
+                .map_err(|e| format!("Failed to write commands to GNU Backgammon: {}", e))?;
+        }
+
+        loop {
+            if self.cancel_requested.load(Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Analysis request was cancelled by user.".into());
+            }
+            if started.elapsed() > Duration::from_millis(timeout_ms) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "GNU Backgammon analysis timed out after {} ms.",
+                    timeout_ms
+                ));
+            }
+            match child.try_wait() {
+                Ok(Some(_status)) => break,
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) => return Err(format!("Error waiting for GNU Backgammon process: {}", e)),
+            }
+        }
+
+        let output = child
+            .wait_with_output()
+            .map_err(|e| format!("Failed to read GNU Backgammon output: {}", e))?;
+
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+        if !output.status.success() {
+            return Err(format!(
+                "GNU Backgammon exited with status {:?}: {}",
+                output.status.code(),
+                stderr.trim()
+            ));
+        }
+
+        if stdout.trim().is_empty() {
+            return Err(format!(
+                "GNU Backgammon returned empty output. stderr: {}",
+                stderr.trim()
+            ));
+        }
+
+        Ok((stdout, elapsed_ms))
+    }
+
+    pub fn detect_version(&self) -> Result<String, String> {
+        let exe = self
+            .get_path()
+            .ok_or_else(|| "GNU Backgammon is not installed or path not set.".to_string())?;
+        let out = Command::new(&exe)
+            .arg("--version")
+            .output()
+            .map_err(|e| format!("Failed to run '{} --version': {}", exe, e))?;
+        if !out.status.success() {
+            return Err("GNU Backgammon --version returned non-zero status.".into());
+        }
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if text.is_empty() {
+            Ok("GNU Backgammon (version string empty)".into())
+        } else {
+            Ok(text.lines().next().unwrap_or(&text).to_string())
+        }
+    }
+
+    pub fn info(&self) -> EngineInfo {
+        let path = self.get_path();
+        let version = self.detect_version().ok();
+        let is_ready = path.is_some() && version.is_some();
+        EngineInfo {
+            capabilities: EngineCapabilities {
+                engine_id: "gnubg-external".into(),
+                display_name: "GNU Backgammon (External Process)".into(),
+                version,
+                integration_kind: "external_process".into(),
+                max_lookahead_rolls: 4,
+                supports_rollout: true,
+                supports_bearoff_db: true,
+                is_ready,
+            },
+            executable_path: path,
+            notes: "External CLI process integration. GnuBG N-ply = N-roll lookahead (GnuBG 0-ply = static eval / XG 1-ply).".into(),
+        }
+    }
+
+    pub fn analyze_hint(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+        max_moves: usize,
+    ) -> Result<HintAnalysisResult, String> {
+        let dice = state
+            .dice
+            .ok_or_else(|| "Cannot analyze checker moves when no dice are rolled.".to_string())?;
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let version = self.detect_version().ok();
+
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation chequerplay evaluation plies {plies}\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             set dice {d1} {d2}\n\
+             hint {max_moves}",
+            plies = plies,
+            xgid = xgid,
+            d1 = dice.d1,
+            d2 = dice.d2,
+            max_moves = max_moves.clamp(1, 32)
+        );
+
+        let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
+        let moves = Self::parse_hint_output(&raw_output)?;
+
+        if moves.is_empty() {
+            return Err(format!(
+                "GNU Backgammon returned no parseable moves. Raw output:\n{}",
+                raw_output
+            ));
+        }
+
+        Ok(HintAnalysisResult {
+            engine_id: "gnubg-external".into(),
+            engine_version: version,
+            lookahead_rolls: plies,
+            native_ply_label: format!("GnuBG {}-ply ({}-roll lookahead)", plies, plies),
+            elapsed_ms,
+            moves,
+            raw_output,
+        })
+    }
+
+    /// Parses real GNU Backgammon `hint` stdout lines into validated `RankedMoveEval` entries.
+    /// Rejects incomplete or malformed probability lines rather than guessing.
+    pub fn parse_hint_output(raw: &str) -> Result<Vec<RankedMoveEval>, String> {
+        let lines: Vec<&str> = raw.lines().collect();
+        let mut results = Vec::new();
+        let mut i = 0;
+
+        while i < lines.len() {
+            let line = lines[i].trim();
+            // Match header like: "1. Cubeful 0-ply   8/5 6/5                      Eq.:  +0.114"
+            // or "2. Cubeful 2-ply   13/9 24/23                   Eq.:  +0.085 ( -0.029)"
+            if let Some((rank, depth_label, move_notation, engine_equity, equity_diff)) =
+                Self::parse_hint_header(line)
+            {
+                // Look ahead for the probability line: "0.542  0.142  0.008 - 0.458  0.051  0.003"
+                let mut probs_opt = None;
+                for j in (i + 1)..=(i + 3).min(lines.len().saturating_sub(1)) {
+                    if let Some(p) = Self::parse_prob_line(lines[j].trim()) {
+                        probs_opt = Some(p);
+                        break;
+                    }
+                }
+                let probabilities = probs_opt.ok_or_else(|| {
+                    format!(
+                        "Malformed GNU Backgammon output: missing probability vector for move '{}'.",
+                        move_notation
+                    )
+                })?;
+                probabilities.validate()?;
+
+                results.push(RankedMoveEval {
+                    rank,
+                    move_notation,
+                    probabilities,
+                    engine_equity,
+                    equity_diff,
+                    cubeless_equity: probabilities.cubeless_money_equity(),
+                    depth_label,
+                });
+            }
+            i += 1;
+        }
+
+        Ok(results)
+    }
+
+    fn parse_hint_header(line: &str) -> Option<(usize, String, String, f64, Option<f64>)> {
+        let dot_pos = line.find(". ")?;
+        let rank: usize = line[..dot_pos].trim().parse().ok()?;
+        let rest = line[dot_pos + 2..].trim();
+
+        let eq_marker = "Eq.:";
+        let eq_idx = rest.find(eq_marker)?;
+        let left = rest[..eq_idx].trim();
+        let right = rest[eq_idx + eq_marker.len()..].trim();
+
+        // `left` looks like "Cubeful 0-ply   8/5 6/5" or "Cubeless 2-ply  24/21"
+        let mut left_tokens = left.split_whitespace();
+        let cube_mode = left_tokens.next()?;
+        let ply_str = left_tokens.next()?;
+        let depth_label = format!("{} {}", cube_mode, ply_str);
+        let move_notation: String = left_tokens.collect::<Vec<_>>().join(" ");
+        if move_notation.is_empty() {
+            return None;
+        }
+
+        // `right` looks like "+0.114" or "+0.085 ( -0.029)" or "-0.120 (-0.015)"
+        let (eq_str, diff_opt) = if let Some(paren_start) = right.find('(') {
+            let eq_part = right[..paren_start].trim();
+            let paren_end = right.find(')')?;
+            let diff_part = right[paren_start + 1..paren_end].trim();
+            (eq_part, diff_part.parse::<f64>().ok())
+        } else {
+            (right.split_whitespace().next()?, None)
+        };
+
+        let engine_equity: f64 = eq_str.parse().ok()?;
+        Some((rank, depth_label, move_notation, engine_equity, diff_opt))
+    }
+
+    fn parse_prob_line(line: &str) -> Option<ProbabilityVector> {
+        // Expected format: "0.542  0.142  0.008 - 0.458  0.051  0.003"
+        let parts: Vec<&str> = line.split('-').collect();
+        if parts.len() != 2 {
+            return None;
+        }
+        let win_nums: Vec<f64> = parts[0]
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        let lose_nums: Vec<f64> = parts[1]
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+
+        if win_nums.len() != 3 || lose_nums.len() != 3 {
+            return None;
+        }
+
+        Some(ProbabilityVector {
+            p0_win: win_nums[0],
+            p1_win_gammon: win_nums[1],
+            p2_win_bg: win_nums[2],
+            p3_lose_gammon: lose_nums[1],
+            p4_lose_bg: lose_nums[2],
+        })
+    }
+}

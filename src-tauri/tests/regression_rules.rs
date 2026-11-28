@@ -141,3 +141,49 @@ fn test_sqlite_save_load_list() {
     assert_eq!(loaded.id, m.id);
     assert_eq!(loaded.dice, Some(DiceRoll::new(6, 1).unwrap()));
 }
+
+#[test]
+fn test_full_prime_fan_and_multiple_bar_checkers() {
+    let mut b = Board::empty();
+    b.bar[0] = 2; // 2 White checkers on bar
+    // Block all 6 home points of Black (points 19..=24 in White's relative = indices 18..=23)
+    for idx in 18..=23 {
+        b.points[idx] = -2;
+    }
+    b.points[0] = -3;
+    b.points[5] = 13;
+
+    let moves = generate_legal_moves(&b, Player::White, DiceRoll::new(6, 4).unwrap());
+    assert_eq!(moves.len(), 1);
+    assert!(moves[0].steps.is_empty(), "Full prime must produce empty forced pass");
+}
+
+#[test]
+fn test_beaver_and_crawford_post_crawford() {
+    let mut money = MatchState::new(GameMode::MoneyGame, 0, true, true);
+    money.offer_double().unwrap();
+    money.respond_double(true, true).unwrap(); // Beaver!
+    assert_eq!(money.cube.value, 4);
+    assert_eq!(money.cube.owner, Some(Player::Black));
+
+    // Match 3-pt: White reaches 2-0 -> next game is Crawford
+    let mut m = MatchState::new(GameMode::MatchPlay, 3, false, false);
+    m.offer_double().unwrap();
+    m.respond_double(true, false).unwrap(); // cube = 2
+    // Black passes a subsequent redouble? Wait: White has cube=2, if White wins game -> 2-0
+    m.dice = Some(DiceRoll::new(1, 1).unwrap());
+    m.phase = TurnPhase::NeedMove;
+    // Simulate game win by setting board off=15 via direct award check in next game:
+    m.score = [2, 0];
+    m.phase = TurnPhase::GameOver;
+    m.start_next_game().unwrap();
+    assert!(m.is_crawford, "At 2-0 in a 3-pt match, next game must be Crawford");
+    assert!(!m.can_double(), "Doubling must be illegal during Crawford game");
+
+    // Suppose Black wins 1 point in Crawford game (2-1) -> next game is Post-Crawford (not Crawford)
+    m.score = [2, 1];
+    m.phase = TurnPhase::GameOver;
+    m.start_next_game().unwrap();
+    assert!(!m.is_crawford, "Post-Crawford must allow doubling again");
+    assert!(m.can_double());
+}

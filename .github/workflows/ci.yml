@@ -1,4 +1,4 @@
-name: Backgammon Studio CI (Windows 11)
+name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ main, master ]
 
 jobs:
-  test-and-build:
+  windows-build-and-regression:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -37,6 +37,25 @@ jobs:
           npm install
           npm run build
 
-      - name: Run Rust regression tests (Phase 0 & Phase 1)
+      - name: Run Rust regression tests (Phase 0, 1 & 2 offline)
         working-directory: src-tauri
         run: cargo test --verbose
+
+  gnubg-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install GNU Backgammon CLI & WebKit/Tauri build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnubg libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          gnubg --version
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run GNU Backgammon integration tests against real CLI
+        working-directory: src-tauri
+        run: cargo test --test gnubg_integration -- --ignored --nocapture

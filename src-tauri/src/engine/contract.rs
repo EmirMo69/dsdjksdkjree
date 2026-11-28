@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use crate::core::{Board, DiceRoll, Player};
 
-/// Standard 5-element cumulative probability output contract:
+/// Standard 5-element cumulative probability output contract (from Player-on-Roll perspective):
 /// p0 = P(win any)
 /// p1 = P(win gammon or backgammon)
 /// p2 = P(win backgammon)
@@ -28,13 +28,22 @@ impl ProbabilityVector {
         if vals.iter().any(|v| !v.is_finite() || *v < 0.0 || *v > 1.0) {
             return Err("Probability values must be finite and in [0, 1].".into());
         }
-        if self.p2_win_bg > self.p1_win_gammon + 1e-9 || self.p1_win_gammon > self.p0_win + 1e-9 {
-            return Err("Invalid win probability ordering: p2 <= p1 <= p0 violated.".into());
+        // Allow small rounding tolerance (0.002) for 3-decimal text outputs from external CLI engines
+        if self.p2_win_bg > self.p1_win_gammon + 0.002 || self.p1_win_gammon > self.p0_win + 0.002 {
+            return Err(format!(
+                "Invalid win probability ordering: p2={} <= p1={} <= p0={} violated.",
+                self.p2_win_bg, self.p1_win_gammon, self.p0_win
+            ));
         }
-        if self.p4_lose_bg > self.p3_lose_gammon + 1e-9
-            || self.p3_lose_gammon > (1.0 - self.p0_win) + 1e-9
+        if self.p4_lose_bg > self.p3_lose_gammon + 0.002
+            || self.p3_lose_gammon > (1.0 - self.p0_win) + 0.002
         {
-            return Err("Invalid loss probability ordering: p4 <= p3 <= 1 - p0 violated.".into());
+            return Err(format!(
+                "Invalid loss probability ordering: p4={} <= p3={} <= 1-p0={} violated.",
+                self.p4_lose_bg,
+                self.p3_lose_gammon,
+                1.0 - self.p0_win
+            ));
         }
         Ok(())
     }
@@ -52,6 +61,7 @@ impl ProbabilityVector {
 pub struct EngineCapabilities {
     pub engine_id: String,
     pub display_name: String,
+    pub version: Option<String>,
     pub integration_kind: String, // "native" | "external_process"
     pub max_lookahead_rolls: u8,
     pub supports_rollout: bool,
@@ -62,19 +72,44 @@ pub struct EngineCapabilities {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineInfo {
     pub capabilities: EngineCapabilities,
+    pub executable_path: Option<String>,
     pub notes: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvaluationResult {
     pub probabilities: ProbabilityVector,
+    pub engine_equity: Option<f64>,
     pub cubeless_equity: f64,
     pub lookahead_rolls: u8,
+    pub native_ply_label: String,
     pub engine_id: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankedMoveEval {
+    pub rank: usize,
+    pub move_notation: String,
+    pub probabilities: ProbabilityVector,
+    pub engine_equity: f64,
+    pub equity_diff: Option<f64>,
+    pub cubeless_equity: f64,
+    pub depth_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HintAnalysisResult {
+    pub engine_id: String,
+    pub engine_version: Option<String>,
+    pub lookahead_rolls: u8,
+    pub native_ply_label: String,
+    pub elapsed_ms: u64,
+    pub moves: Vec<RankedMoveEval>,
+    pub raw_output: String,
+}
+
 /// Abstract Engine Adapter trait.
-/// Phase 0/1 defines the strict contract; no fake or mock numbers are ever returned.
+/// No fake or mock numbers are ever returned.
 pub trait EngineAdapter: Send + Sync {
     fn info(&self) -> EngineInfo;
 

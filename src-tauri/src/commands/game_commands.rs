@@ -6,11 +6,13 @@ use crate::core::{
     decode_xgid, encode_xgid, generate_legal_moves, CheckerStep, DiceRoll, GameMode, MatchState,
     MoveSequence, Player,
 };
+use crate::engine::{EngineInfo, GnuBgAdapter, HintAnalysisResult};
 use crate::storage::{Database, SavedMatchSummary};
 
 pub struct AppState {
     pub current_match: Mutex<MatchState>,
     pub db: Mutex<Database>,
+    pub gnubg: GnuBgAdapter,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,4 +138,38 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
 pub fn list_saved_matches(app: State<AppState>) -> Result<Vec<SavedMatchSummary>, String> {
     let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
     db.list_matches()
+}
+
+#[tauri::command]
+pub fn get_engine_info(app: State<AppState>) -> Result<EngineInfo, String> {
+    Ok(app.gnubg.info())
+}
+
+#[tauri::command]
+pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo, String> {
+    let trimmed = path.trim().to_string();
+    {
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.set_setting("gnubg_path", &trimmed)?;
+    }
+    app.gnubg.set_path(if trimmed.is_empty() { None } else { Some(trimmed) });
+    Ok(app.gnubg.info())
+}
+
+#[tauri::command]
+pub fn analyze_current_hint(
+    app: State<AppState>,
+    lookahead_rolls: u8,
+) -> Result<HintAnalysisResult, String> {
+    let state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.clone()
+    };
+    app.gnubg.analyze_hint(&state, lookahead_rolls, 12)
+}
+
+#[tauri::command]
+pub fn cancel_engine_analysis(app: State<AppState>) -> Result<(), String> {
+    app.gnubg.cancel_active();
+    Ok(())
 }

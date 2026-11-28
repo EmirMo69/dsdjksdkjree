@@ -7,11 +7,12 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use commands::game_commands::{
-    apply_move, get_match_snapshot, list_saved_matches, load_saved_match, load_xgid_position,
-    new_match, offer_double, respond_double, roll_dice, save_current_match, start_next_game,
-    AppState,
+    analyze_current_hint, apply_move, cancel_engine_analysis, get_engine_info, get_match_snapshot,
+    list_saved_matches, load_saved_match, load_xgid_position, new_match, offer_double,
+    respond_double, roll_dice, save_current_match, set_engine_path, start_next_game, AppState,
 };
 use core::{GameMode, MatchState};
+use engine::GnuBgAdapter;
 use storage::Database;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -25,10 +26,16 @@ pub fn run() {
             std::fs::create_dir_all(&app_dir).ok();
             let db_path = app_dir.join("backgammon_studio.db");
             let db = Database::open(&db_path).expect("Failed to open SQLite database");
+            let saved_gnubg_path = db
+                .get_setting("gnubg_path")
+                .ok()
+                .flatten()
+                .filter(|s| !s.trim().is_empty());
 
             app.manage(AppState {
                 current_match: Mutex::new(MatchState::new(GameMode::FreePlay, 0, false, false)),
                 db: Mutex::new(db),
+                gnubg: GnuBgAdapter::new(saved_gnubg_path),
             });
             Ok(())
         })
@@ -43,7 +50,11 @@ pub fn run() {
             load_xgid_position,
             save_current_match,
             load_saved_match,
-            list_saved_matches
+            list_saved_matches,
+            get_engine_info,
+            set_engine_path,
+            analyze_current_hint,
+            cancel_engine_analysis
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
