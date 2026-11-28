@@ -108,7 +108,13 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
     let res_forced = adapter.analyze_hint(&m_forced, 0, 10).unwrap();
     println!("[RAW FORCED 6-1]:\n{}", res_forced.raw_output);
     assert_eq!(res_forced.moves.len(), 1);
-    assert!(res_forced.moves[0].move_notation.contains("bar/24"));
+    // GnuBG combines bar -> 24 -> 18 into "bar/18"
+    assert!(
+        res_forced.moves[0].move_notation.contains("bar/18")
+            || res_forced.moves[0].move_notation.contains("bar/24"),
+        "Unexpected forced move notation: {}",
+        res_forced.moves[0].move_notation
+    );
 
     // 5. Black's turn (verify player-on-roll perspective)
     let mut m_black = MatchState::new(GameMode::MoneyGame, 0, false, false);
@@ -129,9 +135,9 @@ fn test_gnubg_timeout_and_cancellation() {
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
     m.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).unwrap();
 
-    // 1. Timeout test: 10ms is too short for 3-ply CLI launch + eval
+    // 1. Timeout test: 10ms is far shorter than 4-ply GnuBG evaluation
     adapter.set_timeout_ms(10);
-    let timeout_res = adapter.analyze_hint(&m, 3, 10);
+    let timeout_res = adapter.analyze_hint(&m, 4, 10);
     assert!(timeout_res.is_err());
     assert!(
         timeout_res.as_ref().unwrap_err().contains("timed out"),
@@ -139,14 +145,14 @@ fn test_gnubg_timeout_and_cancellation() {
         timeout_res
     );
 
-    // 2. Cancellation test
+    // 2. Cancellation test on 4-ply evaluation
     adapter.set_timeout_ms(15_000);
     let adapter_clone = Arc::clone(&adapter);
     let handle = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(50));
         adapter_clone.cancel_active();
     });
-    let cancel_res = adapter.analyze_hint(&m, 3, 10);
+    let cancel_res = adapter.analyze_hint(&m, 4, 10);
     handle.join().unwrap();
     assert!(cancel_res.is_err());
     println!("[Cancel Test Error]: {}", cancel_res.unwrap_err());
