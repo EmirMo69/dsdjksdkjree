@@ -49,9 +49,9 @@ impl MatchEquityTable {
             }
         }
 
-        // Post-Crawford MWC for 1-away leader vs b-away trailer
+        // Post-Crawford MWC for 1-away leader vs b-away trailer (index = b-away)
         let mut post_crawford = vec![0.5; max_away + 1];
-        let pc_core = [0.50, 0.750, 0.815, 0.867, 0.905, 0.933, 0.953, 0.967, 0.977, 0.984, 0.989];
+        let pc_core = [0.0, 0.50, 0.750, 0.815, 0.867, 0.905, 0.933, 0.953, 0.967, 0.977, 0.984];
         for b in 1..=max_away {
             if b <= 10 {
                 post_crawford[b] = pc_core[b];
