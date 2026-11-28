@@ -1,0 +1,191 @@
+use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use super::board::{Board, Player};
+use super::dice::DiceRoll;
+
+/// A single checker step in player-relative coordinates:
+/// `from`: 25 = bar, 1..=24 = board point
+/// `to`: 1..=24 = board point, 0 = bear off
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CheckerStep {
+    pub from: u8,
+    pub to: u8,
+    pub hit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveSequence {
+    pub steps: Vec<CheckerStep>,
+    pub resulting_board: Board,
+}
+
+/// Applies a single die value `die` (1..=6) from `from` (25 = bar, 1..=24 = point).
+/// Returns `None` if the step is illegal.
+pub fn try_apply_step(board: &Board, player: Player, from: u8, die: u8) -> Option<(Board, CheckerStep)> {
+    let p_idx = player.index();
+    let opp_idx = player.opponent().index();
+
+    // Must enter from bar if any checker is on bar
+    if board.bar[p_idx] > 0 && from != 25 {
+        return None;
+    }
+
+    if from == 25 {
+        if board.bar[p_idx] == 0 {
+            return None;
+        }
+        let target = 25 - die; // 24 down to 19
+        let target_val = board.relative_at(player, target);
+        if target_val <= -2 {
+            return None;
+        }
+        let mut next = board.clone();
+        next.bar[p_idx] -= 1;
+        let hit = if target_val == -1 {
+            next.set_relative_at(player, target, 1);
+            next.bar[opp_idx] += 1;
+            true
+        } else {
+            next.set_relative_at(player, target, target_val + 1);
+            false
+        };
+        return Some((next, CheckerStep { from: 25, to: target, hit }));
+    }
+
+    if !(1..=24).contains(&from) || board.relative_at(player, from) <= 0 {
+        return None;
+    }
+
+    if from > die {
+        let target = from - die;
+        let target_val = board.relative_at(player, target);
+        if target_val <= -2 {
+            return None;
+        }
+        let mut next = board.clone();
+        next.set_relative_at(player, from, next.relative_at(player, from) - 1);
+        let hit = if target_val == -1 {
+            next.set_relative_at(player, target, 1);
+            next.bar[opp_idx] += 1;
+            true
+        } else {
+            next.set_relative_at(player, target, target_val + 1);
+            false
+        };
+        return Some((next, CheckerStep { from, to: target, hit }));
+    }
+
+    // Bear-off attempt (from <= die)
+    if !board.can_bear_off(player) {
+        return None;
+    }
+    if from < die && board.highest_home_point(player) > from {
+        return None;
+    }
+
+    let mut next = board.clone();
+    next.set_relative_at(player, from, next.relative_at(player, from) - 1);
+    next.off[p_idx] += 1;
+    Some((next, CheckerStep { from, to: 0, hit: false }))
+}
+
+fn collect_moves_for_order(
+    board: &Board,
+    player: Player,
+    dice_order: &[u8],
+    idx: usize,
+    current_steps: &mut Vec<CheckerStep>,
+    results: &mut Vec<(Vec<CheckerStep>, Board)>,
+) {
+    if idx >= dice_order.len() || board.is_game_over() {
+        results.push((current_steps.clone(), board.clone()));
+        return;
+    }
+
+    let die = dice_order[idx];
+    let mut moved = false;
+
+    if board.bar[player.index()] > 0 {
+        if let Some((next_board, step)) = try_apply_step(board, player, 25, die) {
+            moved = true;
+            current_steps.push(step);
+            collect_moves_for_order(&next_board, player, dice_order, idx + 1, current_steps, results);
+            current_steps.pop();
+        }
+    } else {
+        for from in (1..=24u8).rev() {
+            if board.relative_at(player, from) > 0 {
+                if let Some((next_board, step)) = try_apply_step(board, player, from, die) {
+                    moved = true;
+                    current_steps.push(step);
+                    collect_moves_for_order(&next_board, player, dice_order, idx + 1, current_steps, results);
+                    current_steps.pop();
+                }
+            }
+        }
+    }
+
+    if !moved {
+        results.push((current_steps.clone(), board.clone()));
+    }
+}
+
+/// Generates all distinct legal move sequences for `player` given `dice`,
+/// enforcing the maximum-dice rule, higher-die rule, and deduplicating identical resulting boards.
+pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Vec<MoveSequence> {
+    let mut raw: Vec<(Vec<CheckerStep>, Board)> = Vec::new();
+    let mut steps = Vec::new();
+
+    if dice.is_double() {
+        let order = [dice.d1, dice.d1, dice.d1, dice.d1];
+        collect_moves_for_order(board, player, &order, 0, &mut steps, &mut raw);
+    } else {
+        let order1 = [dice.d1, dice.d2];
+        let order2 = [dice.d2, dice.d1];
+        collect_moves_for_order(board, player, &order1, 0, &mut steps, &mut raw);
+        collect_moves_for_order(board, player, &order2, 0, &mut steps, &mut raw);
+    }
+
+    let max_len = raw.iter().map(|(s, _)| s.len()).max().unwrap_or(0);
+    let mut filtered: Vec<(Vec<CheckerStep>, Board)> = raw
+        .into_iter()
+        .filter(|(s, _)| s.len() == max_len)
+        .collect();
+
+    // If non-double and only 1 die can be used, must use the higher die if possible
+    if !dice.is_double() && max_len == 1 {
+        let high = dice.d1.max(dice.d2);
+        let low = dice.d1.min(dice.d2);
+        let has_high = filtered.iter().any(|(s, _)| {
+            let st = s[0];
+            if st.to == 0 {
+                st.from == high || (st.from < high && board.highest_home_point(player) == st.from)
+            } else {
+                st.from - st.to == high
+            }
+        });
+        if has_high {
+            filtered.retain(|(s, _)| {
+                let st = s[0];
+                if st.to == 0 {
+                    st.from == high || (st.from < high && st.from > low)
+                } else {
+                    st.from - st.to == high
+                }
+            });
+        }
+    }
+
+    let mut seen_boards = HashSet::new();
+    let mut unique = Vec::new();
+    for (s, b) in filtered {
+        if seen_boards.insert(b.clone()) {
+            unique.push(MoveSequence {
+                steps: s,
+                resulting_board: b,
+            });
+        }
+    }
+
+    unique
+}

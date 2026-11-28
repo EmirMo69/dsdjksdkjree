@@ -1,0 +1,23 @@
+[package]
+name = "backgammon-studio"
+version = "0.1.0"
+description = "Independent Windows 11 Backgammon Analysis & Training Studio"
+authors = ["EmirMo69"]
+edition = "2021"
+
+[lib]
+name = "backgammon_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
