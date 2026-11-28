@@ -192,10 +192,21 @@ fn all_36_rolls() -> Vec<DiceRoll> {
 /// so pausing and resuming produces bit-for-bit identical results to a continuous run.
 /// Unfinished games exceeding `max_steps_per_game` are excluded (never recorded as 0.0).
 pub fn run_rollout_sync(
+    checkpoint: RolloutCheckpoint,
+    initial_board: &Board,
+    perspective: Player,
+    cancel_flag: &AtomicBool,
+) -> RolloutResult {
+    run_rollout_with_hook(checkpoint, initial_board, perspective, cancel_flag, |_| {})
+}
+
+/// Deterministic hook variant allowing tests to trigger mid-run cancellation at an exact trial count.
+pub fn run_rollout_with_hook<F: FnMut(usize)>(
     mut checkpoint: RolloutCheckpoint,
     initial_board: &Board,
     perspective: Player,
     cancel_flag: &AtomicBool,
+    mut on_trial_complete: F,
 ) -> RolloutResult {
     let rolls_36 = all_36_rolls();
     let mut stopped_reason = "Completed max_trials".to_string();
@@ -267,6 +278,7 @@ pub fn run_rollout_sync(
         checkpoint.completed_trials += 1;
         checkpoint.sum_x += outcome_val;
         checkpoint.sum_x2 += outcome_val * outcome_val;
+        on_trial_complete(checkpoint.completed_trials);
 
         if checkpoint.completed_trials >= checkpoint.config.min_trials {
             if let Some(target_ci) = checkpoint.config.target_ci_half_width {

@@ -1,8 +1,9 @@
 use std::sync::atomic::AtomicBool;
 use backgammon_studio_lib::analysis::{
     classify_error, compute_game_summary, explain_move_difference_fa, extract_board_features,
-    run_rollout_sync, ErrorClass, ErrorThresholds, MatchEquityTable, MetLookupStatus,
-    RolloutCheckpoint, RolloutConfig, RolloutProfile, TurnAnalysis, HEURISTIC_POLICY_VERSION,
+    run_rollout_sync, run_rollout_with_hook, ErrorClass, ErrorThresholds, MatchEquityTable,
+    MetLookupStatus, RolloutCheckpoint, RolloutConfig, RolloutProfile, TurnAnalysis,
+    HEURISTIC_POLICY_VERSION,
 };
 use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
 use backgammon_studio_lib::engine::ProbabilityVector;
@@ -201,7 +202,7 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     assert!(res_full.ci_status.contains("Approximate"));
     assert!(!res_full.cubeful_supported);
 
-    // 2. Real Cancel-based Pause (with constant max_trials = 42) -> Saved to SQLite -> Resumed to 42
+    // 2. Deterministic Cancel-based Pause mid-run (at trial 20 with constant max_trials = 42)
     let mut cfg_cancel = RolloutConfig::from_profile(RolloutProfile::NativeFast);
     cfg_cancel.seed = 99999;
     let cp_cancel = RolloutCheckpoint {
@@ -219,15 +220,16 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
         backgammons: 0,
     };
 
-    let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
-    let cancel_trigger = std::sync::Arc::clone(&cancel_flag);
-    let handle = std::thread::spawn(move || {
-        // Trigger cancel mid-rollout (~5ms)
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        cancel_trigger.store(true, std::sync::atomic::Ordering::SeqCst);
+    let cancel_flag = AtomicBool::new(false);
+    let res_part = run_rollout_with_hook(cp_cancel, &b, Player::White, &cancel_flag, |done| {
+        if done == 20 {
+            cancel_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
     });
-    let res_part = run_rollout_sync(cp_cancel, &b, Player::White, &cancel_flag);
-    handle.join().unwrap();
+    assert!(res_part.completed_trials > 0);
+    assert!(res_part.completed_trials < cfg_cancel.max_trials);
+    assert_eq!(res_part.completed_trials, 20);
+    assert!(res_part.stopped_reason.contains("Cancelled"));
 
     let db = Database::open_in_memory().unwrap();
     let json = serde_json::to_string(&res_part.checkpoint).unwrap();
@@ -240,19 +242,22 @@ fn test_rollout_exact_resume_reproducibility_and_unfinished_handling() {
     let cancel_off = AtomicBool::new(false);
     let res_resumed = run_rollout_sync(loaded, &b, Player::White, &cancel_off);
 
-    // Compare ALL statistical fields between continuous run and cancel-resumed run!
+    // Exact bit-for-bit comparison (to_bits()) across ALL statistical fields!
     assert_eq!(res_resumed.completed_trials, res_full.completed_trials);
     assert_eq!(res_resumed.unfinished_games, res_full.unfinished_games);
     assert_eq!(res_resumed.checkpoint.total_attempts, res_full.checkpoint.total_attempts);
     assert_eq!(res_resumed.checkpoint.wins, res_full.checkpoint.wins);
     assert_eq!(res_resumed.checkpoint.gammons, res_full.checkpoint.gammons);
     assert_eq!(res_resumed.checkpoint.backgammons, res_full.checkpoint.backgammons);
-    assert!((res_resumed.checkpoint.sum_x - res_full.checkpoint.sum_x).abs() < 1e-12);
-    assert!((res_resumed.checkpoint.sum_x2 - res_full.checkpoint.sum_x2).abs() < 1e-12);
-    assert!((res_resumed.mean_equity - res_full.mean_equity).abs() < 1e-12);
-    assert!((res_resumed.std_dev - res_full.std_dev).abs() < 1e-12);
-    assert!((res_resumed.ci_95_half_width - res_full.ci_95_half_width).abs() < 1e-12);
-    assert!((res_resumed.ci_95_full_width - res_full.ci_95_full_width).abs() < 1e-12);
+    assert_eq!(res_resumed.checkpoint.sum_x.to_bits(), res_full.checkpoint.sum_x.to_bits());
+    assert_eq!(res_resumed.checkpoint.sum_x2.to_bits(), res_full.checkpoint.sum_x2.to_bits());
+    assert_eq!(res_resumed.mean_equity.to_bits(), res_full.mean_equity.to_bits());
+    assert_eq!(res_resumed.std_dev.to_bits(), res_full.std_dev.to_bits());
+    assert_eq!(res_resumed.ci_95_half_width.to_bits(), res_full.ci_95_half_width.to_bits());
+    assert_eq!(res_resumed.ci_95_full_width.to_bits(), res_full.ci_95_full_width.to_bits());
+    assert_eq!(res_resumed.win_rate.to_bits(), res_full.win_rate.to_bits());
+    assert_eq!(res_resumed.gammon_rate.to_bits(), res_full.gammon_rate.to_bits());
+    assert_eq!(res_resumed.backgammon_rate.to_bits(), res_full.backgammon_rate.to_bits());
 
     // 3. Unfinished game handling: max_steps_per_game = 1 must NOT record 0.0 as a completed trial!
     let mut cfg_unfin = RolloutConfig::from_profile(RolloutProfile::Custom);
