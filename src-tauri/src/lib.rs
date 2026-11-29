@@ -13,7 +13,7 @@ use commands::game_commands::{
     analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, explain_move_persian,
     get_current_mwc, get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
     load_xgid_position, new_match, offer_double, respond_double, roll_dice, run_position_rollout,
-    save_current_match, set_engine_path, start_next_game, AppState,
+    save_current_match, set_engine_path, set_manual_dice, start_next_game, AppState,
 };
 use core::{GameMode, MatchState};
 use engine::GnuBgAdapter;
@@ -48,6 +48,7 @@ pub fn run() {
             get_match_snapshot,
             new_match,
             roll_dice,
+            set_manual_dice,
             apply_move,
             offer_double,
             respond_double,

@@ -84,6 +84,13 @@ pub fn roll_dice(
 }
 
 #[tauri::command]
+pub fn set_manual_dice(app: State<AppState>, d1: u8, d2: u8) -> Result<MatchSnapshot, String> {
+    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    guard.set_manual_dice(d1, d2)?;
+    Ok(build_snapshot(&guard))
+}
+
+#[tauri::command]
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
     let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     guard.apply_move(steps)?;

@@ -277,9 +277,11 @@ export function App() {
           <Board
             board={state.board}
             turn={state.turn}
+            dice={state.dice}
             legalMoves={legal_moves}
             canInteract={state.phase === "NeedMove"}
             onPlayMove={handlePlayMoveWithTutor}
+            onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
           />
 
           <div className="action-bar">
@@ -314,7 +316,7 @@ export function App() {
 
             {state.phase === "NeedMove" && state.dice && (
               <div className="dice-display">
-                Rolled: <strong>{state.dice.d1}</strong> &amp; <strong>{state.dice.d2}</strong> — Click checker &amp; destination or pick a legal move →
+                Click checker &amp; destination, pick a legal move, or click a die on the board to adjust.
               </div>
             )}
 

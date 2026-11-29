@@ -192,11 +192,7 @@ impl MatchState {
         Ok(())
     }
 
-    pub fn roll_dice(&mut self, custom_dice: Option<DiceRoll>) -> Result<DiceRoll, String> {
-        if self.phase != TurnPhase::NeedRollOrDouble {
-            return Err("Cannot roll dice in current phase.".into());
-        }
-        let roll = custom_dice.unwrap_or_else(DiceRoll::roll_random);
+    fn apply_rolled_dice(&mut self, roll: DiceRoll) -> DiceRoll {
         self.dice = Some(roll);
 
         let legal = generate_legal_moves(&self.board, self.turn, roll);
@@ -218,7 +214,25 @@ impl MatchState {
         } else {
             self.phase = TurnPhase::NeedMove;
         }
-        Ok(roll)
+        roll
+    }
+
+    pub fn roll_dice(&mut self, custom_dice: Option<DiceRoll>) -> Result<DiceRoll, String> {
+        if self.phase != TurnPhase::NeedRollOrDouble {
+            return Err("Cannot roll dice in current phase.".into());
+        }
+        let roll = custom_dice.unwrap_or_else(DiceRoll::roll_random);
+        Ok(self.apply_rolled_dice(roll))
+    }
+
+    /// Updates the active dice manually (e.g. when the user clicks a die on the board to adjust its face)
+    /// and recalculates legal moves immediately.
+    pub fn set_manual_dice(&mut self, d1: u8, d2: u8) -> Result<DiceRoll, String> {
+        if self.phase != TurnPhase::NeedMove && self.phase != TurnPhase::NeedRollOrDouble {
+            return Err("Cannot manually set dice in current phase.".into());
+        }
+        let roll = DiceRoll::new(d1, d2)?;
+        Ok(self.apply_rolled_dice(roll))
     }
 
     pub fn apply_move(&mut self, steps: Vec<CheckerStep>) -> Result<(), String> {

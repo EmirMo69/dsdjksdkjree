@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from "react";
-import { Board as BoardType, CheckerStep, MoveSequence, Player } from "../types/game";
+import { Board as BoardType, CheckerStep, DiceRoll, MoveSequence, Player } from "../types/game";
+import { BoardDice } from "./BoardDice";
 
 interface BoardProps {
   board: BoardType;
   turn: Player;
+  dice: DiceRoll | null;
   legalMoves: MoveSequence[];
   canInteract: boolean;
   onPlayMove: (steps: CheckerStep[]) => void;
+  onChangeDice: (d1: number, d2: number) => void;
 }
 
 // Convert player-relative point (25=bar, 1..24, 0=off) to canonical point index (0..23)
@@ -23,9 +26,11 @@ function canonicalToRel(player: Player, idx: number): number {
 export const Board: React.FC<BoardProps> = ({
   board,
   turn,
+  dice,
   legalMoves,
   canInteract,
   onPlayMove,
+  onChangeDice,
 }) => {
   const [selectedFrom, setSelectedFrom] = useState<number | null>(null);
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
@@ -203,6 +208,8 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{topRight.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
+
+        <BoardDice dice={dice} canEdit={canInteract} onChangeDice={onChangeDice} />
 
         <div
           className={`bearoff-tray ${canInteract && availableTargets.has(0) ? "point-target" : ""}`}

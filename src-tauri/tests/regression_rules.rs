@@ -189,3 +189,43 @@ fn test_beaver_and_crawford_post_crawford() {
     m.turn = Player::Black;
     assert!(m.can_double());
 }
+
+#[test]
+fn test_manual_dice_override_recalculates_legal_moves_and_rules() {
+    let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+    assert_eq!(m.phase, TurnPhase::NeedMove);
+    let moves_31 = generate_legal_moves(&m.board, m.turn, m.dice.unwrap());
+
+    // Manually change dice from 3-1 to 6-6 while in NeedMove
+    m.set_manual_dice(6, 6).unwrap();
+    assert_eq!(m.phase, TurnPhase::NeedMove);
+    assert_eq!(m.dice, Some(DiceRoll::new(6, 6).unwrap()));
+    let moves_66 = generate_legal_moves(&m.board, m.turn, m.dice.unwrap());
+    assert_ne!(moves_31.len(), moves_66.len());
+    assert!(moves_66.iter().all(|seq| seq.steps.len() == 4));
+
+    // Reject invalid die values
+    assert!(m.set_manual_dice(0, 6).is_err());
+    assert!(m.set_manual_dice(6, 7).is_err());
+
+    // Manual dice resulting in no legal moves (full prime) triggers forced pass & turn switch
+    let mut blocked = Board::empty();
+    blocked.bar[0] = 1;
+    for idx in 18..=23 {
+        blocked.points[idx] = -2;
+    }
+    blocked.points[0] = -3;
+    blocked.points[5] = 14;
+    m.board = blocked;
+    m.turn = Player::White;
+    m.phase = TurnPhase::NeedMove;
+    m.set_manual_dice(4, 2).unwrap();
+    assert_eq!(m.turn, Player::Black);
+    assert_eq!(m.phase, TurnPhase::NeedRollOrDouble);
+    assert_eq!(m.dice, None);
+
+    // Reject manual dice in GameOver or CubeOffered
+    m.phase = TurnPhase::GameOver;
+    assert!(m.set_manual_dice(2, 3).is_err());
+}
