@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -17,8 +17,8 @@ use crate::storage::{Database, SavedMatchSummary};
 pub struct AppState {
     pub current_match: Mutex<MatchState>,
     pub db: Mutex<Database>,
-    pub gnubg: GnuBgAdapter,
-    pub rollout_cancel: AtomicBool,
+    pub gnubg: Arc<GnuBgAdapter>,
+    pub rollout_cancel: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,15 +164,18 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
 }
 
 #[tauri::command]
-pub fn analyze_current_hint(
-    app: State<AppState>,
+pub async fn analyze_current_hint(
+    app: State<'_, AppState>,
     lookahead_rolls: u8,
 ) -> Result<HintAnalysisResult, String> {
     let state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.clone()
     };
-    app.gnubg.analyze_hint(&state, lookahead_rolls, 12)
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || gnubg.analyze_hint(&state, lookahead_rolls, 12))
+        .await
+        .map_err(|e| format!("Analysis worker task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -212,6 +215,12 @@ pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, Str
     }))
 }
 
+fn normalized_steps_key(steps: &[CheckerStep]) -> Vec<(u8, u8)> {
+    let mut pairs: Vec<(u8, u8)> = steps.iter().map(|s| (s.from, s.to)).collect();
+    pairs.sort_unstable();
+    pairs
+}
+
 #[tauri::command]
 pub fn explain_move_persian(
     app: State<AppState>,
@@ -222,16 +231,19 @@ pub fn explain_move_persian(
     let state = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let dice = state.dice.ok_or("No dice rolled.")?;
     let legal = generate_legal_moves(&state.board, state.turn, dice);
+    let played_key = normalized_steps_key(&played_steps);
+    let best_key = normalized_steps_key(&best_steps);
+
     let played_board = legal
         .iter()
-        .find(|m| m.steps == played_steps)
+        .find(|m| normalized_steps_key(&m.steps) == played_key)
         .map(|m| &m.resulting_board)
         .ok_or("Played move not found in legal moves.")?;
     let best_board = legal
         .iter()
-        .find(|m| m.steps == best_steps)
+        .find(|m| normalized_steps_key(&m.steps) == best_key)
         .map(|m| &m.resulting_board)
-        .unwrap_or(&state.board);
+        .ok_or("Best move not found in legal moves.")?;
 
     Ok(explain_move_difference_fa(
         played_board,
@@ -242,8 +254,8 @@ pub fn explain_move_persian(
 }
 
 #[tauri::command]
-pub fn run_position_rollout(
-    app: State<AppState>,
+pub async fn run_position_rollout(
+    app: State<'_, AppState>,
     profile: RolloutProfile,
     job_id: Option<String>,
 ) -> Result<RolloutResult, String> {
@@ -283,7 +295,13 @@ pub fn run_position_rollout(
         backgammons: 0,
     });
 
-    let res = run_rollout_sync(checkpoint, &board, turn.opponent(), &app.rollout_cancel);
+    let cancel_flag = Arc::clone(&app.rollout_cancel);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        run_rollout_sync(checkpoint, &board, turn.opponent(), &cancel_flag)
+    })
+    .await
+    .map_err(|e| format!("Rollout worker task failed: {}", e))?;
+
     if let Ok(cp_json) = serde_json::to_string(&res.checkpoint) {
         if let Ok(db) = app.db.lock() {
             let _ = db.save_rollout_checkpoint(&jid, &xgid, &cp_json);

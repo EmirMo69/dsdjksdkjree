@@ -114,6 +114,7 @@ export interface EngineInfo {
 export interface RankedMoveEval {
   rank: number;
   move_notation: string;
+  steps?: CheckerStep[] | null;
   probabilities: ProbabilityVector;
   equity_kind: string; // "Cubeful" | "Cubeless"
   engine_equity: number;

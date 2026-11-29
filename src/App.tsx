@@ -124,21 +124,34 @@ export function App() {
     await invoke("cancel_rollout");
   };
 
+  const stepsKey = (steps: CheckerStep[]) =>
+    [...steps]
+      .sort((a, b) => (a.from !== b.from ? a.from - b.from : a.to - b.to))
+      .map((s) => `${s.from}/${s.to}`)
+      .join(" ");
+
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]) => {
     if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
       try {
         const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
         setHintResult(res);
-        const notation = steps
-          .map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`)
-          .join(" ");
-        const played = res.moves.find((m) => m.move_notation === notation);
+        const playedKey = stepsKey(steps);
+        const played = res.moves.find((m) =>
+          m.steps && m.steps.length > 0 ? stepsKey(m.steps) === playedKey : false
+        );
         const best = res.moves[0];
-        if (played && best && best.engine_equity - played.engine_equity >= 0.08) {
+        if (
+          played &&
+          best &&
+          best.steps &&
+          best.steps.length > 0 &&
+          stepsKey(best.steps) !== playedKey &&
+          best.engine_equity - played.engine_equity >= 0.08
+        ) {
           const loss = best.engine_equity - played.engine_equity;
           const faMsg = await invoke<string>("explain_move_persian", {
             playedSteps: steps,
-            bestSteps: steps,
+            bestSteps: best.steps,
             equityLoss: loss,
           });
           setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
@@ -174,7 +187,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <h1>Backgammon Studio</h1>
-          <span className="badge">Phase 3: Tutor, MET &amp; Rollout</span>
+          <span className="badge">Windows MVP v0.1.0</span>
           <button
             className="btn-small"
             onClick={() => setUiMode(uiMode === "expert" ? "simple" : "expert")}

@@ -6,7 +6,7 @@ pub mod neural;
 pub mod storage;
 
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
@@ -39,8 +39,8 @@ pub fn run() {
             app.manage(AppState {
                 current_match: Mutex::new(MatchState::new(GameMode::FreePlay, 0, false, false)),
                 db: Mutex::new(db),
-                gnubg: GnuBgAdapter::new(saved_gnubg_path),
-                rollout_cancel: AtomicBool::new(false),
+                gnubg: Arc::new(GnuBgAdapter::new(saved_gnubg_path)),
+                rollout_cancel: Arc::new(AtomicBool::new(false)),
             });
             Ok(())
         })

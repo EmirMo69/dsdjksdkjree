@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::core::{Board, DiceRoll, Player};
+use crate::core::{Board, CheckerStep, DiceRoll, Player};
 
 /// Standard 5-element cumulative probability output contract (from Player-on-Roll perspective):
 /// p0 = P(win any)
@@ -90,6 +90,8 @@ pub struct EvaluationResult {
 pub struct RankedMoveEval {
     pub rank: usize,
     pub move_notation: String,
+    #[serde(default)]
+    pub steps: Option<Vec<CheckerStep>>,
     pub probabilities: ProbabilityVector,
     pub equity_kind: String, // "Cubeful" | "Cubeless"
     pub engine_equity: f64,

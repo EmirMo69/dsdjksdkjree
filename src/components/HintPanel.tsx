@@ -191,7 +191,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       {uiMode === "expert" && (
         <div className="rollout-box">
           <div className="rollout-actions">
-            <strong>Independent Rollout:</strong>
+            <strong title="Monte Carlo simulation using heuristic-playout-v1 (not a trained neural network)">
+              Rollout (Heuristic Sim):
+            </strong>
             {!isRollingOut ? (
               <>
                 <button className="btn-small" onClick={() => onRunRollout("NativeFast")}>

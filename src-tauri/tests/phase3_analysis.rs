@@ -336,3 +336,112 @@ fn test_rollout_checkpoint_rejects_every_config_mismatch() {
     c.max_steps_per_game = 500;
     assert!(cp.validate_match("xgid-A", &c, HEURISTIC_POLICY_VERSION).is_err());
 }
+
+#[test]
+fn test_tutor_gnubg_notation_resolution_and_persian_diff() {
+    use backgammon_studio_lib::core::{generate_legal_moves, DiceRoll};
+    use backgammon_studio_lib::engine::resolve_gnubg_notation_steps;
+
+    let b = Board::standard();
+    let d31 = DiceRoll::new(3, 1).unwrap();
+
+    // Order-independent notation resolution: "8/5 6/5" vs "6/5 8/5"
+    let best_steps = resolve_gnubg_notation_steps(&b, Player::White, d31, "8/5 6/5")
+        .expect("Should resolve 8/5 6/5");
+    let best_rev = resolve_gnubg_notation_steps(&b, Player::White, d31, "6/5 8/5")
+        .expect("Should resolve reversed 6/5 8/5");
+    assert_eq!(best_steps, best_rev);
+
+    // Combined multi-die move notation: "24/18" on 4-2
+    let d42 = DiceRoll::new(4, 2).unwrap();
+    let combined = resolve_gnubg_notation_steps(&b, Player::White, d42, "24/18")
+        .expect("Should resolve combined move 24/18");
+    assert_eq!(combined.len(), 2);
+
+    // Doubles multiplicity notation: "24/20(2) 13/9(2)" on 4-4
+    let d44 = DiceRoll::new(4, 4).unwrap();
+    let doubles = resolve_gnubg_notation_steps(&b, Player::White, d44, "24/20(2) 13/9(2)")
+        .expect("Should resolve doubles multiplicity notation");
+    assert_eq!(doubles.len(), 4);
+
+    // Compare distinct played move (24/21 24/23) vs best move (8/5 6/5)
+    let played_steps = resolve_gnubg_notation_steps(&b, Player::White, d31, "24/21 24/23")
+        .expect("Should resolve 24/21 24/23");
+    let legal = generate_legal_moves(&b, Player::White, d31);
+    let played_board = &legal
+        .iter()
+        .find(|m| m.steps == played_steps)
+        .unwrap()
+        .resulting_board;
+    let best_board = &legal
+        .iter()
+        .find(|m| m.steps == best_steps)
+        .unwrap()
+        .resulting_board;
+
+    let fa = explain_move_difference_fa(played_board, best_board, Player::White, 0.15);
+    assert!(
+        fa.contains("Home Board") || fa.contains("Blot"),
+        "Tutor explanation must reflect actual tactical difference between played and best boards: {}",
+        fa
+    );
+    assert!(fa.contains("0.150"));
+}
+
+#[test]
+fn test_rollout_concurrent_cancel_and_checkpoint_resume() {
+    use std::sync::{Arc, atomic::Ordering};
+    use backgammon_studio_lib::storage::Database;
+
+    let b = Board::standard();
+    let cfg = RolloutConfig::from_profile(RolloutProfile::NativeStandard);
+    let cp = RolloutCheckpoint {
+        job_id: "concurrent-cancel-job".into(),
+        xgid: "xgid-std".into(),
+        policy_version: HEURISTIC_POLICY_VERSION.into(),
+        config: cfg.clone(),
+        completed_trials: 0,
+        unfinished_games: 0,
+        total_attempts: 0,
+        sum_x: 0.0,
+        sum_x2: 0.0,
+        wins: 0,
+        gammons: 0,
+        backgammons: 0,
+    };
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_worker = Arc::clone(&cancel);
+    let b_worker = b.clone();
+
+    let handle = std::thread::spawn(move || {
+        run_rollout_sync(cp, &b_worker, Player::White, &cancel_worker)
+    });
+
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    cancel.store(true, Ordering::SeqCst);
+
+    let partial = handle.join().expect("Worker thread should join cleanly");
+    assert!(
+        partial.completed_trials < cfg.max_trials,
+        "Expected early stop on cancel, got {} trials",
+        partial.completed_trials
+    );
+
+    let db = Database::open_in_memory().unwrap();
+    let json = serde_json::to_string(&partial.checkpoint).unwrap();
+    db.save_rollout_checkpoint("concurrent-cancel-job", "xgid-std", &json)
+        .unwrap();
+    let loaded_json = db
+        .load_rollout_checkpoint("concurrent-cancel-job")
+        .unwrap()
+        .unwrap();
+    let loaded_cp: RolloutCheckpoint = serde_json::from_str(&loaded_json).unwrap();
+    assert!(loaded_cp
+        .validate_match("xgid-std", &cfg, HEURISTIC_POLICY_VERSION)
+        .is_ok());
+
+    let cancel_resume = AtomicBool::new(false);
+    let resumed = run_rollout_sync(loaded_cp, &b, Player::White, &cancel_resume);
+    assert!(resumed.completed_trials >= cfg.min_trials);
+}

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::core::{encode_xgid, MatchState};
+use crate::core::{encode_xgid, generate_legal_moves, Board, CheckerStep, DiceRoll, MatchState, Player};
 use super::contract::{
     EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector, RankedMoveEval,
 };
@@ -260,13 +260,17 @@ impl GnuBgAdapter {
         );
 
         let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
-        let moves = Self::parse_hint_output(&raw_output)?;
+        let mut moves = Self::parse_hint_output(&raw_output)?;
 
         if moves.is_empty() {
             return Err(format!(
                 "GNU Backgammon returned no parseable moves. Raw output:\n{}",
                 raw_output
             ));
+        }
+
+        for m in &mut moves {
+            m.steps = resolve_gnubg_notation_steps(&state.board, state.turn, dice, &m.move_notation);
         }
 
         Ok(HintAnalysisResult {
@@ -319,6 +323,7 @@ impl GnuBgAdapter {
                 results.push(RankedMoveEval {
                     rank,
                     move_notation,
+                    steps: None,
                     probabilities,
                     equity_kind,
                     engine_equity,
@@ -394,4 +399,110 @@ impl GnuBgAdapter {
             p4_lose_bg: lose_nums[2],
         })
     }
+}
+
+fn parse_gnubg_endpoint(token: &str) -> Option<u8> {
+    if token.eq_ignore_ascii_case("bar") {
+        Some(25)
+    } else if token.eq_ignore_ascii_case("off") {
+        Some(0)
+    } else {
+        token.parse::<u8>().ok().filter(|&p| (1..=24).contains(&p))
+    }
+}
+
+fn parse_gnubg_tokens(notation: &str) -> Option<Vec<(u8, u8)>> {
+    let mut pairs = Vec::new();
+    for raw_tok in notation.split_whitespace() {
+        let tok = raw_tok.trim_end_matches('*');
+        let (base, count) = if let Some(paren_idx) = tok.find('(') {
+            let end_idx = tok.find(')')?;
+            let cnt = tok[paren_idx + 1..end_idx].parse::<usize>().ok()?;
+            (&tok[..paren_idx], cnt)
+        } else {
+            (tok, 1usize)
+        };
+        let mut parts = base.split('/');
+        let from_str = parts.next()?.trim_end_matches('*');
+        let to_str = parts.next()?.trim_end_matches('*');
+        if parts.next().is_some() {
+            return None;
+        }
+        let from = parse_gnubg_endpoint(from_str)?;
+        let to = parse_gnubg_endpoint(to_str)?;
+        for _ in 0..count {
+            pairs.push((from, to));
+        }
+    }
+    if pairs.is_empty() {
+        None
+    } else {
+        Some(pairs)
+    }
+}
+
+/// Resolves a GNU Backgammon move notation (e.g., `8/5 6/5`, `24/20(2)`, `bar/22 13/11*`, `24/18`)
+/// to a concrete legal `Vec<CheckerStep>` on `board` without fragile string matching.
+pub fn resolve_gnubg_notation_steps(
+    board: &Board,
+    turn: Player,
+    dice: DiceRoll,
+    notation: &str,
+) -> Option<Vec<CheckerStep>> {
+    let parsed_pairs = parse_gnubg_tokens(notation)?;
+    let mut target_pairs = parsed_pairs.clone();
+    target_pairs.sort_unstable();
+
+    let legal = generate_legal_moves(board, turn, dice);
+
+    // 1. Exact multiset match on `(from, to)` steps (order-independent)
+    for m in &legal {
+        if m.steps.len() == target_pairs.len() {
+            let mut legal_pairs: Vec<(u8, u8)> = m.steps.iter().map(|s| (s.from, s.to)).collect();
+            legal_pairs.sort_unstable();
+            if legal_pairs == target_pairs {
+                return Some(m.steps.clone());
+            }
+        }
+    }
+
+    // 2. Fallback for combined multi-die checker moves (e.g., `24/18` for 4-2):
+    // simulate the net checker displacement and match by resulting `Board`.
+    let mut sim = board.clone();
+    let p_idx = turn.index();
+    let opp_idx = turn.opponent().index();
+    for &(from, to) in &parsed_pairs {
+        if from == 25 {
+            if sim.bar[p_idx] == 0 {
+                return None;
+            }
+            sim.bar[p_idx] -= 1;
+        } else {
+            let cur = sim.relative_at(turn, from);
+            if cur <= 0 {
+                return None;
+            }
+            sim.set_relative_at(turn, from, cur - 1);
+        }
+
+        if to == 0 {
+            sim.off[p_idx] += 1;
+        } else {
+            let dst = sim.relative_at(turn, to);
+            if dst <= -2 {
+                return None;
+            }
+            if dst == -1 {
+                sim.set_relative_at(turn, to, 1);
+                sim.bar[opp_idx] += 1;
+            } else {
+                sim.set_relative_at(turn, to, dst + 1);
+            }
+        }
+    }
+
+    legal
+        .into_iter()
+        .find(|m| m.resulting_board == sim)
+        .map(|m| m.steps)
 }
