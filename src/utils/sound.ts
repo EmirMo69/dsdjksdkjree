@@ -1,59 +1,112 @@
-// Lightweight Web Audio API sound synthesizer (100% offline, zero external audio assets)
-let audioCtx: AudioContext | null = null;
+// Real .wav sound player using preloaded HTMLAudioElement pools (100% local in public/sounds)
 let soundEnabled = true;
+
+const audioCache = new Map<string, HTMLAudioElement>();
+
+const ALL_SOUNDS = [
+  "checker-bearoff-1.wav",
+  "checker-drop-1.wav",
+  "checker-drop-2.wav",
+  "checker-hit-1.wav",
+  "checker-hit-2.wav",
+  "checker-lift-1.wav",
+  "checker-lift-2.wav",
+  "cube-drop-1.wav",
+  "cube-offer-1.wav",
+  "cube-take-1.wav",
+  "dice-land-1.wav",
+  "dice-land-2.wav",
+  "dice-land-3.wav",
+  "dice-shake-1.wav",
+  "dice-shake-2.wav",
+  "game-lose-1.wav",
+  "game-win-1.wav",
+  "match-lose-1.wav",
+  "match-win-1.wav",
+  "move-illegal-1.wav",
+  "move-undo-1.wav",
+  "turn-start-1.wav",
+];
+
+if (typeof window !== "undefined") {
+  for (const file of ALL_SOUNDS) {
+    const audio = new Audio(`/sounds/${file}`);
+    audio.preload = "auto";
+    audioCache.set(file, audio);
+  }
+}
 
 export function setSoundEnabled(enabled: boolean) {
   soundEnabled = enabled;
 }
 
-function getCtx(): AudioContext | null {
-  if (!soundEnabled || typeof window === "undefined") return null;
-  if (!audioCtx) {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctx) {
-      audioCtx = new Ctx();
-    }
+function playFile(file: string, volume = 0.75) {
+  if (!soundEnabled || typeof window === "undefined") return;
+  try {
+    const base = audioCache.get(file);
+    const node = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(`/sounds/${file}`);
+    node.volume = volume;
+    node.play().catch(() => {});
+  } catch {
+    // Ignore autoplay/device errors
   }
-  if (audioCtx && audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
-  }
-  return audioCtx;
 }
 
-function playTone(freq: number, durationMs: number, type: OscillatorType, gainVal: number, delayMs = 0) {
-  const ctx = getCtx();
-  if (!ctx) return;
-  const now = ctx.currentTime + delayMs / 1000;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, now);
-  gain.gain.setValueAtTime(gainVal, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + durationMs / 1000);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + durationMs / 1000);
+function pickRandom(files: string[]): string {
+  return files[Math.floor(Math.random() * files.length)];
 }
 
 export function playDiceSound() {
-  playTone(420, 45, "triangle", 0.08, 0);
-  playTone(540, 45, "triangle", 0.07, 45);
-  playTone(480, 55, "triangle", 0.06, 95);
+  playFile(pickRandom(["dice-shake-1.wav", "dice-shake-2.wav"]), 0.6);
+  setTimeout(() => {
+    playFile(pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]), 0.8);
+  }, 90);
 }
 
-export function playMoveSound() {
-  playTone(220, 65, "sine", 0.14, 0);
-  playTone(160, 45, "triangle", 0.06, 15);
+export function playLiftSound() {
+  playFile(pickRandom(["checker-lift-1.wav", "checker-lift-2.wav"]), 0.65);
+}
+
+export function playMoveSound(isBearOff = false) {
+  if (isBearOff) {
+    playFile("checker-bearoff-1.wav", 0.8);
+  } else {
+    playFile(pickRandom(["checker-drop-1.wav", "checker-drop-2.wav"]), 0.8);
+  }
 }
 
 export function playHitSound() {
-  playTone(180, 90, "sawtooth", 0.12, 0);
-  playTone(320, 75, "triangle", 0.12, 40);
+  playFile(pickRandom(["checker-hit-1.wav", "checker-hit-2.wav"]), 0.85);
+}
+
+export function playUndoSound() {
+  playFile("move-undo-1.wav", 0.75);
 }
 
 export function playBlockedSound() {
-  // Distinct two-tone low alert when a player is fanned / blocked on the BAR
-  playTone(260, 140, "triangle", 0.16, 0);
-  playTone(185, 220, "triangle", 0.18, 150);
+  playFile("move-illegal-1.wav", 0.85);
+}
+
+export function playCubeOfferSound() {
+  playFile("cube-offer-1.wav", 0.8);
+}
+
+export function playCubeTakeSound() {
+  playFile("cube-take-1.wav", 0.8);
+}
+
+export function playCubeDropSound() {
+  playFile("cube-drop-1.wav", 0.8);
+}
+
+export function playTurnStartSound() {
+  playFile("turn-start-1.wav", 0.55);
+}
+
+export function playGameEndSound(won: boolean, isMatchOver: boolean) {
+  if (isMatchOver) {
+    playFile(won ? "match-win-1.wav" : "match-lose-1.wav", 0.85);
+  } else {
+    playFile(won ? "game-win-1.wav" : "game-lose-1.wav", 0.85);
+  }
 }

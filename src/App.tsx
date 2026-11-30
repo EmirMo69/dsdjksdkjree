@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { playBlockedSound, playDiceSound, setSoundEnabled } from "./utils/sound";
+import {
+  playBlockedSound,
+  playCubeDropSound,
+  playCubeOfferSound,
+  playCubeTakeSound,
+  playDiceSound,
+  playGameEndSound,
+  setSoundEnabled,
+} from "./utils/sound";
 import {
   CheckerStep,
   EngineInfo,
@@ -200,6 +208,15 @@ export function App() {
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
           if (!cancelled) {
+            if (
+              (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
+              finalSnap.state.last_game_winner
+            ) {
+              playGameEndSound(
+                finalSnap.state.last_game_winner[0] === "White",
+                finalSnap.state.phase === "MatchOver"
+              );
+            }
             setAiPendingSteps([]);
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
@@ -231,6 +248,23 @@ export function App() {
       const snap = await invoke<MatchSnapshot>(cmd, args);
       if (cmd === "roll_dice") {
         handleRollResultFeedback(snap, snapshot?.state.turn ?? "Player");
+      } else if (cmd === "offer_double") {
+        playCubeOfferSound();
+      } else if (cmd === "respond_double") {
+        if (args?.take) {
+          playCubeTakeSound();
+        } else {
+          playCubeDropSound();
+        }
+      }
+      if (
+        (snap.state.phase === "GameOver" || snap.state.phase === "MatchOver") &&
+        snap.state.last_game_winner
+      ) {
+        playGameEndSound(
+          snap.state.last_game_winner[0] === "White",
+          snap.state.phase === "MatchOver"
+        );
       }
       setSnapshot(snap);
       if (cmd === "new_match") {

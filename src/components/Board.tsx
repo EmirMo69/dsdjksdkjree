@@ -9,7 +9,7 @@ import {
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
-import { playHitSound, playMoveSound } from "../utils/sound";
+import { playHitSound, playLiftSound, playMoveSound, playUndoSound } from "../utils/sound";
 
 interface BoardProps {
   board: BoardType;
@@ -171,6 +171,7 @@ export const Board: React.FC<BoardProps> = ({
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
+  const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<
     {
       batchId: number;
@@ -179,7 +180,6 @@ export const Board: React.FC<BoardProps> = ({
       toX: number;
       toY: number;
       player: Player;
-      active: boolean;
       key: string;
     }[]
   >([]);
@@ -308,53 +308,50 @@ export const Board: React.FC<BoardProps> = ({
   }, [dice, activePendingSteps.length, usedFlags]);
 
   const triggerStepAnimation = (st: CheckerStep) => {
+    const frameEl = boardFrameRef.current;
+    const width = frameEl ? frameEl.clientWidth : 800;
+    const height = frameEl ? frameEl.clientHeight : 540;
     const p1 = getPointPercentXY(turn, st.from);
     const p2 = getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;
+
     const items = [
       {
         batchId,
-        fromX: p1.x,
-        fromY: p1.y,
-        toX: p2.x,
-        toY: p2.y,
+        fromX: (p1.x / 100) * width,
+        fromY: (p1.y / 100) * height,
+        toX: (p2.x / 100) * width,
+        toY: (p2.y / 100) * height,
         player: turn,
-        active: false,
         key: `${batchId}-main`,
       },
     ];
 
+    playLiftSound();
+
     if (st.hit && st.to > 0) {
-      playHitSound();
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
       const hitStart = getPointPercentXY(opp, oppFromRel);
       const hitBar = getPointPercentXY(opp, 25);
       items.push({
         batchId,
-        fromX: hitStart.x,
-        fromY: hitStart.y,
-        toX: hitBar.x,
-        toY: hitBar.y,
+        fromX: (hitStart.x / 100) * width,
+        fromY: (hitStart.y / 100) * height,
+        toX: (hitBar.x / 100) * width,
+        toY: (hitBar.y / 100) * height,
         player: opp,
-        active: false,
         key: `${batchId}-hit`,
       });
+      setTimeout(() => playHitSound(), 140);
     } else {
-      playMoveSound();
+      setTimeout(() => playMoveSound(st.to === 0), 150);
     }
 
     setFlyingList(items);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setFlyingList((cur) =>
-          cur.map((item) => (item.batchId === batchId ? { ...item, active: true } : item))
-        );
-      });
-    });
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 240);
+    }, 235);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -430,6 +427,7 @@ export const Board: React.FC<BoardProps> = ({
 
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
+    playUndoSound();
     setPendingSteps((prev) => {
       const next = prev.slice(0, -1);
       onPendingStateChange?.(next, swapped);
@@ -506,7 +504,7 @@ export const Board: React.FC<BoardProps> = ({
         <div className="point-numbers-tray" />
       </div>
 
-      <div className="board-frame">
+      <div className="board-frame" ref={boardFrameRef}>
         <div className="board-half">
           <div className="board-row">{topLeft.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomLeft.map((i) => renderPoint(i, false))}</div>
@@ -562,13 +560,19 @@ export const Board: React.FC<BoardProps> = ({
         {flyingList.map((flying) => (
           <div
             key={flying.key}
+            ref={(el) => {
+              if (!el) return;
+              el.animate(
+                [
+                  { transform: `translate3d(${flying.fromX - 22}px, ${flying.fromY - 22}px, 0) scale(1.06)` },
+                  { transform: `translate3d(${flying.toX - 22}px, ${flying.toY - 22}px, 0) scale(1)` },
+                ],
+                { duration: 215, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+              );
+            }}
             className={`checker flying-checker ${
               flying.player === "White" ? "checker-white" : "checker-black"
             }`}
-            style={{
-              left: `${flying.active ? flying.toX : flying.fromX}%`,
-              top: `${flying.active ? flying.toY : flying.fromY}%`,
-            }}
           />
         ))}
 

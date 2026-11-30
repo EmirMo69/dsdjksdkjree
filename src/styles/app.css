@@ -60,22 +60,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .board-wrapper { display: flex; flex-direction: column; gap: 2px; }
 .point-numbers-strip {
-  display: grid; grid-template-columns: 1fr 56px 1fr 64px;
+  display: grid; grid-template-columns: 1fr 60px 1fr 68px;
   padding: 0 4px; font-size: 11px; color: var(--muted); user-select: none;
 }
 .point-numbers-half { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; }
 .board-frame {
   position: relative;
-  display: grid; grid-template-columns: 1fr 56px 1fr 64px;
+  display: grid; grid-template-columns: 1fr 60px 1fr 68px;
   background: var(--board-bg); border: 4px solid #352c25; border-radius: 10px;
-  min-height: 492px; overflow: hidden;
+  min-height: 540px; overflow: hidden;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 .board-half { display: flex; flex-direction: column; justify-content: space-between; }
-.board-row { display: grid; grid-template-columns: repeat(6, 1fr); height: 222px; }
+.board-row { display: grid; grid-template-columns: repeat(6, 1fr); height: 244px; }
 .point {
   position: relative; display: flex; flex-direction: column; align-items: center;
-  padding: 0 2px; cursor: pointer;
+  padding: 0 1px; cursor: pointer;
 }
 .point-triangle {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0;
@@ -84,19 +84,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tri-light { fill: var(--pt-light); }
 .point-source .point-triangle { filter: brightness(1.18); }
 .point-selected .point-triangle { filter: brightness(1.35) drop-shadow(0 0 6px rgba(250, 204, 21, 0.5)); }
-.checkers-stack { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 1px; align-items: center; margin: 0; }
+.checkers-stack { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 0; align-items: center; margin: 0; }
 .stack-bottom { flex-direction: column-reverse; margin-top: auto; margin-bottom: 0; }
 
 .flying-checker {
-  position: absolute; z-index: 20; pointer-events: none;
-  transform: translate(-50%, -50%);
-  transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1), top 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute; left: 0; top: 0; z-index: 20; pointer-events: none;
+  will-change: transform;
 }
 
 .checker {
-  width: 34px; height: 34px; border-radius: 50%;
+  width: 44px; height: 44px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,0.65);
+  font-size: 14px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,0.65);
   transition: transform 0.1s ease;
 }
 .checker-white { background: radial-gradient(circle at 35% 35%, #ffffff, #e6dfd5); color: #1c1815; border: 2px solid #cfc5b9; }
