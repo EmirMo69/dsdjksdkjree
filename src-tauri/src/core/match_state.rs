@@ -225,6 +225,40 @@ impl MatchState {
         Ok(self.apply_rolled_dice(roll))
     }
 
+    /// Official backgammon opening roll-off: each player rolls one die (re-rolling ties).
+    /// The higher die wins the opening turn and both dice form the opening roll in `NeedMove`.
+    pub fn roll_opening_dice(&mut self, custom: Option<(u8, u8)>) -> Result<(u8, u8), String> {
+        if self.phase != TurnPhase::NeedRollOrDouble || self.turn_index != 0 {
+            return Err("Opening roll-off is only valid at the start of a game.".into());
+        }
+        let (d_white, d_black) = match custom {
+            Some((w, b)) => {
+                if !(1..=6).contains(&w) || !(1..=6).contains(&b) {
+                    return Err(format!("Invalid opening dice values: ({}, {})", w, b));
+                }
+                if w == b {
+                    return Err("Opening roll-off cannot end in a tie.".into());
+                }
+                (w, b)
+            }
+            None => loop {
+                let r = DiceRoll::roll_random();
+                if r.d1 != r.d2 {
+                    break (r.d1, r.d2);
+                }
+            },
+        };
+
+        self.turn = if d_white > d_black {
+            Player::White
+        } else {
+            Player::Black
+        };
+        let roll = DiceRoll::new(d_white, d_black)?;
+        self.apply_rolled_dice(roll);
+        Ok((d_white, d_black))
+    }
+
     /// Updates the active dice manually (e.g. when the user clicks a die on the board to adjust its face)
     /// and recalculates legal moves immediately.
     pub fn set_manual_dice(&mut self, d1: u8, d2: u8) -> Result<DiceRoll, String> {

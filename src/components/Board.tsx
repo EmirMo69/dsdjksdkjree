@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Board as BoardType,
   CheckerStep,
@@ -9,7 +9,46 @@ import {
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
-import { playHitSound, playLiftSound, playMoveSound, playUndoSound } from "../utils/sound";
+import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
+
+interface FlyingItem {
+  batchId: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  player: Player;
+  relTo: number;
+  key: string;
+}
+
+const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
+  const elRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = elRef.current;
+    if (!el) return;
+    const anim = el.animate(
+      [
+        { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.06)` },
+        { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)` },
+      ],
+      { duration: 165, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" }
+    );
+    return () => anim.cancel();
+    // Run strictly once on mount so parent re-renders never restart mid-flight animation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div
+      ref={elRef}
+      className={`checker flying-checker ${
+        item.player === "White" ? "checker-white" : "checker-black"
+      }`}
+    />
+  );
+};
 
 interface BoardProps {
   board: BoardType;
@@ -173,17 +212,7 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const dragFromRef = React.useRef<number | null>(null);
-  const [flyingList, setFlyingList] = useState<
-    {
-      batchId: number;
-      fromX: number;
-      fromY: number;
-      toX: number;
-      toY: number;
-      player: Player;
-      key: string;
-    }[]
-  >([]);
+  const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
@@ -317,7 +346,7 @@ export const Board: React.FC<BoardProps> = ({
     const p2 = getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;
 
-    const items = [
+    const items: FlyingItem[] = [
       {
         batchId,
         fromX: (p1.x / 100) * width,
@@ -325,11 +354,10 @@ export const Board: React.FC<BoardProps> = ({
         toX: (p2.x / 100) * width,
         toY: (p2.y / 100) * height,
         player: turn,
+        relTo: st.to,
         key: `${batchId}-main`,
       },
     ];
-
-    playLiftSound();
 
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
@@ -343,17 +371,18 @@ export const Board: React.FC<BoardProps> = ({
         toX: (hitBar.x / 100) * width,
         toY: (hitBar.y / 100) * height,
         player: opp,
+        relTo: 25,
         key: `${batchId}-hit`,
       });
       setTimeout(() => playHitSound(), 140);
     } else {
-      setTimeout(() => playMoveSound(st.to === 0), 150);
+      setTimeout(() => playMoveSound(st.to === 0), 140);
     }
 
-    setFlyingList(items);
+    setFlyingList((cur) => [...cur, ...items]);
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 235);
+    }, 175);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -491,9 +520,14 @@ export const Board: React.FC<BoardProps> = ({
 
   const renderPoint = (idx: number, isTop: boolean) => {
     const val = previewBoard.points[idx];
-    const count = Math.abs(val);
+    const rawCount = Math.abs(val);
     const owner: Player | null = val > 0 ? "White" : val < 0 ? "Black" : null;
     const relPt = canonicalToRel(turn, idx);
+    const ownerRelPt = owner ? canonicalToRel(owner, idx) : 0;
+    const inFlightLanding = owner
+      ? flyingList.filter((f) => f.player === owner && f.relTo === ownerRelPt).length
+      : 0;
+    const count = Math.max(0, rawCount - inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
     const isDark = idx % 2 === 0;
 
@@ -606,22 +640,7 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         {flyingList.map((flying) => (
-          <div
-            key={flying.key}
-            ref={(el) => {
-              if (!el) return;
-              el.animate(
-                [
-                  { transform: `translate3d(${flying.fromX - 22}px, ${flying.fromY - 22}px, 0) scale(1.06)` },
-                  { transform: `translate3d(${flying.toX - 22}px, ${flying.toY - 22}px, 0) scale(1)` },
-                ],
-                { duration: 215, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
-              );
-            }}
-            className={`checker flying-checker ${
-              flying.player === "White" ? "checker-white" : "checker-black"
-            }`}
-          />
+          <FlyingChecker key={flying.key} item={flying} />
         ))}
 
         {bestArrowSteps && bestArrowSteps.length > 0 && (

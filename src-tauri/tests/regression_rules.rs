@@ -351,3 +351,44 @@ fn test_new_match_archives_previous_unfinished_game_in_matches() {
     assert_eq!(saved[0].score_white, 1);
     assert_eq!(saved[0].score_black, 2);
 }
+
+#[test]
+fn test_opening_roll_off_determines_first_player_and_never_ties() {
+    // 1) Custom: White rolls higher -> White starts with (5, 2) in NeedMove
+    let mut m1 = MatchState::new(GameMode::FreePlay, 0, false, false);
+    let (w1, b1) = m1.roll_opening_dice(Some((5, 2))).unwrap();
+    assert_eq!((w1, b1), (5, 2));
+    assert_eq!(m1.turn, Player::White);
+    assert_eq!(m1.phase, TurnPhase::NeedMove);
+    assert_eq!(m1.dice, Some(DiceRoll::new(5, 2).unwrap()));
+
+    // 2) Custom: Black rolls higher -> Black starts with (2, 6) in NeedMove
+    let mut m2 = MatchState::new(GameMode::FreePlay, 0, false, false);
+    let (w2, b2) = m2.roll_opening_dice(Some((2, 6))).unwrap();
+    assert_eq!((w2, b2), (2, 6));
+    assert_eq!(m2.turn, Player::Black);
+    assert_eq!(m2.phase, TurnPhase::NeedMove);
+    assert_eq!(m2.dice, Some(DiceRoll::new(2, 6).unwrap()));
+
+    // 3) Custom tie is rejected
+    let mut m3 = MatchState::new(GameMode::FreePlay, 0, false, false);
+    assert!(m3.roll_opening_dice(Some((4, 4))).is_err());
+
+    // 4) Random opening roll-off across 30 games never produces a tie and assigns turn to higher die
+    let mut saw_white = false;
+    let mut saw_black = false;
+    for _ in 0..30 {
+        let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let (w, b) = m.roll_opening_dice(None).unwrap();
+        assert_ne!(w, b, "Opening roll-off must re-roll ties");
+        assert_eq!(m.phase, TurnPhase::NeedMove);
+        if w > b {
+            assert_eq!(m.turn, Player::White);
+            saw_white = true;
+        } else {
+            assert_eq!(m.turn, Player::Black);
+            saw_black = true;
+        }
+    }
+    assert!(saw_white && saw_black, "Both players should be able to win opening roll");
+}

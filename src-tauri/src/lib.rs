@@ -14,8 +14,9 @@ use commands::game_commands::{
     discard_autosave_and_start_new, explain_move_persian, get_ai_best_move, get_current_mwc,
     get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
     load_xgid_position, new_match, offer_double, persist_autosave_state, play_ai_turn,
-    respond_double, resume_previous_game, roll_dice, run_position_rollout, save_current_match,
-    set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave, AppState,
+    respond_double, resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout,
+    save_current_match, set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave,
+    AppState,
 };
 use core::{GameMode, MatchState};
 use engine::GnuBgAdapter;
@@ -60,6 +61,7 @@ pub fn run() {
             get_match_snapshot,
             new_match,
             roll_dice,
+            roll_opening_dice,
             set_manual_dice,
             apply_move,
             offer_double,

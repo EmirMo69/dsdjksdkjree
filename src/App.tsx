@@ -201,7 +201,7 @@ export function App() {
         }
 
         if (phase === "NeedMove") {
-          await sleep(550);
+          await sleep(320);
           if (cancelled) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
@@ -210,9 +210,9 @@ export function App() {
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(650);
+            await sleep(360);
           }
-          await sleep(500);
+          await sleep(220);
           if (cancelled) return;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
@@ -253,8 +253,18 @@ export function App() {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       const snap = await invoke<MatchSnapshot>(cmd, args);
-      if (cmd === "roll_dice") {
+      if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
+        if (cmd === "roll_opening_dice" && snap.state.dice) {
+          const { d1, d2 } = snap.state.dice;
+          const starter =
+            snap.state.turn === "White"
+              ? "White"
+              : vsComputer
+                ? "Computer (Black)"
+                : "Black";
+          msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+        }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
       } else if (cmd === "respond_double") {
@@ -594,7 +604,7 @@ export function App() {
             phase={state.phase}
             dice={state.dice}
             cube={state.cube}
-            canDouble={can_double}
+            canDouble={can_double && !(state.turn_index === 0 && state.phase === "NeedRollOrDouble")}
             beaverAllowed={state.beaver && state.cube.value < 32}
             pipWhite={pip_white}
             pipBlack={pip_black}
@@ -615,7 +625,11 @@ export function App() {
               syncUiAutoSave(steps, swapped, vsComputer);
             }}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
-            onRollDice={() => runAction("roll_dice", { d1: null, d2: null })}
+            onRollDice={() =>
+              state.turn_index === 0 && state.phase === "NeedRollOrDouble"
+                ? runAction("roll_opening_dice")
+                : runAction("roll_dice", { d1: null, d2: null })
+            }
             onOfferDouble={() => runAction("offer_double")}
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
