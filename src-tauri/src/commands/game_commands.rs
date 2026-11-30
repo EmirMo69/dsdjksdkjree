@@ -509,8 +509,15 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::CubeOffered {
-            guard.respond_double(true, false)?;
-            return Ok(build_snapshot(&guard));
+            let pip_w = guard.board.pip_count(Player::White) as i32;
+            let pip_b = guard.board.pip_count(Player::Black) as i32;
+            // Accept unless hopelessly far behind in pips
+            let take = (pip_b - pip_w) <= 28;
+            guard.respond_double(take, false)?;
+            let snap = build_snapshot(&guard);
+            drop(guard);
+            persist_autosave_state(&app, true)?;
+            return Ok(snap);
         }
         if guard.phase == TurnPhase::NeedRollOrDouble {
             guard.roll_dice(None)?;

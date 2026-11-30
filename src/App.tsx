@@ -155,8 +155,10 @@ export function App() {
 
   useEffect(() => {
     if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
-    const { turn, phase } = snapshot.state;
-    if (turn !== "Black" || phase === "GameOver" || phase === "MatchOver") return;
+    const { turn, phase, cube } = snapshot.state;
+    const activeDecisionPlayer =
+      phase === "CubeOffered" ? (cube.offered_by === "White" ? "Black" : "White") : turn;
+    if (activeDecisionPlayer !== "Black" || phase === "GameOver" || phase === "MatchOver") return;
 
     let cancelled = false;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -166,10 +168,23 @@ export function App() {
       setIsAiThinking(true);
       try {
         if (phase === "CubeOffered") {
-          await sleep(500);
+          await sleep(600);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
-          if (!cancelled) setSnapshot(nextSnap);
+          if (!cancelled) {
+            if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
+              playCubeDropSound();
+              if (nextSnap.state.last_game_winner) {
+                playGameEndSound(
+                  nextSnap.state.last_game_winner[0] === "White",
+                  nextSnap.state.phase === "MatchOver"
+                );
+              }
+            } else {
+              playCubeTakeSound();
+            }
+            setSnapshot(nextSnap);
+          }
           return;
         }
 
@@ -382,6 +397,12 @@ export function App() {
 
   const { state, xgid, pip_white, pip_black, can_double, legal_moves } = snapshot;
   const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
+  const activeDecisionPlayer =
+    state.phase === "CubeOffered"
+      ? state.cube.offered_by === "White"
+        ? "Black"
+        : "White"
+      : state.turn;
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
@@ -582,7 +603,7 @@ export function App() {
             externalPendingSteps={aiPendingSteps}
             initialPendingSteps={restoredPendingSteps}
             initialDiceSwapped={restoredDiceSwapped}
-            interactiveTurn={!vsComputer || state.turn === "White"}
+            interactiveTurn={!vsComputer || activeDecisionPlayer === "White"}
             lastGameWinner={state.last_game_winner}
             score={state.score}
             targetScore={state.target_score}
