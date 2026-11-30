@@ -174,7 +174,9 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
     );
 
     expect(screen.getByTestId("opening-tie-banner").textContent).toContain("Tie (4 vs 4)");
-    expect(screen.getByTestId("btn-roll-opening").textContent).toBe("Roll Again");
+    expect(screen.getByLabelText("Black opening die 4")).toBeTruthy();
+    expect(screen.getByLabelText("White opening die 4")).toBeTruthy();
+    expect(screen.queryByTestId("btn-roll-opening")).toBeNull();
   });
 
   it("executes valid point-to-point drag and consumes the matching die without duplicate click execution", () => {

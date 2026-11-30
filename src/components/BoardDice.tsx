@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { DiceRoll, Player } from "../types/game";
+import { DiceRoll, Player, TurnPhase } from "../types/game";
 
 interface BoardDiceProps {
   dice: DiceRoll | null;
   turn: Player;
+  phase?: TurnPhase;
   diceOrder: [number, number];
   dieStates: [number, number]; // 0 = unused, 0.5 = half-used (doubles), 1 = fully used
   canSwap: boolean;
@@ -37,6 +38,7 @@ const DieFace: React.FC<{ value: number; mini?: boolean }> = ({ value, mini = fa
 export const BoardDice: React.FC<BoardDiceProps> = ({
   dice,
   turn,
+  phase,
   diceOrder,
   dieStates,
   canSwap,
@@ -72,6 +74,37 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   }, [editingIdx]);
 
   if (!dice) return null;
+
+  if (phase === "OpeningRoll") {
+    return (
+      <>
+        <div className="board-dice-overlay dice-side-left">
+          <div className="board-dice-group">
+            <button
+              type="button"
+              className="die-btn die-btn-black"
+              disabled
+              aria-label={`Black opening die ${dice.d2}`}
+            >
+              <DieFace value={dice.d2} />
+            </button>
+          </div>
+        </div>
+        <div className="board-dice-overlay dice-side-right">
+          <div className="board-dice-group">
+            <button
+              type="button"
+              className="die-btn"
+              disabled
+              aria-label={`White opening die ${dice.d1}`}
+            >
+              <DieFace value={dice.d1} />
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   const [leftVal, rightVal] = diceOrder;
   const [leftState, rightState] = dieStates;

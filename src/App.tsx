@@ -145,6 +145,19 @@ export function App() {
     refresh();
   }, []);
 
+  // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
+  useEffect(() => {
+    if (!snapshot || resumePrompt !== null) return;
+    const { phase, dice } = snapshot.state;
+    if (phase !== "OpeningRoll" || !dice || dice.d1 !== dice.d2) return;
+
+    const timer = setTimeout(() => {
+      runAction("roll_opening_dice");
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, resumePrompt]);
+
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];

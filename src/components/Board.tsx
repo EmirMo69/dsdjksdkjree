@@ -758,23 +758,24 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "OpeningRoll" && (
           <>
-            {dice && dice.d1 === dice.d2 && (
-              <div className="board-center-btn center-left">
+            {dice && dice.d1 === dice.d2 ? (
+              <div className="opening-tie-banner">
                 <span className="status-pill pill-warn" data-testid="opening-tie-banner">
-                  Tie ({dice.d1} vs {dice.d2}) — Roll again
+                  Tie ({dice.d1} vs {dice.d2}) — Re-rolling...
                 </span>
               </div>
+            ) : (
+              <div className="board-center-btn center-right">
+                <button
+                  type="button"
+                  className="btn-board-action btn-board-primary"
+                  onClick={onRollDice}
+                  data-testid="btn-roll-opening"
+                >
+                  Roll Opening
+                </button>
+              </div>
             )}
-            <div className="board-center-btn center-right">
-              <button
-                type="button"
-                className="btn-board-action btn-board-primary"
-                onClick={onRollDice}
-                data-testid="btn-roll-opening"
-              >
-                {dice && dice.d1 === dice.d2 ? "Roll Again" : "Roll Opening"}
-              </button>
-            </div>
           </>
         )}
 
@@ -875,6 +876,7 @@ export const Board: React.FC<BoardProps> = ({
         <BoardDice
           dice={dice}
           turn={turn}
+          phase={phase}
           diceOrder={diceOrder}
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}

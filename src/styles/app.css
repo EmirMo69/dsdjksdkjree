@@ -211,6 +211,12 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: rgba(20, 18, 16, 0.62); pointer-events: none;
 }
 .die-btn-priority { border-color: #f4efe9; box-shadow: 0 0 0 1px rgba(200, 155, 123, 0.45), 0 4px 12px rgba(0, 0, 0, 0.55); }
+.die-btn-black { background: #262b33; border-color: #525b68; }
+.die-btn-black .die-pip { background: #f4efe9; }
+.opening-tie-banner {
+  position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%);
+  z-index: 19; pointer-events: none;
+}
 .die-btn-confirm {
   opacity: 0.35; border-color: #c89b7b;
   box-shadow: 0 0 0 2px rgba(200, 155, 123, 0.35), 0 4px 14px rgba(0, 0, 0, 0.6);
