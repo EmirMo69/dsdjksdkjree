@@ -438,3 +438,50 @@ fn test_opening_roll_off_rules_ties_modes_and_autosave_resume() {
         assert_eq!(mg.dice, None);
     }
 }
+
+#[test]
+fn test_deduplicated_alternative_step_paths_remain_legal() {
+    use backgammon_studio_lib::core::CheckerStep;
+
+    // White has checkers on 13 and 12; points 10 and 9 are open; dice 3-1.
+    // Both [13->10, 10->9] and [12->9, 13->12] and [13->12, 12->9] produce the exact same
+    // resulting board. Even though generate_legal_moves deduplicates by resulting_board,
+    // apply_move must accept ALL valid step paths and still reject illegal ones.
+    let mut base = Board::empty();
+    base.points[12] = 4; // White 13-pt
+    base.points[11] = 1; // White 12-pt
+    base.points[5] = 10; // White 6-pt
+    base.points[0] = -15; // Black 1-pt
+
+    let mut m_a = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m_a.phase = TurnPhase::NeedRollOrDouble;
+    m_a.board = base.clone();
+    m_a.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+    assert!(m_a
+        .apply_move(vec![
+            CheckerStep { from: 12, to: 9, hit: false },
+            CheckerStep { from: 13, to: 12, hit: false },
+        ])
+        .is_ok());
+
+    let mut m_b = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m_b.phase = TurnPhase::NeedRollOrDouble;
+    m_b.board = base.clone();
+    m_b.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+    assert!(m_b
+        .apply_move(vec![
+            CheckerStep { from: 13, to: 12, hit: false },
+            CheckerStep { from: 12, to: 9, hit: false },
+        ])
+        .is_ok());
+    assert_eq!(m_a.board, m_b.board);
+
+    // Illegal step must still be rejected
+    let mut m_bad = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m_bad.phase = TurnPhase::NeedRollOrDouble;
+    m_bad.board = base;
+    m_bad.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+    assert!(m_bad
+        .apply_move(vec![CheckerStep { from: 12, to: 10, hit: false }])
+        .is_err());
+}

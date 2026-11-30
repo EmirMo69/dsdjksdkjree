@@ -111,8 +111,32 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble };
 }
 
-function makeSeq(steps: CheckerStep[], resulting_board = standardBoard()): MoveSequence {
-  return { steps, resulting_board };
+function applyStepsToBoard(board: BoardType, steps: CheckerStep[]): BoardType {
+  const next: BoardType = {
+    points: [...board.points],
+    bar: [board.bar[0], board.bar[1]],
+    off: [board.off[0], board.off[1]],
+  };
+  for (const st of steps) {
+    if (st.from === 25) {
+      next.bar[0] -= 1;
+    } else {
+      next.points[st.from - 1] -= 1;
+    }
+    if (st.to === 0) {
+      next.off[0] += 1;
+    } else if (st.hit) {
+      next.points[st.to - 1] = 1;
+      next.bar[1] += 1;
+    } else {
+      next.points[st.to - 1] += 1;
+    }
+  }
+  return next;
+}
+
+function makeSeq(steps: CheckerStep[], baseBoard = standardBoard()): MoveSequence {
+  return { steps, resulting_board: applyStepsToBoard(baseBoard, steps) };
 }
 
 describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
@@ -326,5 +350,110 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
     dispatchPointer(p5, "pointerup", { clientX: 160, clientY: 100 });
 
     expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
+  it("allows alternative step paths even when legalMoves deduplicated by resulting_board (root cause regression)", () => {
+    const b = emptyBoard();
+    b.points[12] = 4; // White 13-pt
+    b.points[11] = 1; // White 12-pt
+    b.points[5] = 10; // White 6-pt
+    b.points[0] = -15;
+
+    // Rust deduplicated [12->9, 13->12] and kept only [13->10, 10->9]
+    const dedupSeq = makeSeq(
+      [
+        { from: 13, to: 10, hit: false },
+        { from: 10, to: 9, hit: false },
+      ],
+      b
+    );
+
+    const onPlayMove = vi.fn().mockResolvedValue(true);
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [dedupSeq],
+      onPlayMove,
+    });
+
+    const p12 = screen.getByTestId("point-11");
+    const p9 = screen.getByTestId("point-8");
+    const p13 = screen.getByTestId("point-12");
+
+    // Drag 12 -> 9 first, then 13 -> 12
+    dispatchPointer(p12, "pointerdown", { clientX: 50, clientY: 50 });
+    dispatchPointer(window, "pointermove", { clientX: 120, clientY: 50 });
+    dispatchPointer(p9, "pointerup", { clientX: 120, clientY: 50 });
+
+    expect(onPendingStateChange).toHaveBeenLastCalledWith(
+      [{ from: 12, to: 9, hit: false }],
+      false
+    );
+
+    dispatchPointer(p13, "pointerdown", { clientX: 20, clientY: 50 });
+    dispatchPointer(window, "pointermove", { clientX: 50, clientY: 50 });
+    dispatchPointer(p12, "pointerup", { clientX: 50, clientY: 50 });
+
+    expect(onPendingStateChange).toHaveBeenLastCalledWith(
+      [
+        { from: 12, to: 9, hit: false },
+        { from: 13, to: 12, hit: false },
+      ],
+      false
+    );
+  });
+
+  it("handles dice swap, backend rejection preserving pending steps, AI->human transition, and resume", async () => {
+    const s13to10: CheckerStep = { from: 13, to: 10, hit: false };
+    const s13to12: CheckerStep = { from: 13, to: 12, hit: false };
+    const s8to7: CheckerStep = { from: 8, to: 7, hit: false };
+    const s8to5: CheckerStep = { from: 8, to: 5, hit: false };
+
+    const b = standardBoard();
+    const onPlayMove = vi.fn().mockResolvedValue(false); // simulate backend rejection
+    const { onPendingStateChange, rerender } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([s13to10, s8to7], b), makeSeq([s13to12, s8to5], b)],
+      interactiveTurn: false, // AI turn first
+      onPlayMove,
+    });
+
+    // Transition AI -> Human turn
+    rerender(
+      <Board
+        board={b}
+        turn="White"
+        phase="NeedMove"
+        dice={{ d1: 3, d2: 1 }}
+        cube={{ value: 1, owner: null, offered_by: null }}
+        canDouble={false}
+        beaverAllowed={false}
+        pipWhite={167}
+        pipBlack={167}
+        legalMoves={[makeSeq([s13to10, s8to7], b), makeSeq([s13to12, s8to5], b)]}
+        interactiveTurn={true}
+        initialPendingSteps={[s13to12]} // resumed partial step
+        initialDiceSwapped={true}
+        onPlayMove={onPlayMove}
+        onPendingStateChange={onPendingStateChange}
+        onChangeDice={vi.fn()}
+        onRollDice={vi.fn()}
+        onOfferDouble={vi.fn()}
+        onRespondDouble={vi.fn()}
+      />
+    );
+
+    // Complete resumed move by clicking point 8 (plays 8->5)
+    const p8 = screen.getByTestId("point-7");
+    dispatchPointer(p8, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(p8, "pointerup", { clientX: 100, clientY: 100 });
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s13to12, s8to5], true);
+
+    // Confirm move -> backend rejects (returns false) -> Undo must still be available!
+    const leftDie = screen.getByLabelText(/Left die value/i);
+    fireEvent.click(leftDie);
+    await Promise.resolve();
+    expect(screen.getByText("Undo")).toBeTruthy();
   });
 });

@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::board::{Board, GameOutcomeType, Player};
 use super::dice::DiceRoll;
-use super::movegen::{generate_legal_moves, CheckerStep};
+use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameMode {
@@ -280,15 +280,10 @@ impl MatchState {
             return Err("Not in NeedMove phase.".into());
         }
         let roll = self.dice.ok_or("No dice rolled.")?;
-        let legal = generate_legal_moves(&self.board, self.turn, roll);
-
-        // Verify the submitted steps produce one of the legal resulting boards
-        let matched = legal
-            .into_iter()
-            .find(|seq| seq.steps == steps)
+        let resulting_board = validate_and_apply_step_sequence(&self.board, self.turn, roll, &steps)
             .ok_or_else(|| "Submitted move sequence is not legal.".to_string())?;
 
-        self.board = matched.resulting_board;
+        self.board = resulting_board;
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,

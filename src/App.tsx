@@ -255,7 +255,11 @@ export function App() {
     };
   }, [vsComputer, snapshot, resumePrompt]);
 
-  const runAction = async (cmd: string, args?: Record<string, unknown>, msg?: string) => {
+  const runAction = async (
+    cmd: string,
+    args?: Record<string, unknown>,
+    msg?: string
+  ): Promise<boolean> => {
     try {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
@@ -307,8 +311,15 @@ export function App() {
       setAnalysisError(null);
       setErrorMsg(null);
       if (msg) setStatusMsg(msg);
+      return true;
     } catch (e) {
       setErrorMsg(String(e));
+      (window as unknown as Record<string, unknown>).__BG_LAST_BACKEND_ERROR__ = {
+        cmd,
+        args,
+        error: String(e),
+      };
+      return false;
     }
   };
 
@@ -366,7 +377,7 @@ export function App() {
       .map((s) => `${s.from}/${s.to}`)
       .join(" ");
 
-  const handlePlayMoveWithTutor = async (steps: CheckerStep[]) => {
+  const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
     if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
       try {
         const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
@@ -391,13 +402,13 @@ export function App() {
             equityLoss: loss,
           });
           setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
-          return;
+          return false;
         }
       } catch {
         // If engine fails, allow move to proceed offline
       }
     }
-    await runAction("apply_move", { steps });
+    return runAction("apply_move", { steps });
   };
 
   const handleSave = async () => {

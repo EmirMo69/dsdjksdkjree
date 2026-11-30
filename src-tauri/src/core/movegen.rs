@@ -189,3 +189,50 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
 
     unique
 }
+
+/// Validates a user-submitted `steps` sequence against `roll` and the authoritative
+/// `generate_legal_moves` resulting boards. Accepts any legal die/step ordering that
+/// reaches a legal resulting board (even if `generate_legal_moves` deduplicated an
+/// alternative step order with the same resulting board).
+pub fn validate_and_apply_step_sequence(
+    board: &Board,
+    player: Player,
+    roll: DiceRoll,
+    steps: &[CheckerStep],
+) -> Option<Board> {
+    let legal = generate_legal_moves(board, player, roll);
+    if steps.is_empty() {
+        return legal
+            .into_iter()
+            .find(|seq| seq.steps.is_empty())
+            .map(|seq| seq.resulting_board);
+    }
+
+    let mut available_dice = roll.pips();
+    let mut cur_board = board.clone();
+
+    for st in steps {
+        let mut matched_idx: Option<usize> = None;
+        let mut next_board: Option<Board> = None;
+
+        for (i, &die) in available_dice.iter().enumerate() {
+            if let Some((nb, applied_step)) = try_apply_step(&cur_board, player, st.from, die) {
+                if applied_step.to == st.to && applied_step.hit == st.hit {
+                    matched_idx = Some(i);
+                    next_board = Some(nb);
+                    break;
+                }
+            }
+        }
+
+        let idx = matched_idx?;
+        available_dice.remove(idx);
+        cur_board = next_board?;
+    }
+
+    if legal.iter().any(|seq| seq.resulting_board == cur_board) {
+        Some(cur_board)
+    } else {
+        None
+    }
+}

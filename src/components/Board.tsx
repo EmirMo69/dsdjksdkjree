@@ -10,6 +10,7 @@ import {
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
+import { computePlayableNextSteps } from "../utils/legalStepMatcher";
 
 interface FlyingItem {
   batchId: number;
@@ -70,7 +71,7 @@ interface BoardProps {
   score?: [number, number];
   targetScore?: number;
   vsComputer?: boolean;
-  onPlayMove: (steps: CheckerStep[]) => void;
+  onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
@@ -225,18 +226,18 @@ export const Board: React.FC<BoardProps> = ({
 
   const boardKey = useMemo(
     () =>
-      `${turn}-${phase}-${dice?.d1 ?? 0}-${dice?.d2 ?? 0}-${board.points.join(",")}-${board.bar.join(",")}-${legalMoves.length}`,
+      `${turn}-${phase}-${dice?.d1 ?? 0}-${dice?.d2 ?? 0}-${board.points.join(",")}-${board.bar.join(",")}-${board.off.join(",")}-${legalMoves.length}`,
     [turn, phase, dice, board, legalMoves.length]
   );
 
   useEffect(() => {
-    const restored =
-      interactiveTurn &&
-      initialPendingSteps &&
-      initialPendingSteps.length > 0 &&
-      legalMoves.some((seq) => getRemainingSteps(seq.steps, initialPendingSteps) !== null)
-        ? initialPendingSteps
-        : [];
+    let restored: CheckerStep[] = [];
+    if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
+      const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
+      if (check.isMoveComplete || check.playableSteps.length > 0) {
+        restored = initialPendingSteps;
+      }
+    }
     setPendingSteps(restored);
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
@@ -302,44 +303,48 @@ export const Board: React.FC<BoardProps> = ({
     [board, turn, activePendingSteps]
   );
 
-  // Order-independent matching against legalMoves
-  const matchingEntries = useMemo(() => {
-    const out: { seq: MoveSequence; remaining: CheckerStep[] }[] = [];
-    for (const seq of legalMoves) {
-      const rem = getRemainingSteps(seq.steps, activePendingSteps);
-      if (rem !== null) {
-        out.push({ seq, remaining: rem });
+  const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
+    () => computePlayableNextSteps(board, turn, dice, activePendingSteps, legalMoves),
+    [board, turn, dice, activePendingSteps, legalMoves]
+  );
+
+  const matchedCompleteMove = useMemo(
+    () => (isMoveComplete && activePendingSteps.length > 0 ? { steps: activePendingSteps } : null),
+    [isMoveComplete, activePendingSteps]
+  );
+
+  const playableRemainingSteps = useMemo(
+    () => (canInteract && !matchedCompleteMove ? rawPlayableSteps : []),
+    [canInteract, matchedCompleteMove, rawPlayableSteps]
+  );
+
+  const logMoveDiag = (reason: string, fromPt: number | null, toPt: number | null) => {
+    const payload = {
+      reason,
+      turn,
+      phase,
+      fromPt,
+      toPt,
+      dice,
+      remainingDice,
+      legalMovesCount: legalMoves.length,
+      pendingSteps,
+      dragSession: dragSessionRef.current,
+      canInteract,
+      interactiveTurn,
+    };
+    (window as unknown as Record<string, unknown>).__BG_LAST_DIAG__ = payload;
+    try {
+      if (
+        (window as unknown as Record<string, unknown>).__BG_DEBUG__ === true ||
+        window.localStorage?.getItem("bg_debug") === "1"
+      ) {
+        console.debug("[BG-DIAG]", payload);
       }
+    } catch {
+      // Ignore storage access errors in restricted webviews
     }
-    return out;
-  }, [legalMoves, activePendingSteps]);
-
-  const matchedCompleteMove = useMemo(() => {
-    if (activePendingSteps.length === 0) return null;
-    return matchingEntries.find((e) => e.remaining.length === 0)?.seq ?? null;
-  }, [matchingEntries, activePendingSteps.length]);
-
-  const isStepPlayableNow = (st: CheckerStep): boolean => {
-    const pIdx = turn === "White" ? 0 : 1;
-    if (previewBoard.bar[pIdx] > 0 && st.from !== 25) return false;
-    if (st.from === 25 && previewBoard.bar[pIdx] === 0) return false;
-    if (st.from !== 25 && relativeAt(previewBoard, turn, st.from) <= 0) return false;
-    if (st.to > 0 && relativeAt(previewBoard, turn, st.to) <= -2) return false;
-    return true;
   };
-
-  const playableRemainingSteps = useMemo(() => {
-    const list: CheckerStep[] = [];
-    if (!canInteract || matchedCompleteMove) return list;
-    for (const e of matchingEntries) {
-      for (const st of e.remaining) {
-        if (isStepPlayableNow(st)) {
-          list.push(st);
-        }
-      }
-    }
-    return list;
-  }, [canInteract, matchedCompleteMove, matchingEntries, previewBoard, turn]);
 
   const availableSources = useMemo(() => {
     const s = new Set<number>();
@@ -470,16 +475,15 @@ export const Board: React.FC<BoardProps> = ({
 
     // If this step bears off the 15th checker, win immediately without requiring a dice click!
     if (nextPreview.off[pIdx] === 15) {
-      const winningSeq = legalMoves.find((seq) => {
-        const rem = getRemainingSteps(seq.steps, nextSteps);
-        return rem !== null && rem.length === 0;
-      });
-      if (winningSeq) {
+      const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
+      if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
-        setTimeout(() => {
-          onPlayMove(winningSeq.steps);
-          setPendingSteps([]);
-          onPendingStateChange?.([], false);
+        setTimeout(async () => {
+          const ok = await onPlayMove(nextSteps);
+          if (ok !== false) {
+            setPendingSteps([]);
+            onPendingStateChange?.([], false);
+          }
         }, 240);
         return;
       }
@@ -526,6 +530,8 @@ export const Board: React.FC<BoardProps> = ({
     const exact = playableRemainingSteps.find((st) => st.from === session.fromPt && st.to === relTo);
     if (exact) {
       applyChosenStep(exact);
+    } else {
+      logMoveDiag("point_drop_not_in_playable_steps", session.fromPt, relTo);
     }
   };
 
@@ -583,11 +589,15 @@ export const Board: React.FC<BoardProps> = ({
     });
   };
 
-  const handleConfirmPendingMove = () => {
+  const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;
-    onPlayMove(matchedCompleteMove.steps);
-    setPendingSteps([]);
-    onPendingStateChange?.([], false);
+    const ok = await onPlayMove(matchedCompleteMove.steps);
+    if (ok !== false) {
+      setPendingSteps([]);
+      onPendingStateChange?.([], false);
+    } else {
+      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    }
   };
 
   const topLeft = [12, 13, 14, 15, 16, 17];

@@ -1,0 +1,243 @@
+import { Board, CheckerStep, DiceRoll, MoveSequence, Player } from "../types/game";
+
+function relToCanonical(player: Player, relPt: number): number {
+  return player === "White" ? relPt - 1 : 24 - relPt;
+}
+
+function relativeAt(board: Board, player: Player, relPt: number): number {
+  const val = board.points[relToCanonical(player, relPt)];
+  return player === "White" ? val : -val;
+}
+
+function cloneBoard(board: Board): Board {
+  return {
+    points: [...board.points],
+    bar: [board.bar[0], board.bar[1]],
+    off: [board.off[0], board.off[1]],
+  };
+}
+
+function setRelativeAt(board: Board, player: Player, relPt: number, val: number): void {
+  const idx = relToCanonical(player, relPt);
+  board.points[idx] = player === "White" ? val : -val;
+}
+
+function canBearOff(board: Board, player: Player): boolean {
+  const pIdx = player === "White" ? 0 : 1;
+  if (board.bar[pIdx] > 0) return false;
+  for (let rel = 7; rel <= 24; rel++) {
+    if (relativeAt(board, player, rel) > 0) return false;
+  }
+  return true;
+}
+
+function highestHomePoint(board: Board, player: Player): number {
+  for (let rel = 6; rel >= 1; rel--) {
+    if (relativeAt(board, player, rel) > 0) return rel;
+  }
+  return 0;
+}
+
+export function boardHash(board: Board): string {
+  return `${board.points.join(",")}|${board.bar[0]},${board.bar[1]}|${board.off[0]},${board.off[1]}`;
+}
+
+export function boardsEqual(a: Board, b: Board): boolean {
+  if (a.bar[0] !== b.bar[0] || a.bar[1] !== b.bar[1]) return false;
+  if (a.off[0] !== b.off[0] || a.off[1] !== b.off[1]) return false;
+  for (let i = 0; i < 24; i++) {
+    if (a.points[i] !== b.points[i]) return false;
+  }
+  return true;
+}
+
+export function tryApplyStep(
+  board: Board,
+  player: Player,
+  from: number,
+  die: number
+): { board: Board; step: CheckerStep } | null {
+  const pIdx = player === "White" ? 0 : 1;
+  const oppIdx = 1 - pIdx;
+
+  if (board.bar[pIdx] > 0 && from !== 25) {
+    return null;
+  }
+
+  if (from === 25) {
+    if (board.bar[pIdx] === 0) return null;
+    const target = 25 - die;
+    const targetVal = relativeAt(board, player, target);
+    if (targetVal <= -2) return null;
+    const next = cloneBoard(board);
+    next.bar[pIdx] -= 1;
+    let hit = false;
+    if (targetVal === -1) {
+      setRelativeAt(next, player, target, 1);
+      next.bar[oppIdx] += 1;
+      hit = true;
+    } else {
+      setRelativeAt(next, player, target, targetVal + 1);
+    }
+    return { board: next, step: { from: 25, to: target, hit } };
+  }
+
+  if (from < 1 || from > 24 || relativeAt(board, player, from) <= 0) {
+    return null;
+  }
+
+  if (from > die) {
+    const target = from - die;
+    const targetVal = relativeAt(board, player, target);
+    if (targetVal <= -2) return null;
+    const next = cloneBoard(board);
+    setRelativeAt(next, player, from, relativeAt(next, player, from) - 1);
+    let hit = false;
+    if (targetVal === -1) {
+      setRelativeAt(next, player, target, 1);
+      next.bar[oppIdx] += 1;
+      hit = true;
+    } else {
+      setRelativeAt(next, player, target, targetVal + 1);
+    }
+    return { board: next, step: { from, to: target, hit } };
+  }
+
+  if (!canBearOff(board, player)) return null;
+  if (from < die && highestHomePoint(board, player) > from) return null;
+
+  const next = cloneBoard(board);
+  setRelativeAt(next, player, from, relativeAt(next, player, from) - 1);
+  next.off[pIdx] += 1;
+  return { board: next, step: { from, to: 0, hit: false } };
+}
+
+/**
+ * Computes all legal single next steps from `previewBoard` given `pendingSteps`
+ * by validating against `dice` and the authoritative `legalMoves` resulting boards
+ * from Rust. Handles any valid die/step order even when Rust deduplicates identical
+ * resulting boards across different intermediate paths.
+ */
+export function computePlayableNextSteps(
+  initialBoard: Board,
+  player: Player,
+  dice: DiceRoll | null,
+  pendingSteps: CheckerStep[],
+  legalMoves: MoveSequence[]
+): {
+  playableSteps: CheckerStep[];
+  remainingDice: number[];
+  isMoveComplete: boolean;
+} {
+  if (!dice || legalMoves.length === 0) {
+    return { playableSteps: [], remainingDice: [], isMoveComplete: false };
+  }
+
+  const targetLen = legalMoves[0].steps.length;
+  const available = dice.d1 === dice.d2 ? [dice.d1, dice.d1, dice.d1, dice.d1] : [dice.d1, dice.d2];
+  let curBoard = cloneBoard(initialBoard);
+
+  for (const st of pendingSteps) {
+    let matchedIdx = -1;
+    let nextBoard: Board | null = null;
+    for (let i = 0; i < available.length; i++) {
+      const res = tryApplyStep(curBoard, player, st.from, available[i]);
+      if (res && res.step.to === st.to) {
+        matchedIdx = i;
+        nextBoard = res.board;
+        break;
+      }
+    }
+    if (matchedIdx === -1 || !nextBoard) {
+      return { playableSteps: [], remainingDice: available, isMoveComplete: false };
+    }
+    available.splice(matchedIdx, 1);
+    curBoard = nextBoard;
+  }
+
+  const legalHashes = new Set<string>(legalMoves.map((m) => boardHash(m.resulting_board)));
+  const curHash = boardHash(curBoard);
+  const stepsRemaining = targetLen - pendingSteps.length;
+
+  if (stepsRemaining <= 0) {
+    return {
+      playableSteps: [],
+      remainingDice: available,
+      isMoveComplete: pendingSteps.length > 0 && legalHashes.has(curHash),
+    };
+  }
+
+  const memo = new Map<string, boolean>();
+  const canReachLegalBoard = (b: Board, remDice: number[], remSteps: number): boolean => {
+    if (remSteps === 0) {
+      return legalHashes.has(boardHash(b));
+    }
+    const key = `${boardHash(b)}|${remDice.join(",")}|${remSteps}`;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+
+    const triedDice = new Set<number>();
+    const pIdx = player === "White" ? 0 : 1;
+    const sources: number[] =
+      b.bar[pIdx] > 0
+        ? [25]
+        : Array.from({ length: 24 }, (_, i) => 24 - i).filter((pt) => relativeAt(b, player, pt) > 0);
+
+    for (let i = 0; i < remDice.length; i++) {
+      const die = remDice[i];
+      if (triedDice.has(die)) continue;
+      triedDice.add(die);
+
+      const nextDice = [...remDice];
+      nextDice.splice(i, 1);
+
+      for (const from of sources) {
+        const applied = tryApplyStep(b, player, from, die);
+        if (applied && canReachLegalBoard(applied.board, nextDice, remSteps - 1)) {
+          memo.set(key, true);
+          return true;
+        }
+      }
+    }
+
+    memo.set(key, false);
+    return false;
+  };
+
+  const playableSteps: CheckerStep[] = [];
+  const seenStepKey = new Set<string>();
+  const triedFirstDice = new Set<number>();
+  const pIdx = player === "White" ? 0 : 1;
+  const sources: number[] =
+    curBoard.bar[pIdx] > 0
+      ? [25]
+      : Array.from({ length: 24 }, (_, i) => 24 - i).filter(
+          (pt) => relativeAt(curBoard, player, pt) > 0
+        );
+
+  for (let i = 0; i < available.length; i++) {
+    const die = available[i];
+    if (triedFirstDice.has(die)) continue;
+    triedFirstDice.add(die);
+
+    const nextDice = [...available];
+    nextDice.splice(i, 1);
+
+    for (const from of sources) {
+      const applied = tryApplyStep(curBoard, player, from, die);
+      if (!applied) continue;
+      const stepKey = `${applied.step.from}->${applied.step.to}`;
+      if (seenStepKey.has(stepKey)) continue;
+      if (canReachLegalBoard(applied.board, nextDice, stepsRemaining - 1)) {
+        seenStepKey.add(stepKey);
+        playableSteps.push(applied.step);
+      }
+    }
+  }
+
+  return {
+    playableSteps,
+    remainingDice: available,
+    isMoveComplete: false,
+  };
+}
