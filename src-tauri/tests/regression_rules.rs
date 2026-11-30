@@ -329,3 +329,23 @@ fn test_autosave_ai_turn_no_duplicate_execution() {
     assert_eq!(rec_b.state.phase, TurnPhase::NeedRollOrDouble);
     assert_eq!(rec_b.state.dice, None);
 }
+
+#[test]
+fn test_new_match_archives_previous_unfinished_game_in_matches() {
+    let mut db = Database::open_in_memory().unwrap();
+    let mut prev = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    prev.score = [1, 2];
+    prev.roll_dice(Some(DiceRoll::new(6, 4).unwrap())).unwrap();
+    db.save_autosave(&prev, &[], false, true).unwrap();
+
+    // Simulate starting a new match from main menu (+ New Match)
+    db.archive_autosave_to_matches().unwrap();
+    let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+    db.save_autosave(&next, &[], false, true).unwrap();
+
+    let saved = db.list_matches().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, prev.id);
+    assert_eq!(saved[0].score_white, 1);
+    assert_eq!(saved[0].score_black, 2);
+}

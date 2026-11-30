@@ -55,9 +55,15 @@ export function App() {
 
   const refresh = async () => {
     try {
-      const resumable = await invoke<ResumePromptInfo | null>("check_resumable_game");
-      if (resumable) {
-        setResumePrompt(resumable);
+      try {
+        const resumable = await invoke<ResumePromptInfo | null>("check_resumable_game");
+        if (resumable) {
+          setResumePrompt(resumable);
+        }
+      } catch (autoErr) {
+        setAutoSaveError(
+          `خطا در خواندن بازی ذخیره‌شده قبلی (${String(autoErr)}). برنامه با بازی جدید باز شد و بازی‌های قبلی در Saved محفوظ هستند.`
+        );
       }
       const snap = await invoke<MatchSnapshot>("get_match_snapshot");
       setSnapshot(snap);
@@ -227,6 +233,10 @@ export function App() {
         handleRollResultFeedback(snap, snapshot?.state.turn ?? "Player");
       }
       setSnapshot(snap);
+      if (cmd === "new_match") {
+        const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
+        setSavedList(list);
+      }
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setHintResult(null);

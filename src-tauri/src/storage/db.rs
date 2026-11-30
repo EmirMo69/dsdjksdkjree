@@ -428,4 +428,26 @@ mod tests {
 
         let _ = std::fs::remove_file(&db_path);
     }
+
+    #[test]
+    fn test_corrupted_autosave_returns_error_without_losing_matches_and_recovers() {
+        let mut db = Database::open_in_memory().unwrap();
+        let saved = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        db.save_match(&saved).unwrap();
+
+        db.conn
+            .execute(
+                "INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)
+                 VALUES ('current', 'bad-id', '{corrupted_json', '[]', 0, 1, '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+
+        let err = db.load_autosave().unwrap_err();
+        assert!(err.contains("Corrupted autosave"));
+        assert_eq!(db.list_matches().unwrap().len(), 1);
+
+        db.clear_autosave().unwrap();
+        assert!(db.load_autosave().unwrap().is_none());
+    }
 }

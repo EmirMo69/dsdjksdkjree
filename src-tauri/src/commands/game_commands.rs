@@ -144,6 +144,26 @@ pub fn new_match(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchSnapshot, String> {
+    {
+        let pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?
+            .clone();
+        let current = app
+            .current_match
+            .lock()
+            .map_err(|_| "Lock poisoned")?
+            .clone();
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        if let Ok(Some(_)) = db.load_autosave() {
+            let _ = db.archive_autosave_to_matches();
+        }
+        if is_unfinished_resumable(&current, &pending) {
+            db.save_match(&current)?;
+        }
+    }
+
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         *guard = MatchState::new(mode, target_score, jacoby, beaver);
