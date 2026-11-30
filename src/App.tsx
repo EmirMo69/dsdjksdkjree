@@ -10,6 +10,8 @@ import {
   HintAnalysisResult,
   MatchMwcInfo,
   MatchSnapshot,
+  ResumeGamePayload,
+  ResumePromptInfo,
   RolloutProfile,
   RolloutResult,
   SavedMatchSummary,
@@ -21,6 +23,10 @@ export function App() {
   const [vsComputer, setVsComputer] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [fanNotice, setFanNotice] = useState<string | null>(null);
+  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
+  const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
+  const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
+  const [restoredDiceSwapped, setRestoredDiceSwapped] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
@@ -49,6 +55,10 @@ export function App() {
 
   const refresh = async () => {
     try {
+      const resumable = await invoke<ResumePromptInfo | null>("check_resumable_game");
+      if (resumable) {
+        setResumePrompt(resumable);
+      }
       const snap = await invoke<MatchSnapshot>("get_match_snapshot");
       setSnapshot(snap);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
@@ -61,6 +71,60 @@ export function App() {
       setErrorMsg(null);
     } catch (e) {
       setErrorMsg(String(e));
+    }
+  };
+
+  const syncUiAutoSave = async (
+    pendingSteps: CheckerStep[],
+    diceSwapped: boolean,
+    nextVsComputer = vsComputer
+  ) => {
+    try {
+      await invoke("sync_ui_autosave", {
+        pendingSteps,
+        diceSwapped,
+        vsComputer: nextVsComputer,
+      });
+      setAutoSaveError(null);
+    } catch (e) {
+      setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
+    }
+  };
+
+  const handleResumePreviousGame = async () => {
+    try {
+      const payload = await invoke<ResumeGamePayload>("resume_previous_game");
+      setRestoredPendingSteps(payload.pending_steps);
+      setRestoredDiceSwapped(payload.dice_swapped);
+      setVsComputer(payload.vs_computer);
+      setSnapshot(payload.snapshot);
+      const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+      setMwcInfo(mwc);
+      setResumePrompt(null);
+      setAutoSaveError(null);
+      setStatusMsg("بازی قبلی با موفقیت بازیابی شد.");
+    } catch (e) {
+      setErrorMsg(String(e));
+      setResumePrompt(null);
+    }
+  };
+
+  const handleStartFreshFromPrompt = async () => {
+    try {
+      const snap = await invoke<MatchSnapshot>("discard_autosave_and_start_new");
+      setRestoredPendingSteps([]);
+      setRestoredDiceSwapped(false);
+      setSnapshot(snap);
+      const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
+      setSavedList(list);
+      const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+      setMwcInfo(mwc);
+      setResumePrompt(null);
+      setAutoSaveError(null);
+      setStatusMsg("بازی جدید شروع شد (بازی قبلی در لیست Saved ذخیره ماند).");
+    } catch (e) {
+      setErrorMsg(String(e));
+      setResumePrompt(null);
     }
   };
 
@@ -82,7 +146,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!vsComputer || !snapshot || aiRunningRef.current) return;
+    if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
     const { turn, phase } = snapshot.state;
     if (turn !== "Black" || phase === "GameOver" || phase === "MatchOver") return;
 
@@ -152,10 +216,12 @@ export function App() {
       cancelled = true;
       aiRunningRef.current = false;
     };
-  }, [vsComputer, snapshot]);
+  }, [vsComputer, snapshot, resumePrompt]);
 
   const runAction = async (cmd: string, args?: Record<string, unknown>, msg?: string) => {
     try {
+      setRestoredPendingSteps([]);
+      setRestoredDiceSwapped(false);
       const snap = await invoke<MatchSnapshot>(cmd, args);
       if (cmd === "roll_dice") {
         handleRollResultFeedback(snap, snapshot?.state.turn ?? "Player");
@@ -317,7 +383,11 @@ export function App() {
           <button
             type="button"
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
-            onClick={() => setVsComputer((v) => !v)}
+            onClick={() => {
+              const next = !vsComputer;
+              setVsComputer(next);
+              syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+            }}
             title="Toggle Computer opponent for Black"
           >
             {vsComputer ? "vs Computer" : "2-Player"}
@@ -383,8 +453,40 @@ export function App() {
       )}
 
       {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
+      {autoSaveError && <div className="alert alert-error">{autoSaveError}</div>}
       {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
       {fanNotice && <div className="alert alert-warn">{fanNotice}</div>}
+
+      {resumePrompt && (
+        <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
+          <div className="resume-modal-card">
+            <h3>بازی قبلی شما هنوز تمام نشده است.</h3>
+            <p>آیا می‌خواهید بازی قبلی را ادامه دهید یا یک بازی جدید شروع کنید؟</p>
+            <div className="resume-meta">
+              <span>حالت: {resumePrompt.mode}</span>
+              <span>•</span>
+              <span>
+                امتیاز: سفید {resumePrompt.score_white} – {resumePrompt.score_black} سیاه
+                {resumePrompt.target_score > 0 ? ` (تا ${resumePrompt.target_score})` : ""}
+              </span>
+              <span>•</span>
+              <span>دست {resumePrompt.game_number}</span>
+            </div>
+            <div className="resume-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleResumePreviousGame}
+              >
+                ادامه بازی قبلی
+              </button>
+              <button type="button" onClick={handleStartFreshFromPrompt}>
+                شروع بازی جدید
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="main-grid">
         <section className="board-section">
@@ -443,12 +545,19 @@ export function App() {
             legalMoves={legal_moves}
             bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
             externalPendingSteps={aiPendingSteps}
+            initialPendingSteps={restoredPendingSteps}
+            initialDiceSwapped={restoredDiceSwapped}
             interactiveTurn={!vsComputer || state.turn === "White"}
             lastGameWinner={state.last_game_winner}
             score={state.score}
             targetScore={state.target_score}
             vsComputer={vsComputer}
             onPlayMove={handlePlayMoveWithTutor}
+            onPendingStateChange={(steps, swapped) => {
+              setRestoredPendingSteps(steps);
+              setRestoredDiceSwapped(swapped);
+              syncUiAutoSave(steps, swapped, vsComputer);
+            }}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() => runAction("roll_dice", { d1: null, d2: null })}
             onOfferDouble={() => runAction("offer_double")}

@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, explain_move_persian,
-    get_current_mwc, get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
-    load_xgid_position, new_match, offer_double, play_ai_turn, get_ai_best_move, respond_double, roll_dice,
-    run_position_rollout, save_current_match, set_engine_path, set_manual_dice, start_next_game,
-    AppState,
+    analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, check_resumable_game,
+    discard_autosave_and_start_new, explain_move_persian, get_ai_best_move, get_current_mwc,
+    get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
+    load_xgid_position, new_match, offer_double, persist_autosave_state, play_ai_turn,
+    respond_double, resume_previous_game, roll_dice, run_position_rollout, save_current_match,
+    set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave, AppState,
 };
 use core::{GameMode, MatchState};
 use engine::GnuBgAdapter;
@@ -42,8 +43,18 @@ pub fn run() {
                 db: Mutex::new(db),
                 gnubg: Arc::new(GnuBgAdapter::new(saved_gnubg_path)),
                 rollout_cancel: Arc::new(AtomicBool::new(false)),
+                pending_steps: Mutex::new(Vec::new()),
+                dice_swapped: Mutex::new(false),
+                vs_computer: Mutex::new(true),
+                last_autosave_digest: Mutex::new(None),
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                let state = window.state::<AppState>();
+                let _ = persist_autosave_state(&state, false);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_match_snapshot,
@@ -60,6 +71,10 @@ pub fn run() {
             save_current_match,
             load_saved_match,
             list_saved_matches,
+            check_resumable_game,
+            resume_previous_game,
+            discard_autosave_and_start_new,
+            sync_ui_autosave,
             get_engine_info,
             set_engine_path,
             analyze_current_hint,

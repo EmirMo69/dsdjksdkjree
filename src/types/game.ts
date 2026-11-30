@@ -161,3 +161,21 @@ export interface RolloutResult {
   stratified_sampling_applied: boolean;
   stopped_reason: string;
 }
+
+export interface ResumePromptInfo {
+  mode: string;
+  target_score: number;
+  score_white: number;
+  score_black: number;
+  game_number: number;
+  turn: Player;
+  vs_computer: boolean;
+  updated_at: string;
+}
+
+export interface ResumeGamePayload {
+  snapshot: MatchSnapshot;
+  pending_steps: CheckerStep[];
+  dice_swapped: boolean;
+  vs_computer: boolean;
+}

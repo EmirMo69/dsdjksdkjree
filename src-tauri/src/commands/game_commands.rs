@@ -12,13 +12,94 @@ use crate::core::{
     MoveSequence, Player, TurnPhase,
 };
 use crate::engine::{EngineInfo, GnuBgAdapter, HintAnalysisResult};
-use crate::storage::{Database, SavedMatchSummary};
+use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
 pub struct AppState {
     pub current_match: Mutex<MatchState>,
     pub db: Mutex<Database>,
     pub gnubg: Arc<GnuBgAdapter>,
     pub rollout_cancel: Arc<AtomicBool>,
+    pub pending_steps: Mutex<Vec<CheckerStep>>,
+    pub dice_swapped: Mutex<bool>,
+    pub vs_computer: Mutex<bool>,
+    pub last_autosave_digest: Mutex<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumePromptInfo {
+    pub mode: String,
+    pub target_score: u32,
+    pub score_white: u32,
+    pub score_black: u32,
+    pub game_number: u32,
+    pub turn: Player,
+    pub vs_computer: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumeGamePayload {
+    pub snapshot: MatchSnapshot,
+    pub pending_steps: Vec<CheckerStep>,
+    pub dice_swapped: bool,
+    pub vs_computer: bool,
+}
+
+pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
+    if reset_pending {
+        if let Ok(mut p) = app.pending_steps.lock() {
+            p.clear();
+        }
+        if let Ok(mut s) = app.dice_swapped.lock() {
+            *s = false;
+        }
+    }
+
+    let state = app
+        .current_match
+        .lock()
+        .map_err(|_| "Lock poisoned")?
+        .clone();
+    let pending = app
+        .pending_steps
+        .lock()
+        .map_err(|_| "Pending lock poisoned")?
+        .clone();
+    let dice_swapped = *app
+        .dice_swapped
+        .lock()
+        .map_err(|_| "Swapped lock poisoned")?;
+    let vs_computer = *app
+        .vs_computer
+        .lock()
+        .map_err(|_| "Mode lock poisoned")?;
+
+    let digest = format!(
+        "{}|{:?}|{}|{}",
+        serde_json::to_string(&state).unwrap_or_default(),
+        pending,
+        dice_swapped,
+        vs_computer
+    );
+    {
+        let last = app
+            .last_autosave_digest
+            .lock()
+            .map_err(|_| "Digest lock poisoned")?;
+        if last.as_deref() == Some(digest.as_str()) {
+            return Ok(());
+        }
+    }
+
+    {
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&state, &pending, dice_swapped, vs_computer)?;
+    }
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = Some(digest);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,9 +144,13 @@ pub fn new_match(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    *guard = MatchState::new(mode, target_score, jacoby, beaver);
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = MatchState::new(mode, target_score, jacoby, beaver);
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -78,30 +163,46 @@ pub fn roll_dice(
         (Some(a), Some(b)) => Some(DiceRoll::new(a, b)?),
         _ => None,
     };
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.roll_dice(custom)?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.roll_dice(custom)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn set_manual_dice(app: State<AppState>, d1: u8, d2: u8) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.set_manual_dice(d1, d2)?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.set_manual_dice(d1, d2)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.apply_move(steps)?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.apply_move(steps)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.offer_double()?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.offer_double()?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -110,24 +211,36 @@ pub fn respond_double(
     take: bool,
     is_beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.respond_double(take, is_beaver)?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_double(take, is_beaver)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    guard.start_next_game()?;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.start_next_game()?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_xgid(&xgid)?;
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    *guard = parsed;
-    Ok(build_snapshot(&guard))
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = parsed;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -140,11 +253,17 @@ pub fn save_current_match(app: State<AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-    let loaded = db.load_match(&id)?;
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    *guard = loaded;
-    Ok(build_snapshot(&guard))
+    let loaded = {
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.load_match(&id)?
+    };
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = loaded;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -388,11 +507,107 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;
 
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    if guard.phase == TurnPhase::NeedMove {
-        if let Some(steps) = chosen_steps {
-            guard.apply_move(steps)?;
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase == TurnPhase::NeedMove {
+            if let Some(steps) = chosen_steps {
+                guard.apply_move(steps)?;
+            }
+        }
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn check_resumable_game(app: State<AppState>) -> Result<Option<ResumePromptInfo>, String> {
+    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    if let Some(rec) = db.load_autosave()? {
+        if is_unfinished_resumable(&rec.state, &rec.pending_steps) {
+            return Ok(Some(ResumePromptInfo {
+                mode: format!("{:?}", rec.state.mode),
+                target_score: rec.state.target_score,
+                score_white: rec.state.score[0],
+                score_black: rec.state.score[1],
+                game_number: rec.state.game_number,
+                turn: rec.state.turn,
+                vs_computer: rec.vs_computer,
+                updated_at: rec.updated_at,
+            }));
         }
     }
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, String> {
+    let rec = {
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.load_autosave()?
+            .ok_or_else(|| "No autosaved game found to resume.".to_string())?
+    };
+    if !rec.state.board.is_valid() {
+        return Err("Autosaved board state is invalid.".into());
+    }
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = rec.state.clone();
+        build_snapshot(&guard)
+    };
+    if let Ok(mut p) = app.pending_steps.lock() {
+        *p = rec.pending_steps.clone();
+    }
+    if let Ok(mut s) = app.dice_swapped.lock() {
+        *s = rec.dice_swapped;
+    }
+    if let Ok(mut vc) = app.vs_computer.lock() {
+        *vc = rec.vs_computer;
+    }
+    Ok(ResumeGamePayload {
+        snapshot: snap,
+        pending_steps: rec.pending_steps,
+        dice_swapped: rec.dice_swapped,
+        vs_computer: rec.vs_computer,
+    })
+}
+
+#[tauri::command]
+pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnapshot, String> {
+    {
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.archive_autosave_to_matches()?;
+        db.clear_autosave()?;
+    }
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    if let Ok(mut p) = app.pending_steps.lock() {
+        p.clear();
+    }
+    if let Ok(mut s) = app.dice_swapped.lock() {
+        *s = false;
+    }
+    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    *guard = MatchState::new(GameMode::FreePlay, 0, false, false);
     Ok(build_snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn sync_ui_autosave(
+    app: State<AppState>,
+    pending_steps: Vec<CheckerStep>,
+    dice_swapped: bool,
+    vs_computer: bool,
+) -> Result<(), String> {
+    if let Ok(mut p) = app.pending_steps.lock() {
+        *p = pending_steps;
+    }
+    if let Ok(mut s) = app.dice_swapped.lock() {
+        *s = dice_swapped;
+    }
+    if let Ok(mut vc) = app.vs_computer.lock() {
+        *vc = vs_computer;
+    }
+    persist_autosave_state(&app, false)
 }

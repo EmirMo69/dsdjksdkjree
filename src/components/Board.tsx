@@ -24,12 +24,15 @@ interface BoardProps {
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
   externalPendingSteps?: CheckerStep[];
+  initialPendingSteps?: CheckerStep[];
+  initialDiceSwapped?: boolean;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
   score?: [number, number];
   targetScore?: number;
   vsComputer?: boolean;
   onPlayMove: (steps: CheckerStep[]) => void;
+  onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
   onOfferDouble: () => void;
@@ -148,12 +151,15 @@ export const Board: React.FC<BoardProps> = ({
   legalMoves,
   bestArrowSteps,
   externalPendingSteps,
+  initialPendingSteps,
+  initialDiceSwapped = false,
   interactiveTurn = true,
   lastGameWinner,
   score,
   targetScore = 0,
   vsComputer = true,
   onPlayMove,
+  onPendingStateChange,
   onChangeDice,
   onRollDice,
   onOfferDouble,
@@ -186,10 +192,17 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
-    setPendingSteps([]);
-    setSwapped(false);
+    const restored =
+      interactiveTurn &&
+      initialPendingSteps &&
+      initialPendingSteps.length > 0 &&
+      legalMoves.some((seq) => getRemainingSteps(seq.steps, initialPendingSteps) !== null)
+        ? initialPendingSteps
+        : [];
+    setPendingSteps(restored);
+    setSwapped(interactiveTurn ? initialDiceSwapped : false);
     prevExtLenRef.current = 0;
-  }, [boardKey]);
+  }, [boardKey, initialPendingSteps, initialDiceSwapped, interactiveTurn, legalMoves]);
 
   useEffect(() => {
     if (interactiveTurn) return;
@@ -372,7 +385,11 @@ export const Board: React.FC<BoardProps> = ({
       const hitNow = chosen.to > 0 && relativeAt(previewBoard, turn, chosen.to) === -1;
       const stepToApply: CheckerStep = { ...chosen, hit: hitNow };
       triggerStepAnimation(stepToApply);
-      setPendingSteps((prev) => [...prev, stepToApply]);
+      setPendingSteps((prev) => {
+        const next = [...prev, stepToApply];
+        onPendingStateChange?.(next, swapped);
+        return next;
+      });
     }
   };
 
@@ -393,13 +410,18 @@ export const Board: React.FC<BoardProps> = ({
 
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
-    setPendingSteps((prev) => prev.slice(0, -1));
+    setPendingSteps((prev) => {
+      const next = prev.slice(0, -1);
+      onPendingStateChange?.(next, swapped);
+      return next;
+    });
   };
 
   const handleConfirmPendingMove = () => {
     if (!matchedCompleteMove) return;
     onPlayMove(matchedCompleteMove.steps);
     setPendingSteps([]);
+    onPendingStateChange?.([], false);
   };
 
   const topLeft = [12, 13, 14, 15, 16, 17];
@@ -659,7 +681,13 @@ export const Board: React.FC<BoardProps> = ({
           canSwap={canInteract && !matchedCompleteMove}
           canEdit={canInteract && pendingSteps.length === 0}
           canConfirm={canInteract && matchedCompleteMove !== null}
-          onSwapDice={() => setSwapped((s) => !s)}
+          onSwapDice={() =>
+            setSwapped((s) => {
+              const next = !s;
+              onPendingStateChange?.(pendingSteps, next);
+              return next;
+            })
+          }
           onChangeDice={onChangeDice}
           onConfirmMove={handleConfirmPendingMove}
         />

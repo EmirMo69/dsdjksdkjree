@@ -245,3 +245,87 @@ fn test_ai_heuristic_move_selection_advances_turn() {
     assert_eq!(m.turn, Player::White);
     assert_eq!(m.phase, TurnPhase::NeedRollOrDouble);
 }
+
+#[test]
+fn test_autosave_mid_match_partial_steps_bar_and_resume_prompt() {
+    use backgammon_studio_lib::core::CheckerStep;
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    let mut db = Database::open_in_memory().unwrap();
+
+    // 1. Fresh untouched game is NOT flagged as unfinished resumable
+    let fresh = MatchState::new(GameMode::FreePlay, 0, false, false);
+    assert!(!is_unfinished_resumable(&fresh, &[]));
+
+    // 2. Mid-match game with partial human steps, swapped dice, and BAR state
+    let mut m = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    m.score = [2, 1];
+    m.game_number = 3;
+    m.board.bar[0] = 1;
+    m.board.points[23] -= 1;
+    m.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
+    let partial = vec![CheckerStep {
+        from: 25,
+        to: 20,
+        hit: false,
+    }];
+    assert!(is_unfinished_resumable(&m, &partial));
+
+    db.save_autosave(&m, &partial, true, true).unwrap();
+    let loaded = db.load_autosave().unwrap().expect("Autosave should load");
+    assert_eq!(loaded.state.score, [2, 1]);
+    assert_eq!(loaded.state.game_number, 3);
+    assert_eq!(loaded.state.board.bar[0], 1);
+    assert_eq!(loaded.state.dice, Some(DiceRoll::new(5, 3).unwrap()));
+    assert_eq!(loaded.pending_steps, partial);
+    assert!(loaded.dice_swapped);
+    assert!(loaded.vs_computer);
+
+    // 3. Starting a new game archives the unfinished autosave into `matches` without deleting it
+    let archived_id = db
+        .archive_autosave_to_matches()
+        .unwrap()
+        .expect("Should archive unfinished game");
+    assert_eq!(archived_id, m.id);
+    db.clear_autosave().unwrap();
+    assert!(db.load_autosave().unwrap().is_none());
+    let saved = db.list_matches().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, m.id);
+
+    // 4. MatchOver is NOT resumable
+    let mut finished = MatchState::new(GameMode::MatchPlay, 3, false, false);
+    finished.phase = TurnPhase::MatchOver;
+    finished.score = [3, 1];
+    assert!(!is_unfinished_resumable(&finished, &[]));
+}
+
+#[test]
+fn test_autosave_ai_turn_no_duplicate_execution() {
+    use backgammon_studio_lib::analysis::pick_best_heuristic_move;
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    let mut db = Database::open_in_memory().unwrap();
+
+    // Case A: Closed mid-animation during AI turn (backend still NeedMove for Black, pending_steps empty)
+    let mut ai_mid = MatchState::new(GameMode::FreePlay, 0, false, false);
+    ai_mid.turn = Player::Black;
+    let roll = ai_mid.roll_dice(Some(DiceRoll::new(6, 2).unwrap())).unwrap();
+    db.save_autosave(&ai_mid, &[], false, true).unwrap();
+
+    let rec_a = db.load_autosave().unwrap().unwrap();
+    assert!(is_unfinished_resumable(&rec_a.state, &rec_a.pending_steps));
+    assert_eq!(rec_a.state.turn, Player::Black);
+    assert_eq!(rec_a.state.phase, TurnPhase::NeedMove);
+    assert!(rec_a.pending_steps.is_empty());
+
+    // Case B: AI already committed apply_move before close -> turn is White, NeedRollOrDouble, dice None
+    let best = pick_best_heuristic_move(&ai_mid.board, Player::Black, roll).unwrap();
+    ai_mid.apply_move(best.steps).unwrap();
+    db.save_autosave(&ai_mid, &[], false, true).unwrap();
+
+    let rec_b = db.load_autosave().unwrap().unwrap();
+    assert_eq!(rec_b.state.turn, Player::White);
+    assert_eq!(rec_b.state.phase, TurnPhase::NeedRollOrDouble);
+    assert_eq!(rec_b.state.dice, None);
+}
