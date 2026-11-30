@@ -172,6 +172,7 @@ export const Board: React.FC<BoardProps> = ({
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
+  const dragFromRef = React.useRef<number | null>(null);
   const [flyingList, setFlyingList] = useState<
     {
       batchId: number;
@@ -380,34 +381,60 @@ export const Board: React.FC<BoardProps> = ({
     }
 
     if (chosen) {
-      // Ensure hit flag reflects previewBoard accurately
-      const hitNow = chosen.to > 0 && relativeAt(previewBoard, turn, chosen.to) === -1;
-      const stepToApply: CheckerStep = { ...chosen, hit: hitNow };
-      const nextSteps = [...pendingSteps, stepToApply];
-      const nextPreview = applyStepsPreview(board, turn, nextSteps);
-      const pIdx = turn === "White" ? 0 : 1;
+      applyChosenStep(chosen);
+    }
+  };
 
-      triggerStepAnimation(stepToApply);
+  const applyChosenStep = (chosen: CheckerStep) => {
+    // Ensure hit flag reflects previewBoard accurately
+    const hitNow = chosen.to > 0 && relativeAt(previewBoard, turn, chosen.to) === -1;
+    const stepToApply: CheckerStep = { ...chosen, hit: hitNow };
+    const nextSteps = [...pendingSteps, stepToApply];
+    const nextPreview = applyStepsPreview(board, turn, nextSteps);
+    const pIdx = turn === "White" ? 0 : 1;
 
-      // If this step bears off the 15th checker, win immediately without requiring a dice click!
-      if (nextPreview.off[pIdx] === 15) {
-        const winningSeq = legalMoves.find((seq) => {
-          const rem = getRemainingSteps(seq.steps, nextSteps);
-          return rem !== null && rem.length === 0;
-        });
-        if (winningSeq) {
-          setPendingSteps(nextSteps);
-          setTimeout(() => {
-            onPlayMove(winningSeq.steps);
-            setPendingSteps([]);
-            onPendingStateChange?.([], false);
-          }, 240);
-          return;
-        }
+    triggerStepAnimation(stepToApply);
+
+    // If this step bears off the 15th checker, win immediately without requiring a dice click!
+    if (nextPreview.off[pIdx] === 15) {
+      const winningSeq = legalMoves.find((seq) => {
+        const rem = getRemainingSteps(seq.steps, nextSteps);
+        return rem !== null && rem.length === 0;
+      });
+      if (winningSeq) {
+        setPendingSteps(nextSteps);
+        setTimeout(() => {
+          onPlayMove(winningSeq.steps);
+          setPendingSteps([]);
+          onPendingStateChange?.([], false);
+        }, 240);
+        return;
       }
+    }
 
-      setPendingSteps(nextSteps);
-      onPendingStateChange?.(nextSteps, swapped);
+    setPendingSteps(nextSteps);
+    onPendingStateChange?.(nextSteps, swapped);
+  };
+
+  const handlePointPointerDown = (canonicalIdx: number) => {
+    if (!canInteract || matchedCompleteMove) return;
+    const relPt = canonicalToRel(turn, canonicalIdx);
+    if (availableSources.has(relPt)) {
+      dragFromRef.current = relPt;
+    } else {
+      dragFromRef.current = null;
+    }
+  };
+
+  const handlePointPointerUp = (canonicalIdx: number) => {
+    const fromPt = dragFromRef.current;
+    dragFromRef.current = null;
+    if (!canInteract || fromPt === null || matchedCompleteMove) return;
+    const relTo = canonicalToRel(turn, canonicalIdx);
+    if (relTo === fromPt) return; // Normal click will be handled by onClick
+    const exact = playableRemainingSteps.find((st) => st.from === fromPt && st.to === relTo);
+    if (exact) {
+      applyChosenStep(exact);
     }
   };
 
@@ -419,10 +446,27 @@ export const Board: React.FC<BoardProps> = ({
     }
   };
 
+  const handleBarPointerDown = () => {
+    if (!canInteract || matchedCompleteMove) return;
+    if (availableSources.has(25)) {
+      dragFromRef.current = 25;
+    }
+  };
+
   const handleBarClick = () => {
     if (!canInteract) return;
     if (availableSources.has(25)) {
       playOneClickFrom(25);
+    }
+  };
+
+  const handleBearOffPointerUp = () => {
+    const fromPt = dragFromRef.current;
+    dragFromRef.current = null;
+    if (!canInteract || fromPt === null || matchedCompleteMove) return;
+    const exact = playableRemainingSteps.find((st) => st.from === fromPt && st.to === 0);
+    if (exact) {
+      applyChosenStep(exact);
     }
   };
 
@@ -459,6 +503,8 @@ export const Board: React.FC<BoardProps> = ({
     return (
       <div
         key={idx}
+        onPointerDown={() => handlePointPointerDown(idx)}
+        onPointerUp={() => handlePointPointerUp(idx)}
         onClick={() => handlePointClick(idx)}
         className={`point ${isTop ? "point-top" : "point-bottom"} ${
           isDark ? "point-dark" : "point-light"
@@ -513,6 +559,7 @@ export const Board: React.FC<BoardProps> = ({
 
         <div
           className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
+          onPointerDown={handleBarPointerDown}
           onClick={handleBarClick}
           title="Bar"
         >
@@ -539,7 +586,11 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
 
-        <div className="bearoff-tray" title="Bear Off Tray">
+        <div
+          className="bearoff-tray"
+          onPointerUp={handleBearOffPointerUp}
+          title="Bear Off Tray"
+        >
           <div className="tray-half tray-half-top">
             <div className="tray-chips-stack tray-chips-top">
               {Array.from({ length: Math.min(previewBoard.off[1], 15) }).map((_, i) => (
