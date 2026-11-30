@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Board as BoardType,
   CheckerStep,
@@ -22,6 +22,7 @@ interface BoardProps {
   pipBlack: number;
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
+  interactiveTurn?: boolean;
   onPlayMove: (steps: CheckerStep[]) => void;
   onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
@@ -37,6 +38,12 @@ function relToCanonical(player: Player, relPt: number): number {
 function canonicalToRel(player: Player, idx: number): number {
   if (player === "White") return idx + 1;
   return 24 - idx;
+}
+
+function relativeAt(board: BoardType, player: Player, relPt: number): number {
+  const idx = relToCanonical(player, relPt);
+  const val = board.points[idx];
+  return player === "White" ? val : -val;
 }
 
 function applyStepsPreview(board: BoardType, turn: Player, steps: CheckerStep[]): BoardType {
@@ -73,6 +80,31 @@ function applyStepsPreview(board: BoardType, turn: Player, steps: CheckerStep[])
   return next;
 }
 
+function getRemainingSteps(fullSteps: CheckerStep[], played: CheckerStep[]): CheckerStep[] | null {
+  const pool = [...fullSteps];
+  for (const p of played) {
+    const idx = pool.findIndex((s) => s.from === p.from && s.to === p.to);
+    if (idx === -1) return null;
+    pool.splice(idx, 1);
+  }
+  return pool;
+}
+
+function getPointPercentXY(player: Player, relPt: number): { x: number; y: number } {
+  if (relPt === 25) {
+    return { x: 47, y: player === "White" ? 32 : 68 };
+  }
+  if (relPt === 0) {
+    return { x: 96, y: player === "White" ? 78 : 22 };
+  }
+  const cIdx = relToCanonical(player, relPt);
+  const isTop = cIdx >= 12;
+  const col = isTop ? cIdx - 12 : 11 - cIdx;
+  const x = col < 6 ? 4 + col * 6.8 : 50 + (col - 6) * 6.8;
+  const y = isTop ? 14 : 86;
+  return { x, y };
+}
+
 function getPointArrowXY(player: Player, relPt: number, isEnd: boolean): { x: number; y: number } {
   if (relPt === 25) {
     return { x: 464, y: player === "White" ? 210 : 430 };
@@ -84,7 +116,7 @@ function getPointArrowXY(player: Player, relPt: number, isEnd: boolean): { x: nu
   const isTop = cIdx >= 12;
   const col = isTop ? cIdx - 12 : 11 - cIdx;
   const x = col < 6 ? 38 + col * 68 : 494 + (col - 6) * 68;
-  const y = isTop ? (isEnd ? 155 : 105) : isEnd ? 485 : 535;
+  const y = isTop ? (isEnd ? 155 : 95) : isEnd ? 485 : 545;
   return { x, y };
 }
 
@@ -107,6 +139,7 @@ export const Board: React.FC<BoardProps> = ({
   pipBlack,
   legalMoves,
   bestArrowSteps,
+  interactiveTurn = true,
   onPlayMove,
   onChangeDice,
   onRollDice,
@@ -115,8 +148,17 @@ export const Board: React.FC<BoardProps> = ({
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
+  const [flying, setFlying] = useState<{
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    player: Player;
+    active: boolean;
+    key: number;
+  } | null>(null);
 
-  const canInteract = phase === "NeedMove";
+  const canInteract = phase === "NeedMove" && interactiveTurn;
 
   const boardKey = useMemo(
     () =>
@@ -124,7 +166,7 @@ export const Board: React.FC<BoardProps> = ({
     [turn, phase, dice, board, legalMoves.length]
   );
 
-  React.useEffect(() => {
+  useEffect(() => {
     setPendingSteps([]);
     setSwapped(false);
   }, [boardKey]);
@@ -139,31 +181,52 @@ export const Board: React.FC<BoardProps> = ({
     [board, turn, pendingSteps]
   );
 
-  const matchingMoves = useMemo(() => {
-    return legalMoves.filter((m) =>
-      pendingSteps.every(
-        (ps, i) => m.steps[i] && m.steps[i].from === ps.from && m.steps[i].to === ps.to
-      )
-    );
+  // Order-independent matching against legalMoves
+  const matchingEntries = useMemo(() => {
+    const out: { seq: MoveSequence; remaining: CheckerStep[] }[] = [];
+    for (const seq of legalMoves) {
+      const rem = getRemainingSteps(seq.steps, pendingSteps);
+      if (rem !== null) {
+        out.push({ seq, remaining: rem });
+      }
+    }
+    return out;
   }, [legalMoves, pendingSteps]);
-
-  const nextStepIndex = pendingSteps.length;
 
   const matchedCompleteMove = useMemo(() => {
     if (pendingSteps.length === 0) return null;
-    return matchingMoves.find((m) => m.steps.length === pendingSteps.length) ?? null;
-  }, [matchingMoves, pendingSteps.length]);
+    return matchingEntries.find((e) => e.remaining.length === 0)?.seq ?? null;
+  }, [matchingEntries, pendingSteps.length]);
+
+  const isStepPlayableNow = (st: CheckerStep): boolean => {
+    const pIdx = turn === "White" ? 0 : 1;
+    if (previewBoard.bar[pIdx] > 0 && st.from !== 25) return false;
+    if (st.from === 25 && previewBoard.bar[pIdx] === 0) return false;
+    if (st.from !== 25 && relativeAt(previewBoard, turn, st.from) <= 0) return false;
+    if (st.to > 0 && relativeAt(previewBoard, turn, st.to) <= -2) return false;
+    return true;
+  };
+
+  const playableRemainingSteps = useMemo(() => {
+    const list: CheckerStep[] = [];
+    if (!canInteract || matchedCompleteMove) return list;
+    for (const e of matchingEntries) {
+      for (const st of e.remaining) {
+        if (isStepPlayableNow(st)) {
+          list.push(st);
+        }
+      }
+    }
+    return list;
+  }, [canInteract, matchedCompleteMove, matchingEntries, previewBoard, turn]);
 
   const availableSources = useMemo(() => {
     const s = new Set<number>();
-    if (!canInteract || matchedCompleteMove) return s;
-    for (const m of matchingMoves) {
-      if (m.steps[nextStepIndex]) {
-        s.add(m.steps[nextStepIndex].from);
-      }
+    for (const st of playableRemainingSteps) {
+      s.add(st.from);
     }
     return s;
-  }, [canInteract, matchedCompleteMove, matchingMoves, nextStepIndex]);
+  }, [playableRemainingSteps]);
 
   const usedFlags: [boolean, boolean] = useMemo(() => {
     if (!dice || pendingSteps.length === 0) return [false, false];
@@ -187,12 +250,44 @@ export const Board: React.FC<BoardProps> = ({
     return [leftUsed, rightUsed];
   }, [dice, diceOrder, pendingSteps]);
 
+  const dieStates: [number, number] = useMemo(() => {
+    if (!dice) return [0, 0];
+    if (dice.d1 === dice.d2) {
+      const count = pendingSteps.length;
+      const leftState = count >= 2 ? 1 : count === 1 ? 0.5 : 0;
+      const rightState = count >= 4 ? 1 : count === 3 ? 0.5 : 0;
+      return [leftState, rightState];
+    }
+    return [usedFlags[0] ? 1 : 0, usedFlags[1] ? 1 : 0];
+  }, [dice, pendingSteps.length, usedFlags]);
+
+  const triggerStepAnimation = (st: CheckerStep) => {
+    const p1 = getPointPercentXY(turn, st.from);
+    const p2 = getPointPercentXY(turn, st.to);
+    const key = Date.now() + Math.random();
+    setFlying({
+      fromX: p1.x,
+      fromY: p1.y,
+      toX: p2.x,
+      toY: p2.y,
+      player: turn,
+      active: false,
+      key,
+    });
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setFlying((cur) => (cur && cur.key === key ? { ...cur, active: true } : cur));
+      });
+    });
+    setTimeout(() => {
+      setFlying((cur) => (cur && cur.key === key ? null : cur));
+    }, 220);
+  };
+
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
   const playOneClickFrom = (relFrom: number) => {
     if (!canInteract || matchedCompleteMove || !dice) return;
-    const candidates = matchingMoves
-      .map((m) => m.steps[nextStepIndex])
-      .filter((st): st is CheckerStep => Boolean(st && st.from === relFrom));
+    const candidates = playableRemainingSteps.filter((st) => st.from === relFrom);
     if (candidates.length === 0) return;
 
     const [leftDie, rightDie] = diceOrder;
@@ -214,7 +309,11 @@ export const Board: React.FC<BoardProps> = ({
     }
 
     if (chosen) {
-      setPendingSteps((prev) => [...prev, chosen!]);
+      // Ensure hit flag reflects previewBoard accurately
+      const hitNow = chosen.to > 0 && relativeAt(previewBoard, turn, chosen.to) === -1;
+      const stepToApply: CheckerStep = { ...chosen, hit: hitNow };
+      triggerStepAnimation(stepToApply);
+      setPendingSteps((prev) => [...prev, stepToApply]);
     }
   };
 
@@ -273,7 +372,6 @@ export const Board: React.FC<BoardProps> = ({
             <polygon points="4,220 96,220 50,10" className={isDark ? "tri-dark" : "tri-light"} />
           )}
         </svg>
-        <div className="point-label">{idx + 1}</div>
         <div className={`checkers-stack ${isTop ? "stack-top" : "stack-bottom"}`}>
           {Array.from({ length: Math.min(count, 5) }).map((_, i) => (
             <div
@@ -292,6 +390,21 @@ export const Board: React.FC<BoardProps> = ({
 
   return (
     <div className="board-wrapper">
+      <div className="point-numbers-strip">
+        <div className="point-numbers-half">
+          {topLeft.map((i) => (
+            <span key={i}>{i + 1}</span>
+          ))}
+        </div>
+        <div className="point-numbers-spacer" />
+        <div className="point-numbers-half">
+          {topRight.map((i) => (
+            <span key={i}>{i + 1}</span>
+          ))}
+        </div>
+        <div className="point-numbers-tray" />
+      </div>
+
       <div className="board-frame">
         <div className="board-half">
           <div className="board-row">{topLeft.map((i) => renderPoint(i, true))}</div>
@@ -337,6 +450,18 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         </div>
 
+        {flying && (
+          <div
+            className={`checker flying-checker ${
+              flying.player === "White" ? "checker-white" : "checker-black"
+            }`}
+            style={{
+              left: `${flying.active ? flying.toX : flying.fromX}%`,
+              top: `${flying.active ? flying.toY : flying.fromY}%`,
+            }}
+          />
+        )}
+
         {bestArrowSteps && bestArrowSteps.length > 0 && (
           <svg className="board-arrows-svg" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
             <defs>
@@ -364,7 +489,7 @@ export const Board: React.FC<BoardProps> = ({
           </svg>
         )}
 
-        {phase === "NeedRollOrDouble" && (
+        {phase === "NeedRollOrDouble" && interactiveTurn && (
           <>
             {canDouble && (
               <div className="board-center-btn center-left">
@@ -381,7 +506,7 @@ export const Board: React.FC<BoardProps> = ({
           </>
         )}
 
-        {phase === "CubeOffered" && (
+        {phase === "CubeOffered" && interactiveTurn && (
           <div className="board-center-btn center-right cube-response-group">
             <button
               type="button"
@@ -409,7 +534,7 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         )}
 
-        {phase === "NeedMove" && pendingSteps.length > 0 && (
+        {phase === "NeedMove" && interactiveTurn && pendingSteps.length > 0 && (
           <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"}`}>
             <button type="button" className="btn-board-action" onClick={handleUndoStep}>
               Undo
@@ -421,7 +546,7 @@ export const Board: React.FC<BoardProps> = ({
           dice={dice}
           turn={turn}
           diceOrder={diceOrder}
-          usedFlags={usedFlags}
+          dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
           canEdit={canInteract && pendingSteps.length === 0}
           canConfirm={canInteract && matchedCompleteMove !== null}
@@ -429,6 +554,21 @@ export const Board: React.FC<BoardProps> = ({
           onChangeDice={onChangeDice}
           onConfirmMove={handleConfirmPendingMove}
         />
+      </div>
+
+      <div className="point-numbers-strip">
+        <div className="point-numbers-half">
+          {bottomLeft.map((i) => (
+            <span key={i}>{i + 1}</span>
+          ))}
+        </div>
+        <div className="point-numbers-spacer" />
+        <div className="point-numbers-half">
+          {bottomRight.map((i) => (
+            <span key={i}>{i + 1}</span>
+          ))}
+        </div>
+        <div className="point-numbers-tray" />
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ interface BoardDiceProps {
   dice: DiceRoll | null;
   turn: Player;
   diceOrder: [number, number];
-  usedFlags: [boolean, boolean];
+  dieStates: [number, number]; // 0 = unused, 0.5 = half-used (doubles), 1 = fully used
   canSwap: boolean;
   canEdit: boolean;
   canConfirm: boolean;
@@ -38,7 +38,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   dice,
   turn,
   diceOrder,
-  usedFlags,
+  dieStates,
   canSwap,
   canEdit,
   canConfirm,
@@ -74,7 +74,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   if (!dice) return null;
 
   const [leftVal, rightVal] = diceOrder;
-  const [leftUsed, rightUsed] = usedFlags;
+  const [leftState, rightState] = dieStates;
 
   const handleDieClick = () => {
     if (canConfirm) {
@@ -101,14 +101,22 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
     setEditingIdx(null);
   };
 
+  const dieClass = (state: number, idx: 0 | 1) =>
+    [
+      "die-btn",
+      editingIdx === idx ? "die-btn-active" : "",
+      state === 1 ? "die-btn-used" : state === 0.5 ? "die-btn-half" : idx === 0 ? "die-btn-priority" : "",
+      canConfirm ? "die-btn-confirm" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
   return (
     <div className={`board-dice-overlay ${turn === "White" ? "dice-side-right" : "dice-side-left"}`}>
       <div className="board-dice-group" ref={containerRef}>
         <button
           type="button"
-          className={`die-btn ${editingIdx === 0 ? "die-btn-active" : ""} ${
-            leftUsed ? "die-btn-used" : "die-btn-priority"
-          } ${canConfirm ? "die-btn-confirm" : ""}`}
+          className={dieClass(leftState, 0)}
           disabled={!canSwap && !canConfirm}
           onClick={handleDieClick}
           onContextMenu={(e) => handleDieContextMenu(e, 0)}
@@ -124,9 +132,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
 
         <button
           type="button"
-          className={`die-btn ${editingIdx === 1 ? "die-btn-active" : ""} ${
-            rightUsed ? "die-btn-used" : ""
-          } ${canConfirm ? "die-btn-confirm" : ""}`}
+          className={dieClass(rightState, 1)}
           disabled={!canSwap && !canConfirm}
           onClick={handleDieClick}
           onContextMenu={(e) => handleDieContextMenu(e, 1)}
@@ -151,8 +157,6 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
             ✎
           </button>
         )}
-
-        {canConfirm && <span className="dice-confirm-hint">Click to confirm</span>}
 
         {editingIdx !== null && canEdit && !canConfirm && (
           <div className="dice-selector-popover" role="listbox" aria-label="Select die value">

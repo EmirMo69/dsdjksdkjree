@@ -229,3 +229,19 @@ fn test_manual_dice_override_recalculates_legal_moves_and_rules() {
     m.phase = TurnPhase::GameOver;
     assert!(m.set_manual_dice(2, 3).is_err());
 }
+
+#[test]
+fn test_ai_heuristic_move_selection_advances_turn() {
+    use backgammon_studio_lib::analysis::pick_best_heuristic_move;
+
+    let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.turn = Player::Black;
+    let roll = m.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
+    assert_eq!(m.phase, TurnPhase::NeedMove);
+
+    let best = pick_best_heuristic_move(&m.board, m.turn, roll)
+        .expect("Heuristic AI must select a legal move");
+    m.apply_move(best.steps).unwrap();
+    assert_eq!(m.turn, Player::White);
+    assert_eq!(m.phase, TurnPhase::NeedRollOrDouble);
+}

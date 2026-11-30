@@ -9,6 +9,6 @@ pub use pr::{
     classify_error, compute_game_summary, ErrorClass, ErrorThresholds, GameSummary, TurnAnalysis,
 };
 pub use rollout::{
-    run_rollout_sync, run_rollout_with_hook, RolloutCheckpoint, RolloutConfig, RolloutProfile,
-    RolloutResult, HEURISTIC_POLICY_VERSION,
+    pick_best_heuristic_move, run_rollout_sync, run_rollout_with_hook, RolloutCheckpoint,
+    RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };

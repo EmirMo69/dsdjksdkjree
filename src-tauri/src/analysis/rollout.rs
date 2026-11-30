@@ -2,7 +2,7 @@ use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::core::{generate_legal_moves, Board, DiceRoll, GameOutcomeType, Player};
+use crate::core::{generate_legal_moves, Board, DiceRoll, GameOutcomeType, MoveSequence, Player};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RolloutProfile {
@@ -145,17 +145,13 @@ pub struct RolloutResult {
     pub checkpoint: RolloutCheckpoint,
 }
 
-/// Heuristic Playout Policy (No Neural Network).
-fn pick_playout_move(board: &Board, player: Player, dice: DiceRoll) -> Board {
+/// Selects the best legal `MoveSequence` using the native heuristic evaluation (No Neural Network).
+pub fn pick_best_heuristic_move(board: &Board, player: Player, dice: DiceRoll) -> Option<MoveSequence> {
     let moves = generate_legal_moves(board, player, dice);
     if moves.len() <= 1 {
-        return moves
-            .into_iter()
-            .next()
-            .map(|m| m.resulting_board)
-            .unwrap_or_else(|| board.clone());
+        return moves.into_iter().next();
     }
-    let mut best_board = moves[0].resulting_board.clone();
+    let mut best_move: Option<MoveSequence> = None;
     let mut best_score = i32::MIN;
     for m in moves {
         let b = &m.resulting_board;
@@ -172,10 +168,17 @@ fn pick_playout_move(board: &Board, player: Player, dice: DiceRoll) -> Board {
         }
         if score > best_score {
             best_score = score;
-            best_board = b.clone();
+            best_move = Some(m);
         }
     }
-    best_board
+    best_move
+}
+
+/// Heuristic Playout Policy (No Neural Network).
+fn pick_playout_move(board: &Board, player: Player, dice: DiceRoll) -> Board {
+    pick_best_heuristic_move(board, player, dice)
+        .map(|m| m.resulting_board)
+        .unwrap_or_else(|| board.clone())
 }
 
 fn all_36_rolls() -> Vec<DiceRoll> {

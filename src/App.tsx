@@ -17,6 +17,8 @@ import "./styles/app.css";
 
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
+  const [vsComputer, setVsComputer] = useState(true);
+  const [isAiThinking, setIsAiThinking] = useState(false);
   const [tutorEnabled, setTutorEnabled] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
@@ -60,6 +62,29 @@ export function App() {
   useEffect(() => {
     refresh();
   }, []);
+
+  useEffect(() => {
+    if (!vsComputer || !snapshot || isAiThinking) return;
+    const { turn, phase } = snapshot.state;
+    if (turn !== "Black" || phase === "GameOver") return;
+
+    const timer = setTimeout(async () => {
+      setIsAiThinking(true);
+      try {
+        const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+        setSnapshot(nextSnap);
+        const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+        setMwcInfo(mwc);
+        setHintResult(null);
+      } catch (e) {
+        setErrorMsg(String(e));
+      } finally {
+        setIsAiThinking(false);
+      }
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [vsComputer, snapshot, isAiThinking]);
 
   const runAction = async (cmd: string, args?: Record<string, unknown>, msg?: string) => {
     try {
@@ -208,6 +233,14 @@ export function App() {
         <div className="mode-controls">
           <button
             type="button"
+            className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
+            onClick={() => setVsComputer((v) => !v)}
+            title="Toggle Computer opponent for Black"
+          >
+            {vsComputer ? "vs Computer" : "2-Player"}
+          </button>
+          <button
+            type="button"
             className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
             onClick={() => setTutorEnabled((v) => !v)}
           >
@@ -278,7 +311,8 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
-              <strong>Black</strong>
+              <strong>{vsComputer ? "Computer (Black)" : "Black"}</strong>
+              {isAiThinking && <span className="muted-inline">Thinking...</span>}
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
             <div className="player-meta">
@@ -324,6 +358,7 @@ export function App() {
             pipBlack={pip_black}
             legalMoves={legal_moves}
             bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
+            interactiveTurn={!vsComputer || state.turn === "White"}
             onPlayMove={handlePlayMoveWithTutor}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() => runAction("roll_dice", { d1: null, d2: null })}

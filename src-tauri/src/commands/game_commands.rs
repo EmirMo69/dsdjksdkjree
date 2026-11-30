@@ -4,12 +4,12 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    explain_move_difference_fa, run_rollout_sync, MatchEquityTable, RolloutCheckpoint,
-    RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
+    explain_move_difference_fa, pick_best_heuristic_move, run_rollout_sync, MatchEquityTable,
+    RolloutCheckpoint, RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
     decode_xgid, encode_xgid, generate_legal_moves, CheckerStep, DiceRoll, GameMode, MatchState,
-    MoveSequence, Player,
+    MoveSequence, Player, TurnPhase,
 };
 use crate::engine::{EngineInfo, GnuBgAdapter, HintAnalysisResult};
 use crate::storage::{Database, SavedMatchSummary};
@@ -321,4 +321,50 @@ pub async fn run_position_rollout(
 pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
     app.rollout_cancel.store(true, Ordering::SeqCst);
     Ok(())
+}
+
+/// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
+/// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
+#[tauri::command]
+pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let state_for_ai = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase == TurnPhase::GameOver {
+            return Ok(build_snapshot(&guard));
+        }
+        if guard.phase == TurnPhase::CubeOffered {
+            guard.respond_double(true, false)?;
+            return Ok(build_snapshot(&guard));
+        }
+        if guard.phase == TurnPhase::NeedRollOrDouble {
+            guard.roll_dice(None)?;
+        }
+        if guard.phase != TurnPhase::NeedMove {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.clone()
+    };
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
+        let dice = state_for_ai.dice?;
+        if gnubg.info().capabilities.is_ready {
+            if let Ok(hint) = gnubg.analyze_hint(&state_for_ai, 0, 1) {
+                if let Some(steps) = hint.moves.into_iter().next().and_then(|m| m.steps) {
+                    return Some(steps);
+                }
+            }
+        }
+        pick_best_heuristic_move(&state_for_ai.board, state_for_ai.turn, dice).map(|m| m.steps)
+    })
+    .await
+    .map_err(|e| format!("AI turn worker failed: {}", e))?;
+
+    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if guard.phase == TurnPhase::NeedMove {
+        if let Some(steps) = chosen_steps {
+            guard.apply_move(steps)?;
+        }
+    }
+    Ok(build_snapshot(&guard))
 }
