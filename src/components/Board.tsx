@@ -9,6 +9,7 @@ import {
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
+import { playHitSound, playMoveSound } from "../utils/sound";
 
 interface BoardProps {
   board: BoardType;
@@ -93,7 +94,7 @@ function getRemainingSteps(fullSteps: CheckerStep[], played: CheckerStep[]): Che
 
 function getPointPercentXY(player: Player, relPt: number): { x: number; y: number } {
   if (relPt === 25) {
-    return { x: 47, y: player === "White" ? 32 : 68 };
+    return { x: 47, y: player === "White" ? 70 : 30 };
   }
   if (relPt === 0) {
     return { x: 96, y: player === "White" ? 78 : 22 };
@@ -151,15 +152,17 @@ export const Board: React.FC<BoardProps> = ({
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
-  const [flying, setFlying] = useState<{
-    fromX: number;
-    fromY: number;
-    toX: number;
-    toY: number;
-    player: Player;
-    active: boolean;
-    key: number;
-  } | null>(null);
+  const [flyingList, setFlyingList] = useState<
+    {
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      player: Player;
+      active: boolean;
+      key: number;
+    }[]
+  >([]);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
@@ -279,24 +282,53 @@ export const Board: React.FC<BoardProps> = ({
   const triggerStepAnimation = (st: CheckerStep) => {
     const p1 = getPointPercentXY(turn, st.from);
     const p2 = getPointPercentXY(turn, st.to);
-    const key = Date.now() + Math.random();
-    setFlying({
-      fromX: p1.x,
-      fromY: p1.y,
-      toX: p2.x,
-      toY: p2.y,
-      player: turn,
-      active: false,
-      key,
-    });
+    const batchKey = Date.now() + Math.random();
+    const items = [
+      {
+        fromX: p1.x,
+        fromY: p1.y,
+        toX: p2.x,
+        toY: p2.y,
+        player: turn,
+        active: false,
+        key: batchKey,
+      },
+    ];
+
+    if (st.hit && st.to > 0) {
+      playHitSound();
+      const opp: Player = turn === "White" ? "Black" : "White";
+      const oppFromRel = 25 - st.to;
+      const hitStart = getPointPercentXY(opp, oppFromRel);
+      const hitBar = getPointPercentXY(opp, 25);
+      items.push({
+        fromX: hitStart.x,
+        fromY: hitStart.y,
+        toX: hitBar.x,
+        toY: hitBar.y,
+        player: opp,
+        active: false,
+        key: batchKey + 0.1,
+      });
+    } else {
+      playMoveSound();
+    }
+
+    setFlyingList(items);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        setFlying((cur) => (cur && cur.key === key ? { ...cur, active: true } : cur));
+        setFlyingList((cur) =>
+          cur.map((item) =>
+            Math.floor(item.key) === Math.floor(batchKey) ? { ...item, active: true } : item
+          )
+        );
       });
     });
     setTimeout(() => {
-      setFlying((cur) => (cur && cur.key === key ? null : cur));
-    }, 220);
+      setFlyingList((cur) =>
+        cur.filter((item) => Math.floor(item.key) !== Math.floor(batchKey))
+      );
+    }, 240);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -465,8 +497,9 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         </div>
 
-        {flying && (
+        {flyingList.map((flying) => (
           <div
+            key={flying.key}
             className={`checker flying-checker ${
               flying.player === "White" ? "checker-white" : "checker-black"
             }`}
@@ -475,7 +508,7 @@ export const Board: React.FC<BoardProps> = ({
               top: `${flying.active ? flying.toY : flying.fromY}%`,
             }}
           />
-        )}
+        ))}
 
         {bestArrowSteps && bestArrowSteps.length > 0 && (
           <svg className="board-arrows-svg" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">

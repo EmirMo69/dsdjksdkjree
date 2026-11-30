@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { playBlockedSound, playDiceSound, setSoundEnabled } from "./utils/sound";
 import {
   CheckerStep,
   EngineInfo,
@@ -18,6 +19,8 @@ import "./styles/app.css";
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
   const [vsComputer, setVsComputer] = useState(true);
+  const [soundOn, setSoundOn] = useState(true);
+  const [fanNotice, setFanNotice] = useState<string | null>(null);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
@@ -65,6 +68,19 @@ export function App() {
     refresh();
   }, []);
 
+  const handleRollResultFeedback = (snap: MatchSnapshot, roller: string) => {
+    playDiceSound();
+    const last = snap.state.move_history[snap.state.move_history.length - 1];
+    if (last && last.action_type === "pass_no_legal_move" && last.dice) {
+      playBlockedSound();
+      const msg = `${roller} rolled ${last.dice.d1}-${last.dice.d2}: Blocked on BAR (no legal move)!`;
+      setFanNotice(msg);
+      setTimeout(() => {
+        setFanNotice((cur) => (cur === msg ? null : cur));
+      }, 2200);
+    }
+  };
+
   useEffect(() => {
     if (!vsComputer || !snapshot || aiRunningRef.current) return;
     const { turn, phase } = snapshot.state;
@@ -90,6 +106,7 @@ export function App() {
           if (cancelled) return;
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
+            handleRollResultFeedback(rolledSnap, "Computer (Black)");
             setSnapshot(rolledSnap);
             setHintResult(null);
           }
@@ -97,7 +114,7 @@ export function App() {
         }
 
         if (phase === "NeedMove") {
-          await sleep(450);
+          await sleep(550);
           if (cancelled) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
@@ -106,9 +123,9 @@ export function App() {
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(520);
+            await sleep(650);
           }
-          await sleep(350);
+          await sleep(500);
           if (cancelled) return;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
@@ -140,6 +157,9 @@ export function App() {
   const runAction = async (cmd: string, args?: Record<string, unknown>, msg?: string) => {
     try {
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      if (cmd === "roll_dice") {
+        handleRollResultFeedback(snap, snapshot?.state.turn ?? "Player");
+      }
       setSnapshot(snap);
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
@@ -284,6 +304,18 @@ export function App() {
         <div className="mode-controls">
           <button
             type="button"
+            className={`tutor-pill ${soundOn ? "tutor-pill-on" : ""}`}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              setSoundEnabled(next);
+            }}
+            title="Toggle sound effects"
+          >
+            {soundOn ? "Sound ON" : "Sound OFF"}
+          </button>
+          <button
+            type="button"
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
             onClick={() => setVsComputer((v) => !v)}
             title="Toggle Computer opponent for Black"
@@ -352,6 +384,7 @@ export function App() {
 
       {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
       {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
+      {fanNotice && <div className="alert alert-warn">{fanNotice}</div>}
 
       <main className="main-grid">
         <section className="board-section">
