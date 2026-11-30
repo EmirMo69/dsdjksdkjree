@@ -84,7 +84,7 @@ export function App() {
   useEffect(() => {
     if (!vsComputer || !snapshot || aiRunningRef.current) return;
     const { turn, phase } = snapshot.state;
-    if (turn !== "Black" || phase === "GameOver") return;
+    if (turn !== "Black" || phase === "GameOver" || phase === "MatchOver") return;
 
     let cancelled = false;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -444,6 +444,10 @@ export function App() {
             bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
             externalPendingSteps={aiPendingSteps}
             interactiveTurn={!vsComputer || state.turn === "White"}
+            lastGameWinner={state.last_game_winner}
+            score={state.score}
+            targetScore={state.target_score}
+            vsComputer={vsComputer}
             onPlayMove={handlePlayMoveWithTutor}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() => runAction("roll_dice", { d1: null, d2: null })}
@@ -451,6 +455,8 @@ export function App() {
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
             }
+            onStartNextGame={() => runAction("start_next_game")}
+            onNewMatch={() => setShowMatchMenu(true)}
           />
 
           <div className="player-strip">

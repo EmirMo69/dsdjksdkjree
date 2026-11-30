@@ -25,11 +25,17 @@ interface BoardProps {
   bestArrowSteps?: CheckerStep[] | null;
   externalPendingSteps?: CheckerStep[];
   interactiveTurn?: boolean;
+  lastGameWinner?: [Player, string, number] | null;
+  score?: [number, number];
+  targetScore?: number;
+  vsComputer?: boolean;
   onPlayMove: (steps: CheckerStep[]) => void;
   onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
+  onStartNextGame?: () => void;
+  onNewMatch?: () => void;
 }
 
 function relToCanonical(player: Player, relPt: number): number {
@@ -143,11 +149,17 @@ export const Board: React.FC<BoardProps> = ({
   bestArrowSteps,
   externalPendingSteps,
   interactiveTurn = true,
+  lastGameWinner,
+  score,
+  targetScore = 0,
+  vsComputer = true,
   onPlayMove,
   onChangeDice,
   onRollDice,
   onOfferDouble,
   onRespondDouble,
+  onStartNextGame,
+  onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
@@ -487,13 +499,21 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         <div className="bearoff-tray" title="Bear Off Tray">
-          <div className="tray-box">
-            <span className="tray-title">Black</span>
-            <strong>{previewBoard.off[1]}</strong>
+          <div className="tray-half tray-half-top">
+            <div className="tray-chips-stack tray-chips-top">
+              {Array.from({ length: Math.min(previewBoard.off[1], 15) }).map((_, i) => (
+                <div key={i} className="bearoff-chip bearoff-chip-black" />
+              ))}
+            </div>
+            <span className="tray-count">{previewBoard.off[1]}</span>
           </div>
-          <div className="tray-box">
-            <span className="tray-title">White</span>
-            <strong>{previewBoard.off[0]}</strong>
+          <div className="tray-half tray-half-bottom">
+            <span className="tray-count">{previewBoard.off[0]}</span>
+            <div className="tray-chips-stack tray-chips-bottom">
+              {Array.from({ length: Math.min(previewBoard.off[0], 15) }).map((_, i) => (
+                <div key={i} className="bearoff-chip bearoff-chip-white" />
+              ))}
+            </div>
           </div>
         </div>
 
@@ -587,6 +607,47 @@ export const Board: React.FC<BoardProps> = ({
             <button type="button" className="btn-board-action" onClick={handleUndoStep}>
               Undo
             </button>
+          </div>
+        )}
+
+        {(phase === "GameOver" || phase === "MatchOver") && lastGameWinner && (
+          <div className="board-gameover-overlay">
+            <div className="gameover-card">
+              <div className="gameover-eyebrow">
+                {phase === "MatchOver" ? "MATCH COMPLETE" : "GAME OVER"}
+              </div>
+              <h2
+                className={`gameover-title ${
+                  lastGameWinner[0] === "White" ? "gameover-win" : "gameover-lose"
+                }`}
+              >
+                {lastGameWinner[0] === "White"
+                  ? "You (White) Won!"
+                  : vsComputer
+                  ? "Computer (Black) Won!"
+                  : "Black Won!"}
+              </h2>
+              <div className="gameover-detail">
+                {lastGameWinner[1]} • +{lastGameWinner[2]}{" "}
+                {lastGameWinner[2] === 1 ? "pt" : "pts"}
+              </div>
+              {score && (
+                <div className="gameover-score">
+                  Score: White {score[0]} – {score[1]} Black
+                  {targetScore > 0 ? ` (to ${targetScore})` : ""}
+                </div>
+              )}
+              {phase === "GameOver" && onStartNextGame && (
+                <button type="button" className="btn-board-action" onClick={onStartNextGame}>
+                  Start Next Game
+                </button>
+              )}
+              {phase === "MatchOver" && onNewMatch && (
+                <button type="button" className="btn-board-action" onClick={onNewMatch}>
+                  New Match
+                </button>
+              )}
+            </div>
           </div>
         )}
 
