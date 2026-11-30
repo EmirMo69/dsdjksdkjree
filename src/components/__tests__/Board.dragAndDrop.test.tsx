@@ -458,4 +458,44 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
     await Promise.resolve();
     expect(screen.getByText("Undo")).toBeTruthy();
   });
+
+  it("handles repeated Undo -> dice swap -> move -> Undo -> Undo cleanly back to empty pendingSteps", () => {
+    const s8to4: CheckerStep = { from: 8, to: 4, hit: false };
+    const s8to6: CheckerStep = { from: 8, to: 6, hit: false };
+    const b = standardBoard();
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 2 },
+      legalMoves: [makeSeq([s8to4, s8to6], b)],
+    });
+
+    const p8 = screen.getByTestId("point-7");
+
+    // 1. Move 8->4, then 8->6
+    dispatchPointer(p8, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(p8, "pointerup", { clientX: 100, clientY: 100 });
+    dispatchPointer(p8, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(p8, "pointerup", { clientX: 100, clientY: 100 });
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to4, s8to6], false);
+
+    // 2. Undo 8->6
+    fireEvent.click(screen.getByText("Undo"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to4], false);
+
+    // 3. Swap dice (4,2 -> 2,4)
+    fireEvent.click(screen.getByLabelText("Left die value 4"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to4], true);
+
+    // 4. Move 8->6 again
+    dispatchPointer(p8, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(p8, "pointerup", { clientX: 100, clientY: 100 });
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to4, s8to6], true);
+
+    // 5. Undo twice back to []
+    fireEvent.click(screen.getByText("Undo"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to4], true);
+    fireEvent.click(screen.getByText("Undo"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], true);
+    expect(screen.queryByText("Undo")).toBeNull();
+  });
 });

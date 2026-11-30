@@ -183,9 +183,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 8px 18px; border-radius: 6px; font-size: 14px; font-weight: 700;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
 }
-.btn-board-action:hover { background: #d6ad8f; }
-.btn-board-danger { background: #b91c1c; color: #fff; }
-.btn-board-danger:hover { background: #dc2626; }
+button.btn-board-action:hover:not(:disabled) { background: #d6ad8f; }
+button.btn-board-danger { background: #b91c1c; color: #fff; }
+button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 
 .board-dice-overlay {
   position: absolute; top: 50%; transform: translate(-50%, -50%);

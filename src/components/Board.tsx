@@ -572,11 +572,9 @@ export const Board: React.FC<BoardProps> = ({
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
     playUndoSound();
-    setPendingSteps((prev) => {
-      const next = prev.slice(0, -1);
-      onPendingStateChange?.(next, swapped);
-      return next;
-    });
+    const next = pendingSteps.slice(0, -1);
+    setPendingSteps(next);
+    onPendingStateChange?.(next, swapped);
   };
 
   const handleConfirmPendingMove = async () => {
