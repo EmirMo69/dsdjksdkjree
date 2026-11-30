@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::{CheckerStep, GameMode, MatchState, TurnPhase};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoSaveRecord {
     pub state: MatchState,
     pub pending_steps: Vec<CheckerStep>,
