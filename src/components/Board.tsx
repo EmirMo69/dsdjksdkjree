@@ -71,7 +71,6 @@ interface BoardProps {
   score?: [number, number];
   targetScore?: number;
   vsComputer?: boolean;
-  openingBanner?: string | null;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onChangeDice: (d1: number, d2: number) => void;
@@ -189,7 +188,6 @@ export const Board: React.FC<BoardProps> = ({
   score,
   targetScore = 0,
   vsComputer = true,
-  openingBanner = null,
   onPlayMove,
   onPendingStateChange,
   onChangeDice,
@@ -831,12 +829,6 @@ export const Board: React.FC<BoardProps> = ({
             <button type="button" className="btn-board-action" onClick={handleUndoStep}>
               Undo
             </button>
-          </div>
-        )}
-
-        {openingBanner && (
-          <div className="opening-winner-banner" data-testid="opening-winner-banner">
-            {openingBanner}
           </div>
         )}
 

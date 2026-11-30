@@ -57,15 +57,10 @@ function pickRandom(files: string[]): string {
 }
 
 export function playDiceSound() {
-  playFile(pickRandom(["dice-shake-1.wav", "dice-shake-2.wav"]), 0.62);
-  const land1 = pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]);
-  const land2 = pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]);
+  playFile(pickRandom(["dice-shake-1.wav", "dice-shake-2.wav"]), 0.6);
   setTimeout(() => {
-    playFile(land1, 0.82);
-  }, 105);
-  setTimeout(() => {
-    playFile(land2, 0.68);
-  }, 185);
+    playFile(pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]), 0.8);
+  }, 90);
 }
 
 export function playLiftSound() {
