@@ -205,7 +205,8 @@ export const Board: React.FC<BoardProps> = ({
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
     prevExtLenRef.current = 0;
-  }, [boardKey, initialPendingSteps, initialDiceSwapped, interactiveTurn, legalMoves]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardKey, interactiveTurn]);
 
   useEffect(() => {
     if (interactiveTurn) return;

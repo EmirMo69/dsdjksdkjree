@@ -30,7 +30,6 @@ export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
   const [vsComputer, setVsComputer] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
-  const [fanNotice, setFanNotice] = useState<string | null>(null);
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
@@ -146,16 +145,11 @@ export function App() {
     refresh();
   }, []);
 
-  const handleRollResultFeedback = (snap: MatchSnapshot, roller: string) => {
+  const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
     if (last && last.action_type === "pass_no_legal_move" && last.dice) {
       playBlockedSound();
-      const msg = `${roller} rolled ${last.dice.d1}-${last.dice.d2}: Blocked on BAR (no legal move)!`;
-      setFanNotice(msg);
-      setTimeout(() => {
-        setFanNotice((cur) => (cur === msg ? null : cur));
-      }, 2200);
     }
   };
 
@@ -184,7 +178,7 @@ export function App() {
           if (cancelled) return;
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
-            handleRollResultFeedback(rolledSnap, "Computer (Black)");
+            handleRollResultFeedback(rolledSnap);
             setSnapshot(rolledSnap);
             setHintResult(null);
           }
@@ -227,10 +221,8 @@ export function App() {
         if (!cancelled) setErrorMsg(String(e));
       } finally {
         aiRunningRef.current = false;
-        if (!cancelled) {
-          setAiPendingSteps([]);
-          setIsAiThinking(false);
-        }
+        setAiPendingSteps([]);
+        setIsAiThinking(false);
       }
     };
 
@@ -247,7 +239,7 @@ export function App() {
       setRestoredDiceSwapped(false);
       const snap = await invoke<MatchSnapshot>(cmd, args);
       if (cmd === "roll_dice") {
-        handleRollResultFeedback(snap, snapshot?.state.turn ?? "Player");
+        handleRollResultFeedback(snap);
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
       } else if (cmd === "respond_double") {
@@ -499,7 +491,6 @@ export function App() {
       {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
       {autoSaveError && <div className="alert alert-error">{autoSaveError}</div>}
       {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
-      {fanNotice && <div className="alert alert-warn">{fanNotice}</div>}
 
       {resumePrompt && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
