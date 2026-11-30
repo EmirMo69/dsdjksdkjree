@@ -24,6 +24,7 @@ fn test_gnubg_not_installed_and_invalid_path() {
     assert!(info.capabilities.version.is_none());
 
     let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
     let err = adapter.analyze_hint(&m, 0, 10).unwrap_err();
     assert!(
@@ -56,6 +57,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
 
     // 1. Standard Opening 3-1 (White)
     let mut m_std = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m_std.phase = TurnPhase::NeedRollOrDouble;
     m_std.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
     let res_std = adapter.analyze_hint(&m_std, 0, 10).unwrap();
     println!("[RAW STANDARD 3-1]:\n{}", res_std.raw_output);
@@ -70,6 +72,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
     b_bar.points[0] = -13;
     b_bar.points[18] = -2;
     let mut m_bar = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m_bar.phase = TurnPhase::NeedRollOrDouble;
     m_bar.board = b_bar;
     m_bar.roll_dice(Some(DiceRoll::new(5, 2).unwrap())).unwrap();
     let res_bar = adapter.analyze_hint(&m_bar, 0, 10).unwrap();
@@ -84,6 +87,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
     b_off.points[23] = -4;
     b_off.off[1] = 11;
     let mut m_off = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m_off.phase = TurnPhase::NeedRollOrDouble;
     m_off.board = b_off;
     m_off.roll_dice(Some(DiceRoll::new(2, 1).unwrap())).unwrap();
     let res_off = adapter.analyze_hint(&m_off, 0, 10).unwrap();
@@ -103,6 +107,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
     b_forced.points[5] = 14;
     b_forced.points[0] = -5;
     let mut m_forced = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m_forced.phase = TurnPhase::NeedRollOrDouble;
     m_forced.board = b_forced;
     m_forced.roll_dice(Some(DiceRoll::new(6, 1).unwrap())).unwrap();
     let res_forced = adapter.analyze_hint(&m_forced, 0, 10).unwrap();
@@ -133,6 +138,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
 fn test_gnubg_timeout_and_cancellation() {
     let adapter = Arc::new(require_gnubg());
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).unwrap();
 
     // 1. Timeout test: 10ms is far shorter than 4-ply GnuBG evaluation

@@ -14,6 +14,7 @@ pub enum GameMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnPhase {
+    OpeningRoll,
     NeedRollOrDouble,
     CubeOffered,
     NeedMove,
@@ -82,7 +83,7 @@ impl MatchState {
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
             turn: Player::White,
-            phase: TurnPhase::NeedRollOrDouble,
+            phase: TurnPhase::OpeningRoll,
             dice: None,
             board: Board::standard(),
             cube: CubeState::default(),
@@ -225,38 +226,43 @@ impl MatchState {
         Ok(self.apply_rolled_dice(roll))
     }
 
-    /// Official backgammon opening roll-off: each player rolls one die (re-rolling ties).
-    /// The higher die wins the opening turn and both dice form the opening roll in `NeedMove`.
-    pub fn roll_opening_dice(&mut self, custom: Option<(u8, u8)>) -> Result<(u8, u8), String> {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.turn_index != 0 {
-            return Err("Opening roll-off is only valid at the start of a game.".into());
+    /// Official backgammon opening roll-off: each player rolls one die.
+    /// Returns `(white_die, black_die, resolved)`:
+    /// - If `white_die == black_die`, stores the tied dice in `self.dice`, keeps `TurnPhase::OpeningRoll`,
+    ///   and returns `resolved = false` so both players must roll again.
+    /// - If `white_die != black_die`, sets `self.turn` to the higher-die player and transitions
+    ///   directly to `TurnPhase::NeedMove` with those exact dice (`resolved = true`).
+    pub fn roll_opening_dice(&mut self, custom: Option<(u8, u8)>) -> Result<(u8, u8, bool), String> {
+        if self.phase != TurnPhase::OpeningRoll {
+            return Err("Opening roll-off is only valid during OpeningRoll phase.".into());
         }
         let (d_white, d_black) = match custom {
             Some((w, b)) => {
                 if !(1..=6).contains(&w) || !(1..=6).contains(&b) {
                     return Err(format!("Invalid opening dice values: ({}, {})", w, b));
                 }
-                if w == b {
-                    return Err("Opening roll-off cannot end in a tie.".into());
-                }
                 (w, b)
             }
-            None => loop {
+            None => {
                 let r = DiceRoll::roll_random();
-                if r.d1 != r.d2 {
-                    break (r.d1, r.d2);
-                }
-            },
+                (r.d1, r.d2)
+            }
         };
+
+        let roll = DiceRoll::new(d_white, d_black)?;
+        if d_white == d_black {
+            self.dice = Some(roll);
+            self.phase = TurnPhase::OpeningRoll;
+            return Ok((d_white, d_black, false));
+        }
 
         self.turn = if d_white > d_black {
             Player::White
         } else {
             Player::Black
         };
-        let roll = DiceRoll::new(d_white, d_black)?;
         self.apply_rolled_dice(roll);
-        Ok((d_white, d_black))
+        Ok((d_white, d_black, true))
     }
 
     /// Updates the active dice manually (e.g. when the user clicks a die on the board to adjust its face)
@@ -344,7 +350,7 @@ impl MatchState {
         self.cube = CubeState::default();
         self.dice = None;
         self.turn = Player::White;
-        self.phase = TurnPhase::NeedRollOrDouble;
+        self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
         Ok(())
     }

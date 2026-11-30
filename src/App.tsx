@@ -158,7 +158,14 @@ export function App() {
     const { turn, phase, cube } = snapshot.state;
     const activeDecisionPlayer =
       phase === "CubeOffered" ? (cube.offered_by === "White" ? "Black" : "White") : turn;
-    if (activeDecisionPlayer !== "Black" || phase === "GameOver" || phase === "MatchOver") return;
+    if (
+      activeDecisionPlayer !== "Black" ||
+      phase === "OpeningRoll" ||
+      phase === "GameOver" ||
+      phase === "MatchOver"
+    ) {
+      return;
+    }
 
     let cancelled = false;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -257,13 +264,17 @@ export function App() {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
           const { d1, d2 } = snap.state.dice;
-          const starter =
-            snap.state.turn === "White"
-              ? "White"
-              : vsComputer
-                ? "Computer (Black)"
-                : "Black";
-          msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+          if (snap.state.phase === "OpeningRoll") {
+            msg = `Opening roll tie (${d1} vs ${d2})! Both players must roll again.`;
+          } else {
+            const starter =
+              snap.state.turn === "White"
+                ? "White"
+                : vsComputer
+                  ? "Computer (Black)"
+                  : "Black";
+            msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+          }
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
@@ -604,7 +615,7 @@ export function App() {
             phase={state.phase}
             dice={state.dice}
             cube={state.cube}
-            canDouble={can_double && !(state.turn_index === 0 && state.phase === "NeedRollOrDouble")}
+            canDouble={can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.beaver && state.cube.value < 32}
             pipWhite={pip_white}
             pipBlack={pip_black}
@@ -613,7 +624,9 @@ export function App() {
             externalPendingSteps={aiPendingSteps}
             initialPendingSteps={restoredPendingSteps}
             initialDiceSwapped={restoredDiceSwapped}
-            interactiveTurn={!vsComputer || activeDecisionPlayer === "White"}
+            interactiveTurn={
+              !vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White"
+            }
             lastGameWinner={state.last_game_winner}
             score={state.score}
             targetScore={state.target_score}
@@ -626,7 +639,7 @@ export function App() {
             }}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() =>
-              state.turn_index === 0 && state.phase === "NeedRollOrDouble"
+              state.phase === "OpeningRoll"
                 ? runAction("roll_opening_dice")
                 : runAction("roll_dice", { d1: null, d2: null })
             }

@@ -211,7 +211,13 @@ export const Board: React.FC<BoardProps> = ({
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
-  const dragFromRef = React.useRef<number | null>(null);
+  const dragSessionRef = React.useRef<{
+    fromPt: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    movedFar: boolean;
+  } | null>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
@@ -234,9 +240,47 @@ export const Board: React.FC<BoardProps> = ({
     setPendingSteps(restored);
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
+    dragSessionRef.current = null;
     prevExtLenRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardKey, interactiveTurn]);
+
+  useEffect(() => {
+    if (!canInteract) {
+      dragSessionRef.current = null;
+    }
+  }, [canInteract, pendingSteps]);
+
+  useEffect(() => {
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      const s = dragSessionRef.current;
+      if (!s || s.pointerId !== e.pointerId) return;
+      if (!s.movedFar && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) {
+        s.movedFar = true;
+      }
+    };
+    const handleWindowPointerEnd = (e: PointerEvent) => {
+      const s = dragSessionRef.current;
+      if (s && s.pointerId === e.pointerId) {
+        dragSessionRef.current = null;
+      }
+    };
+    const handleWindowBlur = () => {
+      dragSessionRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handleWindowPointerMove);
+    window.addEventListener("pointerup", handleWindowPointerEnd);
+    window.addEventListener("pointercancel", handleWindowPointerEnd);
+    window.addEventListener("blur", handleWindowBlur);
+    return () => {
+      dragSessionRef.current = null;
+      window.removeEventListener("pointermove", handleWindowPointerMove);
+      window.removeEventListener("pointerup", handleWindowPointerEnd);
+      window.removeEventListener("pointercancel", handleWindowPointerEnd);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, []);
 
   useEffect(() => {
     if (interactiveTurn) return;
@@ -445,52 +489,85 @@ export const Board: React.FC<BoardProps> = ({
     onPendingStateChange?.(nextSteps, swapped);
   };
 
-  const handlePointPointerDown = (canonicalIdx: number) => {
-    if (!canInteract || matchedCompleteMove) return;
+  const handlePointPointerDown = (canonicalIdx: number, e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!canInteract || matchedCompleteMove) {
+      dragSessionRef.current = null;
+      return;
+    }
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
-      dragFromRef.current = relPt;
+      dragSessionRef.current = {
+        fromPt: relPt,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        movedFar: false,
+      };
     } else {
-      dragFromRef.current = null;
+      dragSessionRef.current = null;
     }
   };
 
-  const handlePointPointerUp = (canonicalIdx: number) => {
-    const fromPt = dragFromRef.current;
-    dragFromRef.current = null;
-    if (!canInteract || fromPt === null || matchedCompleteMove) return;
+  const handlePointPointerUp = (canonicalIdx: number, e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    dragSessionRef.current = null;
+
+    if (!canInteract || matchedCompleteMove) return;
     const relTo = canonicalToRel(turn, canonicalIdx);
-    if (relTo === fromPt) {
-      playOneClickFrom(fromPt);
+    if (relTo === session.fromPt) {
+      if (!session.movedFar) {
+        playOneClickFrom(session.fromPt);
+      }
       return;
     }
-    const exact = playableRemainingSteps.find((st) => st.from === fromPt && st.to === relTo);
+    const exact = playableRemainingSteps.find((st) => st.from === session.fromPt && st.to === relTo);
     if (exact) {
       applyChosenStep(exact);
     }
   };
 
-  const handleBarPointerDown = () => {
-    if (!canInteract || matchedCompleteMove) return;
+  const handleBarPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!canInteract || matchedCompleteMove) {
+      dragSessionRef.current = null;
+      return;
+    }
     if (availableSources.has(25)) {
-      dragFromRef.current = 25;
+      dragSessionRef.current = {
+        fromPt: 25,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        movedFar: false,
+      };
     } else {
-      dragFromRef.current = null;
+      dragSessionRef.current = null;
     }
   };
 
-  const handleBarPointerUp = () => {
-    const fromPt = dragFromRef.current;
-    dragFromRef.current = null;
-    if (!canInteract || fromPt !== 25 || matchedCompleteMove) return;
-    playOneClickFrom(25);
+  const handleBarPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    dragSessionRef.current = null;
+
+    if (!canInteract || session.fromPt !== 25 || matchedCompleteMove) return;
+    if (!session.movedFar) {
+      playOneClickFrom(25);
+    }
   };
 
-  const handleBearOffPointerUp = () => {
-    const fromPt = dragFromRef.current;
-    dragFromRef.current = null;
-    if (!canInteract || fromPt === null || matchedCompleteMove) return;
-    const exact = playableRemainingSteps.find((st) => st.from === fromPt && st.to === 0);
+  const handleBearOffPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    dragSessionRef.current = null;
+
+    if (!canInteract || matchedCompleteMove) return;
+    const exact = playableRemainingSteps.find((st) => st.from === session.fromPt && st.to === 0);
     if (exact) {
       applyChosenStep(exact);
     }
@@ -534,8 +611,9 @@ export const Board: React.FC<BoardProps> = ({
     return (
       <div
         key={idx}
-        onPointerDown={() => handlePointPointerDown(idx)}
-        onPointerUp={() => handlePointPointerUp(idx)}
+        data-testid={`point-${idx}`}
+        onPointerDown={(e) => handlePointPointerDown(idx, e)}
+        onPointerUp={(e) => handlePointPointerUp(idx, e)}
         className={`point ${isTop ? "point-top" : "point-bottom"} ${
           isDark ? "point-dark" : "point-light"
         } ${isSource ? "point-source" : ""}`}
@@ -581,16 +659,23 @@ export const Board: React.FC<BoardProps> = ({
         <div className="point-numbers-tray" />
       </div>
 
-      <div className="board-frame" ref={boardFrameRef}>
+      <div
+        className="board-frame"
+        ref={boardFrameRef}
+        onLostPointerCapture={() => {
+          dragSessionRef.current = null;
+        }}
+      >
         <div className="board-half">
           <div className="board-row">{topLeft.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomLeft.map((i) => renderPoint(i, false))}</div>
         </div>
 
         <div
+          data-testid="bar"
           className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
-          onPointerDown={handleBarPointerDown}
-          onPointerUp={handleBarPointerUp}
+          onPointerDown={(e) => handleBarPointerDown(e)}
+          onPointerUp={(e) => handleBarPointerUp(e)}
           title="Bar"
         >
           <div className="bar-pip">{pipBlack}</div>
@@ -617,8 +702,9 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         <div
+          data-testid="bearoff-tray"
           className="bearoff-tray"
-          onPointerUp={handleBearOffPointerUp}
+          onPointerUp={(e) => handleBearOffPointerUp(e)}
           title="Bear Off Tray"
         >
           <div className="tray-half tray-half-top">
@@ -668,6 +754,28 @@ export const Board: React.FC<BoardProps> = ({
               );
             })}
           </svg>
+        )}
+
+        {phase === "OpeningRoll" && (
+          <>
+            {dice && dice.d1 === dice.d2 && (
+              <div className="board-center-btn center-left">
+                <span className="status-pill pill-warn" data-testid="opening-tie-banner">
+                  Tie ({dice.d1} vs {dice.d2}) — Roll again
+                </span>
+              </div>
+            )}
+            <div className="board-center-btn center-right">
+              <button
+                type="button"
+                className="btn-board-action btn-board-primary"
+                onClick={onRollDice}
+                data-testid="btn-roll-opening"
+              >
+                {dice && dice.d1 === dice.d2 ? "Roll Again" : "Roll Opening"}
+              </button>
+            </div>
+          </>
         )}
 
         {phase === "NeedRollOrDouble" && interactiveTurn && (

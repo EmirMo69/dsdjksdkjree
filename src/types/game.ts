@@ -3,6 +3,7 @@ export type Player = "White" | "Black";
 export type GameMode = "FreePlay" | "MatchPlay" | "MoneyGame";
 
 export type TurnPhase =
+  | "OpeningRoll"
   | "NeedRollOrDouble"
   | "CubeOffered"
   | "NeedMove"

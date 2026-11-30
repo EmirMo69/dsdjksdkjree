@@ -26,6 +26,10 @@ fn char_to_count(c: char) -> Result<i8, String> {
 
 /// Encodes a `MatchState` into standard XGID string format:
 /// `XGID=<26-chars>:<cube_pow>:<cube_owner>:<turn>:<dice>:<score_w>:<score_b>:<crawford_jacoby>:<match_len>:<max_cube>`
+///
+/// Note: Standard XGID has no dedicated field for an unresolved `TurnPhase::OpeningRoll`.
+/// During `OpeningRoll`, `dice` is encoded as `"00"` (or the tied opening dice if tied),
+/// and `decode_xgid` maps positions with/without dice to `NeedMove` / `NeedRollOrDouble`.
 pub fn encode_xgid(state: &MatchState) -> String {
     let mut chars = String::with_capacity(26);
     chars.push(count_to_char(-(state.board.bar[1] as i8))); // Black bar

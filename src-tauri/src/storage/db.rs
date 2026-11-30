@@ -27,7 +27,10 @@ pub fn is_unfinished_resumable(state: &MatchState, pending_steps: &[CheckerStep]
                 || state.score[0] > 0
                 || state.score[1] > 0
                 || state.turn_index > 0
-                || state.phase != TurnPhase::NeedRollOrDouble
+                || !matches!(
+                    state.phase,
+                    TurnPhase::OpeningRoll | TurnPhase::NeedRollOrDouble
+                )
                 || state.dice.is_some()
                 || !pending_steps.is_empty()
         }
@@ -421,6 +424,7 @@ mod tests {
         assert!(db.load_autosave().unwrap().is_none());
 
         let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+        m.phase = TurnPhase::NeedRollOrDouble;
         m.roll_dice(Some(crate::core::DiceRoll::new(4, 2).unwrap())).unwrap();
         db.save_autosave(&m, &[], false, true).unwrap();
         assert!(db.load_autosave().unwrap().is_some());

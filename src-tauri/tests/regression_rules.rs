@@ -82,6 +82,7 @@ fn test_bearoff_exact_and_overshoot() {
 #[test]
 fn test_match_crawford_and_double_rules() {
     let mut m = MatchState::new(GameMode::MatchPlay, 3, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     assert!(m.can_double());
     m.offer_double().unwrap();
     assert_eq!(m.phase, TurnPhase::CubeOffered);
@@ -130,6 +131,7 @@ fn test_probability_contract_and_cubeless_equity() {
 fn test_sqlite_save_load_list() {
     let db = Database::open_in_memory().unwrap();
     let mut m = MatchState::new(GameMode::MoneyGame, 0, true, true);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.roll_dice(Some(DiceRoll::new(6, 1).unwrap())).unwrap();
     db.save_match(&m).unwrap();
 
@@ -161,6 +163,7 @@ fn test_full_prime_fan_and_multiple_bar_checkers() {
 #[test]
 fn test_beaver_and_crawford_post_crawford() {
     let mut money = MatchState::new(GameMode::MoneyGame, 0, true, true);
+    money.phase = TurnPhase::NeedRollOrDouble;
     money.offer_double().unwrap();
     money.respond_double(true, true).unwrap(); // Beaver!
     assert_eq!(money.cube.value, 4);
@@ -168,6 +171,7 @@ fn test_beaver_and_crawford_post_crawford() {
 
     // Match 3-pt: White reaches 2-0 -> next game is Crawford
     let mut m = MatchState::new(GameMode::MatchPlay, 3, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.offer_double().unwrap();
     m.respond_double(true, false).unwrap(); // cube = 2
     // Black passes a subsequent redouble? Wait: White has cube=2, if White wins game -> 2-0
@@ -193,6 +197,7 @@ fn test_beaver_and_crawford_post_crawford() {
 #[test]
 fn test_manual_dice_override_recalculates_legal_moves_and_rules() {
     let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
     assert_eq!(m.phase, TurnPhase::NeedMove);
     let moves_31 = generate_legal_moves(&m.board, m.turn, m.dice.unwrap());
@@ -235,6 +240,7 @@ fn test_ai_heuristic_move_selection_advances_turn() {
     use backgammon_studio_lib::analysis::pick_best_heuristic_move;
 
     let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.turn = Player::Black;
     let roll = m.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
     assert_eq!(m.phase, TurnPhase::NeedMove);
@@ -259,6 +265,7 @@ fn test_autosave_mid_match_partial_steps_bar_and_resume_prompt() {
 
     // 2. Mid-match game with partial human steps, swapped dice, and BAR state
     let mut m = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
     m.score = [2, 1];
     m.game_number = 3;
     m.board.bar[0] = 1;
@@ -309,6 +316,7 @@ fn test_autosave_ai_turn_no_duplicate_execution() {
 
     // Case A: Closed mid-animation during AI turn (backend still NeedMove for Black, pending_steps empty)
     let mut ai_mid = MatchState::new(GameMode::FreePlay, 0, false, false);
+    ai_mid.phase = TurnPhase::NeedRollOrDouble;
     ai_mid.turn = Player::Black;
     let roll = ai_mid.roll_dice(Some(DiceRoll::new(6, 2).unwrap())).unwrap();
     db.save_autosave(&ai_mid, &[], false, true).unwrap();
@@ -336,6 +344,7 @@ fn test_new_match_archives_previous_unfinished_game_in_matches() {
 
     let mut db = Database::open_in_memory().unwrap();
     let mut prev = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    prev.phase = TurnPhase::NeedRollOrDouble;
     prev.score = [1, 2];
     prev.roll_dice(Some(DiceRoll::new(6, 4).unwrap())).unwrap();
     db.save_autosave(&prev, &[], false, true).unwrap();
@@ -353,42 +362,77 @@ fn test_new_match_archives_previous_unfinished_game_in_matches() {
 }
 
 #[test]
-fn test_opening_roll_off_determines_first_player_and_never_ties() {
-    // 1) Custom: White rolls higher -> White starts with (5, 2) in NeedMove
+fn test_opening_roll_off_rules_ties_modes_and_autosave_resume() {
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    // 1) White rolls 6, Black rolls 2 -> White starts with 6-2 in NeedMove without another roll
     let mut m1 = MatchState::new(GameMode::FreePlay, 0, false, false);
-    let (w1, b1) = m1.roll_opening_dice(Some((5, 2))).unwrap();
-    assert_eq!((w1, b1), (5, 2));
+    assert_eq!(m1.phase, TurnPhase::OpeningRoll);
+    assert!(!m1.can_double(), "Doubling must be blocked during OpeningRoll");
+    assert!(m1.offer_double().is_err(), "offer_double must fail during OpeningRoll");
+    assert!(m1.roll_dice(None).is_err(), "normal roll_dice must fail during OpeningRoll");
+    assert!(m1.set_manual_dice(3, 1).is_err(), "manual dice must fail during OpeningRoll");
+    assert!(m1.apply_move(vec![]).is_err(), "checker movement must fail during OpeningRoll");
+
+    let (w1, b1, resolved1) = m1.roll_opening_dice(Some((6, 2))).unwrap();
+    assert_eq!((w1, b1, resolved1), (6, 2, true));
     assert_eq!(m1.turn, Player::White);
     assert_eq!(m1.phase, TurnPhase::NeedMove);
-    assert_eq!(m1.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    assert_eq!(m1.dice, Some(DiceRoll::new(6, 2).unwrap()));
 
-    // 2) Custom: Black rolls higher -> Black starts with (2, 6) in NeedMove
+    // First move uses those exact opening dice directly
+    let legal = generate_legal_moves(&m1.board, m1.turn, m1.dice.unwrap());
+    assert!(!legal.is_empty());
+    m1.apply_move(legal[0].steps.clone()).unwrap();
+    assert_eq!(m1.turn, Player::Black);
+    assert_eq!(m1.phase, TurnPhase::NeedRollOrDouble);
+
+    // 2) White rolls 2, Black rolls 6 -> Black starts with 6-2
     let mut m2 = MatchState::new(GameMode::FreePlay, 0, false, false);
-    let (w2, b2) = m2.roll_opening_dice(Some((2, 6))).unwrap();
-    assert_eq!((w2, b2), (2, 6));
+    let (w2, b2, resolved2) = m2.roll_opening_dice(Some((2, 6))).unwrap();
+    assert_eq!((w2, b2, resolved2), (2, 6, true));
     assert_eq!(m2.turn, Player::Black);
     assert_eq!(m2.phase, TurnPhase::NeedMove);
     assert_eq!(m2.dice, Some(DiceRoll::new(2, 6).unwrap()));
 
-    // 3) Custom tie is rejected
-    let mut m3 = MatchState::new(GameMode::FreePlay, 0, false, false);
-    assert!(m3.roll_opening_dice(Some((4, 4))).is_err());
+    // 3) Equal dice & repeated ties -> stays in OpeningRoll, stores tied dice, neither player starts prematurely
+    let mut m3 = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    let (w3a, b3a, res3a) = m3.roll_opening_dice(Some((4, 4))).unwrap();
+    assert_eq!((w3a, b3a, res3a), (4, 4, false));
+    assert_eq!(m3.phase, TurnPhase::OpeningRoll);
+    assert_eq!(m3.dice, Some(DiceRoll::new(4, 4).unwrap()));
+    assert!(m3.roll_dice(None).is_err());
+    assert!(!m3.can_double());
 
-    // 4) Random opening roll-off across 30 games never produces a tie and assigns turn to higher die
-    let mut saw_white = false;
-    let mut saw_black = false;
-    for _ in 0..30 {
-        let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
-        let (w, b) = m.roll_opening_dice(None).unwrap();
-        assert_ne!(w, b, "Opening roll-off must re-roll ties");
-        assert_eq!(m.phase, TurnPhase::NeedMove);
-        if w > b {
-            assert_eq!(m.turn, Player::White);
-            saw_white = true;
-        } else {
-            assert_eq!(m.turn, Player::Black);
-            saw_black = true;
-        }
+    // Repeated tie (2, 2) still stays OpeningRoll
+    let (w3b, b3b, res3b) = m3.roll_opening_dice(Some((2, 2))).unwrap();
+    assert_eq!((w3b, b3b, res3b), (2, 2, false));
+    assert_eq!(m3.phase, TurnPhase::OpeningRoll);
+    assert_eq!(m3.dice, Some(DiceRoll::new(2, 2).unwrap()));
+
+    // Auto-Save & Resume during unresolved tied OpeningRoll preserves exact state
+    let mut db = Database::open_in_memory().unwrap();
+    assert!(is_unfinished_resumable(&m3, &[]));
+    db.save_autosave(&m3, &[], false, true).unwrap();
+    let resumed = db.load_autosave().unwrap().unwrap();
+    assert_eq!(resumed.state.phase, TurnPhase::OpeningRoll);
+    assert_eq!(resumed.state.dice, Some(DiceRoll::new(2, 2).unwrap()));
+
+    // Finally resolved on third roll
+    let mut m3_resumed = resumed.state;
+    let (_, _, res3c) = m3_resumed.roll_opening_dice(Some((3, 5))).unwrap();
+    assert!(res3c);
+    assert_eq!(m3_resumed.turn, Player::Black);
+    assert_eq!(m3_resumed.phase, TurnPhase::NeedMove);
+
+    // 4) All game modes + start_next_game() enter OpeningRoll
+    for mode in [GameMode::FreePlay, GameMode::MatchPlay, GameMode::MoneyGame] {
+        let target = if mode == GameMode::MatchPlay { 3 } else { 0 };
+        let mut mg = MatchState::new(mode, target, false, false);
+        assert_eq!(mg.phase, TurnPhase::OpeningRoll);
+        mg.phase = TurnPhase::GameOver;
+        mg.start_next_game().unwrap();
+        assert_eq!(mg.phase, TurnPhase::OpeningRoll);
+        assert_eq!(mg.dice, None);
     }
-    assert!(saw_white && saw_black, "Both players should be able to win opening roll");
 }
