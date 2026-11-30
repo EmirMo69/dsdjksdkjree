@@ -170,15 +170,17 @@ export const Board: React.FC<BoardProps> = ({
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
+  const animCounterRef = React.useRef(1);
   const [flyingList, setFlyingList] = useState<
     {
+      batchId: number;
       fromX: number;
       fromY: number;
       toX: number;
       toY: number;
       player: Player;
       active: boolean;
-      key: number;
+      key: string;
     }[]
   >([]);
 
@@ -201,6 +203,7 @@ export const Board: React.FC<BoardProps> = ({
         : [];
     setPendingSteps(restored);
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
+    setFlyingList([]);
     prevExtLenRef.current = 0;
   }, [boardKey, initialPendingSteps, initialDiceSwapped, interactiveTurn, legalMoves]);
 
@@ -307,16 +310,17 @@ export const Board: React.FC<BoardProps> = ({
   const triggerStepAnimation = (st: CheckerStep) => {
     const p1 = getPointPercentXY(turn, st.from);
     const p2 = getPointPercentXY(turn, st.to);
-    const batchKey = Date.now() + Math.random();
+    const batchId = animCounterRef.current++;
     const items = [
       {
+        batchId,
         fromX: p1.x,
         fromY: p1.y,
         toX: p2.x,
         toY: p2.y,
         player: turn,
         active: false,
-        key: batchKey,
+        key: `${batchId}-main`,
       },
     ];
 
@@ -327,13 +331,14 @@ export const Board: React.FC<BoardProps> = ({
       const hitStart = getPointPercentXY(opp, oppFromRel);
       const hitBar = getPointPercentXY(opp, 25);
       items.push({
+        batchId,
         fromX: hitStart.x,
         fromY: hitStart.y,
         toX: hitBar.x,
         toY: hitBar.y,
         player: opp,
         active: false,
-        key: batchKey + 0.1,
+        key: `${batchId}-hit`,
       });
     } else {
       playMoveSound();
@@ -343,16 +348,12 @@ export const Board: React.FC<BoardProps> = ({
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         setFlyingList((cur) =>
-          cur.map((item) =>
-            Math.floor(item.key) === Math.floor(batchKey) ? { ...item, active: true } : item
-          )
+          cur.map((item) => (item.batchId === batchId ? { ...item, active: true } : item))
         );
       });
     });
     setTimeout(() => {
-      setFlyingList((cur) =>
-        cur.filter((item) => Math.floor(item.key) !== Math.floor(batchKey))
-      );
+      setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
     }, 240);
   };
 
@@ -384,12 +385,31 @@ export const Board: React.FC<BoardProps> = ({
       // Ensure hit flag reflects previewBoard accurately
       const hitNow = chosen.to > 0 && relativeAt(previewBoard, turn, chosen.to) === -1;
       const stepToApply: CheckerStep = { ...chosen, hit: hitNow };
+      const nextSteps = [...pendingSteps, stepToApply];
+      const nextPreview = applyStepsPreview(board, turn, nextSteps);
+      const pIdx = turn === "White" ? 0 : 1;
+
       triggerStepAnimation(stepToApply);
-      setPendingSteps((prev) => {
-        const next = [...prev, stepToApply];
-        onPendingStateChange?.(next, swapped);
-        return next;
-      });
+
+      // If this step bears off the 15th checker, win immediately without requiring a dice click!
+      if (nextPreview.off[pIdx] === 15) {
+        const winningSeq = legalMoves.find((seq) => {
+          const rem = getRemainingSteps(seq.steps, nextSteps);
+          return rem !== null && rem.length === 0;
+        });
+        if (winningSeq) {
+          setPendingSteps(nextSteps);
+          setTimeout(() => {
+            onPlayMove(winningSeq.steps);
+            setPendingSteps([]);
+            onPendingStateChange?.([], false);
+          }, 240);
+          return;
+        }
+      }
+
+      setPendingSteps(nextSteps);
+      onPendingStateChange?.(nextSteps, swapped);
     }
   };
 
