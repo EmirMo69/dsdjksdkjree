@@ -75,7 +75,7 @@ function dispatchPointer(
     pointerId: opts.pointerId ?? 1,
     pointerType: "mouse",
   });
-  target.dispatchEvent(evt);
+  fireEvent(target, evt);
 }
 
 function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}) {

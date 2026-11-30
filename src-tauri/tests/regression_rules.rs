@@ -93,6 +93,7 @@ fn test_match_crawford_and_double_rules() {
 
     // Next game: White is 2-away, Black is 3-away -> not Crawford yet
     m.start_next_game().unwrap();
+    m.phase = TurnPhase::NeedRollOrDouble;
     assert!(!m.is_crawford);
 
     // White doubles and Black takes (cube=2), White wins -> White reaches 3, MatchOver
@@ -188,6 +189,7 @@ fn test_beaver_and_crawford_post_crawford() {
     m.score = [2, 1];
     m.phase = TurnPhase::GameOver;
     m.start_next_game().unwrap();
+    m.phase = TurnPhase::NeedRollOrDouble;
     assert!(!m.is_crawford, "Post-Crawford must allow doubling again");
     // White is 1-away so White doesn't need to double; Black is 2-away so Black can double!
     m.turn = Player::Black;
