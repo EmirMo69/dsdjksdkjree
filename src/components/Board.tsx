@@ -131,16 +131,6 @@ function applyStepsPreview(board: BoardType, turn: Player, steps: CheckerStep[])
   return next;
 }
 
-function getRemainingSteps(fullSteps: CheckerStep[], played: CheckerStep[]): CheckerStep[] | null {
-  const pool = [...fullSteps];
-  for (const p of played) {
-    const idx = pool.findIndex((s) => s.from === p.from && s.to === p.to);
-    if (idx === -1) return null;
-    pool.splice(idx, 1);
-  }
-  return pool;
-}
-
 function getPointPercentXY(player: Player, relPt: number): { x: number; y: number } {
   if (relPt === 25) {
     return { x: 47, y: player === "White" ? 70 : 30 };

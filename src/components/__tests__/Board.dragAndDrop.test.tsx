@@ -405,8 +405,8 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
 
   it("handles dice swap, backend rejection preserving pending steps, AI->human transition, and resume", async () => {
     const s13to10: CheckerStep = { from: 13, to: 10, hit: false };
-    const s13to12: CheckerStep = { from: 13, to: 12, hit: false };
     const s8to7: CheckerStep = { from: 8, to: 7, hit: false };
+    const s6to5: CheckerStep = { from: 6, to: 5, hit: false };
     const s8to5: CheckerStep = { from: 8, to: 5, hit: false };
 
     const b = standardBoard();
@@ -414,7 +414,7 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
     const { onPendingStateChange, rerender } = renderBoard({
       board: b,
       dice: { d1: 3, d2: 1 },
-      legalMoves: [makeSeq([s13to10, s8to7], b), makeSeq([s13to12, s8to5], b)],
+      legalMoves: [makeSeq([s13to10, s8to7], b), makeSeq([s8to5, s6to5], b)],
       interactiveTurn: false, // AI turn first
       onPlayMove,
     });
@@ -431,9 +431,9 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
         beaverAllowed={false}
         pipWhite={167}
         pipBlack={167}
-        legalMoves={[makeSeq([s13to10, s8to7], b), makeSeq([s13to12, s8to5], b)]}
+        legalMoves={[makeSeq([s13to10, s8to7], b), makeSeq([s8to5, s6to5], b)]}
         interactiveTurn={true}
-        initialPendingSteps={[s13to12]} // resumed partial step
+        initialPendingSteps={[s8to7]} // resumed partial step (8->7 using die 1)
         initialDiceSwapped={true}
         onPlayMove={onPlayMove}
         onPendingStateChange={onPendingStateChange}
@@ -444,11 +444,11 @@ describe("Board OpeningRoll UI & Drag-and-Drop Interaction", () => {
       />
     );
 
-    // Complete resumed move by clicking point 8 (plays 8->5)
-    const p8 = screen.getByTestId("point-7");
-    dispatchPointer(p8, "pointerdown", { clientX: 100, clientY: 100 });
-    dispatchPointer(p8, "pointerup", { clientX: 100, clientY: 100 });
-    expect(onPendingStateChange).toHaveBeenLastCalledWith([s13to12, s8to5], true);
+    // Complete resumed move by clicking point 13 (plays 13->10 using remaining die 3)
+    const p13 = screen.getByTestId("point-12");
+    dispatchPointer(p13, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(p13, "pointerup", { clientX: 100, clientY: 100 });
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to7, s13to10], true);
 
     // Confirm move -> backend rejects (returns false) -> Undo must still be available!
     const leftDie = screen.getByLabelText(/Left die value/i);
