@@ -445,6 +445,7 @@ mod tests {
 
         let err = db.load_autosave().unwrap_err();
         assert!(err.contains("Corrupted autosave"));
+        assert!(crate::commands::game_commands::archive_before_new_match(&db, &saved, &[]).is_err());
         assert_eq!(db.list_matches().unwrap().len(), 1);
 
         db.clear_autosave().unwrap();

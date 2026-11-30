@@ -332,14 +332,16 @@ fn test_autosave_ai_turn_no_duplicate_execution() {
 
 #[test]
 fn test_new_match_archives_previous_unfinished_game_in_matches() {
+    use backgammon_studio_lib::commands::game_commands::archive_before_new_match;
+
     let mut db = Database::open_in_memory().unwrap();
     let mut prev = MatchState::new(GameMode::MatchPlay, 5, false, false);
     prev.score = [1, 2];
     prev.roll_dice(Some(DiceRoll::new(6, 4).unwrap())).unwrap();
     db.save_autosave(&prev, &[], false, true).unwrap();
 
-    // Simulate starting a new match from main menu (+ New Match)
-    db.archive_autosave_to_matches().unwrap();
+    // Simulate starting a new match via archive_before_new_match
+    archive_before_new_match(&db, &prev, &[]).unwrap();
     let next = MatchState::new(GameMode::FreePlay, 0, false, false);
     db.save_autosave(&next, &[], false, true).unwrap();
 

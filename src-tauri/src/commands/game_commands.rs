@@ -136,6 +136,20 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+pub fn archive_before_new_match(
+    db: &Database,
+    current: &MatchState,
+    pending: &[CheckerStep],
+) -> Result<(), String> {
+    if db.load_autosave()?.is_some() {
+        db.archive_autosave_to_matches()?;
+    }
+    if is_unfinished_resumable(current, pending) {
+        db.save_match(current)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn new_match(
     app: State<AppState>,
@@ -156,12 +170,7 @@ pub fn new_match(
             .map_err(|_| "Lock poisoned")?
             .clone();
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        if let Ok(Some(_)) = db.load_autosave() {
-            let _ = db.archive_autosave_to_matches();
-        }
-        if is_unfinished_resumable(&current, &pending) {
-            db.save_match(&current)?;
-        }
+        archive_before_new_match(&db, &current, &pending)?;
     }
 
     let snap = {
