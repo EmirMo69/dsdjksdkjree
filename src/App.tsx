@@ -37,6 +37,8 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
+  const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
 
   const refresh = async () => {
     try {
@@ -167,7 +169,7 @@ export function App() {
   const handleSave = async () => {
     try {
       const id = await invoke<string>("save_current_match");
-      setStatusMsg(`Match saved to SQLite (ID: ${id.slice(0, 8)}...)`);
+      setStatusMsg(`Match saved (ID: ${id.slice(0, 8)}...)`);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
       setErrorMsg(null);
@@ -177,35 +179,63 @@ export function App() {
   };
 
   if (!snapshot) {
-    return <div className="loading">Loading Backgammon Studio (Phase 1)...</div>;
+    return <div className="loading">Loading Backgammon Studio...</div>;
   }
 
   const { state, xgid, pip_white, pip_black, can_double, legal_moves } = snapshot;
+  const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
+
+  const formatSteps = (steps: CheckerStep[]) =>
+    steps
+      .map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`)
+      .join(" ");
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
           <h1>Backgammon Studio</h1>
-          <span className="badge">Windows MVP v0.1.0</span>
+          <span className="badge">MVP v0.1.0</span>
           <button
+            type="button"
             className="btn-small"
             onClick={() => setUiMode(uiMode === "expert" ? "simple" : "expert")}
           >
-            {uiMode === "expert" ? "Switch to Simple Mode" : "Switch to Expert Mode"}
+            {uiMode === "expert" ? "Simple Mode" : "Expert Mode"}
           </button>
-          <label className="tutor-toggle">
-            <input
-              type="checkbox"
-              checked={tutorEnabled}
-              onChange={(e) => setTutorEnabled(e.target.checked)}
-            />
-            Tutor Mode
-          </label>
         </div>
+
         <div className="mode-controls">
-          <button onClick={() => runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play")}>
-            New Free Play
+          <button
+            type="button"
+            className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
+            onClick={() => setTutorEnabled((v) => !v)}
+          >
+            Tutor {tutorEnabled ? "ON" : "OFF"}
+          </button>
+          <button type="button" onClick={handleSave}>
+            Save
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setShowMatchMenu((v) => !v)}
+          >
+            + New Match
+          </button>
+        </div>
+      </header>
+
+      {showMatchMenu && (
+        <div className="match-drawer">
+          <button
+            type="button"
+            onClick={() => {
+              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+              setShowMatchMenu(false);
+            }}
+          >
+            Free Play
           </button>
           <div className="match-group">
             <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
@@ -214,44 +244,51 @@ export function App() {
               <option value={7}>7 pt</option>
               <option value={11}>11 pt</option>
             </select>
-            <button onClick={() => runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`)}>
-              New Match
+            <button
+              type="button"
+              onClick={() => {
+                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`);
+                setShowMatchMenu(false);
+              }}
+            >
+              Start Match
             </button>
           </div>
-          <button onClick={() => runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)")}>
-            New Money Game
+          <button
+            type="button"
+            onClick={() => {
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
+              setShowMatchMenu(false);
+            }}
+          >
+            Money Game (Jacoby + Beaver)
           </button>
-          <button className="btn-accent" onClick={handleSave}>Save Game</button>
         </div>
-      </header>
+      )}
 
       {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
       {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
 
       <main className="main-grid">
         <section className="board-section">
-          <div className="hud-bar">
-            <div>
-              <strong>Turn:</strong> {state.turn} | <strong>Phase:</strong> {state.phase}
+          <div className="player-strip">
+            <div className="player-id">
+              <span className="player-score-big">
+                {state.score[1]}
+                <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
+              </span>
+              <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
+              <strong>Black</strong>
+              <span className="muted-inline">Off: {state.board.off[1]}</span>
+            </div>
+            <div className="player-meta">
               {state.is_crawford && <span className="crawford-tag">CRAWFORD</span>}
-            </div>
-            <div>
-              <strong>Score:</strong> White {state.score[0]} – {state.score[1]} Black
-              {state.target_score > 0 ? ` (to ${state.target_score})` : " (Unlimited)"}
-            </div>
-            <div>
-              <strong>Cube:</strong> {state.cube.value}
-              {state.cube.owner ? ` (${state.cube.owner})` : " (Center)"}
-            </div>
-            <div>
-              <strong>Pips:</strong> W {pip_white} / B {pip_black}
               {mwcInfo && uiMode === "expert" && (
                 <span className="mwc-tag" title={mwcInfo.source_note}>
-                  {" "}
-                  | <strong>MWC:</strong>{" "}
+                  MWC:{" "}
                   {mwcInfo.mwc_white !== null
-                    ? `${(mwcInfo.mwc_white * 100).toFixed(1)}% (${mwcInfo.status})`
-                    : `Unavailable (${mwcInfo.status})`}
+                    ? `${(mwcInfo.mwc_white * 100).toFixed(1)}%`
+                    : mwcInfo.status}
                 </span>
               )}
             </div>
@@ -261,10 +298,11 @@ export function App() {
             <div className="alert alert-warn" dir="rtl">
               <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                <button className="btn-small" onClick={() => setTutorWarning(null)}>
+                <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
                   بازگشت و اصلاح حرکت
                 </button>
                 <button
+                  type="button"
                   className="btn-small btn-warn"
                   onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
                 >
@@ -277,54 +315,48 @@ export function App() {
           <Board
             board={state.board}
             turn={state.turn}
+            phase={state.phase}
             dice={state.dice}
+            cube={state.cube}
+            canDouble={can_double}
+            beaverAllowed={state.beaver && state.cube.value < 32}
+            pipWhite={pip_white}
+            pipBlack={pip_black}
             legalMoves={legal_moves}
-            canInteract={state.phase === "NeedMove"}
+            bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
             onPlayMove={handlePlayMoveWithTutor}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
+            onRollDice={() => runAction("roll_dice", { d1: null, d2: null })}
+            onOfferDouble={() => runAction("offer_double")}
+            onRespondDouble={(take, isBeaver) =>
+              runAction("respond_double", { take, isBeaver })
+            }
           />
 
-          <div className="action-bar">
-            {state.phase === "NeedRollOrDouble" && (
-              <>
-                <button className="btn-primary" onClick={() => runAction("roll_dice", { d1: null, d2: null })}>
-                  Roll Dice
+          <div className="player-strip">
+            <div className="player-id">
+              <span className="player-score-big">
+                {state.score[0]}
+                <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
+              </span>
+              <span className={`turn-dot ${state.turn === "White" ? "turn-dot-active" : ""}`} />
+              <strong>White (You)</strong>
+              <span className="muted-inline">Off: {state.board.off[0]}</span>
+            </div>
+            <div className="player-meta">
+              <span className="muted-inline">
+                Turn: <strong>{state.turn}</strong> • {state.phase}
+              </span>
+              {state.phase === "GameOver" && (
+                <button
+                  type="button"
+                  className="btn-primary btn-small"
+                  onClick={() => runAction("start_next_game")}
+                >
+                  Start Next Game
                 </button>
-                {can_double && (
-                  <button className="btn-warn" onClick={() => runAction("offer_double")}>
-                    Double ({state.cube.value * 2})
-                  </button>
-                )}
-              </>
-            )}
-
-            {state.phase === "CubeOffered" && (
-              <>
-                <button className="btn-primary" onClick={() => runAction("respond_double", { take: true, isBeaver: false })}>
-                  Take
-                </button>
-                <button className="btn-danger" onClick={() => runAction("respond_double", { take: false, isBeaver: false })}>
-                  Pass
-                </button>
-                {state.beaver && state.cube.value < 32 && (
-                  <button className="btn-warn" onClick={() => runAction("respond_double", { take: true, isBeaver: true })}>
-                    Beaver ({state.cube.value * 4})
-                  </button>
-                )}
-              </>
-            )}
-
-            {state.phase === "NeedMove" && state.dice && (
-              <div className="dice-display">
-                Click checker &amp; destination, pick a legal move, or click a die on the board to adjust.
-              </div>
-            )}
-
-            {state.phase === "GameOver" && (
-              <button className="btn-primary" onClick={() => runAction("start_next_game")}>
-                Start Next Game
-              </button>
-            )}
+              )}
+            </div>
           </div>
         </section>
 
@@ -349,50 +381,103 @@ export function App() {
             onCancelRollout={handleCancelRollout}
           />
 
-          <div className="panel">
-            <h3>Legal Moves ({legal_moves.length})</h3>
-            <div className="scroll-list">
-              {legal_moves.map((m, idx) => (
-                <button
-                  key={idx}
-                  className="move-option"
-                  onClick={() => runAction("apply_move", { steps: m.steps })}
-                >
-                  {m.steps.map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`).join(" ")}
-                </button>
-              ))}
-            </div>
+          <div className="score-strip-card">
+            <span>White {state.score[0]}</span>
+            <span className="muted-inline">{targetLabel}</span>
+            <span>Black {state.score[1]}</span>
           </div>
 
           <div className="panel">
-            <h3>XGID</h3>
-            <code className="xgid-box">{xgid}</code>
-            <div className="xgid-load">
-              <input
-                type="text"
-                placeholder="Paste XGID=..."
-                value={xgidInput}
-                onChange={(e) => setXgidInput(e.target.value)}
-              />
-              <button onClick={() => runAction("load_xgid_position", { xgid: xgidInput }, "Loaded XGID position")}>
-                Load
+            <div className="tab-row">
+              <button
+                type="button"
+                className={`tab-btn ${sidebarTab === "moves" ? "tab-active" : ""}`}
+                onClick={() => setSidebarTab("moves")}
+              >
+                Moves ({state.move_history.length})
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${sidebarTab === "legal" ? "tab-active" : ""}`}
+                onClick={() => setSidebarTab("legal")}
+              >
+                Legal ({legal_moves.length})
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${sidebarTab === "saved" ? "tab-active" : ""}`}
+                onClick={() => setSidebarTab("saved")}
+              >
+                Saved / XGID
               </button>
             </div>
-          </div>
 
-          <div className="panel">
-            <h3>Saved Matches ({savedList.length})</h3>
-            <div className="scroll-list">
-              {savedList.map((item) => (
-                <button
-                  key={item.id}
-                  className="move-option"
-                  onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
-                >
-                  {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
-                </button>
-              ))}
-            </div>
+            {sidebarTab === "moves" && (
+              <div className="scroll-list">
+                {state.move_history.length === 0 ? (
+                  <p className="muted">No moves played yet in Game {state.game_number}.</p>
+                ) : (
+                  state.move_history.map((rec, idx) => (
+                    <div key={idx} className="move-log-row">
+                      <span className="muted-inline">{rec.turn_index}.</span>
+                      <span className="mono">
+                        {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
+                      </span>
+                      <span className="mono">
+                        {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {sidebarTab === "legal" && (
+              <div className="scroll-list">
+                {legal_moves.map((m, idx) => (
+                  <button
+                    type="button"
+                    key={idx}
+                    className="move-option"
+                    onClick={() => handlePlayMoveWithTutor(m.steps)}
+                  >
+                    {formatSteps(m.steps)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {sidebarTab === "saved" && (
+              <div className="saved-xgid-box">
+                <code className="xgid-box">{xgid}</code>
+                <div className="xgid-load">
+                  <input
+                    type="text"
+                    placeholder="Paste XGID=..."
+                    value={xgidInput}
+                    onChange={(e) => setXgidInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => runAction("load_xgid_position", { xgid: xgidInput }, "Loaded XGID position")}
+                  >
+                    Load
+                  </button>
+                </div>
+                <div className="scroll-list" style={{ marginTop: 8 }}>
+                  {savedList.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className="move-option"
+                      onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
+                    >
+                      {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </aside>
       </main>

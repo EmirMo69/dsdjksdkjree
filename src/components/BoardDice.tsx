@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { DiceRoll } from "../types/game";
+import { DiceRoll, Player } from "../types/game";
 
 interface BoardDiceProps {
   dice: DiceRoll | null;
+  turn: Player;
+  usedDiceIndices: number[];
   canEdit: boolean;
+  canConfirm: boolean;
   onChangeDice: (d1: number, d2: number) => void;
+  onConfirmMove: () => void;
 }
 
 const PIP_MAP: Record<number, number[]> = {
@@ -27,13 +31,21 @@ const DieFace: React.FC<{ value: number; mini?: boolean }> = ({ value, mini = fa
   );
 };
 
-export const BoardDice: React.FC<BoardDiceProps> = ({ dice, canEdit, onChangeDice }) => {
+export const BoardDice: React.FC<BoardDiceProps> = ({
+  dice,
+  turn,
+  usedDiceIndices,
+  canEdit,
+  canConfirm,
+  onChangeDice,
+  onConfirmMove,
+}) => {
   const [editingIdx, setEditingIdx] = useState<0 | 1 | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setEditingIdx(null);
-  }, [dice?.d1, dice?.d2, canEdit]);
+  }, [dice?.d1, dice?.d2, canEdit, canConfirm]);
 
   useEffect(() => {
     if (editingIdx === null) return;
@@ -55,6 +67,19 @@ export const BoardDice: React.FC<BoardDiceProps> = ({ dice, canEdit, onChangeDic
 
   if (!dice) return null;
 
+  const isDoubles = dice.d1 === dice.d2;
+  const die1Used = isDoubles ? usedDiceIndices.length >= 2 : usedDiceIndices.includes(0);
+  const die2Used = isDoubles ? usedDiceIndices.length >= 4 : usedDiceIndices.includes(1);
+
+  const handleDieClick = (idx: 0 | 1) => {
+    if (canConfirm) {
+      onConfirmMove();
+      return;
+    }
+    if (!canEdit) return;
+    setEditingIdx(editingIdx === idx ? null : idx);
+  };
+
   const handlePick = (val: number) => {
     if (editingIdx === 0) {
       onChangeDice(val, dice.d2);
@@ -65,14 +90,22 @@ export const BoardDice: React.FC<BoardDiceProps> = ({ dice, canEdit, onChangeDic
   };
 
   return (
-    <div className="board-dice-overlay">
+    <div className={`board-dice-overlay ${turn === "White" ? "dice-side-right" : "dice-side-left"}`}>
       <div className="board-dice-group" ref={containerRef}>
         <button
           type="button"
-          className={`die-btn ${editingIdx === 0 ? "die-btn-active" : ""}`}
-          disabled={!canEdit}
-          onClick={() => setEditingIdx(editingIdx === 0 ? null : 0)}
-          title={canEdit ? `Die 1 (${dice.d1}) — Click to change` : `Die 1: ${dice.d1}`}
+          className={`die-btn ${editingIdx === 0 ? "die-btn-active" : ""} ${
+            die1Used ? "die-btn-used" : ""
+          } ${canConfirm ? "die-btn-confirm" : ""}`}
+          disabled={!canEdit && !canConfirm}
+          onClick={() => handleDieClick(0)}
+          title={
+            canConfirm
+              ? "Click dice to confirm move"
+              : canEdit
+              ? `Die 1 (${dice.d1}) — Click to change`
+              : `Die 1: ${dice.d1}`
+          }
           aria-label={`Die 1 value ${dice.d1}`}
         >
           <DieFace value={dice.d1} />
@@ -80,16 +113,26 @@ export const BoardDice: React.FC<BoardDiceProps> = ({ dice, canEdit, onChangeDic
 
         <button
           type="button"
-          className={`die-btn ${editingIdx === 1 ? "die-btn-active" : ""}`}
-          disabled={!canEdit}
-          onClick={() => setEditingIdx(editingIdx === 1 ? null : 1)}
-          title={canEdit ? `Die 2 (${dice.d2}) — Click to change` : `Die 2: ${dice.d2}`}
+          className={`die-btn ${editingIdx === 1 ? "die-btn-active" : ""} ${
+            die2Used ? "die-btn-used" : ""
+          } ${canConfirm ? "die-btn-confirm" : ""}`}
+          disabled={!canEdit && !canConfirm}
+          onClick={() => handleDieClick(1)}
+          title={
+            canConfirm
+              ? "Click dice to confirm move"
+              : canEdit
+              ? `Die 2 (${dice.d2}) — Click to change`
+              : `Die 2: ${dice.d2}`
+          }
           aria-label={`Die 2 value ${dice.d2}`}
         >
           <DieFace value={dice.d2} />
         </button>
 
-        {editingIdx !== null && canEdit && (
+        {canConfirm && <span className="dice-confirm-hint">Click to confirm</span>}
+
+        {editingIdx !== null && canEdit && !canConfirm && (
           <div className="dice-selector-popover" role="listbox" aria-label="Select die value">
             {[1, 2, 3, 4, 5, 6].map((v) => {
               const current = editingIdx === 0 ? dice.d1 : dice.d2;
