@@ -56,6 +56,7 @@ export function App() {
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [openingBanner, setOpeningBanner] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -291,6 +292,14 @@ export function App() {
                   ? "Computer (Black)"
                   : "Black";
             msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+            const bannerText =
+              snap.state.turn === "White"
+                ? "You Start"
+                : vsComputer
+                  ? "Computer Starts"
+                  : "Black Starts";
+            setOpeningBanner(bannerText);
+            setTimeout(() => setOpeningBanner(null), 1100);
           }
         }
       } else if (cmd === "offer_double") {
@@ -655,6 +664,7 @@ export function App() {
             score={state.score}
             targetScore={state.target_score}
             vsComputer={vsComputer}
+            openingBanner={openingBanner}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
               setRestoredPendingSteps(steps);

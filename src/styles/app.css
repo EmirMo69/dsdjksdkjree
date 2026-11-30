@@ -217,6 +217,36 @@ button:disabled { opacity: 0.5; cursor: default; }
   position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%);
   z-index: 19; pointer-events: none;
 }
+.opening-winner-banner {
+  position: absolute; top: 36%; left: 50%; transform: translate(-50%, -50%);
+  z-index: 22; pointer-events: none;
+  background: rgba(24, 20, 17, 0.92);
+  border: 1px solid #c89b7b;
+  color: #f4efe9;
+  padding: 8px 22px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
+  animation: opening-banner-pop 0.22s ease-out;
+}
+@keyframes opening-banner-pop {
+  0% { opacity: 0; transform: translate(-50%, -44%) scale(0.9); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes die-tumble-a {
+  0% { opacity: 0.25; transform: translate3d(-18px, -14px, 0) rotate(-145deg) scale(1.18); }
+  65% { opacity: 1; transform: translate3d(2px, 2px, 0) rotate(12deg) scale(0.95); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+@keyframes die-tumble-b {
+  0% { opacity: 0.25; transform: translate3d(18px, -16px, 0) rotate(155deg) scale(1.18); }
+  68% { opacity: 1; transform: translate3d(-2px, 2px, 0) rotate(-10deg) scale(0.95); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+.die-tumble-a { animation: die-tumble-a 0.28s cubic-bezier(0.22, 1.12, 0.36, 1); }
+.die-tumble-b { animation: die-tumble-b 0.31s cubic-bezier(0.22, 1.12, 0.36, 1); }
 .die-btn-confirm {
   opacity: 0.35; border-color: #c89b7b;
   box-shadow: 0 0 0 2px rgba(200, 155, 123, 0.35), 0 4px 14px rgba(0, 0, 0, 0.6);

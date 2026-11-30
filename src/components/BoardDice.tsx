@@ -75,14 +75,16 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
 
   if (!dice) return null;
 
+  const rollAnimKey = `${Math.min(dice.d1, dice.d2)}-${Math.max(dice.d1, dice.d2)}-${turn}-${phase ?? ""}`;
+
   if (phase === "OpeningRoll") {
     return (
       <>
-        <div className="board-dice-overlay dice-side-left">
+        <div className="board-dice-overlay dice-side-left" key={`open-l-${rollAnimKey}`}>
           <div className="board-dice-group">
             <button
               type="button"
-              className="die-btn die-btn-black"
+              className="die-btn die-btn-black die-tumble-a"
               disabled
               aria-label={`Black opening die ${dice.d2}`}
             >
@@ -90,11 +92,11 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
             </button>
           </div>
         </div>
-        <div className="board-dice-overlay dice-side-right">
+        <div className="board-dice-overlay dice-side-right" key={`open-r-${rollAnimKey}`}>
           <div className="board-dice-group">
             <button
               type="button"
-              className="die-btn"
+              className="die-btn die-tumble-b"
               disabled
               aria-label={`White opening die ${dice.d1}`}
             >
@@ -145,11 +147,14 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
       .join(" ");
 
   return (
-    <div className={`board-dice-overlay ${turn === "White" ? "dice-side-right" : "dice-side-left"}`}>
+    <div
+      key={rollAnimKey}
+      className={`board-dice-overlay ${turn === "White" ? "dice-side-right" : "dice-side-left"}`}
+    >
       <div className="board-dice-group" ref={containerRef}>
         <button
           type="button"
-          className={dieClass(leftState, 0)}
+          className={`${dieClass(leftState, 0)} die-tumble-a`}
           disabled={!canSwap && !canConfirm}
           onClick={handleDieClick}
           onContextMenu={(e) => handleDieContextMenu(e, 0)}
@@ -165,7 +170,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
 
         <button
           type="button"
-          className={dieClass(rightState, 1)}
+          className={`${dieClass(rightState, 1)} die-tumble-b`}
           disabled={!canSwap && !canConfirm}
           onClick={handleDieClick}
           onContextMenu={(e) => handleDieContextMenu(e, 1)}
