@@ -453,7 +453,7 @@ export function App() {
     return <div className="loading">Loading Backgammon Studio...</div>;
   }
 
-  const { state, xgid, pip_white, pip_black, can_double, legal_moves } = snapshot;
+  const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
   const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
   const activeDecisionPlayer =
     state.phase === "CubeOffered"
@@ -805,16 +805,24 @@ export function App() {
             {sidebarTab === "saved" && (
               <div className="saved-xgid-box">
                 <code className="xgid-box">{xgid}</code>
+                {ogid && <code className="xgid-box">OGID: {ogid}</code>}
                 <div className="xgid-load">
                   <input
                     type="text"
-                    placeholder="Paste XGID=..."
+                    placeholder="Paste XGID=... or OGID..."
                     value={xgidInput}
                     onChange={(e) => setXgidInput(e.target.value)}
                   />
                   <button
                     type="button"
-                    onClick={() => runAction("load_xgid_position", { xgid: xgidInput }, "Loaded XGID position")}
+                    onClick={() => {
+                      const trimmed = xgidInput.trim();
+                      if (trimmed.startsWith("XGID=")) {
+                        runAction("load_xgid_position", { xgid: trimmed }, "Loaded XGID position");
+                      } else {
+                        runAction("load_ogid_position", { ogid: trimmed }, "Loaded OGID position");
+                      }
+                    }}
                   >
                     Load
                   </button>

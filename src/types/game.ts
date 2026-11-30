@@ -71,6 +71,7 @@ export interface MatchState {
 export interface MatchSnapshot {
   state: MatchState;
   xgid: string;
+  ogid?: string;
   pip_white: number;
   pip_black: number;
   can_double: boolean;

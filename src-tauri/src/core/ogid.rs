@@ -1,0 +1,230 @@
+use super::board::{Board, Player};
+use super::dice::DiceRoll;
+use super::match_state::{CubeState, GameMode, MatchState, TurnPhase};
+
+fn val_to_base26(v: u8) -> char {
+    match v {
+        0..=9 => (b'0' + v) as char,
+        10..=25 => (b'a' + (v - 10)) as char,
+        _ => 'p',
+    }
+}
+
+fn base26_to_val(c: char) -> Result<u8, String> {
+    match c {
+        '0'..='9' => Ok(c as u8 - b'0'),
+        'a'..='p' => Ok(10 + (c as u8 - b'a')),
+        _ => Err(format!("Invalid OGID base-26 character: '{}'", c)),
+    }
+}
+
+/// Encodes a `MatchState` into the open OGID (OpenGammon Position ID) format:
+/// `white:black:cube:dice:color:state:ws:bs:ml:mid`
+pub fn encode_ogid(state: &MatchState) -> String {
+    // White checkers: bar=0, points 24->1 mapped to 1..=24 (25 - white_rel_pt), off=25 ('p')
+    let mut w_vals: Vec<u8> = Vec::with_capacity(15);
+    for _ in 0..state.board.bar[0] {
+        w_vals.push(0);
+    }
+    for idx in (0..24).rev() {
+        let count = state.board.points[idx];
+        if count > 0 {
+            let white_rel = (idx + 1) as u8;
+            let ogid_pos = 25 - white_rel;
+            for _ in 0..count {
+                w_vals.push(ogid_pos);
+            }
+        }
+    }
+    for _ in 0..state.board.off[0] {
+        w_vals.push(25);
+    }
+    w_vals.sort_unstable();
+    let white_str: String = w_vals.into_iter().map(val_to_base26).collect();
+
+    // Black checkers: bar=0, points 1..=24 mapped to black_rel_pt, off=25 ('p')
+    let mut b_vals: Vec<u8> = Vec::with_capacity(15);
+    for _ in 0..state.board.bar[1] {
+        b_vals.push(0);
+    }
+    for idx in 0..24 {
+        let count = state.board.points[idx];
+        if count < 0 {
+            let black_rel = (24 - idx) as u8;
+            for _ in 0..count.unsigned_abs() {
+                b_vals.push(black_rel);
+            }
+        }
+    }
+    for _ in 0..state.board.off[1] {
+        b_vals.push(25);
+    }
+    b_vals.sort_unstable();
+    let black_str: String = b_vals.into_iter().map(val_to_base26).collect();
+
+    let owner_c = match state.cube.owner {
+        None => 'N',
+        Some(Player::White) => 'W',
+        Some(Player::Black) => 'B',
+    };
+    let cube_pow = (state.cube.value.max(1) as f64).log2().round() as u32;
+    let offered_c = match state.cube.offered_by {
+        None => 'N',
+        Some(Player::White) => 'W',
+        Some(Player::Black) => 'B',
+    };
+    let cube_str = format!("{}{}{}", owner_c, cube_pow, offered_c);
+
+    let dice_str = match state.dice {
+        Some(d) => format!("{}{}", d.d1, d.d2),
+        None => String::new(),
+    };
+
+    let color_str = match state.turn {
+        Player::White => "W",
+        Player::Black => "B",
+    };
+
+    let state_str = if state.is_crawford {
+        "C"
+    } else if state.phase == TurnPhase::GameOver || state.phase == TurnPhase::MatchOver {
+        "G"
+    } else {
+        "N"
+    };
+
+    format!(
+        "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        white_str,
+        black_str,
+        cube_str,
+        dice_str,
+        color_str,
+        state_str,
+        state.score[0],
+        state.score[1],
+        state.target_score,
+        state.game_number
+    )
+}
+
+/// Decodes an OGID string (`white:black:cube:dice:color:state:ws:bs:ml:mid`) into a `MatchState`.
+pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
+    let parts: Vec<&str> = ogid.trim().split(':').collect();
+    if parts.len() < 9 {
+        return Err("OGID must have at least 9 colon-separated fields.".into());
+    }
+
+    let mut board = Board::empty();
+
+    let w_chars: Vec<char> = parts[0].chars().collect();
+    if w_chars.len() != 15 {
+        return Err(format!("OGID white field must have 15 checkers, got {}.", w_chars.len()));
+    }
+    for ch in w_chars {
+        let v = base26_to_val(ch)?;
+        if v == 0 {
+            board.bar[0] += 1;
+        } else if v == 25 {
+            board.off[0] += 1;
+        } else {
+            let white_rel = 25 - v;
+            let idx = (white_rel - 1) as usize;
+            if board.points[idx] < 0 {
+                return Err("OGID board conflict between White and Black checkers.".into());
+            }
+            board.points[idx] += 1;
+        }
+    }
+
+    let b_chars: Vec<char> = parts[1].chars().collect();
+    if b_chars.len() != 15 {
+        return Err(format!("OGID black field must have 15 checkers, got {}.", b_chars.len()));
+    }
+    for ch in b_chars {
+        let v = base26_to_val(ch)?;
+        if v == 0 {
+            board.bar[1] += 1;
+        } else if v == 25 {
+            board.off[1] += 1;
+        } else {
+            let black_rel = v;
+            let idx = (24 - black_rel) as usize;
+            if board.points[idx] > 0 {
+                return Err("OGID board conflict between White and Black checkers.".into());
+            }
+            board.points[idx] -= 1;
+        }
+    }
+
+    let cube_chars: Vec<char> = parts[2].chars().collect();
+    if cube_chars.len() != 3 {
+        return Err("OGID cube field must be 3 characters (e.g. N0N).".into());
+    }
+    let cube_owner = match cube_chars[0] {
+        'N' => None,
+        'W' => Some(Player::White),
+        'B' => Some(Player::Black),
+        _ => return Err("Invalid OGID cube owner.".into()),
+    };
+    let cube_pow: u32 = cube_chars[1]
+        .to_digit(10)
+        .ok_or("Invalid OGID cube power.")?;
+    let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
+    let offered_by = match cube_chars[2] {
+        'N' => None,
+        'W' => Some(Player::White),
+        'B' => Some(Player::Black),
+        _ => return Err("Invalid OGID cube offer flag.".into()),
+    };
+
+    let dice = if parts[3].is_empty() || parts[3] == "00" {
+        None
+    } else {
+        let d_chars: Vec<char> = parts[3].chars().collect();
+        if d_chars.len() != 2 {
+            return Err("OGID dice field must be empty or 2 digits.".into());
+        }
+        let d1 = d_chars[0].to_digit(10).ok_or("Invalid OGID die 1.")? as u8;
+        let d2 = d_chars[1].to_digit(10).ok_or("Invalid OGID die 2.")? as u8;
+        Some(DiceRoll::new(d1, d2)?)
+    };
+
+    let turn = match parts[4] {
+        "W" => Player::White,
+        "B" => Player::Black,
+        _ => return Err("Invalid OGID active color (must be W or B).".into()),
+    };
+
+    let is_crawford = parts[5] == "C";
+    let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
+    let score_b: u32 = parts[7].parse().map_err(|_| "Invalid OGID Black score.")?;
+    let target_score: u32 = parts[8].parse().map_err(|_| "Invalid OGID match length.")?;
+
+    let mode = if target_score > 0 {
+        GameMode::MatchPlay
+    } else {
+        GameMode::MoneyGame
+    };
+
+    let mut state = MatchState::new(mode, target_score, false, false);
+    state.board = board;
+    state.cube = CubeState {
+        value: cube_val,
+        owner: cube_owner,
+        offered_by,
+    };
+    state.turn = turn;
+    state.dice = dice;
+    state.score = [score_w, score_b];
+    state.is_crawford = is_crawford;
+    state.phase = if offered_by.is_some() {
+        TurnPhase::CubeOffered
+    } else if dice.is_some() {
+        TurnPhase::NeedMove
+    } else {
+        TurnPhase::NeedRollOrDouble
+    };
+
+    Ok(state)
+}

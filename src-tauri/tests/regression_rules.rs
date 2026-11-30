@@ -1,6 +1,6 @@
 use backgammon_studio_lib::core::{
-    decode_xgid, encode_xgid, generate_legal_moves, Board, DiceRoll, GameMode, GameOutcomeType,
-    MatchState, Player, TurnPhase,
+    decode_ogid, decode_xgid, encode_ogid, encode_xgid, generate_legal_moves, Board, DiceRoll,
+    GameMode, GameOutcomeType, MatchState, Player, TurnPhase,
 };
 use backgammon_studio_lib::engine::ProbabilityVector;
 use backgammon_studio_lib::storage::Database;
@@ -540,4 +540,48 @@ fn test_backgammon_engine_trait_and_heuristic_engine_fallback() {
     assert_eq!(EngineKind::from_setting_str("heuristic"), EngineKind::Heuristic);
     assert_eq!(EngineKind::from_setting_str("auto"), EngineKind::Auto);
     assert_eq!(EngineKind::from_setting_str("unknown"), EngineKind::Auto);
+}
+
+#[test]
+fn test_ogid_round_trip_and_standard_starting_position() {
+    // 1) Standard board starting OGID matches canonical checker layout
+    let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
+    let ogid = encode_ogid(&m);
+    assert!(
+        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:"),
+        "Unexpected standard OGID: {}",
+        ogid
+    );
+    let decoded_std = decode_ogid(&ogid).unwrap();
+    assert_eq!(decoded_std.board, m.board);
+
+    // 2) Bar, bearoff, cube, dice, Crawford round-trip
+    let mut m2 = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    m2.board.bar[0] = 1;
+    m2.board.points[23] -= 1;
+    m2.board.off[1] = 2;
+    m2.board.points[18] += 2;
+    m2.turn = Player::Black;
+    m2.dice = Some(DiceRoll::new(6, 3).unwrap());
+    m2.cube.value = 4;
+    m2.cube.owner = Some(Player::White);
+    m2.score = [5, 2];
+    m2.is_crawford = true;
+    m2.phase = TurnPhase::NeedMove;
+
+    let ogid2 = encode_ogid(&m2);
+    let d2 = decode_ogid(&ogid2).unwrap();
+    assert_eq!(d2.board, m2.board);
+    assert_eq!(d2.turn, Player::Black);
+    assert_eq!(d2.dice, Some(DiceRoll::new(6, 3).unwrap()));
+    assert_eq!(d2.cube.value, 4);
+    assert_eq!(d2.cube.owner, Some(Player::White));
+    assert_eq!(d2.score, [5, 2]);
+    assert_eq!(d2.target_score, 7);
+    assert!(d2.is_crawford);
+
+    // 3) Invalid OGID rejected
+    assert!(decode_ogid("invalid:ogid").is_err());
+    assert!(decode_ogid("11cccc:66666888dddddoo:N0N::W:N:0:0:0:1").is_err());
 }

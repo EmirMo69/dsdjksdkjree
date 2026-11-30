@@ -8,8 +8,9 @@ use crate::analysis::{
     RolloutCheckpoint, RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
-    decode_xgid, encode_xgid, generate_legal_moves, validate_and_apply_step_sequence, CheckerStep,
-    DiceRoll, GameMode, MatchState, MoveSequence, Player, TurnPhase,
+    decode_ogid, decode_xgid, encode_ogid, encode_xgid, generate_legal_moves,
+    validate_and_apply_step_sequence, CheckerStep, DiceRoll, GameMode, MatchState, MoveSequence,
+    Player, TurnPhase,
 };
 use crate::engine::{
     BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -109,6 +110,7 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
 pub struct MatchSnapshot {
     pub state: MatchState,
     pub xgid: String,
+    pub ogid: String,
     pub pip_white: u32,
     pub pip_black: u32,
     pub can_double: bool,
@@ -126,6 +128,7 @@ fn build_snapshot(state: &MatchState) -> MatchSnapshot {
     MatchSnapshot {
         state: state.clone(),
         xgid: encode_xgid(state),
+        ogid: encode_ogid(state),
         pip_white: state.board.pip_count(Player::White),
         pip_black: state.board.pip_count(Player::Black),
         can_double: state.can_double(),
@@ -277,6 +280,18 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_xgid(&xgid)?;
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = parsed;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSnapshot, String> {
+    let parsed = decode_ogid(&ogid)?;
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         *guard = parsed;

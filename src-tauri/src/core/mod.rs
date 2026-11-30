@@ -2,6 +2,7 @@ pub mod board;
 pub mod dice;
 pub mod match_state;
 pub mod movegen;
+pub mod ogid;
 pub mod xgid;
 
 pub use board::{Board, GameOutcomeType, Player};
@@ -10,4 +11,5 @@ pub use match_state::{CubeState, GameMode, MatchState, TurnPhase, TurnRecord};
 pub use movegen::{
     generate_legal_moves, validate_and_apply_step_sequence, CheckerStep, MoveSequence,
 };
+pub use ogid::{decode_ogid, encode_ogid};
 pub use xgid::{decode_xgid, encode_xgid};
