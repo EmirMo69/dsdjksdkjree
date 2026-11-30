@@ -62,7 +62,7 @@ function standardBoard(): BoardType {
 }
 
 function dispatchPointer(
-  target: EventTarget,
+  target: Element | Node | Document | Window,
   type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
   opts: { pointerId?: number; clientX?: number; clientY?: number; button?: number } = {}
 ) {
