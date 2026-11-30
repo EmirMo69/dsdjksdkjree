@@ -4,9 +4,12 @@ import { DiceRoll, Player } from "../types/game";
 interface BoardDiceProps {
   dice: DiceRoll | null;
   turn: Player;
-  usedDiceIndices: number[];
+  diceOrder: [number, number];
+  usedFlags: [boolean, boolean];
+  canSwap: boolean;
   canEdit: boolean;
   canConfirm: boolean;
+  onSwapDice: () => void;
   onChangeDice: (d1: number, d2: number) => void;
   onConfirmMove: () => void;
 }
@@ -34,9 +37,12 @@ const DieFace: React.FC<{ value: number; mini?: boolean }> = ({ value, mini = fa
 export const BoardDice: React.FC<BoardDiceProps> = ({
   dice,
   turn,
-  usedDiceIndices,
+  diceOrder,
+  usedFlags,
+  canSwap,
   canEdit,
   canConfirm,
+  onSwapDice,
   onChangeDice,
   onConfirmMove,
 }) => {
@@ -67,24 +73,30 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
 
   if (!dice) return null;
 
-  const isDoubles = dice.d1 === dice.d2;
-  const die1Used = isDoubles ? usedDiceIndices.length >= 2 : usedDiceIndices.includes(0);
-  const die2Used = isDoubles ? usedDiceIndices.length >= 4 : usedDiceIndices.includes(1);
+  const [leftVal, rightVal] = diceOrder;
+  const [leftUsed, rightUsed] = usedFlags;
 
-  const handleDieClick = (idx: 0 | 1) => {
+  const handleDieClick = () => {
     if (canConfirm) {
       onConfirmMove();
       return;
     }
+    if (canSwap) {
+      onSwapDice();
+    }
+  };
+
+  const handleDieContextMenu = (e: React.MouseEvent, idx: 0 | 1) => {
     if (!canEdit) return;
+    e.preventDefault();
     setEditingIdx(editingIdx === idx ? null : idx);
   };
 
   const handlePick = (val: number) => {
     if (editingIdx === 0) {
-      onChangeDice(val, dice.d2);
+      onChangeDice(val, rightVal);
     } else if (editingIdx === 1) {
-      onChangeDice(dice.d1, val);
+      onChangeDice(leftVal, val);
     }
     setEditingIdx(null);
   };
@@ -95,60 +107,88 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
         <button
           type="button"
           className={`die-btn ${editingIdx === 0 ? "die-btn-active" : ""} ${
-            die1Used ? "die-btn-used" : ""
+            leftUsed ? "die-btn-used" : "die-btn-priority"
           } ${canConfirm ? "die-btn-confirm" : ""}`}
-          disabled={!canEdit && !canConfirm}
-          onClick={() => handleDieClick(0)}
+          disabled={!canSwap && !canConfirm}
+          onClick={handleDieClick}
+          onContextMenu={(e) => handleDieContextMenu(e, 0)}
           title={
             canConfirm
               ? "Click dice to confirm move"
-              : canEdit
-              ? `Die 1 (${dice.d1}) — Click to change`
-              : `Die 1: ${dice.d1}`
+              : "Left die (priority) — Click dice to swap order, right-click to edit"
           }
-          aria-label={`Die 1 value ${dice.d1}`}
+          aria-label={`Left die value ${leftVal}`}
         >
-          <DieFace value={dice.d1} />
+          <DieFace value={leftVal} />
         </button>
 
         <button
           type="button"
           className={`die-btn ${editingIdx === 1 ? "die-btn-active" : ""} ${
-            die2Used ? "die-btn-used" : ""
+            rightUsed ? "die-btn-used" : ""
           } ${canConfirm ? "die-btn-confirm" : ""}`}
-          disabled={!canEdit && !canConfirm}
-          onClick={() => handleDieClick(1)}
+          disabled={!canSwap && !canConfirm}
+          onClick={handleDieClick}
+          onContextMenu={(e) => handleDieContextMenu(e, 1)}
           title={
             canConfirm
               ? "Click dice to confirm move"
-              : canEdit
-              ? `Die 2 (${dice.d2}) — Click to change`
-              : `Die 2: ${dice.d2}`
+              : "Right die — Click dice to swap order, right-click to edit"
           }
-          aria-label={`Die 2 value ${dice.d2}`}
+          aria-label={`Right die value ${rightVal}`}
         >
-          <DieFace value={dice.d2} />
+          <DieFace value={rightVal} />
         </button>
+
+        {canEdit && !canConfirm && (
+          <button
+            type="button"
+            className="dice-edit-toggle"
+            onClick={() => setEditingIdx(editingIdx === null ? 0 : null)}
+            title="Edit dice values (1–6)"
+            aria-label="Edit dice values"
+          >
+            ✎
+          </button>
+        )}
 
         {canConfirm && <span className="dice-confirm-hint">Click to confirm</span>}
 
         {editingIdx !== null && canEdit && !canConfirm && (
           <div className="dice-selector-popover" role="listbox" aria-label="Select die value">
-            {[1, 2, 3, 4, 5, 6].map((v) => {
-              const current = editingIdx === 0 ? dice.d1 : dice.d2;
-              return (
-                <button
-                  key={v}
-                  type="button"
-                  className={`dice-pick-btn ${current === v ? "dice-pick-active" : ""}`}
-                  onClick={() => handlePick(v)}
-                  aria-label={`Set die ${editingIdx + 1} to ${v}`}
-                  title={`${v}`}
-                >
-                  <DieFace value={v} mini />
-                </button>
-              );
-            })}
+            <div className="dice-edit-tabs">
+              <button
+                type="button"
+                className={`btn-small ${editingIdx === 0 ? "btn-primary" : ""}`}
+                onClick={() => setEditingIdx(0)}
+              >
+                Left ({leftVal})
+              </button>
+              <button
+                type="button"
+                className={`btn-small ${editingIdx === 1 ? "btn-primary" : ""}`}
+                onClick={() => setEditingIdx(1)}
+              >
+                Right ({rightVal})
+              </button>
+            </div>
+            <div className="dice-pick-grid">
+              {[1, 2, 3, 4, 5, 6].map((v) => {
+                const current = editingIdx === 0 ? leftVal : rightVal;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`dice-pick-btn ${current === v ? "dice-pick-active" : ""}`}
+                    onClick={() => handlePick(v)}
+                    aria-label={`Set die ${editingIdx + 1} to ${v}`}
+                    title={`${v}`}
+                  >
+                    <DieFace value={v} mini />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

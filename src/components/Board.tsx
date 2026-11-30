@@ -73,7 +73,6 @@ function applyStepsPreview(board: BoardType, turn: Player, steps: CheckerStep[])
   return next;
 }
 
-// Compute SVG center coordinates (in 0..1000 x 0..640 viewBox) for arrow endpoints
 function getPointArrowXY(player: Player, relPt: number, isEnd: boolean): { x: number; y: number } {
   if (relPt === 25) {
     return { x: 464, y: player === "White" ? 210 : 430 };
@@ -83,17 +82,17 @@ function getPointArrowXY(player: Player, relPt: number, isEnd: boolean): { x: nu
   }
   const cIdx = relToCanonical(player, relPt);
   const isTop = cIdx >= 12;
-  let col = 0;
-  if (isTop) {
-    // 12..17 -> left half (0..5), 18..23 -> right half (6..11)
-    col = cIdx - 12;
-  } else {
-    // 11..6 -> left half (0..5), 5..0 -> right half (6..11)
-    col = 11 - cIdx;
-  }
+  const col = isTop ? cIdx - 12 : 11 - cIdx;
   const x = col < 6 ? 38 + col * 68 : 494 + (col - 6) * 68;
   const y = isTop ? (isEnd ? 155 : 105) : isEnd ? 485 : 535;
   return { x, y };
+}
+
+function stepMatchesDie(st: CheckerStep, die: number): boolean {
+  if (st.to > 0) {
+    return st.from - st.to === die;
+  }
+  return st.from <= die;
 }
 
 export const Board: React.FC<BoardProps> = ({
@@ -114,8 +113,8 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
 }) => {
-  const [selectedFrom, setSelectedFrom] = useState<number | null>(null);
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
+  const [swapped, setSwapped] = useState(false);
 
   const canInteract = phase === "NeedMove";
 
@@ -126,9 +125,14 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   React.useEffect(() => {
-    setSelectedFrom(null);
     setPendingSteps([]);
+    setSwapped(false);
   }, [boardKey]);
+
+  const diceOrder: [number, number] = useMemo(() => {
+    if (!dice) return [1, 1];
+    return swapped ? [dice.d2, dice.d1] : [dice.d1, dice.d2];
+  }, [dice, swapped]);
 
   const previewBoard = useMemo(
     () => applyStepsPreview(board, turn, pendingSteps),
@@ -161,93 +165,83 @@ export const Board: React.FC<BoardProps> = ({
     return s;
   }, [canInteract, matchedCompleteMove, matchingMoves, nextStepIndex]);
 
-  const availableTargets = useMemo(() => {
-    const t = new Set<number>();
-    if (!canInteract || selectedFrom === null) return t;
-    for (const m of matchingMoves) {
-      const st = m.steps[nextStepIndex];
-      if (st && st.from === selectedFrom) {
-        t.add(st.to);
-      }
-    }
-    return t;
-  }, [canInteract, matchingMoves, nextStepIndex, selectedFrom]);
-
-  const usedDiceIndices = useMemo(() => {
-    if (!dice || pendingSteps.length === 0) return [];
+  const usedFlags: [boolean, boolean] = useMemo(() => {
+    if (!dice || pendingSteps.length === 0) return [false, false];
     if (dice.d1 === dice.d2) {
-      return pendingSteps.map((_, i) => i);
+      return [pendingSteps.length >= 2, pendingSteps.length >= 4];
     }
-    const used: number[] = [];
+    const [leftDie, rightDie] = diceOrder;
+    let leftUsed = false;
+    let rightUsed = false;
     for (const st of pendingSteps) {
-      const dist = st.from - st.to;
-      if (!used.includes(0) && (dist === dice.d1 || (st.to === 0 && st.from <= dice.d1))) {
-        used.push(0);
-      } else if (!used.includes(1) && (dist === dice.d2 || (st.to === 0 && st.from <= dice.d2))) {
-        used.push(1);
-      } else if (!used.includes(0)) {
-        used.push(0);
+      if (!leftUsed && stepMatchesDie(st, leftDie)) {
+        leftUsed = true;
+      } else if (!rightUsed && stepMatchesDie(st, rightDie)) {
+        rightUsed = true;
+      } else if (!leftUsed) {
+        leftUsed = true;
       } else {
-        used.push(1);
+        rightUsed = true;
       }
     }
-    return used;
-  }, [dice, pendingSteps]);
+    return [leftUsed, rightUsed];
+  }, [dice, diceOrder, pendingSteps]);
 
-  const handleSelectTarget = (relTo: number) => {
-    if (selectedFrom === null) return;
-    const candidate = matchingMoves.find(
-      (m) =>
-        m.steps[nextStepIndex] &&
-        m.steps[nextStepIndex].from === selectedFrom &&
-        m.steps[nextStepIndex].to === relTo
-    );
-    if (!candidate) return;
+  // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
+  const playOneClickFrom = (relFrom: number) => {
+    if (!canInteract || matchedCompleteMove || !dice) return;
+    const candidates = matchingMoves
+      .map((m) => m.steps[nextStepIndex])
+      .filter((st): st is CheckerStep => Boolean(st && st.from === relFrom));
+    if (candidates.length === 0) return;
 
-    const updated = [...pendingSteps, candidate.steps[nextStepIndex]];
-    setPendingSteps(updated);
-    setSelectedFrom(null);
+    const [leftDie, rightDie] = diceOrder;
+    const [leftUsed, rightUsed] = usedFlags;
+
+    let chosen: CheckerStep | undefined;
+    if (dice.d1 === dice.d2) {
+      chosen = candidates[0];
+    } else {
+      if (!leftUsed) {
+        chosen = candidates.find((st) => stepMatchesDie(st, leftDie));
+      }
+      if (!chosen && !rightUsed) {
+        chosen = candidates.find((st) => stepMatchesDie(st, rightDie));
+      }
+      if (!chosen) {
+        chosen = candidates[0];
+      }
+    }
+
+    if (chosen) {
+      setPendingSteps((prev) => [...prev, chosen!]);
+    }
   };
 
   const handlePointClick = (canonicalIdx: number) => {
     if (!canInteract) return;
     const relPt = canonicalToRel(turn, canonicalIdx);
-    if (selectedFrom !== null && availableTargets.has(relPt)) {
-      handleSelectTarget(relPt);
-      return;
-    }
     if (availableSources.has(relPt)) {
-      setSelectedFrom(relPt === selectedFrom ? null : relPt);
-    } else {
-      setSelectedFrom(null);
+      playOneClickFrom(relPt);
     }
   };
 
   const handleBarClick = () => {
     if (!canInteract) return;
     if (availableSources.has(25)) {
-      setSelectedFrom(selectedFrom === 25 ? null : 25);
-    }
-  };
-
-  const handleBearOffClick = () => {
-    if (!canInteract) return;
-    if (selectedFrom !== null && availableTargets.has(0)) {
-      handleSelectTarget(0);
+      playOneClickFrom(25);
     }
   };
 
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
     setPendingSteps((prev) => prev.slice(0, -1));
-    setSelectedFrom(null);
   };
 
   const handleConfirmPendingMove = () => {
     if (!matchedCompleteMove) return;
     onPlayMove(matchedCompleteMove.steps);
     setPendingSteps([]);
-    setSelectedFrom(null);
   };
 
   const topLeft = [12, 13, 14, 15, 16, 17];
@@ -261,8 +255,6 @@ export const Board: React.FC<BoardProps> = ({
     const owner: Player | null = val > 0 ? "White" : val < 0 ? "Black" : null;
     const relPt = canonicalToRel(turn, idx);
     const isSource = canInteract && availableSources.has(relPt);
-    const isSelected = selectedFrom !== null && relToCanonical(turn, selectedFrom) === idx;
-    const isTarget = canInteract && availableTargets.has(relPt);
     const isDark = idx % 2 === 0;
 
     return (
@@ -271,9 +263,7 @@ export const Board: React.FC<BoardProps> = ({
         onClick={() => handlePointClick(idx)}
         className={`point ${isTop ? "point-top" : "point-bottom"} ${
           isDark ? "point-dark" : "point-light"
-        } ${isSource ? "point-source" : ""} ${isSelected ? "point-selected" : ""} ${
-          isTarget ? "point-target" : ""
-        }`}
+        } ${isSource ? "point-source" : ""}`}
         title={`Point ${idx + 1}`}
       >
         <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
@@ -294,7 +284,6 @@ export const Board: React.FC<BoardProps> = ({
             </div>
           ))}
         </div>
-        {isTarget && <div className="target-dot" />}
       </div>
     );
   };
@@ -310,9 +299,7 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         <div
-          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""} ${
-            selectedFrom === 25 ? "point-selected" : ""
-          }`}
+          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
           onClick={handleBarClick}
           title="Bar"
         >
@@ -339,11 +326,7 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
 
-        <div
-          className={`bearoff-tray ${canInteract && availableTargets.has(0) ? "point-target" : ""}`}
-          onClick={handleBearOffClick}
-          title="Bear Off Tray"
-        >
+        <div className="bearoff-tray" title="Bear Off Tray">
           <div className="tray-box">
             <span className="tray-title">Black</span>
             <strong>{previewBoard.off[1]}</strong>
@@ -354,7 +337,6 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         </div>
 
-        {/* Best-move SVG arrows when Tutor/Hint is active */}
         {bestArrowSteps && bestArrowSteps.length > 0 && (
           <svg className="board-arrows-svg" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
             <defs>
@@ -382,7 +364,6 @@ export const Board: React.FC<BoardProps> = ({
           </svg>
         )}
 
-        {/* On-board center action controls (Roll / Double / Take / Pass / Undo) */}
         {phase === "NeedRollOrDouble" && (
           <>
             {canDouble && (
@@ -439,9 +420,12 @@ export const Board: React.FC<BoardProps> = ({
         <BoardDice
           dice={dice}
           turn={turn}
-          usedDiceIndices={usedDiceIndices}
+          diceOrder={diceOrder}
+          usedFlags={usedFlags}
+          canSwap={canInteract && !matchedCompleteMove}
           canEdit={canInteract && pendingSteps.length === 0}
           canConfirm={canInteract && matchedCompleteMove !== null}
+          onSwapDice={() => setSwapped((s) => !s)}
           onChangeDice={onChangeDice}
           onConfirmMove={handleConfirmPendingMove}
         />
