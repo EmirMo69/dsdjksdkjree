@@ -431,18 +431,13 @@ export const Board: React.FC<BoardProps> = ({
     dragFromRef.current = null;
     if (!canInteract || fromPt === null || matchedCompleteMove) return;
     const relTo = canonicalToRel(turn, canonicalIdx);
-    if (relTo === fromPt) return; // Normal click will be handled by onClick
+    if (relTo === fromPt) {
+      playOneClickFrom(fromPt);
+      return;
+    }
     const exact = playableRemainingSteps.find((st) => st.from === fromPt && st.to === relTo);
     if (exact) {
       applyChosenStep(exact);
-    }
-  };
-
-  const handlePointClick = (canonicalIdx: number) => {
-    if (!canInteract) return;
-    const relPt = canonicalToRel(turn, canonicalIdx);
-    if (availableSources.has(relPt)) {
-      playOneClickFrom(relPt);
     }
   };
 
@@ -450,14 +445,16 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || matchedCompleteMove) return;
     if (availableSources.has(25)) {
       dragFromRef.current = 25;
+    } else {
+      dragFromRef.current = null;
     }
   };
 
-  const handleBarClick = () => {
-    if (!canInteract) return;
-    if (availableSources.has(25)) {
-      playOneClickFrom(25);
-    }
+  const handleBarPointerUp = () => {
+    const fromPt = dragFromRef.current;
+    dragFromRef.current = null;
+    if (!canInteract || fromPt !== 25 || matchedCompleteMove) return;
+    playOneClickFrom(25);
   };
 
   const handleBearOffPointerUp = () => {
@@ -505,7 +502,6 @@ export const Board: React.FC<BoardProps> = ({
         key={idx}
         onPointerDown={() => handlePointPointerDown(idx)}
         onPointerUp={() => handlePointPointerUp(idx)}
-        onClick={() => handlePointClick(idx)}
         className={`point ${isTop ? "point-top" : "point-bottom"} ${
           isDark ? "point-dark" : "point-light"
         } ${isSource ? "point-source" : ""}`}
@@ -560,7 +556,7 @@ export const Board: React.FC<BoardProps> = ({
         <div
           className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
           onPointerDown={handleBarPointerDown}
-          onClick={handleBarClick}
+          onPointerUp={handleBarPointerUp}
           title="Bar"
         >
           <div className="bar-pip">{pipBlack}</div>
