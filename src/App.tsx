@@ -209,7 +209,7 @@ export function App() {
         }
 
         if (phase === "NeedRollOrDouble") {
-          await sleep(450);
+          await sleep(180);
           if (cancelled) return;
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
@@ -221,7 +221,7 @@ export function App() {
         }
 
         if (phase === "NeedMove") {
-          await sleep(320);
+          await sleep(200);
           if (cancelled) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
@@ -230,9 +230,9 @@ export function App() {
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(360);
+            await sleep(260);
           }
-          await sleep(220);
+          await sleep(160);
           if (cancelled) return;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });

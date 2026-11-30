@@ -57,26 +57,23 @@ function pickRandom(files: string[]): string {
 }
 
 export function playDiceSound() {
-  playFile(pickRandom(["dice-shake-1.wav", "dice-shake-2.wav"]), 0.6);
-  setTimeout(() => {
-    playFile(pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]), 0.8);
-  }, 90);
+  playFile(pickRandom(["dice-land-1.wav", "dice-land-2.wav", "dice-land-3.wav"]), 0.55);
 }
 
 export function playLiftSound() {
-  playFile(pickRandom(["checker-lift-1.wav", "checker-lift-2.wav"]), 0.65);
+  playFile(pickRandom(["checker-lift-1.wav", "checker-lift-2.wav"]), 0.35);
 }
 
 export function playMoveSound(isBearOff = false) {
   if (isBearOff) {
-    playFile("checker-bearoff-1.wav", 0.8);
+    playFile("checker-bearoff-1.wav", 0.55);
   } else {
-    playFile(pickRandom(["checker-drop-1.wav", "checker-drop-2.wav"]), 0.8);
+    playFile(pickRandom(["checker-drop-1.wav", "checker-drop-2.wav"]), 0.55);
   }
 }
 
 export function playHitSound() {
-  playFile(pickRandom(["checker-hit-1.wav", "checker-hit-2.wav"]), 0.85);
+  playFile(pickRandom(["checker-hit-1.wav", "checker-hit-2.wav"]), 0.62);
 }
 
 export function playUndoSound() {
