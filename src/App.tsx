@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -396,16 +397,28 @@ export function App() {
         const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
         setHintResult(res);
         const playedKey = stepsKey(steps);
+        const playedBoard = applyStepSequence(snapshot.state.board, snapshot.state.turn, steps);
         const played = res.moves.find((m) =>
-          m.steps && m.steps.length > 0 ? stepsKey(m.steps) === playedKey : false
+          m.steps && m.steps.length > 0
+            ? boardsEqual(
+                playedBoard,
+                applyStepSequence(snapshot.state.board, snapshot.state.turn, m.steps)
+              ) || stepsKey(m.steps) === playedKey
+            : false
         );
         const best = res.moves[0];
+        const bestDiffers =
+          best && best.steps && best.steps.length > 0
+            ? !boardsEqual(
+                playedBoard,
+                applyStepSequence(snapshot.state.board, snapshot.state.turn, best.steps)
+              ) && stepsKey(best.steps) !== playedKey
+            : false;
         if (
           played &&
           best &&
           best.steps &&
-          best.steps.length > 0 &&
-          stepsKey(best.steps) !== playedKey &&
+          bestDiffers &&
           best.engine_equity - played.engine_equity >= 0.08
         ) {
           const loss = best.engine_equity - played.engine_equity;

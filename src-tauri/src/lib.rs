@@ -11,15 +11,15 @@ use tauri::Manager;
 
 use commands::game_commands::{
     analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, check_resumable_game,
-    discard_autosave_and_start_new, explain_move_persian, get_ai_best_move, get_current_mwc,
-    get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
+    discard_autosave_and_start_new, explain_move_persian, get_active_engine_kind, get_ai_best_move,
+    get_current_mwc, get_engine_info, get_match_snapshot, list_saved_matches, load_saved_match,
     load_xgid_position, new_match, offer_double, persist_autosave_state, play_ai_turn,
     respond_double, resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout,
-    save_current_match, set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave,
-    AppState,
+    save_current_match, set_active_engine_kind, set_engine_path, set_manual_dice, start_next_game,
+    sync_ui_autosave, AppState,
 };
 use core::{GameMode, MatchState};
-use engine::GnuBgAdapter;
+use engine::{EngineKind, GnuBgAdapter};
 use storage::Database;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -38,11 +38,18 @@ pub fn run() {
                 .ok()
                 .flatten()
                 .filter(|s| !s.trim().is_empty());
+            let saved_engine_kind = db
+                .get_setting("active_engine")
+                .ok()
+                .flatten()
+                .map(|s| EngineKind::from_setting_str(&s))
+                .unwrap_or(EngineKind::Auto);
 
             app.manage(AppState {
                 current_match: Mutex::new(MatchState::new(GameMode::FreePlay, 0, false, false)),
                 db: Mutex::new(db),
                 gnubg: Arc::new(GnuBgAdapter::new(saved_gnubg_path)),
+                active_engine: Mutex::new(saved_engine_kind),
                 rollout_cancel: Arc::new(AtomicBool::new(false)),
                 pending_steps: Mutex::new(Vec::new()),
                 dice_swapped: Mutex::new(false),
@@ -79,6 +86,8 @@ pub fn run() {
             sync_ui_autosave,
             get_engine_info,
             set_engine_path,
+            get_active_engine_kind,
+            set_active_engine_kind,
             analyze_current_hint,
             cancel_engine_analysis,
             get_current_mwc,

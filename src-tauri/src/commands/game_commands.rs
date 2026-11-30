@@ -8,16 +8,19 @@ use crate::analysis::{
     RolloutCheckpoint, RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
-    decode_xgid, encode_xgid, generate_legal_moves, CheckerStep, DiceRoll, GameMode, MatchState,
-    MoveSequence, Player, TurnPhase,
+    decode_xgid, encode_xgid, generate_legal_moves, validate_and_apply_step_sequence, CheckerStep,
+    DiceRoll, GameMode, MatchState, MoveSequence, Player, TurnPhase,
 };
-use crate::engine::{EngineInfo, GnuBgAdapter, HintAnalysisResult};
+use crate::engine::{
+    BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
+};
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
 pub struct AppState {
     pub current_match: Mutex<MatchState>,
     pub db: Mutex<Database>,
     pub gnubg: Arc<GnuBgAdapter>,
+    pub active_engine: Mutex<EngineKind>,
     pub rollout_cancel: Arc<AtomicBool>,
     pub pending_steps: Mutex<Vec<CheckerStep>>,
     pub dice_swapped: Mutex<bool>,
@@ -381,10 +384,29 @@ pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, Str
     }))
 }
 
-fn normalized_steps_key(steps: &[CheckerStep]) -> Vec<(u8, u8)> {
-    let mut pairs: Vec<(u8, u8)> = steps.iter().map(|s| (s.from, s.to)).collect();
-    pairs.sort_unstable();
-    pairs
+/// Explains the strategic difference between `played_steps` and `best_steps` in Persian
+/// by resolving both sequences via `validate_and_apply_step_sequence` so deduplicated
+/// alternative step paths are handled identically to canonical paths.
+pub fn explain_move_for_state(
+    state: &MatchState,
+    played_steps: &[CheckerStep],
+    best_steps: &[CheckerStep],
+    equity_loss: f64,
+) -> Result<String, String> {
+    let dice = state.dice.ok_or("No dice rolled.")?;
+    let played_board =
+        validate_and_apply_step_sequence(&state.board, state.turn, dice, played_steps)
+            .ok_or("Played move not found in legal moves.")?;
+    let best_board =
+        validate_and_apply_step_sequence(&state.board, state.turn, dice, best_steps)
+            .ok_or("Best move not found in legal moves.")?;
+
+    Ok(explain_move_difference_fa(
+        &played_board,
+        &best_board,
+        state.turn,
+        equity_loss,
+    ))
 }
 
 #[tauri::command]
@@ -395,28 +417,7 @@ pub fn explain_move_persian(
     equity_loss: f64,
 ) -> Result<String, String> {
     let state = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    let dice = state.dice.ok_or("No dice rolled.")?;
-    let legal = generate_legal_moves(&state.board, state.turn, dice);
-    let played_key = normalized_steps_key(&played_steps);
-    let best_key = normalized_steps_key(&best_steps);
-
-    let played_board = legal
-        .iter()
-        .find(|m| normalized_steps_key(&m.steps) == played_key)
-        .map(|m| &m.resulting_board)
-        .ok_or("Played move not found in legal moves.")?;
-    let best_board = legal
-        .iter()
-        .find(|m| normalized_steps_key(&m.steps) == best_key)
-        .map(|m| &m.resulting_board)
-        .ok_or("Best move not found in legal moves.")?;
-
-    Ok(explain_move_difference_fa(
-        played_board,
-        best_board,
-        state.turn,
-        equity_loss,
-    ))
+    explain_move_for_state(&state, &played_steps, &best_steps, equity_loss)
 }
 
 #[tauri::command]
@@ -482,29 +483,57 @@ pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+fn pick_move_with_engine(
+    kind: EngineKind,
+    gnubg: &GnuBgAdapter,
+    state: &MatchState,
+) -> Option<Vec<CheckerStep>> {
+    let heuristic = HeuristicEngine::new();
+    match kind {
+        EngineKind::Heuristic => heuristic.pick_best_move(state),
+        EngineKind::Auto | EngineKind::Gnubg => gnubg
+            .pick_best_move(state)
+            .or_else(|| heuristic.pick_best_move(state)),
+    }
+}
+
+#[tauri::command]
+pub fn get_active_engine_kind(app: State<AppState>) -> Result<EngineKind, String> {
+    let guard = app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    Ok(*guard)
+}
+
+#[tauri::command]
+pub fn set_active_engine_kind(app: State<AppState>, kind: EngineKind) -> Result<EngineKind, String> {
+    {
+        let mut guard = app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+        *guard = kind;
+    }
+    if let Ok(db) = app.db.lock() {
+        db.set_setting("active_engine", kind.as_setting_str())?;
+    }
+    Ok(kind)
+}
+
 /// Computes the AI's chosen legal move steps for the current `NeedMove` state without applying them yet,
 /// allowing the UI to animate each step smoothly before committing via `apply_move`.
 #[tauri::command]
 pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<CheckerStep>>, String> {
-    let state_for_ai = {
+    let (state_for_ai, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.phase != TurnPhase::NeedMove || guard.dice.is_none() {
             return Ok(None);
         }
-        guard.clone()
+        let kind = *app
+            .active_engine
+            .lock()
+            .map_err(|_| "Engine lock poisoned")?;
+        (guard.clone(), kind)
     };
 
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        let dice = state_for_ai.dice?;
-        if gnubg.info().capabilities.is_ready {
-            if let Ok(hint) = gnubg.analyze_hint(&state_for_ai, 0, 1) {
-                if let Some(steps) = hint.moves.into_iter().next().and_then(|m| m.steps) {
-                    return Some(steps);
-                }
-            }
-        }
-        pick_best_heuristic_move(&state_for_ai.board, state_for_ai.turn, dice).map(|m| m.steps)
+        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
     .await
     .map_err(|e| format!("AI move calculation failed: {}", e))
@@ -539,17 +568,13 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         guard.clone()
     };
 
+    let engine_kind = *app
+        .active_engine
+        .lock()
+        .map_err(|_| "Engine lock poisoned")?;
     let gnubg = Arc::clone(&app.gnubg);
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        let dice = state_for_ai.dice?;
-        if gnubg.info().capabilities.is_ready {
-            if let Ok(hint) = gnubg.analyze_hint(&state_for_ai, 0, 1) {
-                if let Some(steps) = hint.moves.into_iter().next().and_then(|m| m.steps) {
-                    return Some(steps);
-                }
-            }
-        }
-        pick_best_heuristic_move(&state_for_ai.board, state_for_ai.turn, dice).map(|m| m.steps)
+        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;

@@ -485,3 +485,59 @@ fn test_deduplicated_alternative_step_paths_remain_legal() {
         .apply_move(vec![CheckerStep { from: 12, to: 10, hit: false }])
         .is_err());
 }
+
+#[test]
+fn test_explain_move_for_state_accepts_deduplicated_alternative_steps() {
+    use backgammon_studio_lib::commands::game_commands::explain_move_for_state;
+    use backgammon_studio_lib::core::CheckerStep;
+
+    let mut base = Board::empty();
+    base.points[12] = 4; // White 13-pt
+    base.points[11] = 1; // White 12-pt
+    base.points[5] = 10; // White 6-pt
+    base.points[0] = -15;
+
+    let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.phase = TurnPhase::NeedRollOrDouble;
+    m.board = base;
+    m.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+
+    // Even when played_steps uses deduplicated [12->9, 13->12] and best_steps uses [13->10, 6->5],
+    // explain_move_for_state must resolve both resulting boards cleanly.
+    let msg = explain_move_for_state(
+        &m,
+        &[
+            CheckerStep { from: 12, to: 9, hit: false },
+            CheckerStep { from: 13, to: 12, hit: false },
+        ],
+        &[
+            CheckerStep { from: 13, to: 10, hit: false },
+            CheckerStep { from: 6, to: 5, hit: false },
+        ],
+        0.12,
+    )
+    .expect("explain_move_for_state must accept deduplicated alternative step path");
+    assert!(!msg.trim().is_empty());
+}
+
+#[test]
+fn test_backgammon_engine_trait_and_heuristic_engine_fallback() {
+    use backgammon_studio_lib::engine::{BackgammonEngine, EngineKind, HeuristicEngine};
+
+    let engine = HeuristicEngine::new();
+    assert_eq!(engine.id(), "heuristic-internal");
+    assert!(engine.info().capabilities.is_ready);
+
+    let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+    m.roll_opening_dice(Some((5, 2))).unwrap();
+    let best = engine.pick_best_move(&m).expect("HeuristicEngine must pick a legal move");
+    assert!(!best.is_empty());
+    let hint = engine.analyze_hint(&m, 0, 1).unwrap();
+    assert_eq!(hint.moves.len(), 1);
+    assert!(hint.moves[0].probabilities.validate().is_ok());
+
+    assert_eq!(EngineKind::from_setting_str("gnubg"), EngineKind::Gnubg);
+    assert_eq!(EngineKind::from_setting_str("heuristic"), EngineKind::Heuristic);
+    assert_eq!(EngineKind::from_setting_str("auto"), EngineKind::Auto);
+    assert_eq!(EngineKind::from_setting_str("unknown"), EngineKind::Auto);
+}

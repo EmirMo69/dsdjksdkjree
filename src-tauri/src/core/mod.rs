@@ -7,5 +7,7 @@ pub mod xgid;
 pub use board::{Board, GameOutcomeType, Player};
 pub use dice::DiceRoll;
 pub use match_state::{CubeState, GameMode, MatchState, TurnPhase, TurnRecord};
-pub use movegen::{generate_legal_moves, CheckerStep, MoveSequence};
+pub use movegen::{
+    generate_legal_moves, validate_and_apply_step_sequence, CheckerStep, MoveSequence,
+};
 pub use xgid::{decode_xgid, encode_xgid};

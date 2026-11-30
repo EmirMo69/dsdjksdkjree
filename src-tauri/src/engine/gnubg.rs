@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::core::{encode_xgid, generate_legal_moves, Board, CheckerStep, DiceRoll, MatchState, Player};
 use super::contract::{
-    EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector, RankedMoveEval,
+    BackgammonEngine, EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector,
+    RankedMoveEval,
 };
 
 #[derive(Debug)]
@@ -505,4 +506,32 @@ pub fn resolve_gnubg_notation_steps(
         .into_iter()
         .find(|m| m.resulting_board == sim)
         .map(|m| m.steps)
+}
+
+impl BackgammonEngine for GnuBgAdapter {
+    fn id(&self) -> &'static str {
+        "gnubg-cli"
+    }
+
+    fn info(&self) -> EngineInfo {
+        GnuBgAdapter::info(self)
+    }
+
+    fn analyze_hint(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+        max_moves: usize,
+    ) -> Result<HintAnalysisResult, String> {
+        GnuBgAdapter::analyze_hint(self, state, lookahead_rolls, max_moves)
+    }
+
+    fn pick_best_move(&self, state: &MatchState) -> Option<Vec<CheckerStep>> {
+        if !self.info().capabilities.is_ready {
+            return None;
+        }
+        self.analyze_hint(state, 0, 1)
+            .ok()
+            .and_then(|hint| hint.moves.into_iter().next().and_then(|m| m.steps))
+    }
 }

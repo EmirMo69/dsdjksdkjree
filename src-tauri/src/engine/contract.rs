@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::core::{Board, CheckerStep, DiceRoll, Player};
+use crate::core::{Board, CheckerStep, DiceRoll, MatchState, Player};
 
 /// Standard 5-element cumulative probability output contract (from Player-on-Roll perspective):
 /// p0 = P(win any)
@@ -130,4 +130,43 @@ pub trait EngineAdapter: Send + Sync {
         dice: DiceRoll,
         lookahead_rolls: u8,
     ) -> Result<Vec<(Vec<crate::core::CheckerStep>, EvaluationResult)>, String>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineKind {
+    Auto,
+    Gnubg,
+    Heuristic,
+}
+
+impl EngineKind {
+    pub fn from_setting_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "gnubg" => Self::Gnubg,
+            "heuristic" => Self::Heuristic,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_setting_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Gnubg => "gnubg",
+            Self::Heuristic => "heuristic",
+        }
+    }
+}
+
+/// Unified interchangeable Backgammon engine interface for AI move selection & hint evaluation.
+pub trait BackgammonEngine: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn info(&self) -> EngineInfo;
+    fn analyze_hint(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+        max_moves: usize,
+    ) -> Result<HintAnalysisResult, String>;
+    fn pick_best_move(&self, state: &MatchState) -> Option<Vec<CheckerStep>>;
 }

@@ -51,6 +51,35 @@ export function boardsEqual(a: Board, b: Board): boolean {
   return true;
 }
 
+export function applyStepSequence(
+  board: Board,
+  player: Player,
+  steps: CheckerStep[]
+): Board {
+  const next = cloneBoard(board);
+  const pIdx = player === "White" ? 0 : 1;
+  const oppIdx = 1 - pIdx;
+  for (const st of steps) {
+    if (st.from === 25) {
+      next.bar[pIdx] -= 1;
+    } else {
+      setRelativeAt(next, player, st.from, relativeAt(next, player, st.from) - 1);
+    }
+    if (st.to === 0) {
+      next.off[pIdx] += 1;
+    } else {
+      const dst = relativeAt(next, player, st.to);
+      if (dst === -1 || st.hit) {
+        setRelativeAt(next, player, st.to, 1);
+        next.bar[oppIdx] += 1;
+      } else {
+        setRelativeAt(next, player, st.to, dst + 1);
+      }
+    }
+  }
+  return next;
+}
+
 export function tryApplyStep(
   board: Board,
   player: Player,
