@@ -22,6 +22,7 @@ interface BoardProps {
   pipBlack: number;
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
+  externalPendingSteps?: CheckerStep[];
   interactiveTurn?: boolean;
   onPlayMove: (steps: CheckerStep[]) => void;
   onChangeDice: (d1: number, d2: number) => void;
@@ -139,6 +140,7 @@ export const Board: React.FC<BoardProps> = ({
   pipBlack,
   legalMoves,
   bestArrowSteps,
+  externalPendingSteps,
   interactiveTurn = true,
   onPlayMove,
   onChangeDice,
@@ -148,6 +150,7 @@ export const Board: React.FC<BoardProps> = ({
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
+  const prevExtLenRef = React.useRef(0);
   const [flying, setFlying] = useState<{
     fromX: number;
     fromY: number;
@@ -159,6 +162,7 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
+  const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
     () =>
@@ -169,7 +173,18 @@ export const Board: React.FC<BoardProps> = ({
   useEffect(() => {
     setPendingSteps([]);
     setSwapped(false);
+    prevExtLenRef.current = 0;
   }, [boardKey]);
+
+  useEffect(() => {
+    if (interactiveTurn) return;
+    const ext = externalPendingSteps ?? [];
+    if (ext.length > prevExtLenRef.current) {
+      const latest = ext[ext.length - 1];
+      triggerStepAnimation(latest);
+    }
+    prevExtLenRef.current = ext.length;
+  }, [interactiveTurn, externalPendingSteps]);
 
   const diceOrder: [number, number] = useMemo(() => {
     if (!dice) return [1, 1];
@@ -177,26 +192,26 @@ export const Board: React.FC<BoardProps> = ({
   }, [dice, swapped]);
 
   const previewBoard = useMemo(
-    () => applyStepsPreview(board, turn, pendingSteps),
-    [board, turn, pendingSteps]
+    () => applyStepsPreview(board, turn, activePendingSteps),
+    [board, turn, activePendingSteps]
   );
 
   // Order-independent matching against legalMoves
   const matchingEntries = useMemo(() => {
     const out: { seq: MoveSequence; remaining: CheckerStep[] }[] = [];
     for (const seq of legalMoves) {
-      const rem = getRemainingSteps(seq.steps, pendingSteps);
+      const rem = getRemainingSteps(seq.steps, activePendingSteps);
       if (rem !== null) {
         out.push({ seq, remaining: rem });
       }
     }
     return out;
-  }, [legalMoves, pendingSteps]);
+  }, [legalMoves, activePendingSteps]);
 
   const matchedCompleteMove = useMemo(() => {
-    if (pendingSteps.length === 0) return null;
+    if (activePendingSteps.length === 0) return null;
     return matchingEntries.find((e) => e.remaining.length === 0)?.seq ?? null;
-  }, [matchingEntries, pendingSteps.length]);
+  }, [matchingEntries, activePendingSteps.length]);
 
   const isStepPlayableNow = (st: CheckerStep): boolean => {
     const pIdx = turn === "White" ? 0 : 1;
@@ -229,14 +244,14 @@ export const Board: React.FC<BoardProps> = ({
   }, [playableRemainingSteps]);
 
   const usedFlags: [boolean, boolean] = useMemo(() => {
-    if (!dice || pendingSteps.length === 0) return [false, false];
+    if (!dice || activePendingSteps.length === 0) return [false, false];
     if (dice.d1 === dice.d2) {
-      return [pendingSteps.length >= 2, pendingSteps.length >= 4];
+      return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
     }
     const [leftDie, rightDie] = diceOrder;
     let leftUsed = false;
     let rightUsed = false;
-    for (const st of pendingSteps) {
+    for (const st of activePendingSteps) {
       if (!leftUsed && stepMatchesDie(st, leftDie)) {
         leftUsed = true;
       } else if (!rightUsed && stepMatchesDie(st, rightDie)) {
@@ -248,18 +263,18 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     return [leftUsed, rightUsed];
-  }, [dice, diceOrder, pendingSteps]);
+  }, [dice, diceOrder, activePendingSteps]);
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];
     if (dice.d1 === dice.d2) {
-      const count = pendingSteps.length;
+      const count = activePendingSteps.length;
       const leftState = count >= 2 ? 1 : count === 1 ? 0.5 : 0;
       const rightState = count >= 4 ? 1 : count === 3 ? 0.5 : 0;
       return [leftState, rightState];
     }
     return [usedFlags[0] ? 1 : 0, usedFlags[1] ? 1 : 0];
-  }, [dice, pendingSteps.length, usedFlags]);
+  }, [dice, activePendingSteps.length, usedFlags]);
 
   const triggerStepAnimation = (st: CheckerStep) => {
     const p1 = getPointPercentXY(turn, st.from);

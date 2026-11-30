@@ -323,6 +323,34 @@ pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Computes the AI's chosen legal move steps for the current `NeedMove` state without applying them yet,
+/// allowing the UI to animate each step smoothly before committing via `apply_move`.
+#[tauri::command]
+pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<CheckerStep>>, String> {
+    let state_for_ai = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::NeedMove || guard.dice.is_none() {
+            return Ok(None);
+        }
+        guard.clone()
+    };
+
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
+        let dice = state_for_ai.dice?;
+        if gnubg.info().capabilities.is_ready {
+            if let Ok(hint) = gnubg.analyze_hint(&state_for_ai, 0, 1) {
+                if let Some(steps) = hint.moves.into_iter().next().and_then(|m| m.steps) {
+                    return Some(steps);
+                }
+            }
+        }
+        pick_best_heuristic_move(&state_for_ai.board, state_for_ai.turn, dice).map(|m| m.steps)
+    })
+    .await
+    .map_err(|e| format!("AI move calculation failed: {}", e))
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]

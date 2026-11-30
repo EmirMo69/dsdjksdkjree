@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
@@ -19,6 +19,8 @@ export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
   const [vsComputer, setVsComputer] = useState(true);
   const [isAiThinking, setIsAiThinking] = useState(false);
+  const aiRunningRef = useRef(false);
+  const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorEnabled, setTutorEnabled] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
@@ -64,27 +66,76 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!vsComputer || !snapshot || isAiThinking) return;
+    if (!vsComputer || !snapshot || aiRunningRef.current) return;
     const { turn, phase } = snapshot.state;
     if (turn !== "Black" || phase === "GameOver") return;
 
-    const timer = setTimeout(async () => {
+    let cancelled = false;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    const runStepByStepAi = async () => {
+      aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
-        const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
-        setSnapshot(nextSnap);
-        const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
-        setMwcInfo(mwc);
-        setHintResult(null);
-      } catch (e) {
-        setErrorMsg(String(e));
-      } finally {
-        setIsAiThinking(false);
-      }
-    }, 450);
+        if (phase === "CubeOffered") {
+          await sleep(500);
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          if (!cancelled) setSnapshot(nextSnap);
+          return;
+        }
 
-    return () => clearTimeout(timer);
-  }, [vsComputer, snapshot, isAiThinking]);
+        if (phase === "NeedRollOrDouble") {
+          await sleep(450);
+          if (cancelled) return;
+          const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
+          if (!cancelled) {
+            setSnapshot(rolledSnap);
+            setHintResult(null);
+          }
+          return;
+        }
+
+        if (phase === "NeedMove") {
+          await sleep(450);
+          if (cancelled) return;
+          const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+          if (cancelled || !aiSteps || aiSteps.length === 0) return;
+
+          setAiPendingSteps([]);
+          for (let i = 0; i < aiSteps.length; i++) {
+            if (cancelled) return;
+            setAiPendingSteps(aiSteps.slice(0, i + 1));
+            await sleep(520);
+          }
+          await sleep(350);
+          if (cancelled) return;
+
+          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          if (!cancelled) {
+            setAiPendingSteps([]);
+            setSnapshot(finalSnap);
+            const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+            if (!cancelled) setMwcInfo(mwc);
+          }
+        }
+      } catch (e) {
+        if (!cancelled) setErrorMsg(String(e));
+      } finally {
+        aiRunningRef.current = false;
+        if (!cancelled) {
+          setAiPendingSteps([]);
+          setIsAiThinking(false);
+        }
+      }
+    };
+
+    runStepByStepAi();
+    return () => {
+      cancelled = true;
+      aiRunningRef.current = false;
+    };
+  }, [vsComputer, snapshot]);
 
   const runAction = async (cmd: string, args?: Record<string, unknown>, msg?: string) => {
     try {
@@ -358,6 +409,7 @@ export function App() {
             pipBlack={pip_black}
             legalMoves={legal_moves}
             bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
+            externalPendingSteps={aiPendingSteps}
             interactiveTurn={!vsComputer || state.turn === "White"}
             onPlayMove={handlePlayMoveWithTutor}
             onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
