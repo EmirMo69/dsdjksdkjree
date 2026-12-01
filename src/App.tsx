@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -74,7 +73,6 @@ export function App() {
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>("auto");
-  const [hedgeHogStatus, setHedgeHogStatus] = useState<HedgeHogStatus>({ ready: false });
   const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_ai_pace");
@@ -124,7 +122,6 @@ export function App() {
       } catch {
         // default auto
       }
-      hedgeHogClient.getStatus().then(setHedgeHogStatus).catch(() => {});
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setErrorMsg(null);
