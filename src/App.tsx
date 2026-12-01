@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
+import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -13,12 +14,16 @@ import {
   setSoundEnabled,
 } from "./utils/sound";
 import {
+  Board as BoardType,
   CheckerStep,
   EngineInfo,
+  EngineKind,
   GameMode,
+  GameSummary,
   HintAnalysisResult,
   MatchMwcInfo,
   MatchSnapshot,
+  Player,
   ResumeGamePayload,
   ResumePromptInfo,
   RolloutProfile,
@@ -60,6 +65,34 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
+  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [activeEngine, setActiveEngine] = useState<EngineKind>("auto");
+  const [hedgeHogStatus, setHedgeHogStatus] = useState<HedgeHogStatus>({ ready: false });
+  const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_ai_pace");
+      if (saved === "normal" || saved === "fast" || saved === "instant") return saved;
+    } catch {
+      // ignore
+    }
+    return "fast";
+  });
+  const [savedSearch, setSavedSearch] = useState("");
+  const [undoTrigger, setUndoTrigger] = useState(0);
+  const [ogxmExport, setOgxmExport] = useState<string | null>(null);
+
+  const computePipCount = (b: BoardType, p: Player): number => {
+    const pIdx = p === "White" ? 0 : 1;
+    let pips = b.bar[pIdx] * 25;
+    for (let pt = 1; pt <= 24; pt++) {
+      const idx = p === "White" ? pt - 1 : 24 - pt;
+      const val = p === "White" ? b.points[idx] : -b.points[idx];
+      if (val > 0) pips += val * pt;
+    }
+    return pips;
+  };
 
   const refresh = async () => {
     try {
@@ -80,6 +113,13 @@ export function App() {
       const eng = await invoke<EngineInfo>("get_engine_info");
       setEngineInfo(eng);
       setEnginePathInput(eng.executable_path ?? "");
+      try {
+        const kind = await invoke<EngineKind>("get_active_engine_kind");
+        setActiveEngine(kind);
+      } catch {
+        // default auto
+      }
+      hedgeHogClient.getStatus().then(setHedgeHogStatus).catch(() => {});
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setErrorMsg(null);
@@ -146,6 +186,48 @@ export function App() {
     refresh();
   }, []);
 
+  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!snapshot || resumePrompt !== null) return;
+
+      if (e.key === " " || e.code === "Space") {
+        if (replayIndex !== null) return;
+        const { phase, turn } = snapshot.state;
+        if (phase === "OpeningRoll") {
+          e.preventDefault();
+          runAction("roll_opening_dice");
+        } else if (phase === "NeedRollOrDouble" && (!vsComputer || turn === "White")) {
+          e.preventDefault();
+          runAction("roll_dice", { d1: null, d2: null });
+        }
+      } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
+        if (snapshot.state.phase === "NeedMove") {
+          e.preventDefault();
+          setUndoTrigger((c) => c + 1);
+        }
+      } else if (e.key === "ArrowLeft") {
+        const histLen = snapshot.state.move_history.length;
+        if (histLen > 0) {
+          e.preventDefault();
+          setReplayIndex((cur) => (cur === null ? histLen - 1 : Math.max(0, cur - 1)));
+        }
+      } else if (e.key === "ArrowRight" && replayIndex !== null) {
+        const histLen = snapshot.state.move_history.length;
+        e.preventDefault();
+        setReplayIndex((cur) => (cur === null || cur >= histLen - 1 ? null : cur + 1));
+      } else if (e.key === "Escape" && replayIndex !== null) {
+        e.preventDefault();
+        setReplayIndex(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, resumePrompt, replayIndex, vsComputer]);
+
   // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
   useEffect(() => {
     if (!snapshot || resumePrompt !== null) return;
@@ -209,8 +291,15 @@ export function App() {
           return;
         }
 
+        const pace =
+          aiPace === "instant"
+            ? { roll: 40, think: 40, step: 60, end: 40 }
+            : aiPace === "normal"
+              ? { roll: 380, think: 450, step: 480, end: 280 }
+              : { roll: 180, think: 200, step: 260, end: 160 };
+
         if (phase === "NeedRollOrDouble") {
-          await sleep(180);
+          await sleep(pace.roll);
           if (cancelled) return;
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
@@ -222,7 +311,7 @@ export function App() {
         }
 
         if (phase === "NeedMove") {
-          await sleep(200);
+          await sleep(pace.think);
           if (cancelled) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
@@ -231,9 +320,9 @@ export function App() {
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(260);
+            await sleep(pace.step);
           }
-          await sleep(160);
+          await sleep(pace.end);
           if (cancelled) return;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
@@ -313,6 +402,9 @@ export function App() {
         );
       }
       setSnapshot(snap);
+      setReplayIndex(null);
+      setGameSummary(null);
+      setOgxmExport(null);
       if (cmd === "new_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
@@ -647,27 +739,29 @@ export function App() {
           )}
 
           <Board
-            board={state.board}
-            turn={state.turn}
-            phase={state.phase}
-            dice={state.dice}
+            board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
+            turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
+            phase={replayIndex !== null ? "NeedMove" : state.phase}
+            dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
             cube={state.cube}
-            canDouble={can_double && state.phase !== "OpeningRoll"}
+            canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.beaver && state.cube.value < 32}
-            pipWhite={pip_white}
-            pipBlack={pip_black}
-            legalMoves={legal_moves}
-            bestArrowSteps={hintResult?.moves[0]?.steps ?? null}
-            externalPendingSteps={aiPendingSteps}
-            initialPendingSteps={restoredPendingSteps}
-            initialDiceSwapped={restoredDiceSwapped}
+            pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
+            pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
+            legalMoves={replayIndex !== null ? [] : legal_moves}
+            bestArrowSteps={replayIndex === null ? (hintResult?.moves[0]?.steps ?? null) : null}
+            externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
+            initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
+            initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
-              !vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White"
+              replayIndex === null &&
+              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
             }
-            lastGameWinner={state.last_game_winner}
+            lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             score={state.score}
             targetScore={state.target_score}
             vsComputer={vsComputer}
+            undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
               setRestoredPendingSteps(steps);
@@ -768,21 +862,122 @@ export function App() {
             </div>
 
             {sidebarTab === "moves" && (
-              <div className="scroll-list">
-                {state.move_history.length === 0 ? (
-                  <p className="muted">No moves played yet in Game {state.game_number}.</p>
-                ) : (
-                  state.move_history.map((rec, idx) => (
-                    <div key={idx} className="move-log-row">
-                      <span className="muted-inline">{rec.turn_index}.</span>
-                      <span className="mono">
-                        {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
-                      </span>
-                      <span className="mono">
-                        {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
-                      </span>
+              <div>
+                {state.move_history.length > 0 && (
+                  <div className="replay-bar">
+                    <span>
+                      {replayIndex === null
+                        ? "Live"
+                        : `Replay #${state.move_history[replayIndex].turn_index} (G${state.move_history[replayIndex].game_number})`}
+                    </span>
+                    <div className="replay-btns">
+                      <button
+                        type="button"
+                        className="btn-small"
+                        onClick={() => setReplayIndex(0)}
+                        title="First move"
+                      >
+                        |&lt;
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        onClick={() =>
+                          setReplayIndex((cur) =>
+                            cur === null ? state.move_history.length - 1 : Math.max(0, cur - 1)
+                          )
+                        }
+                        title="Previous move (Left Arrow)"
+                      >
+                        &lt;
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        disabled={replayIndex === null}
+                        onClick={() =>
+                          setReplayIndex((cur) =>
+                            cur === null || cur >= state.move_history.length - 1 ? null : cur + 1
+                          )
+                        }
+                        title="Next move (Right Arrow)"
+                      >
+                        &gt;
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        disabled={replayIndex === null}
+                        onClick={() => setReplayIndex(null)}
+                        title="Return to Live (Esc)"
+                      >
+                        Live
+                      </button>
                     </div>
-                  ))
+                  </div>
+                )}
+
+                <div className="scroll-list">
+                  {state.move_history.length === 0 ? (
+                    <p className="muted">No moves played yet in Game {state.game_number}.</p>
+                  ) : (
+                    state.move_history.map((rec, idx) => (
+                      <button
+                        type="button"
+                        key={idx}
+                        className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
+                        onClick={() => setReplayIndex(idx)}
+                      >
+                        <span className="muted-inline">{rec.turn_index}.</span>
+                        <span className="mono">
+                          {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
+                        </span>
+                        <span className="mono">
+                          {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {state.move_history.length > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-small"
+                      disabled={isSummarizing}
+                      onClick={async () => {
+                        setIsSummarizing(true);
+                        try {
+                          const summary = await invoke<GameSummary>("analyze_game_summary", {
+                            gameNumber: state.game_number,
+                          });
+                          setGameSummary(summary);
+                        } catch (e) {
+                          setErrorMsg(String(e));
+                        } finally {
+                          setIsSummarizing(false);
+                        }
+                      }}
+                    >
+                      {isSummarizing ? "Analyzing PR..." : "Analyze Game (PR)"}
+                    </button>
+                    {gameSummary && (
+                      <div className="pr-summary-box" data-testid="pr-summary-box">
+                        <div>
+                          <strong>PR:</strong>{" "}
+                          {gameSummary.provisional_pr !== null
+                            ? gameSummary.provisional_pr.toFixed(1)
+                            : "N/A"}
+                          {" • "}Decisions: {gameSummary.total_decisions}
+                        </div>
+                        <div>
+                          Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
+                        </div>
+                        <div className="muted">{gameSummary.note}</div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -809,7 +1004,7 @@ export function App() {
                 <div className="xgid-load">
                   <input
                     type="text"
-                    placeholder="Paste XGID=... or OGID..."
+                    placeholder="Paste XGID=..., OGID, or OGXM JSON..."
                     value={xgidInput}
                     onChange={(e) => setXgidInput(e.target.value)}
                   />
@@ -817,7 +1012,9 @@ export function App() {
                     type="button"
                     onClick={() => {
                       const trimmed = xgidInput.trim();
-                      if (trimmed.startsWith("XGID=")) {
+                      if (trimmed.startsWith("{")) {
+                        runAction("import_ogxm", { ogxm: trimmed }, "Imported OGXM match");
+                      } else if (trimmed.startsWith("XGID=")) {
                         runAction("load_xgid_position", { xgid: trimmed }, "Loaded XGID position");
                       } else {
                         runAction("load_ogid_position", { ogid: trimmed }, "Loaded OGID position");
@@ -827,17 +1024,103 @@ export function App() {
                     Load
                   </button>
                 </div>
-                <div className="scroll-list" style={{ marginTop: 8 }}>
-                  {savedList.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      className="move-option"
-                      onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
+
+                <div className="settings-row">
+                  <button
+                    type="button"
+                    className="btn-small"
+                    onClick={async () => {
+                      try {
+                        const doc = await invoke<string>("export_ogxm");
+                        setOgxmExport(doc);
+                        await navigator.clipboard?.writeText(doc).catch(() => {});
+                        setStatusMsg("Exported OGXM match.");
+                      } catch (e) {
+                        setErrorMsg(String(e));
+                      }
+                    }}
+                  >
+                    Export OGXM
+                  </button>
+                  <label>
+                    AI Engine:{" "}
+                    <select
+                      value={activeEngine}
+                      onChange={async (e) => {
+                        const next = e.target.value as EngineKind;
+                        setActiveEngine(next);
+                        if (next !== "hedgehog") {
+                          await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
+                        }
+                      }}
                     >
-                      {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
-                    </button>
-                  ))}
+                      <option value="auto">Auto (GNUbg/Heuristic)</option>
+                      <option value="gnubg">GNUbg</option>
+                      <option value="heuristic">Heuristic</option>
+                      <option value="hedgehog">
+                        HedgeHog WASM {hedgeHogStatus.ready ? "(Ready)" : "(Not Installed)"}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    AI Pace:{" "}
+                    <select
+                      value={aiPace}
+                      onChange={(e) => {
+                        const next = e.target.value as "normal" | "fast" | "instant";
+                        setAiPace(next);
+                        try {
+                          window.localStorage?.setItem("bg_ai_pace", next);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      <option value="fast">Fast</option>
+                      <option value="normal">Normal</option>
+                      <option value="instant">Instant</option>
+                    </select>
+                  </label>
+                </div>
+
+                {ogxmExport && (
+                  <textarea
+                    readOnly
+                    rows={4}
+                    value={ogxmExport}
+                    style={{ width: "100%", marginTop: 6, fontSize: 10 }}
+                  />
+                )}
+
+                <input
+                  type="text"
+                  placeholder="Search saved matches..."
+                  value={savedSearch}
+                  onChange={(e) => setSavedSearch(e.target.value)}
+                  style={{ width: "100%", marginTop: 8 }}
+                />
+
+                <div className="scroll-list" style={{ marginTop: 6 }}>
+                  {savedList
+                    .filter((item) => {
+                      const q = savedSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        item.mode.toLowerCase().includes(q) ||
+                        item.id.toLowerCase().includes(q) ||
+                        `${item.score_white}-${item.score_black}`.includes(q)
+                      );
+                    })
+                    .map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        className="move-option"
+                        onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
+                      >
+                        {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
+                      </button>
+                    ))}
                 </div>
               </div>
             )}

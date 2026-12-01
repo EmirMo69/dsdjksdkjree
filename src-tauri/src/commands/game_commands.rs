@@ -4,13 +4,14 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    explain_move_difference_fa, pick_best_heuristic_move, run_rollout_sync, MatchEquityTable,
-    RolloutCheckpoint, RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
+    classify_error, compute_game_summary, explain_move_difference_fa, pick_best_heuristic_move,
+    run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
+    RolloutConfig, RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
-    decode_ogid, decode_xgid, encode_ogid, encode_xgid, generate_legal_moves,
-    validate_and_apply_step_sequence, CheckerStep, DiceRoll, GameMode, MatchState, MoveSequence,
-    Player, TurnPhase,
+    decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
+    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    MatchState, MoveSequence, Player, TurnPhase,
 };
 use crate::engine::{
     BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -299,6 +300,117 @@ pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSna
     };
     persist_autosave_state(&app, true)?;
     Ok(snap)
+}
+
+#[tauri::command]
+pub fn export_ogxm(app: State<AppState>) -> Result<String, String> {
+    let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    encode_ogxm(&guard)
+}
+
+#[tauri::command]
+pub fn import_ogxm(app: State<AppState>, ogxm: String) -> Result<MatchSnapshot, String> {
+    let parsed = decode_ogxm(&ogxm)?;
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = parsed;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Computes a post-game error & PR summary for `game_number` (defaults to current game).
+/// Uses GNU Backgammon 0-ply when available; returns an empty-PR summary with an explicit
+/// note if GNUbg is not installed.
+#[tauri::command]
+pub async fn analyze_game_summary(
+    app: State<'_, AppState>,
+    game_number: Option<u32>,
+) -> Result<GameSummary, String> {
+    let state_snapshot = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.clone()
+    };
+    let target_game = game_number.unwrap_or(state_snapshot.game_number);
+    let gnubg = Arc::clone(&app.gnubg);
+
+    tauri::async_runtime::spawn_blocking(move || -> GameSummary {
+        if !gnubg.info().capabilities.is_ready {
+            let mut empty = compute_game_summary(&[]);
+            empty.note =
+                "GNU Backgammon CLI is not installed; install GNUbg to compute engine-backed PR and blunders."
+                    .into();
+            return empty;
+        }
+
+        let mut analyses: Vec<TurnAnalysis> = Vec::new();
+        let mut prev_board = Board::standard();
+        let thresholds = ErrorThresholds::default();
+
+        for rec in state_snapshot
+            .move_history
+            .iter()
+            .filter(|r| r.game_number == target_game)
+        {
+            if rec.action_type == "move" {
+                if let Some(dice) = rec.dice {
+                    let legal = generate_legal_moves(&prev_board, rec.player, dice);
+                    let is_forced = legal.len() <= 1;
+                    if !is_forced {
+                        let mut eval_state = MatchState::new(
+                            state_snapshot.mode,
+                            state_snapshot.target_score,
+                            state_snapshot.jacoby,
+                            state_snapshot.beaver,
+                        );
+                        eval_state.board = prev_board.clone();
+                        eval_state.turn = rec.player;
+                        eval_state.dice = Some(dice);
+                        eval_state.phase = TurnPhase::NeedMove;
+                        eval_state.score = state_snapshot.score;
+                        eval_state.is_crawford = state_snapshot.is_crawford;
+
+                        if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 20) {
+                            if let Some(best) = hint.moves.first() {
+                                let played_eval = hint.moves.iter().find(|m| {
+                                    m.steps.as_ref().is_some_and(|st| {
+                                        validate_and_apply_step_sequence(
+                                            &prev_board,
+                                            rec.player,
+                                            dice,
+                                            st,
+                                        )
+                                        .is_some_and(|b| b == rec.board_after)
+                                    })
+                                });
+                                if let Some(played) = played_eval {
+                                    let loss = (best.engine_equity - played.engine_equity).max(0.0);
+                                    analyses.push(TurnAnalysis {
+                                        turn_index: rec.turn_index,
+                                        player: rec.player,
+                                        is_cube_decision: false,
+                                        is_forced: false,
+                                        best_move: best.move_notation.clone(),
+                                        played_move: played.move_notation.clone(),
+                                        best_equity: best.engine_equity,
+                                        played_equity: played.engine_equity,
+                                        equity_loss_emg: loss,
+                                        error_class: classify_error(loss, thresholds),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            prev_board = rec.board_after.clone();
+        }
+
+        compute_game_summary(&analyses)
+    })
+    .await
+    .map_err(|e| format!("Game summary worker failed: {}", e))
 }
 
 #[tauri::command]

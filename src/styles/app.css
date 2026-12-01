@@ -270,6 +270,27 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .muted { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.5; }
 .scroll-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
 .move-log-row { display: flex; gap: 8px; font-size: 12px; padding: 3px 4px; border-bottom: 1px solid #26201b; }
+.move-log-btn {
+  display: flex; gap: 8px; font-size: 12px; padding: 4px 6px;
+  border: none; border-bottom: 1px solid #26201b; background: transparent;
+  text-align: left; width: 100%; border-radius: 4px;
+}
+.move-log-btn:hover { background: #2a221c; }
+.move-log-active { background: #382e27; color: var(--accent); }
+.replay-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  background: #241e19; border: 1px solid #4c382a; border-radius: 6px; padding: 5px 8px;
+  font-size: 12px; margin-bottom: 6px;
+}
+.replay-btns { display: flex; gap: 4px; }
+.pr-summary-box {
+  background: #171310; border: 1px solid #3f352e; border-radius: 6px;
+  padding: 8px; margin-top: 8px; font-size: 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.settings-row {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+}
 .move-option { text-align: left; font-family: monospace; font-size: 12px; }
 .xgid-box { display: block; font-size: 11px; background: #141210; padding: 6px; border-radius: 4px; word-break: break-all; margin-bottom: 6px; }
 .xgid-load { display: flex; gap: 4px; }

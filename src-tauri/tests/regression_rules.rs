@@ -1,6 +1,7 @@
 use backgammon_studio_lib::core::{
-    decode_ogid, decode_xgid, encode_ogid, encode_xgid, generate_legal_moves, Board, DiceRoll,
-    GameMode, GameOutcomeType, MatchState, Player, TurnPhase,
+    decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
+    generate_legal_moves, Board, DiceRoll, GameMode, GameOutcomeType, MatchState, Player,
+    TurnPhase,
 };
 use backgammon_studio_lib::engine::ProbabilityVector;
 use backgammon_studio_lib::storage::Database;
@@ -584,4 +585,27 @@ fn test_ogid_round_trip_and_standard_starting_position() {
     // 3) Invalid OGID rejected
     assert!(decode_ogid("invalid:ogid").is_err());
     assert!(decode_ogid("11cccc:66666888dddddoo:N0N::W:N:0:0:0:1").is_err());
+}
+
+#[test]
+fn test_ogxm_match_round_trip_preserves_history_and_metadata() {
+    let mut m = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    m.roll_opening_dice(Some((5, 2))).unwrap();
+    let legal = generate_legal_moves(&m.board, m.turn, m.dice.unwrap());
+    m.apply_move(legal[0].steps.clone()).unwrap();
+    m.score = [1, 0];
+
+    let ogxm_json = encode_ogxm(&m).unwrap();
+    assert!(ogxm_json.contains("OGXM/1.0"));
+    let restored = decode_ogxm(&ogxm_json).unwrap();
+    assert_eq!(restored.id, m.id);
+    assert_eq!(restored.mode, GameMode::MatchPlay);
+    assert_eq!(restored.target_score, 5);
+    assert_eq!(restored.score, [1, 0]);
+    assert_eq!(restored.board, m.board);
+    assert_eq!(restored.move_history.len(), 1);
+    assert_eq!(restored.move_history[0].steps, legal[0].steps);
+
+    assert!(decode_ogxm("{bad json").is_err());
+    assert!(decode_ogxm(r#"{"format":"OTHER"}"#).is_err());
 }

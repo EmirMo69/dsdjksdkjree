@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, apply_move, cancel_engine_analysis, cancel_rollout, check_resumable_game,
-    discard_autosave_and_start_new, explain_move_persian, get_active_engine_kind, get_ai_best_move,
-    get_current_mwc, get_engine_info, get_match_snapshot, list_saved_matches, load_ogid_position,
-    load_saved_match, load_xgid_position, new_match, offer_double, persist_autosave_state, play_ai_turn,
-    respond_double, resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout,
-    save_current_match, set_active_engine_kind, set_engine_path, set_manual_dice, start_next_game,
-    sync_ui_autosave, AppState,
+    analyze_current_hint, analyze_game_summary, apply_move, cancel_engine_analysis, cancel_rollout,
+    check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
+    get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot,
+    import_ogxm, list_saved_matches, load_ogid_position, load_saved_match, load_xgid_position,
+    new_match, offer_double, persist_autosave_state, play_ai_turn, respond_double,
+    resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout, save_current_match,
+    set_active_engine_kind, set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave,
+    AppState,
 };
 use core::{GameMode, MatchState};
 use engine::{EngineKind, GnuBgAdapter};
@@ -78,6 +79,9 @@ pub fn run() {
             start_next_game,
             load_xgid_position,
             load_ogid_position,
+            export_ogxm,
+            import_ogxm,
+            analyze_game_summary,
             save_current_match,
             load_saved_match,
             list_saved_matches,

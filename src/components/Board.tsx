@@ -71,6 +71,7 @@ interface BoardProps {
   score?: [number, number];
   targetScore?: number;
   vsComputer?: boolean;
+  undoTrigger?: number;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onChangeDice: (d1: number, d2: number) => void;
@@ -188,6 +189,7 @@ export const Board: React.FC<BoardProps> = ({
   score,
   targetScore = 0,
   vsComputer = true,
+  undoTrigger = 0,
   onPlayMove,
   onPendingStateChange,
   onChangeDice,
@@ -469,6 +471,13 @@ export const Board: React.FC<BoardProps> = ({
     setPendingSteps(next);
     onPendingStateChange?.(next, swapped);
   };
+
+  useEffect(() => {
+    if (undoTrigger > 0 && canInteract && pendingSteps.length > 0) {
+      handleUndoStep();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [undoTrigger]);
 
   const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;

@@ -96,6 +96,24 @@ export interface ProbabilityVector {
   p4_lose_bg: number;
 }
 
+export type EngineKind = "auto" | "gnubg" | "heuristic" | "hedgehog";
+
+export interface GameSummary {
+  total_decisions: number;
+  checker_decisions: number;
+  cube_decisions: number;
+  total_error_emg: number;
+  checker_error_emg: number;
+  cube_error_emg: number;
+  provisional_pr: number | null;
+  checker_pr: number | null;
+  cube_pr: number | null;
+  inaccuracies: number;
+  mistakes: number;
+  blunders: number;
+  note: string;
+}
+
 export interface EngineCapabilities {
   engine_id: string;
   display_name: string;

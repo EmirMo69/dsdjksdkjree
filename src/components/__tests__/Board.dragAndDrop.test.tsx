@@ -329,4 +329,43 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.click(screen.getByTestId("point-7"));
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
+
+  it("triggers Undo when undoTrigger increments (keyboard shortcut Z)", () => {
+    const s8to5: CheckerStep = { from: 8, to: 5, hit: false };
+    const s6to5: CheckerStep = { from: 6, to: 5, hit: false };
+    const b = standardBoard();
+    const { onPendingStateChange, rerender } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([s8to5, s6to5], b)],
+      undoTrigger: 0,
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to5], false);
+
+    rerender(
+      <Board
+        board={b}
+        turn="White"
+        phase="NeedMove"
+        dice={{ d1: 3, d2: 1 }}
+        cube={{ value: 1, owner: null, offered_by: null }}
+        canDouble={false}
+        beaverAllowed={false}
+        pipWhite={167}
+        pipBlack={167}
+        legalMoves={[makeSeq([s8to5, s6to5], b)]}
+        interactiveTurn={true}
+        undoTrigger={1}
+        onPlayMove={vi.fn()}
+        onPendingStateChange={onPendingStateChange}
+        onChangeDice={vi.fn()}
+        onRollDice={vi.fn()}
+        onOfferDouble={vi.fn()}
+        onRespondDouble={vi.fn()}
+      />
+    );
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+  });
 });

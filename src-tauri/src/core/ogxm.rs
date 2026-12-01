@@ -1,0 +1,103 @@
+use serde::{Deserialize, Serialize};
+
+use super::board::Board;
+use super::dice::DiceRoll;
+use super::match_state::{GameMode, MatchState, TurnRecord};
+use super::movegen::CheckerStep;
+use super::ogid::{decode_ogid, encode_ogid};
+use super::board::Player;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OgxmTurn {
+    pub game_number: u32,
+    pub turn_index: u32,
+    pub player: Player,
+    pub action_type: String,
+    pub dice: Option<DiceRoll>,
+    pub steps: Vec<CheckerStep>,
+    pub board_after: Board,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OgxmMatch {
+    pub format: String,
+    pub id: String,
+    pub mode: GameMode,
+    pub target_score: u32,
+    pub score: [u32; 2],
+    pub is_crawford: bool,
+    pub crawford_used: bool,
+    pub jacoby: bool,
+    pub beaver: bool,
+    pub game_number: u32,
+    pub turn_index: u32,
+    pub current_ogid: String,
+    pub moves: Vec<OgxmTurn>,
+}
+
+/// Exports a complete `MatchState` (metadata, current OGID, and full move history) into OGXM JSON.
+pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
+    let doc = OgxmMatch {
+        format: "OGXM/1.0".to_string(),
+        id: state.id.clone(),
+        mode: state.mode,
+        target_score: state.target_score,
+        score: state.score,
+        is_crawford: state.is_crawford,
+        crawford_used: state.crawford_used,
+        jacoby: state.jacoby,
+        beaver: state.beaver,
+        game_number: state.game_number,
+        turn_index: state.turn_index,
+        current_ogid: encode_ogid(state),
+        moves: state
+            .move_history
+            .iter()
+            .map(|r| OgxmTurn {
+                game_number: r.game_number,
+                turn_index: r.turn_index,
+                player: r.player,
+                action_type: r.action_type.clone(),
+                dice: r.dice,
+                steps: r.steps.clone(),
+                board_after: r.board_after.clone(),
+            })
+            .collect(),
+    };
+    serde_json::to_string_pretty(&doc).map_err(|e| format!("Failed to serialize OGXM: {}", e))
+}
+
+/// Imports an OGXM JSON match document back into a full `MatchState`.
+pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
+    let doc: OgxmMatch =
+        serde_json::from_str(raw.trim()).map_err(|e| format!("Invalid OGXM JSON: {}", e))?;
+    if !doc.format.starts_with("OGXM") {
+        return Err(format!("Unsupported OGXM format header: {}", doc.format));
+    }
+
+    let mut state = decode_ogid(&doc.current_ogid)?;
+    state.id = doc.id;
+    state.mode = doc.mode;
+    state.target_score = doc.target_score;
+    state.score = doc.score;
+    state.is_crawford = doc.is_crawford;
+    state.crawford_used = doc.crawford_used;
+    state.jacoby = doc.jacoby;
+    state.beaver = doc.beaver;
+    state.game_number = doc.game_number;
+    state.turn_index = doc.turn_index;
+    state.move_history = doc
+        .moves
+        .into_iter()
+        .map(|m| TurnRecord {
+            game_number: m.game_number,
+            turn_index: m.turn_index,
+            player: m.player,
+            action_type: m.action_type,
+            dice: m.dice,
+            steps: m.steps,
+            board_after: m.board_after,
+        })
+        .collect();
+    Ok(state)
+}
