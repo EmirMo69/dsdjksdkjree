@@ -190,6 +190,11 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
+  const [arrowLayout, setArrowLayout] = useState<{
+    w: number;
+    h: number;
+    items: { x1: number; y1: number; x2: number; y2: number; r: number }[];
+  } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
@@ -464,6 +469,82 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
+  useLayoutEffect(() => {
+    const frame = boardFrameRef.current;
+    if (!frame || !bestArrowSteps || bestArrowSteps.length === 0) {
+      setArrowLayout(null);
+      return;
+    }
+    const fRect = frame.getBoundingClientRect();
+    if (fRect.width === 0 || fRect.height === 0) {
+      setArrowLayout(null);
+      return;
+    }
+
+    const simCount = new Map<number, number>();
+    for (let rel = 1; rel <= 24; rel++) {
+      simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
+    }
+    const pIdx = turn === "White" ? 0 : 1;
+    simCount.set(25, previewBoard.bar[pIdx]);
+    simCount.set(0, previewBoard.off[pIdx]);
+
+    const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
+      const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
+      if (relPt === 25) {
+        const barEl = frame.querySelector('[data-testid="bar"]');
+        if (barEl) {
+          const r = barEl.getBoundingClientRect();
+          return {
+            x: r.left - fRect.left + r.width / 2,
+            y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
+          };
+        }
+      }
+      if (relPt === 0) {
+        const trayEl = frame.querySelector('[data-testid="bearoff-tray"]');
+        if (trayEl) {
+          const r = trayEl.getBoundingClientRect();
+          return {
+            x: r.left - fRect.left + r.width / 2,
+            y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
+          };
+        }
+      }
+      const cIdx = relToCanonical(turn, relPt);
+      const ptEl = frame.querySelector(`[data-testid="point-${cIdx}"]`);
+      if (!ptEl) {
+        const pct = getPointPercentXY(turn, relPt);
+        return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
+      }
+      const r = ptEl.getBoundingClientRect();
+      const isTop = cIdx >= 12;
+      const chipR = Math.min(r.width * 0.42, 22);
+      const stepY = chipR * 1.85;
+      const x = r.left - fRect.left + r.width / 2;
+      const y = isTop
+        ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
+        : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
+      return { x, y };
+    };
+
+    const items = bestArrowSteps.map((st) => {
+      const curFrom = simCount.get(st.from) ?? 1;
+      const fromSlot = Math.max(0, curFrom - 1);
+      simCount.set(st.from, Math.max(0, curFrom - 1));
+
+      const curTo = simCount.get(st.to) ?? 0;
+      const toSlot = curTo;
+      simCount.set(st.to, curTo + 1);
+
+      const p1 = getCenterForSlot(st.from, fromSlot);
+      const p2 = getCenterForSlot(st.to, toSlot);
+      return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
+    });
+
+    setArrowLayout({ w: fRect.width, h: fRect.height, items });
+  }, [bestArrowSteps, previewBoard, turn]);
+
   const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;
     const ok = await onPlayMove(matchedCompleteMove.steps);
@@ -606,35 +687,36 @@ export const Board: React.FC<BoardProps> = ({
           <FlyingChecker key={flying.key} item={flying} />
         ))}
 
-        {bestArrowSteps && bestArrowSteps.length > 0 && (
-          <svg className="board-arrows-svg" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
+        {arrowLayout && arrowLayout.items.length > 0 && (
+          <svg
+            className="board-arrows-svg"
+            viewBox={`0 0 ${arrowLayout.w} ${arrowLayout.h}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
             <defs>
               <marker id="hh-arrow" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
-                <path d="M0,0 L7,3.5 L0,7 Z" fill="rgba(210, 158, 120, 0.88)" />
+                <path d="M0,0 L7,3.5 L0,7 Z" fill="rgba(210, 158, 120, 0.9)" />
               </marker>
             </defs>
-            {bestArrowSteps.map((st, idx) => {
-              const s1 = getPointPercentXY(turn, st.from);
-              const s2 = getPointPercentXY(turn, st.to);
-              const p1 = { x: s1.x * 10, y: s1.y * 6.4 };
-              const p2 = { x: s2.x * 10, y: s2.y * 6.4 };
-              const mx = (p1.x + p2.x) / 2;
-              const my = (p1.y + p2.y) / 2 + (p1.y < 320 ? 34 : -34);
+            {arrowLayout.items.map((it, idx) => {
+              const mx = (it.x1 + it.x2) / 2;
+              const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
               return (
                 <g key={idx}>
                   <circle
-                    cx={p2.x}
-                    cy={p2.y}
-                    r="26"
-                    fill="rgba(244, 239, 233, 0.24)"
-                    stroke="rgba(210, 158, 120, 0.55)"
+                    cx={it.x2}
+                    cy={it.y2}
+                    r={it.r}
+                    fill="rgba(244, 239, 233, 0.25)"
+                    stroke="rgba(210, 158, 120, 0.65)"
                     strokeWidth="2"
                   />
                   <path
-                    d={`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`}
+                    d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"
-                    stroke="rgba(210, 158, 120, 0.78)"
-                    strokeWidth="5.5"
+                    stroke="rgba(210, 158, 120, 0.82)"
+                    strokeWidth="4.5"
                     strokeLinecap="round"
                     markerEnd="url(#hh-arrow)"
                   />
