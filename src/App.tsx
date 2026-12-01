@@ -728,7 +728,7 @@ export function App() {
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
                 <strong>
                   ارزیابی حرکت {tutorFeedback.player === "White" ? "بازیکن سفید" : "بازیکن سیاه"}:
-                  {" "}{tutorFeedback.error_class}
+                  {" "}{tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}
                 </strong>
                 <button type="button" className="btn-small" onClick={() => setTutorFeedback(null)}>
                   بستن
