@@ -148,13 +148,29 @@ pub fn archive_before_new_match(
     current: &MatchState,
     pending: &[CheckerStep],
 ) -> Result<(), String> {
-    if db.load_autosave()?.is_some() {
-        db.archive_autosave_to_matches()?;
-    }
+    db.archive_autosave_to_matches()?;
     if is_unfinished_resumable(current, pending) {
         db.save_match(current)?;
     }
     Ok(())
+}
+
+/// Archives any unfinished match, persists the new match autosave record first, and only
+/// returns the new `MatchState` if all database operations succeed.
+pub fn prepare_new_match_and_persist(
+    db: &mut Database,
+    current: &MatchState,
+    pending: &[CheckerStep],
+    vs_computer: bool,
+    mode: GameMode,
+    target_score: u32,
+    jacoby: bool,
+    beaver: bool,
+) -> Result<MatchState, String> {
+    archive_before_new_match(db, current, pending)?;
+    let next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    db.save_autosave(&next_state, &[], false, vs_computer)?;
+    Ok(next_state)
 }
 
 #[tauri::command]
@@ -165,7 +181,11 @@ pub fn new_match(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    {
+    // Cancel any background rollout or GNUbg analysis before switching matches.
+    app.rollout_cancel.store(true, Ordering::SeqCst);
+    app.gnubg.cancel_active();
+
+    let next_state = {
         let pending = app
             .pending_steps
             .lock()
@@ -176,13 +196,36 @@ pub fn new_match(
             .lock()
             .map_err(|_| "Lock poisoned")?
             .clone();
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        archive_before_new_match(&db, &current, &pending)?;
+        let vs_computer = *app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        prepare_new_match_and_persist(
+            &mut db,
+            &current,
+            &pending,
+            vs_computer,
+            mode,
+            target_score,
+            jacoby,
+            beaver,
+        )?
+    };
+
+    if let Ok(mut p) = app.pending_steps.lock() {
+        p.clear();
+    }
+    if let Ok(mut s) = app.dice_swapped.lock() {
+        *s = false;
+    }
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
     }
 
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = MatchState::new(mode, target_score, jacoby, beaver);
+        *guard = next_state;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;

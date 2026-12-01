@@ -42,6 +42,7 @@ export function App() {
   const [restoredDiceSwapped, setRestoredDiceSwapped] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
+  const aiRunIdRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorEnabled, setTutorEnabled] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
@@ -265,6 +266,7 @@ export function App() {
     }
 
     let cancelled = false;
+    const myRunId = ++aiRunIdRef.current;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
     const runStepByStepAi = async () => {
@@ -346,16 +348,20 @@ export function App() {
       } catch (e) {
         if (!cancelled) setErrorMsg(String(e));
       } finally {
-        aiRunningRef.current = false;
-        setAiPendingSteps([]);
-        setIsAiThinking(false);
+        if (aiRunIdRef.current === myRunId) {
+          aiRunningRef.current = false;
+          setAiPendingSteps([]);
+          setIsAiThinking(false);
+        }
       }
     };
 
     runStepByStepAi();
     return () => {
       cancelled = true;
-      aiRunningRef.current = false;
+      if (aiRunIdRef.current === myRunId) {
+        aiRunningRef.current = false;
+      }
     };
   }, [vsComputer, snapshot, resumePrompt]);
 
@@ -367,6 +373,16 @@ export function App() {
     try {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
+      if (cmd === "new_match") {
+        aiRunIdRef.current += 1;
+        aiRunningRef.current = false;
+        setAiPendingSteps([]);
+        setIsAiThinking(false);
+        setIsAnalyzing(false);
+        setIsRollingOut(false);
+        invoke("cancel_engine_analysis").catch(() => {});
+        invoke("cancel_rollout").catch(() => {});
+      }
       const snap = await invoke<MatchSnapshot>(cmd, args);
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
@@ -741,6 +757,7 @@ export function App() {
           )}
 
           <Board
+            matchId={state.id}
             board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
             turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
             phase={replayIndex !== null ? "NeedMove" : state.phase}

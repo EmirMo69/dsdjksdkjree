@@ -52,6 +52,7 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
 };
 
 interface BoardProps {
+  matchId?: string;
   board: BoardType;
   turn: Player;
   phase: TurnPhase;
@@ -155,6 +156,7 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
 }
 
 export const Board: React.FC<BoardProps> = ({
+  matchId = "",
   board,
   turn,
   phase,
@@ -201,8 +203,8 @@ export const Board: React.FC<BoardProps> = ({
 
   const boardKey = useMemo(
     () =>
-      `${turn}-${phase}-${dice?.d1 ?? 0}-${dice?.d2 ?? 0}-${board.points.join(",")}-${board.bar.join(",")}-${board.off.join(",")}-${legalMoves.length}`,
-    [turn, phase, dice, board, legalMoves.length]
+      `${matchId}-${turn}-${phase}-${dice?.d1 ?? 0}-${dice?.d2 ?? 0}-${board.points.join(",")}-${board.bar.join(",")}-${board.off.join(",")}-${legalMoves.length}`,
+    [matchId, turn, phase, dice, board, legalMoves.length]
   );
 
   useEffect(() => {

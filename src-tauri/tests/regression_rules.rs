@@ -609,3 +609,55 @@ fn test_ogxm_match_round_trip_preserves_history_and_metadata() {
     assert!(decode_ogxm("{bad json").is_err());
     assert!(decode_ogxm(r#"{"format":"OTHER"}"#).is_err());
 }
+
+#[test]
+fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_blocks_old_resume() {
+    use backgammon_studio_lib::commands::game_commands::prepare_new_match_and_persist;
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    let mut db = Database::open_in_memory().unwrap();
+    let mut prev = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    prev.roll_opening_dice(Some((6, 2))).unwrap();
+    let legal = generate_legal_moves(&prev.board, prev.turn, prev.dice.unwrap());
+    prev.apply_move(legal[0].steps.clone()).unwrap();
+    prev.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
+    let pending = vec![CheckerStep { from: 13, to: 8 }];
+    db.save_autosave(&prev, &pending, true, true).unwrap();
+
+    // Start a new MoneyGame before the previous match finishes
+    let next = prepare_new_match_and_persist(
+        &mut db,
+        &prev,
+        &pending,
+        true,
+        GameMode::MoneyGame,
+        0,
+        true,
+        true,
+    )
+    .unwrap();
+
+    // 1. New match has clean opening-roll state and no leftover dice or moves
+    assert_ne!(next.id, prev.id);
+    assert_eq!(next.mode, GameMode::MoneyGame);
+    assert_eq!(next.phase, TurnPhase::OpeningRoll);
+    assert_eq!(next.dice, None);
+    assert_eq!(next.turn_index, 0);
+    assert!(next.move_history.is_empty());
+    assert_eq!(next.board, Board::standard());
+
+    // 2. Previous unfinished match is preserved in saved matches
+    let saved = db.list_matches().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, prev.id);
+    let loaded_prev = db.load_match(&prev.id).unwrap();
+    assert_eq!(loaded_prev.move_history.len(), 1);
+    assert_eq!(loaded_prev.dice, Some(DiceRoll::new(5, 3).unwrap()));
+
+    // 3. Restarting app (check_resumable_game) sees the new OpeningRoll autosave and does NOT restore old match
+    let rec = db.load_autosave().unwrap().unwrap();
+    assert_eq!(rec.state.id, next.id);
+    assert!(rec.pending_steps.is_empty());
+    assert!(!rec.dice_swapped);
+    assert!(!is_unfinished_resumable(&rec.state, &rec.pending_steps));
+}

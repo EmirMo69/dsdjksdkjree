@@ -450,6 +450,17 @@ mod tests {
         let err = db.load_autosave().unwrap_err();
         assert!(err.contains("Corrupted autosave"));
         assert!(crate::commands::game_commands::archive_before_new_match(&db, &saved, &[]).is_err());
+        assert!(crate::commands::game_commands::prepare_new_match_and_persist(
+            &mut db,
+            &saved,
+            &[],
+            true,
+            GameMode::MatchPlay,
+            5,
+            false,
+            false,
+        )
+        .is_err());
         assert_eq!(db.list_matches().unwrap().len(), 1);
 
         db.clear_autosave().unwrap();

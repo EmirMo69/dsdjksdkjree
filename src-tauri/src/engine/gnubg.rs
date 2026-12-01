@@ -11,6 +11,21 @@ use super::contract::{
     RankedMoveEval,
 };
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Builds a `Command` configured to run silently in the background without allocating
+/// a visible console window on Windows GUI builds while preserving stdio pipes.
+pub fn build_background_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 #[derive(Debug)]
 pub struct GnuBgAdapter {
     executable_path: Mutex<Option<String>>,
@@ -74,7 +89,7 @@ impl GnuBgAdapter {
                 return Some(cand.to_string());
             }
             if !p.is_absolute() {
-                if let Ok(out) = Command::new(cand).arg("--version").output() {
+                if let Ok(out) = build_background_command(cand).arg("--version").output() {
                     if out.status.success() {
                         return Some(cand.to_string());
                     }
@@ -112,7 +127,7 @@ impl GnuBgAdapter {
         let timeout_ms = self.timeout_ms.lock().map(|g| *g).unwrap_or(15_000);
 
         let started = Instant::now();
-        let mut child = Command::new(&exe)
+        let mut child = build_background_command(&exe)
             .args(["-t", "-q"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -198,7 +213,7 @@ impl GnuBgAdapter {
         let exe = self
             .get_path()
             .ok_or_else(|| "GNU Backgammon is not installed or path not set.".to_string())?;
-        let out = Command::new(&exe)
+        let out = build_background_command(&exe)
             .arg("--version")
             .output()
             .map_err(|e| format!("Failed to run '{} --version': {}", exe, e))?;
@@ -533,5 +548,52 @@ impl BackgammonEngine for GnuBgAdapter {
         self.analyze_hint(state, 0, 1)
             .ok()
             .and_then(|hint| hint.moves.into_iter().next().and_then(|m| m.steps))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{DiceRoll, GameMode, TurnPhase};
+
+    #[test]
+    fn test_background_command_executes_with_piped_stdio_silently() {
+        #[cfg(windows)]
+        {
+            assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+            let out = build_background_command("cmd")
+                .args(["/C", "echo", "bg-silent-ok"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .expect("cmd /C echo should execute with CREATE_NO_WINDOW");
+            assert!(out.status.success());
+            assert!(String::from_utf8_lossy(&out.stdout).contains("bg-silent-ok"));
+        }
+        #[cfg(not(windows))]
+        {
+            let out = build_background_command("sh")
+                .args(["-c", "echo bg-silent-ok"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .expect("sh -c echo should execute");
+            assert!(out.status.success());
+            assert!(String::from_utf8_lossy(&out.stdout).contains("bg-silent-ok"));
+        }
+    }
+
+    #[test]
+    fn test_gnubg_unavailable_falls_back_cleanly() {
+        let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+        let info = adapter.info();
+        assert!(!info.capabilities.is_ready);
+
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 1).unwrap());
+
+        assert!(adapter.analyze_hint(&state, 0, 5).is_err());
+        assert!(BackgammonEngine::pick_best_move(&adapter, &state).is_none());
     }
 }
