@@ -1082,8 +1082,8 @@ export function App() {
                       <option value="auto">Auto (GNUbg/Heuristic)</option>
                       <option value="gnubg">GNUbg</option>
                       <option value="heuristic">Heuristic</option>
-                      <option value="hedgehog">
-                        HedgeHog WASM {hedgeHogStatus.ready ? "(Ready)" : "(Not Installed)"}
+                      <option value="hedgehog" disabled>
+                        HedgeHog WASM — evaluation preview only (AI integration pending)
                       </option>
                     </select>
                   </label>
