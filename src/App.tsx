@@ -371,6 +371,7 @@ export function App() {
             }
             setAiPendingSteps([]);
             setSnapshot(finalSnap);
+            setHintResult(null);
             if (aiTutorFeedback) {
               setTutorFeedback(aiTutorFeedback);
               setFeedbackExpanded(false);
@@ -763,7 +764,16 @@ export function App() {
           <button
             type="button"
             className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
-            onClick={() => setTutorEnabled((v) => !v)}
+            onClick={() => {
+              setTutorEnabled((v) => {
+                const next = !v;
+                if (!next) {
+                  setHintResult(null);
+                  autoHintRunRef.current = null;
+                }
+                return next;
+              });
+            }}
           >
             Tutor {tutorEnabled ? "ON" : "OFF"}
           </button>
