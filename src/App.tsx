@@ -23,6 +23,8 @@ import {
   HintAnalysisResult,
   MatchMwcInfo,
   MatchSnapshot,
+  MatchState,
+  MoveDecisionEvaluation,
   Player,
   ResumeGamePayload,
   ResumePromptInfo,
@@ -49,6 +51,8 @@ export function App() {
     messageFa: string;
     pendingSteps: CheckerStep[];
   } | null>(null);
+  const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
+  const tutorRunIdRef = useRef(0);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
@@ -314,6 +318,7 @@ export function App() {
         }
 
         if (phase === "NeedMove") {
+          const positionBefore = snapshot.state;
           await sleep(pace.think);
           if (cancelled) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
@@ -343,6 +348,9 @@ export function App() {
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
+            if (!cancelled && tutorEnabled) {
+              void evaluateTutorDecision(positionBefore, aiSteps);
+            }
           }
         }
       } catch (e) {
@@ -374,6 +382,8 @@ export function App() {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
+        tutorRunIdRef.current += 1;
+        setTutorFeedback(null);
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -431,6 +441,7 @@ export function App() {
       setHintResult(null);
       setRolloutResult(null);
       setTutorWarning(null);
+      setTutorFeedback(null);
       setAnalysisError(null);
       setErrorMsg(null);
       if (msg) setStatusMsg(msg);
@@ -501,50 +512,31 @@ export function App() {
       .map((s) => `${s.from}/${s.to}`)
       .join(" ");
 
-  const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
-    if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
-      try {
-        const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
-        setHintResult(res);
-        const playedKey = stepsKey(steps);
-        const playedBoard = applyStepSequence(snapshot.state.board, snapshot.state.turn, steps);
-        const played = res.moves.find((m) =>
-          m.steps && m.steps.length > 0
-            ? boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, m.steps)
-              ) || stepsKey(m.steps) === playedKey
-            : false
-        );
-        const best = res.moves[0];
-        const bestDiffers =
-          best && best.steps && best.steps.length > 0
-            ? !boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, best.steps)
-              ) && stepsKey(best.steps) !== playedKey
-            : false;
-        if (
-          played &&
-          best &&
-          best.steps &&
-          bestDiffers &&
-          best.engine_equity - played.engine_equity >= 0.08
-        ) {
-          const loss = best.engine_equity - played.engine_equity;
-          const faMsg = await invoke<string>("explain_move_persian", {
-            playedSteps: steps,
-            bestSteps: best.steps,
-            equityLoss: loss,
-          });
-          setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
-          return false;
-        }
-      } catch {
-        // If engine fails, allow move to proceed offline
+  const evaluateTutorDecision = async (positionBefore: MatchState, steps: CheckerStep[]) => {
+    const runId = tutorRunIdRef.current;
+    try {
+      const result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
+        positionBefore,
+        playedSteps: steps,
+        lookaheadRolls,
+      });
+      if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+    } catch (e) {
+      if (runId === tutorRunIdRef.current) {
+        setTutorFeedback(null);
+        setAnalysisError(`Tutor could not grade this move: ${String(e)}`);
       }
     }
-    return runAction("apply_move", { steps });
+  };
+
+  const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
+    const positionBefore = snapshot?.state;
+    const committed = await runAction("apply_move", { steps });
+    if (committed && tutorEnabled && positionBefore) {
+      // Commit first; then grade against the immutable pre-move snapshot without blocking play.
+      void evaluateTutorDecision(positionBefore, steps);
+    }
+    return committed;
   };
 
   const handleSave = async () => {
@@ -737,6 +729,30 @@ export function App() {
               )}
             </div>
           </div>
+
+          {tutorFeedback && (
+            <div className="alert alert-info" dir="rtl" data-testid="tutor-feedback">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                <strong>
+                  ارزیابی حرکت {tutorFeedback.player === "White" ? "بازیکن سفید" : "بازیکن سیاه"}:
+                  {" "}{tutorFeedback.error_class}
+                </strong>
+                <button type="button" className="btn-small" onClick={() => setTutorFeedback(null)}>
+                  بستن
+                </button>
+              </div>
+              <p>
+                افت Equity: <strong>{tutorFeedback.equity_loss.toFixed(3)}</strong>
+                {" "}• عمق: {tutorFeedback.depth_label}
+              </p>
+              <p>حرکت انجام‌شده: <code>{tutorFeedback.played_move}</code></p>
+              <p>بهترین حرکت: <code>{tutorFeedback.best_move}</code></p>
+              <details>
+                <summary>توضیح آموزشی حرکت</summary>
+                <p>{tutorFeedback.explanation_fa}</p>
+              </details>
+            </div>
+          )}
 
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
