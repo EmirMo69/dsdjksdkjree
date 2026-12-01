@@ -56,6 +56,7 @@ export function App() {
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
   const autoHintRunRef = useRef<string | null>(null);
+  const autoHintPromiseRef = useRef<{ key: string; promise: Promise<HintAnalysisResult | null> } | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorEnabled, setTutorEnabled] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
@@ -418,15 +419,18 @@ export function App() {
     autoHintRunRef.current = key;
     let cancelled = false;
     setIsAnalyzing(true);
-    invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls })
+    const promise = invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls })
+      .catch((error) => {
+        if (!cancelled) setAnalysisError(String(error));
+        return null;
+      });
+    autoHintPromiseRef.current = { key, promise };
+    promise
       .then((result) => {
-        if (!cancelled) {
+        if (!cancelled && result) {
           setHintResult(result);
           setSelectedHintIdx(0);
         }
-      })
-      .catch((error) => {
-        if (!cancelled) setAnalysisError(String(error));
       })
       .finally(() => {
         if (!cancelled) setIsAnalyzing(false);
@@ -664,7 +668,19 @@ export function App() {
     if (tutorEnabled && snapshot) {
       try {
         const before = snapshot;
-        const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+        const hintKey = [
+          before.state.id,
+          before.state.game_number,
+          before.state.turn_index,
+          before.state.turn,
+          before.state.dice?.d1 ?? 0,
+          before.state.dice?.d2 ?? 0
+        ].join(":");
+        const pendingHint = autoHintPromiseRef.current?.key === hintKey
+          ? autoHintPromiseRef.current.promise
+          : invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+        const res = await pendingHint;
+        if (!res) throw new Error("Tutor analysis is not available for this position.");
         setHintResult(res);
         const feedback = await createTutorFeedback(before, steps, res);
         const best = res.moves[0];
@@ -770,6 +786,7 @@ export function App() {
                 if (!next) {
                   setHintResult(null);
                   autoHintRunRef.current = null;
+                  autoHintPromiseRef.current = null;
                 }
                 return next;
               });
