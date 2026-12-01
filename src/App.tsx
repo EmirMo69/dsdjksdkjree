@@ -823,34 +823,33 @@ export function App() {
         </section>
 
         <aside className="sidebar">
-          <div className="panel" dir="rtl" data-testid="tutor-feedback" style={{ marginTop: 10, padding: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <section className="panel tutor-feedback" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
+            <div className="tutor-feedback-header">
               <strong>مربی حرکت</strong>
               <span className="muted-inline" role="status">
-                {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorEnabled ? "آماده ارزیابی" : "غیرفعال"}
+                {isTutorAnalyzing ? "در حال تحلیل حرکت جدید…" : tutorFeedback ? "آخرین ارزیابی" : tutorEnabled ? "آماده ارزیابی" : "غیرفعال"}
               </span>
             </div>
             {tutorFeedback ? (
-              <div style={{ marginTop: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <>
+                <div className="tutor-feedback-line">
                   <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
-                  <span className="mono">افت Equity: {tutorFeedback.equity_loss.toFixed(3)}</span>
+                  <span>افت Equity: <b className="mono">{tutorFeedback.equity_loss.toFixed(3)}</b></span>
+                  <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
+                  <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
                 </div>
-                <div className="muted-inline" style={{ marginTop: 4 }}>
-                  حرکت شما: <code>{tutorFeedback.played_move}</code> · پیشنهاد موتور: <code>{tutorFeedback.best_move}</code>
-                </div>
-                <details style={{ marginTop: 6 }}>
-                  <summary>جزئیات و توضیح آموزشی</summary>
+                <details className="tutor-feedback-details">
+                  <summary>توضیح آموزشی و عمق تحلیل</summary>
                   <p>{tutorFeedback.explanation_fa}</p>
                   <p className="muted-inline">عمق تحلیل: {tutorFeedback.depth_label}</p>
                 </details>
-              </div>
+              </>
             ) : (
-              <p className="muted-inline" style={{ margin: "6px 0 0" }}>
-                {isTutorAnalyzing ? "نتیجه پس از پایان تحلیل همین‌جا به‌روزرسانی می‌شود." : "پس از انجام حرکت، نتیجه اینجا نمایش داده می‌شود؛ بدون باز شدن پنجره مزاحم."}
-              </p>
+              <div className="tutor-feedback-line muted-inline">
+                {isTutorAnalyzing ? "نتیجه قبلی پس از پایان تحلیل به‌روزرسانی می‌شود." : "پس از انجام حرکت، ارزیابی در همین قسمت نمایش داده می‌شود."}
+              </div>
             )}
-          </div>
+          </section>
 
           <HintPanel
             uiMode={uiMode}
