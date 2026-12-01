@@ -150,6 +150,8 @@ export function App() {
   const handleResumePreviousGame = async () => {
     try {
       const payload = await invoke<ResumeGamePayload>("resume_previous_game");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps(payload.pending_steps);
       setRestoredDiceSwapped(payload.dice_swapped);
       setVsComputer(payload.vs_computer);
@@ -168,6 +170,8 @@ export function App() {
   const handleStartFreshFromPrompt = async () => {
     try {
       const snap = await invoke<MatchSnapshot>("discard_autosave_and_start_new");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       setSnapshot(snap);
@@ -368,7 +372,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt]);
+  }, [vsComputer, snapshot, resumePrompt, tutorEnabled]);
 
   const runAction = async (
     cmd: string,
@@ -379,8 +383,6 @@ export function App() {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
-        tutorRunIdRef.current += 1;
-        setTutorFeedback(null);
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -391,6 +393,8 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      // Any successfully committed state change invalidates an older in-flight Tutor result.
+      tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -504,7 +508,10 @@ export function App() {
   };
 
   const evaluateTutorDecision = async (positionBefore: MatchState, steps: CheckerStep[]) => {
-    const runId = tutorRunIdRef.current;
+    // Every decision gets its own generation so slower earlier evaluations cannot overwrite newer ones.
+    const runId = ++tutorRunIdRef.current;
+    setTutorFeedback(null);
+    setAnalysisError(null);
     try {
       const result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
         positionBefore,
