@@ -84,6 +84,13 @@ impl GnuBgAdapter {
         }
     }
 
+    fn is_cancel_requested(&self) -> bool {
+        self.run_state
+            .lock()
+            .map(|state| state.cancel_requested)
+            .unwrap_or(true)
+    }
+
     pub fn auto_detect_path() -> Option<String> {
         let candidates = [
             "gnubg-cli.exe",
@@ -131,7 +138,7 @@ impl GnuBgAdapter {
             }
         }
         let _guard = BusyGuard(&self.run_state);
-        if self.run_state.lock().map(|state| state.cancel_requested).unwrap_or(false) {
+        if self.is_cancel_requested() {
             return Err("Analysis request was cancelled before process spawn.".into());
         }
 
@@ -171,7 +178,7 @@ impl GnuBgAdapter {
         });
 
         let exit_status = loop {
-            if self.run_state.lock().map(|state| state.cancel_requested).unwrap_or(false) {
+            if self.is_cancel_requested() {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = stdout_handle.join();
@@ -618,6 +625,32 @@ mod tests {
         adapter.cancel_active();
 
         assert!(adapter.run_state.lock().unwrap().cancel_requested);
+    }
+
+    #[test]
+    fn test_idle_cancel_waiting_on_teardown_does_not_cancel_next_run() {
+        let adapter = std::sync::Arc::new(GnuBgAdapter::new(None));
+        let mut state = adapter.run_state.lock().unwrap();
+        state.active = true;
+
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let cancel_adapter = std::sync::Arc::clone(&adapter);
+        let cancel_thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            cancel_adapter.cancel_active();
+        });
+
+        started_rx.recv().unwrap();
+        // Simulate the active request finishing before the waiting cancel obtains
+        // the lifecycle lock. The cancel must observe idle and leave the next run alone.
+        state.active = false;
+        state.cancel_requested = false;
+        drop(state);
+
+        cancel_thread.join().unwrap();
+        let state = adapter.run_state.lock().unwrap();
+        assert!(!state.active);
+        assert!(!state.cancel_requested);
     }
 
     #[test]
