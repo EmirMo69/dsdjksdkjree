@@ -52,6 +52,7 @@ export function App() {
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
+  const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
@@ -252,7 +253,19 @@ export function App() {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
     if (last && last.action_type === "pass_no_legal_move" && last.dice) {
-      playBlockedSound();
+      // A forced pass belongs to the whole roll, not to each individual die.
+      // Guard against the same snapshot being reported twice by overlapping UI paths.
+      const blockedKey = [
+        last.game_number,
+        last.turn_index,
+        last.player,
+        last.dice.d1,
+        last.dice.d2,
+      ].join(":");
+      if (lastBlockedSoundKeyRef.current !== blockedKey) {
+        lastBlockedSoundKeyRef.current = blockedKey;
+        playBlockedSound();
+      }
     }
   };
 
