@@ -50,6 +50,7 @@ export function App() {
     pendingSteps: CheckerStep[];
   } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
+  const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -442,7 +443,6 @@ export function App() {
       setHintResult(null);
       setRolloutResult(null);
       setTutorWarning(null);
-      setTutorFeedback(null);
       setAnalysisError(null);
       setErrorMsg(null);
       if (msg) setStatusMsg(msg);
@@ -510,7 +510,7 @@ export function App() {
   const evaluateTutorDecision = async (positionBefore: MatchState, steps: CheckerStep[]) => {
     // Every decision gets its own generation so slower earlier evaluations cannot overwrite newer ones.
     const runId = ++tutorRunIdRef.current;
-    setTutorFeedback(null);
+    setIsTutorAnalyzing(true);
     setAnalysisError(null);
     try {
       const result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
@@ -521,9 +521,10 @@ export function App() {
       if (runId === tutorRunIdRef.current) setTutorFeedback(result);
     } catch (e) {
       if (runId === tutorRunIdRef.current) {
-        setTutorFeedback(null);
         setAnalysisError(`Tutor could not grade this move: ${String(e)}`);
       }
+    } finally {
+      if (runId === tutorRunIdRef.current) setIsTutorAnalyzing(false);
     }
   };
 
@@ -728,30 +729,6 @@ export function App() {
             </div>
           </div>
 
-          {tutorFeedback && (
-            <div className="alert alert-info" dir="rtl" data-testid="tutor-feedback">
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                <strong>
-                  ارزیابی حرکت {tutorFeedback.player === "White" ? "بازیکن سفید" : "بازیکن سیاه"}:
-                  {" "}{tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}
-                </strong>
-                <button type="button" className="btn-small" onClick={() => setTutorFeedback(null)}>
-                  بستن
-                </button>
-              </div>
-              <p>
-                افت Equity: <strong>{tutorFeedback.equity_loss.toFixed(3)}</strong>
-                {" "}• عمق: {tutorFeedback.depth_label}
-              </p>
-              <p>حرکت انجام‌شده: <code>{tutorFeedback.played_move}</code></p>
-              <p>بهترین حرکت: <code>{tutorFeedback.best_move}</code></p>
-              <details>
-                <summary>توضیح آموزشی حرکت</summary>
-                <p>{tutorFeedback.explanation_fa}</p>
-              </details>
-            </div>
-          )}
-
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
               <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
@@ -847,6 +824,35 @@ export function App() {
         </section>
 
         <aside className="sidebar">
+          <div className="panel" dir="rtl" data-testid="tutor-feedback" style={{ marginTop: 10, padding: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <strong>مربی حرکت</strong>
+              <span className="muted-inline" role="status">
+                {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorEnabled ? "آماده ارزیابی" : "غیرفعال"}
+              </span>
+            </div>
+            {tutorFeedback ? (
+              <div style={{ marginTop: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
+                  <span className="mono">افت Equity: {tutorFeedback.equity_loss.toFixed(3)}</span>
+                </div>
+                <div className="muted-inline" style={{ marginTop: 4 }}>
+                  حرکت شما: <code>{tutorFeedback.played_move}</code> · پیشنهاد موتور: <code>{tutorFeedback.best_move}</code>
+                </div>
+                <details style={{ marginTop: 6 }}>
+                  <summary>جزئیات و توضیح آموزشی</summary>
+                  <p>{tutorFeedback.explanation_fa}</p>
+                  <p className="muted-inline">عمق تحلیل: {tutorFeedback.depth_label}</p>
+                </details>
+              </div>
+            ) : (
+              <p className="muted-inline" style={{ margin: "6px 0 0" }}>
+                {isTutorAnalyzing ? "نتیجه پس از پایان تحلیل همین‌جا به‌روزرسانی می‌شود." : "پس از انجام حرکت، نتیجه اینجا نمایش داده می‌شود؛ بدون باز شدن پنجره مزاحم."}
+              </p>
+            )}
+          </div>
+
           <HintPanel
             uiMode={uiMode}
             engineInfo={engineInfo}
