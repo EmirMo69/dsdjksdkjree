@@ -147,21 +147,6 @@ function getPointPercentXY(player: Player, relPt: number): { x: number; y: numbe
   return { x, y };
 }
 
-function getPointArrowXY(player: Player, relPt: number, isEnd: boolean): { x: number; y: number } {
-  if (relPt === 25) {
-    return { x: 464, y: player === "White" ? 210 : 430 };
-  }
-  if (relPt === 0) {
-    return { x: 964, y: player === "White" ? 500 : 140 };
-  }
-  const cIdx = relToCanonical(player, relPt);
-  const isTop = cIdx >= 12;
-  const col = isTop ? cIdx - 12 : 11 - cIdx;
-  const x = col < 6 ? 38 + col * 68 : 494 + (col - 6) * 68;
-  const y = isTop ? (isEnd ? 155 : 95) : isEnd ? 485 : 545;
-  return { x, y };
-}
-
 function stepMatchesDie(st: CheckerStep, die: number): boolean {
   if (st.to > 0) {
     return st.from - st.to === die;
@@ -624,25 +609,36 @@ export const Board: React.FC<BoardProps> = ({
         {bestArrowSteps && bestArrowSteps.length > 0 && (
           <svg className="board-arrows-svg" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
             <defs>
-              <marker id="hh-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
-                <path d="M0,0 L8,4 L0,8 Z" fill="rgba(210, 158, 120, 0.85)" />
+              <marker id="hh-arrow" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+                <path d="M0,0 L7,3.5 L0,7 Z" fill="rgba(210, 158, 120, 0.88)" />
               </marker>
             </defs>
             {bestArrowSteps.map((st, idx) => {
-              const p1 = getPointArrowXY(turn, st.from, false);
-              const p2 = getPointArrowXY(turn, st.to, true);
+              const s1 = getPointPercentXY(turn, st.from);
+              const s2 = getPointPercentXY(turn, st.to);
+              const p1 = { x: s1.x * 10, y: s1.y * 6.4 };
+              const p2 = { x: s2.x * 10, y: s2.y * 6.4 };
               const mx = (p1.x + p2.x) / 2;
-              const my = (p1.y + p2.y) / 2 + (p1.y < 320 ? 36 : -36);
+              const my = (p1.y + p2.y) / 2 + (p1.y < 320 ? 34 : -34);
               return (
-                <path
-                  key={idx}
-                  d={`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`}
-                  fill="none"
-                  stroke="rgba(210, 158, 120, 0.72)"
-                  strokeWidth="6"
-                  strokeLinecap="round"
-                  markerEnd="url(#hh-arrow)"
-                />
+                <g key={idx}>
+                  <circle
+                    cx={p2.x}
+                    cy={p2.y}
+                    r="26"
+                    fill="rgba(244, 239, 233, 0.24)"
+                    stroke="rgba(210, 158, 120, 0.55)"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d={`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`}
+                    fill="none"
+                    stroke="rgba(210, 158, 120, 0.78)"
+                    strokeWidth="5.5"
+                    strokeLinecap="round"
+                    markerEnd="url(#hh-arrow)"
+                  />
+                </g>
               );
             })}
           </svg>

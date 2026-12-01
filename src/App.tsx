@@ -54,6 +54,7 @@ export function App() {
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [lookaheadRolls, setLookaheadRolls] = useState(0);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -446,6 +447,7 @@ export function App() {
     try {
       const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       setHintResult(res);
+      setSelectedHintIdx(0);
     } catch (e) {
       setAnalysisError(String(e));
     } finally {
@@ -749,7 +751,11 @@ export function App() {
             pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
             pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
             legalMoves={replayIndex !== null ? [] : legal_moves}
-            bestArrowSteps={replayIndex === null ? (hintResult?.moves[0]?.steps ?? null) : null}
+            bestArrowSteps={
+              replayIndex === null
+                ? (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                : null
+            }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
@@ -817,6 +823,8 @@ export function App() {
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
             hintResult={hintResult}
+            selectedMoveIdx={selectedHintIdx}
+            onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
             canAnalyze={state.phase === "NeedMove" && state.dice !== null}
             lookaheadRolls={lookaheadRolls}

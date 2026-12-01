@@ -8,6 +8,8 @@ interface HintPanelProps {
   onEnginePathInputChange: (val: string) => void;
   onSaveEnginePath: () => void;
   hintResult: HintAnalysisResult | null;
+  selectedMoveIdx?: number;
+  onSelectMoveIdx?: (idx: number) => void;
   isAnalyzing: boolean;
   canAnalyze: boolean;
   lookaheadRolls: number;
@@ -28,6 +30,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onEnginePathInputChange,
   onSaveEnginePath,
   hintResult,
+  selectedMoveIdx = 0,
+  onSelectMoveIdx,
   isAnalyzing,
   canAnalyze,
   lookaheadRolls,
@@ -124,67 +128,49 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </span>
           </div>
 
-          <div className="best-move-box">
-            <strong>Best:</strong> {hintResult.moves[0]?.move_notation ?? "Unavailable"}
-            {" | "}
-            <strong>Win:</strong>{" "}
-            {hintResult.moves[0]
-              ? `${(hintResult.moves[0].probabilities.p0_win * 100).toFixed(1)}%`
-              : "Unavailable"}
-            {uiMode === "expert" && hintResult.moves[0] && (
-              <>
-                {" | "}
-                <strong>{hintResult.moves[0].equity_kind} Eq:</strong>{" "}
-                {(hintResult.moves[0].engine_equity >= 0 ? "+" : "") +
-                  hintResult.moves[0].engine_equity.toFixed(3)}
-              </>
-            )}
-          </div>
+          {(() => {
+            const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
+            if (!active) return null;
+            return (
+              <div className="hh-prob-grid">
+                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}</strong></div>
+                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}</strong></div>
+                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}</strong></div>
+                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}</strong></div>
+                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}</strong></div>
+              </div>
+            );
+          })()}
 
-          {uiMode === "expert" && (
-            <div className="hint-table-wrap">
-              <table className="hint-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Move</th>
-                    <th title="Engine-reported Cubeful/Cubeless Equity (not substituted by Cubeless formula)">
-                      {hintResult.moves[0]?.equity_kind ?? "Engine"} Eq
-                    </th>
-                    <th title="Cubeless Money Equity calculated from 5-element ProbabilityVector: (2p0-1)+(p1-p3)+(p2-p4)">
-                      Cubeless
-                    </th>
-                    <th title="Total probability of winning (Normal + Gammon + Backgammon)">Win</th>
-                    <th title="Probability of winning a Gammon or Backgammon">W(g)</th>
-                    <th title="Probability of winning a Backgammon">W(bg)</th>
-                    <th title="Probability of losing a Gammon or Backgammon">L(g)</th>
-                    <th title="Probability of losing a Backgammon">L(bg)</th>
+          <div className="hint-table-wrap">
+            <table className="hint-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Move</th>
+                  <th>{hintResult.moves[0]?.equity_kind === "Heuristic" ? "Score" : "Eq / Diff"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hintResult.moves.map((m, idx) => (
+                  <tr
+                    key={m.rank}
+                    className={`hint-row-click ${idx === selectedMoveIdx ? "hint-row-active" : ""}`}
+                    onClick={() => onSelectMoveIdx?.(idx)}
+                    title="Click to preview move arrows on board"
+                  >
+                    <td>{m.rank}</td>
+                    <td className="mono">{m.move_notation}</td>
+                    <td className="mono">
+                      {idx === 0 || m.equity_diff == null
+                        ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
+                        : `(${m.equity_diff.toFixed(3)})`}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {hintResult.moves.map((m) => (
-                    <tr key={m.rank}>
-                      <td>{m.rank}</td>
-                      <td className="mono">{m.move_notation}</td>
-                      <td className="mono">
-                        {m.engine_equity >= 0 ? "+" : ""}
-                        {m.engine_equity.toFixed(3)}
-                      </td>
-                      <td className="mono">
-                        {m.cubeless_equity >= 0 ? "+" : ""}
-                        {m.cubeless_equity.toFixed(3)}
-                      </td>
-                      <td className="mono">{(m.probabilities.p0_win * 100).toFixed(1)}%</td>
-                      <td className="mono">{(m.probabilities.p1_win_gammon * 100).toFixed(1)}%</td>
-                      <td className="mono">{(m.probabilities.p2_win_bg * 100).toFixed(1)}%</td>
-                      <td className="mono">{(m.probabilities.p3_lose_gammon * 100).toFixed(1)}%</td>
-                      <td className="mono">{(m.probabilities.p4_lose_bg * 100).toFixed(1)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

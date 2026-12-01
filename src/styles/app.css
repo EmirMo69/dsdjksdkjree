@@ -310,6 +310,17 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .hint-stats-bar { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
 .best-move-box { background: #2a221c; border: 1px solid #4c382a; padding: 6px 8px; border-radius: 6px; font-size: 12px; margin-bottom: 6px; }
 .hint-table-wrap { max-height: 200px; overflow: auto; }
+.hh-prob-grid {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center;
+  background: #171310; border: 1px solid var(--border); border-radius: 6px; padding: 6px 4px;
+  margin-bottom: 6px;
+}
+.hh-prob-grid div { display: flex; flex-direction: column; gap: 2px; }
+.hh-prob-grid span { font-size: 10px; color: var(--muted); }
+.hh-prob-grid strong { font-size: 12px; color: var(--text); }
+.hint-row-click { cursor: pointer; }
+.hint-row-click:hover { background: #26201b; }
+.hint-row-active { background: #322821; color: var(--accent); }
 .hint-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .hint-table th, .hint-table td { padding: 4px; border-bottom: 1px solid var(--border); text-align: right; }
 .hint-table th:first-child, .hint-table td:first-child,
