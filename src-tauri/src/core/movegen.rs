@@ -248,7 +248,7 @@ mod tests {
         let mut board = Board::empty();
         board.set_relative_at(Player::White, 1, 1);
         board.off[Player::White.index()] = 14;
-        board.set_relative_at(Player::Black, 24, 15);
+        board.set_relative_at(Player::Black, 1, 15);
 
         let dice = DiceRoll::new(5, 2).unwrap();
         let legal = generate_legal_moves(&board, Player::White, dice);
