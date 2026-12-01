@@ -267,6 +267,7 @@ export function App() {
 
     let cancelled = false;
     const myRunId = ++aiRunIdRef.current;
+    const isCurrentRun = () => !cancelled && aiRunIdRef.current === myRunId;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
     const runStepByStepAi = async () => {
@@ -275,9 +276,9 @@ export function App() {
       try {
         if (phase === "CubeOffered") {
           await sleep(600);
-          if (cancelled) return;
+          if (!isCurrentRun()) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
-          if (!cancelled) {
+          if (isCurrentRun()) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
               if (nextSnap.state.last_game_winner) {
@@ -303,9 +304,9 @@ export function App() {
 
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
-          if (cancelled) return;
+          if (!isCurrentRun()) return;
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
-          if (!cancelled) {
+          if (isCurrentRun()) {
             handleRollResultFeedback(rolledSnap);
             setSnapshot(rolledSnap);
             setHintResult(null);
@@ -315,21 +316,21 @@ export function App() {
 
         if (phase === "NeedMove") {
           await sleep(pace.think);
-          if (cancelled) return;
+          if (!isCurrentRun()) return;
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
-          if (cancelled || !aiSteps || aiSteps.length === 0) return;
+          if (!isCurrentRun() || !aiSteps || aiSteps.length === 0) return;
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
-            if (cancelled) return;
+            if (!isCurrentRun()) return;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
             await sleep(pace.step);
           }
           await sleep(pace.end);
-          if (cancelled) return;
+          if (!isCurrentRun()) return;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
-          if (!cancelled) {
+          if (isCurrentRun()) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
               finalSnap.state.last_game_winner
@@ -342,11 +343,11 @@ export function App() {
             setAiPendingSteps([]);
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
-            if (!cancelled) setMwcInfo(mwc);
+            if (isCurrentRun()) setMwcInfo(mwc);
           }
         }
       } catch (e) {
-        if (!cancelled) setErrorMsg(String(e));
+        if (isCurrentRun()) setErrorMsg(String(e));
       } finally {
         if (aiRunIdRef.current === myRunId) {
           aiRunningRef.current = false;
