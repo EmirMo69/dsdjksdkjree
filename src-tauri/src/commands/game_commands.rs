@@ -464,14 +464,25 @@ pub async fn analyze_current_hint(
     app: State<'_, AppState>,
     lookahead_rolls: u8,
 ) -> Result<HintAnalysisResult, String> {
-    let state = {
+    let (state, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.clone()
+        let kind = *app
+            .active_engine
+            .lock()
+            .map_err(|_| "Engine lock poisoned")?;
+        (guard.clone(), kind)
     };
     let gnubg = Arc::clone(&app.gnubg);
-    tauri::async_runtime::spawn_blocking(move || gnubg.analyze_hint(&state, lookahead_rolls, 12))
-        .await
-        .map_err(|e| format!("Analysis worker task failed: {}", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine_kind != EngineKind::Heuristic && gnubg.info().capabilities.is_ready {
+            if let Ok(res) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
+                return Ok(res);
+            }
+        }
+        HeuristicEngine::new().analyze_hint(&state, lookahead_rolls, 12)
+    })
+    .await
+    .map_err(|e| format!("Analysis worker task failed: {}", e))?
 }
 
 #[tauri::command]

@@ -47,7 +47,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       <div className="hint-header">
         <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint, Equity & Rollout"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isReady ? "Connected" : "Not Installed"}
+          {isReady ? "GNUbg Connected" : "Heuristic (Offline)"}
         </span>
       </div>
 
@@ -78,7 +78,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       {!isReady && (
         <p className="muted">
-          GNU Backgammon was not detected. Install GNU Backgammon separately and set its CLI path in Expert Mode.
+          GNU Backgammon was not detected — Analyze Move &amp; Rollout run using the built-in Heuristic engine. Install gnubg-cli.exe for neural-network equity.
         </p>
       )}
 
@@ -99,7 +99,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         {!isAnalyzing ? (
           <button
             className="btn-primary"
-            disabled={!isReady || !canAnalyze}
+            disabled={!canAnalyze}
             onClick={onAnalyze}
           >
             Analyze Move
