@@ -32,6 +32,18 @@ import {
 } from "./types/game";
 import "./styles/app.css";
 
+type TutorFeedbackGrade = "best" | "good" | "inaccuracy" | "mistake" | "blunder" | "unranked" | "heuristic";
+
+interface TutorFeedback {
+  player: Player;
+  grade: TutorFeedbackGrade;
+  playedMove: string;
+  bestMove: string;
+  equityLoss: number | null;
+  engineLabel: string;
+  explanation: string;
+}
+
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
   const [vsComputer, setVsComputer] = useState(true);
@@ -43,12 +55,16 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
+  const autoHintRunRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorEnabled, setTutorEnabled] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
+    feedback: TutorFeedback;
   } | null>(null);
+  const [tutorFeedback, setTutorFeedback] = useState<TutorFeedback | null>(null);
+  const [feedbackExpanded, setFeedbackExpanded] = useState(false);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
@@ -320,6 +336,12 @@ export function App() {
           const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (!isCurrentRun() || !aiSteps || aiSteps.length === 0) return;
 
+          // Capture the engine ranking for this exact pre-move position. The result is
+          // only shown after the computer's checker animation has completed.
+          const tutorAnalysisPromise: Promise<HintAnalysisResult | null> = tutorEnabled
+            ? invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls }).catch(() => null)
+            : Promise.resolve(null);
+
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
             if (!isCurrentRun()) return;
@@ -328,6 +350,13 @@ export function App() {
           }
           await sleep(pace.end);
           if (!isCurrentRun()) return;
+
+          const aiTutorAnalysis = await tutorAnalysisPromise;
+          if (!isCurrentRun()) return;
+          const aiTutorFeedback =
+            tutorEnabled && aiTutorAnalysis && snapshot
+              ? await createTutorFeedback(snapshot, aiSteps, aiTutorAnalysis)
+              : null;
 
           const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
           if (isCurrentRun()) {
@@ -342,6 +371,10 @@ export function App() {
             }
             setAiPendingSteps([]);
             setSnapshot(finalSnap);
+            if (aiTutorFeedback) {
+              setTutorFeedback(aiTutorFeedback);
+              setFeedbackExpanded(false);
+            }
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (isCurrentRun()) setMwcInfo(mwc);
           }
@@ -364,7 +397,43 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt]);
+  }, [vsComputer, snapshot, resumePrompt, tutorEnabled, lookaheadRolls]);
+
+  // Automatic Tutor hint for the human's decision turn. Computer moves are
+  // deliberately excluded here so no guide arrows flash during AI animation.
+  useEffect(() => {
+    if (!tutorEnabled || !snapshot || replayIndex !== null) return;
+    if (snapshot.state.phase !== "NeedMove" || !snapshot.state.dice) return;
+    if (vsComputer && snapshot.state.turn !== "White") return;
+    const key = [
+      snapshot.state.id,
+      snapshot.state.game_number,
+      snapshot.state.turn_index,
+      snapshot.state.turn,
+      snapshot.state.dice.d1,
+      snapshot.state.dice.d2
+    ].join(":");
+    if (autoHintRunRef.current === key || hintResult) return;
+    autoHintRunRef.current = key;
+    let cancelled = false;
+    setIsAnalyzing(true);
+    invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls })
+      .then((result) => {
+        if (!cancelled) {
+          setHintResult(result);
+          setSelectedHintIdx(0);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setAnalysisError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setIsAnalyzing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tutorEnabled, snapshot, replayIndex, vsComputer, lookaheadRolls, hintResult]);
 
   const runAction = async (
     cmd: string,
@@ -420,6 +489,10 @@ export function App() {
         );
       }
       setSnapshot(snap);
+      if (["new_match", "load_saved_match", "load_xgid_position", "load_ogid_position", "import_ogxm"].includes(cmd)) {
+        setTutorFeedback(null);
+        setFeedbackExpanded(false);
+      }
       setReplayIndex(null);
       setGameSummary(null);
       setOgxmExport(null);
@@ -502,47 +575,116 @@ export function App() {
       .map((s) => `${s.from}/${s.to}`)
       .join(" ");
 
-  const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
-    if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
+  const createTutorFeedback = async (
+    before: MatchSnapshot,
+    steps: CheckerStep[],
+    result: HintAnalysisResult
+  ): Promise<TutorFeedback | null> => {
+    const best = result.moves[0];
+    if (!best) return null;
+
+    const playedBoard = applyStepSequence(before.state.board, before.state.turn, steps);
+    const playedKey = stepsKey(steps);
+    const played = result.moves.find((candidate) =>
+      candidate.steps && candidate.steps.length > 0
+        ? boardsEqual(
+            playedBoard,
+            applyStepSequence(before.state.board, before.state.turn, candidate.steps)
+          ) || stepsKey(candidate.steps) === playedKey
+        : false
+    );
+    const engineLabel = result.engine_id === "gnubg-external" ? "GNU Backgammon" : "Heuristic (ابتکاری)";
+    const bestMove = best.move_notation;
+
+    if (!played) {
+      return {
+        player: before.state.turn,
+        grade: "unranked",
+        playedMove: stepsKey(steps),
+        bestMove,
+        equityLoss: null,
+        engineLabel,
+        explanation:
+          "حرکت انتخابی در فهرست گزینه‌های برگشتی موتور نیست. چون ارزیابی مستقیم این حرکت هنوز انجام نشده، اختلاف امتیاز و برچسب خطا را حدس نمی‌زنیم."
+      };
+    }
+
+    const isBest =
+      boardsEqual(playedBoard, applyStepSequence(before.state.board, before.state.turn, best.steps ?? [])) ||
+      stepsKey(best.steps ?? []) === playedKey;
+    const loss = Math.max(0, best.engine_equity - played.engine_equity);
+    const isHeuristic = played.equity_kind === "Heuristic" || result.engine_id !== "gnubg-external";
+
+    let grade: TutorFeedbackGrade;
+    if (isHeuristic) {
+      grade = "heuristic";
+    } else if (isBest || loss < 0.02) {
+      grade = isBest ? "best" : "good";
+    } else if (loss < 0.04) {
+      grade = "inaccuracy";
+    } else if (loss < 0.08) {
+      grade = "mistake";
+    } else {
+      grade = "blunder";
+    }
+
+    let explanation = isBest
+      ? "حرکت شما با بهترین گزینه ثبت‌شده توسط موتور مطابقت دارد."
+      : isHeuristic
+        ? "این ارزیابی با موتور ابتکاری داخلی انجام شده و برای برچسب‌گذاری قطعی خطا یا محاسبه Equity حرفه‌ای کافی نیست."
+        : loss < 0.02
+          ? "حرکت شما به بهترین گزینه نزدیک است و اختلاف قابل‌توجهی در ارزیابی موتور ندارد."
+          : "بهترین حرکت جایگزین را با حرکت انتخابی خود مقایسه کنید.";
+
+    if (!isHeuristic && !isBest && loss >= 0.02 && best.steps?.length) {
       try {
+        explanation = await invoke<string>("explain_move_persian", {
+          playedSteps: steps,
+          bestSteps: best.steps,
+          equityLoss: loss
+        });
+      } catch {
+        // Keep the factual fallback explanation if the explainer is unavailable.
+      }
+    }
+
+    return {
+      player: before.state.turn,
+      grade,
+      playedMove: played.move_notation,
+      bestMove,
+      equityLoss: isHeuristic ? null : loss,
+      engineLabel,
+      explanation
+    };
+  };
+
+  const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
+    if (tutorEnabled && snapshot) {
+      try {
+        const before = snapshot;
         const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
         setHintResult(res);
-        const playedKey = stepsKey(steps);
-        const playedBoard = applyStepSequence(snapshot.state.board, snapshot.state.turn, steps);
-        const played = res.moves.find((m) =>
-          m.steps && m.steps.length > 0
-            ? boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, m.steps)
-              ) || stepsKey(m.steps) === playedKey
-            : false
-        );
+        const feedback = await createTutorFeedback(before, steps, res);
         const best = res.moves[0];
-        const bestDiffers =
-          best && best.steps && best.steps.length > 0
-            ? !boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, best.steps)
-              ) && stepsKey(best.steps) !== playedKey
-            : false;
-        if (
-          played &&
-          best &&
-          best.steps &&
-          bestDiffers &&
-          best.engine_equity - played.engine_equity >= 0.08
-        ) {
-          const loss = best.engine_equity - played.engine_equity;
-          const faMsg = await invoke<string>("explain_move_persian", {
-            playedSteps: steps,
-            bestSteps: best.steps,
-            equityLoss: loss,
+        const reliableEngine = res.engine_id === "gnubg-external" &&
+          best?.equity_kind !== "Heuristic";
+        if (reliableEngine && feedback?.grade === "blunder") {
+          setTutorWarning({
+            messageFa: feedback.explanation,
+            pendingSteps: steps,
+            feedback
           });
-          setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
           return false;
         }
+        const accepted = await runAction("apply_move", { steps });
+        if (accepted && feedback) {
+          setTutorFeedback(feedback);
+          setFeedbackExpanded(false);
+        }
+        return accepted;
       } catch {
-        // If engine fails, allow move to proceed offline
+        // If engine fails, allow the move to proceed without a fabricated evaluation.
       }
     }
     return runAction("apply_move", { steps });
@@ -749,11 +891,61 @@ export function App() {
                 <button
                   type="button"
                   className="btn-small btn-warn"
-                  onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                  onClick={async () => {
+                    const accepted = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
+                    if (accepted) {
+                      setTutorFeedback(tutorWarning.feedback);
+                      setFeedbackExpanded(false);
+                    }
+                  }}
                 >
                   ثبت همین حرکت
                 </button>
               </div>
+            </div>
+          )}
+
+          {tutorFeedback && (
+            <div className="panel tutor-feedback-panel" dir="rtl">
+              <div className="tutor-feedback-heading">
+                <strong>بازخورد مربی — {tutorFeedback.player === "White" ? "سفید" : "سیاه"}</strong>
+                <span className={`tutor-grade tutor-grade-${tutorFeedback.grade}`}>
+                  {{
+                    best: "بهترین حرکت",
+                    good: "حرکت خوب",
+                    inaccuracy: "کم‌دقتی",
+                    mistake: "اشتباه",
+                    blunder: "اشتباه فاحش",
+                    unranked: "ارزیابی ناقص",
+                    heuristic: "ارزیابی تقریبی"
+                  }[tutorFeedback.grade]}
+                </span>
+              </div>
+              <div className="tutor-feedback-summary">
+                <span>حرکت شما: <strong className="mono">{tutorFeedback.playedMove}</strong></span>
+                <span>بهترین گزینه: <strong className="mono">{tutorFeedback.bestMove}</strong></span>
+                {tutorFeedback.equityLoss !== null && (
+                  <span>افت Equity: <strong>{tutorFeedback.equityLoss.toFixed(3)}</strong></span>
+                )}
+                <span className="muted">{tutorFeedback.engineLabel}</span>
+              </div>
+              <div className="tutor-feedback-explanation">{tutorFeedback.explanation}</div>
+              <button
+                type="button"
+                className="btn-small"
+                onClick={() => setFeedbackExpanded((expanded) => !expanded)}
+              >
+                {feedbackExpanded ? "بستن جزئیات" : "توضیح کامل"}
+              </button>
+              {feedbackExpanded && (
+                <div className="tutor-feedback-details">
+                  <p>{tutorFeedback.explanation}</p>
+                  <p>این ارزیابی مربوط به موقعیت و تاس پیش از ثبت همین حرکت است.</p>
+                  {tutorFeedback.equityLoss === null && (
+                    <p>امتیاز خطا در این مورد ارائه نمی‌شود، چون داده کافی برای یک مقایسه عددی معتبر وجود ندارد.</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
