@@ -613,6 +613,7 @@ fn test_ogxm_match_round_trip_preserves_history_and_metadata() {
 #[test]
 fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_blocks_old_resume() {
     use backgammon_studio_lib::commands::game_commands::prepare_new_match_and_persist;
+    use backgammon_studio_lib::core::CheckerStep;
     use backgammon_studio_lib::storage::is_unfinished_resumable;
 
     let mut db = Database::open_in_memory().unwrap();
