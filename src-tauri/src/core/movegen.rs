@@ -242,7 +242,6 @@ pub fn validate_and_apply_step_sequence(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::board::Board;
 
     #[test]
     fn higher_die_bears_off_last_checker_from_one_point() {
