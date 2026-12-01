@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
 import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
 import {
   playBlockedSound,
@@ -505,12 +504,6 @@ export function App() {
   const handleCancelRollout = async () => {
     await invoke("cancel_rollout");
   };
-
-  const stepsKey = (steps: CheckerStep[]) =>
-    [...steps]
-      .sort((a, b) => (a.from !== b.from ? a.from - b.from : a.to - b.to))
-      .map((s) => `${s.from}/${s.to}`)
-      .join(" ");
 
   const evaluateTutorDecision = async (positionBefore: MatchState, steps: CheckerStep[]) => {
     const runId = tutorRunIdRef.current;
