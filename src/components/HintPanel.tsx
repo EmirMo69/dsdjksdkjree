@@ -119,6 +119,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       {hintResult && (
         <div className="hint-results">
+          {(hintResult.engine_id === "heuristic-internal" ||
+            hintResult.moves[0]?.equity_kind === "Heuristic") && (
+            <p className="muted" role="status">
+              Heuristic fallback: move ordering only. Win probabilities and equity are unavailable
+              without a neural-network engine, so no numerical equity is displayed.
+            </p>
+          )}
           <div className="hint-stats-bar">
             <span>
               <strong>Depth:</strong> {hintResult.native_ply_label}
@@ -128,10 +135,12 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </span>
           </div>
 
-          {(() => {
-            const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
-            if (!active) return null;
-            return (
+          {hintResult.engine_id !== "heuristic-internal" &&
+            hintResult.moves[0]?.equity_kind !== "Heuristic" &&
+            (() => {
+              const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
+              if (!active) return null;
+              return (
               <div className="hh-prob-grid">
                 <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}</strong></div>
                 <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}</strong></div>
@@ -139,8 +148,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}</strong></div>
                 <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}</strong></div>
               </div>
-            );
-          })()}
+              );
+            })()}
 
           <div className="hint-table-wrap">
             <table className="hint-table">
@@ -148,7 +157,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <tr>
                   <th>#</th>
                   <th>Move</th>
-                  <th>{hintResult.moves[0]?.equity_kind === "Heuristic" ? "Score" : "Eq / Diff"}</th>
+                  <th>{hintResult.moves[0]?.equity_kind === "Heuristic" ? "Move Rank" : "Eq / Diff"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -162,9 +171,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                     <td>{m.rank}</td>
                     <td className="mono">{m.move_notation}</td>
                     <td className="mono">
-                      {idx === 0 || m.equity_diff == null
-                        ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                        : `(${m.equity_diff.toFixed(3)})`}
+                      {m.equity_kind === "Heuristic"
+                        ? "—"
+                        : idx === 0 || m.equity_diff == null
+                          ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
+                          : `(${m.equity_diff.toFixed(3)})`}
                     </td>
                   </tr>
                 ))}
