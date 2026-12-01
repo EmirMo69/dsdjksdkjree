@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, analyze_game_summary, apply_move, cancel_engine_analysis, cancel_rollout,
+    analyze_current_hint, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
     check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
     get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot,
     import_ogxm, list_saved_matches, load_ogid_position, load_saved_match, load_xgid_position,
@@ -94,6 +94,7 @@ pub fn run() {
             get_active_engine_kind,
             set_active_engine_kind,
             analyze_current_hint,
+            analyze_move_decision,
             cancel_engine_analysis,
             get_current_mwc,
             explain_move_persian,
