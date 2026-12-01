@@ -622,7 +622,7 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
     let legal = generate_legal_moves(&prev.board, prev.turn, prev.dice.unwrap());
     prev.apply_move(legal[0].steps.clone()).unwrap();
     prev.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
-    let pending = vec![CheckerStep { from: 13, to: 8 }];
+    let pending = vec![CheckerStep { from: 13, to: 8, hit: false }];
     db.save_autosave(&prev, &pending, true, true).unwrap();
 
     // Start a new MoneyGame before the previous match finishes
