@@ -153,6 +153,22 @@ export interface HintAnalysisResult {
   raw_output: string;
 }
 
+export interface MoveDecisionEvaluation {
+  match_id: string;
+  game_number: number;
+  turn_index: number;
+  player: Player;
+  engine_id: string;
+  depth_label: string;
+  played_move: string;
+  best_move: string;
+  played_equity: number;
+  best_equity: number;
+  equity_loss: number;
+  error_class: string;
+  explanation_fa: string;
+}
+
 export interface MatchMwcInfo {
   met_name: string;
   status: string;
