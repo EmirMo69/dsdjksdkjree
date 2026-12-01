@@ -528,6 +528,103 @@ pub async fn analyze_current_hint(
     .map_err(|e| format!("Analysis worker task failed: {}", e))?
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveDecisionEvaluation {
+    pub match_id: String,
+    pub game_number: u32,
+    pub turn_index: u32,
+    pub player: Player,
+    pub engine_id: String,
+    pub depth_label: String,
+    pub played_move: String,
+    pub best_move: String,
+    pub played_equity: f64,
+    pub best_equity: f64,
+    pub equity_loss: f64,
+    pub error_class: String,
+    pub explanation_fa: String,
+}
+
+/// Evaluates a completed decision against the exact pre-move snapshot.
+/// Requires GNUbg-backed equity; the heuristic fallback is deliberately not used for grading.
+#[tauri::command]
+pub async fn analyze_move_decision(
+    app: State<'_, AppState>,
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    lookahead_rolls: u8,
+) -> Result<MoveDecisionEvaluation, String> {
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if position_before.phase != TurnPhase::NeedMove {
+            return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+        }
+        let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+        let played_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &played_steps,
+        )
+        .ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+        if !gnubg.info().capabilities.is_ready {
+            return Err("A GNU Backgammon neural-network engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
+        }
+
+        let hint = gnubg.analyze_hint(&position_before, lookahead_rolls.min(4), 32)?;
+        let best = hint.moves.first().ok_or("GNU Backgammon returned no ranked moves.")?;
+        let best_steps = best.steps.as_ref().ok_or("The engine's best move could not be resolved to legal checker steps.")?;
+        let best_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            best_steps,
+        )
+        .ok_or("The engine's best move failed legal-move validation.")?;
+
+        let played = hint.moves.iter().find(|candidate| {
+            candidate.steps.as_ref().is_some_and(|steps| {
+                validate_and_apply_step_sequence(
+                    &position_before.board,
+                    position_before.turn,
+                    dice,
+                    steps,
+                )
+                .is_some_and(|board| board == played_board)
+            })
+        })
+        .ok_or("GNU Backgammon did not return an equity for the move that was played; no grade was generated.")?;
+
+        let equity_loss = (best.engine_equity - played.engine_equity).max(0.0);
+        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+        let explanation_fa = explain_move_difference_fa(
+            &played_board,
+            &best_board,
+            position_before.turn,
+            equity_loss,
+        );
+
+        Ok(MoveDecisionEvaluation {
+            match_id: position_before.id,
+            game_number: position_before.game_number,
+            turn_index: position_before.turn_index,
+            player: position_before.turn,
+            engine_id: hint.engine_id,
+            depth_label: hint.native_ply_label,
+            played_move: played.move_notation.clone(),
+            best_move: best.move_notation.clone(),
+            played_equity: played.engine_equity,
+            best_equity: best.engine_equity,
+            equity_loss,
+            error_class,
+            explanation_fa,
+        })
+    })
+    .await
+    .map_err(|e| format!("Tutor evaluation worker failed: {}", e))?
+}
+
 #[tauri::command]
 pub fn cancel_engine_analysis(app: State<AppState>) -> Result<(), String> {
     app.gnubg.cancel_active();
