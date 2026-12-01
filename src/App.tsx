@@ -345,6 +345,7 @@ export function App() {
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
             if (!cancelled && tutorEnabled) {
+              setTutorFeedback(null);
               void evaluateTutorDecision(positionBefore, aiSteps);
             }
           }
