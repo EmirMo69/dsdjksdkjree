@@ -554,6 +554,10 @@ pub async fn analyze_move_decision(
     played_steps: Vec<CheckerStep>,
     lookahead_rolls: u8,
 ) -> Result<MoveDecisionEvaluation, String> {
+    let selected_engine = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    if selected_engine == EngineKind::Heuristic {
+        return Err("Equity-based Tutor grading is unavailable while the Heuristic engine is selected. Select Auto or GNUbg for a real neural-network evaluation.".into());
+    }
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
         if position_before.phase != TurnPhase::NeedMove {
