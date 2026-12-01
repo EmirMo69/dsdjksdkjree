@@ -82,7 +82,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       {!isReady && (
         <p className="muted">
-          GNU Backgammon was not detected — Analyze Move &amp; Rollout run using the built-in Heuristic engine. Install gnubg-cli.exe for neural-network equity.
+          GNU Backgammon was not detected — Show Hint / Analyze &amp; Rollout run using the built-in Heuristic engine. Install gnubg-cli.exe for neural-network equity.
         </p>
       )}
 
