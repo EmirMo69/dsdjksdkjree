@@ -70,7 +70,10 @@ impl GnuBgAdapter {
     }
 
     pub fn cancel_active(&self) {
-        self.cancel_requested.store(true, Ordering::SeqCst);
+        // Do not leave a stale cancellation request for the next engine invocation.
+        if self.is_busy.load(Ordering::SeqCst) {
+            self.cancel_requested.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn auto_detect_path() -> Option<String> {
@@ -109,13 +112,22 @@ impl GnuBgAdapter {
         }
 
         // Ensure `is_busy` is always released on exit
-        struct BusyGuard<'a>(&'a AtomicBool);
+        struct BusyGuard<'a> {
+            is_busy: &'a AtomicBool,
+            cancel_requested: &'a AtomicBool,
+        }
         impl<'a> Drop for BusyGuard<'a> {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::SeqCst);
+                // Clear cancellation before marking the adapter idle, so a completed
+                // cancellation cannot leak into the next request.
+                self.cancel_requested.store(false, Ordering::SeqCst);
+                self.is_busy.store(false, Ordering::SeqCst);
             }
         }
-        let _guard = BusyGuard(&self.is_busy);
+        let _guard = BusyGuard {
+            is_busy: &self.is_busy,
+            cancel_requested: &self.cancel_requested,
+        };
         // Check if cancellation was requested right as the job started
         if self.cancel_requested.swap(false, Ordering::SeqCst) {
             return Err("Analysis request was cancelled before process spawn.".into());
@@ -581,6 +593,29 @@ mod tests {
             assert!(out.status.success());
             assert!(String::from_utf8_lossy(&out.stdout).contains("bg-silent-ok"));
         }
+    }
+
+    #[test]
+    fn test_cancel_active_does_not_poison_next_idle_request() {
+        let adapter = GnuBgAdapter::new(None);
+        assert!(!adapter.is_busy.load(Ordering::SeqCst));
+
+        adapter.cancel_active();
+
+        assert!(
+            !adapter.cancel_requested.load(Ordering::SeqCst),
+            "Cancelling while idle must not cancel the next engine request"
+        );
+    }
+
+    #[test]
+    fn test_cancel_active_marks_an_running_request() {
+        let adapter = GnuBgAdapter::new(None);
+        adapter.is_busy.store(true, Ordering::SeqCst);
+
+        adapter.cancel_active();
+
+        assert!(adapter.cancel_requested.load(Ordering::SeqCst));
     }
 
     #[test]
