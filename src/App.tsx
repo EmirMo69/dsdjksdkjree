@@ -939,7 +939,6 @@ export function App() {
                 )}
                 <span className="muted">{tutorFeedback.engineLabel}</span>
               </div>
-              <div className="tutor-feedback-explanation">{tutorFeedback.explanation}</div>
               <button
                 type="button"
                 className="btn-small"
