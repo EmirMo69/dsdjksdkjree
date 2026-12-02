@@ -516,8 +516,10 @@ export function App() {
         }
         const { d1, d2 } = snapshot.state.dice;
         const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
-        const bestEquity = candidates[0]?.equity_nply ?? 0;
-        const moves = await Promise.all(candidates.map(async (candidate, idx) => {
+        // Keep the Tutor shortlist compact and consistent with HedgeHog's five-row Hint view.
+        const rankedCandidates = candidates.slice(0, 5);
+        const bestEquity = rankedCandidates[0]?.equity_nply ?? 0;
+        const moves = await Promise.all(rankedCandidates.map(async (candidate, idx) => {
           const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
             positionBefore: snapshot.state,
             resultingOgid: candidate.resulting_ogid,

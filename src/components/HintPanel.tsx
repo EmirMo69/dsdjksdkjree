@@ -158,11 +158,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               if (!active) return null;
               return (
               <div className="hh-prob-grid">
-                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}</strong></div>
-                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}</strong></div>
-                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}</strong></div>
-                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}</strong></div>
-                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}</strong></div>
+                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}%</strong></div>
+                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}%</strong></div>
+                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}%</strong></div>
               </div>
               );
             })()}
@@ -191,7 +191,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         ? "—"
                         : idx === 0 || m.equity_diff == null
                           ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                          : `(${m.equity_diff.toFixed(3)})`}
+                          : `(-${m.equity_diff.toFixed(3)})`}
                     </td>
                   </tr>
                 ))}
