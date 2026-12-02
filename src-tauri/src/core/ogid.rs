@@ -77,7 +77,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     };
 
     // Color names the player who reached the position. While a double is
-    // pending (or has just been dropped), that is the cube offerer; the
+    // pending, that is the offerer; after a pass, it is the responder. The
     // MatchState keeps turn on the offerer until the response is processed.
     let last_mover = match (state.phase, state.cube.offered_by) {
         (TurnPhase::CubeOffered, Some(player)) => player,
