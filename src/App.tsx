@@ -348,7 +348,14 @@ export function App() {
                   snapshot.state.dice.d2,
                   2
                 );
-                const best = candidates[0];
+                const useMatchMwc = snapshot.state.mode === "MatchPlay" && snapshot.state.target_score > 1;
+                if (useMatchMwc && candidates.some((candidate) =>
+                  !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+                )) {
+                  throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
+                }
+                // The worker returns generation order; always choose the top move in the correct currency.
+                const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
                 if (!best?.move?.length) {
                   throw new Error("HedgeHog حرکتی برنگرداند.");
                 }
