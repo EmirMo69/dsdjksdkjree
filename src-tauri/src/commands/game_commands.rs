@@ -267,20 +267,29 @@ pub fn resolve_hedgehog_move(
     let dice = position_before
         .dice
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
-    let resulting_state = decode_ogid(&resulting_ogid)
+    let mut resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
-    let game_state_code = resulting_ogid.split(':').nth(5).unwrap_or("");
-    // A checker play normally ends in C. If it bears off the final checker,
-    // the engine correctly reports the terminal game/match state instead.
-    if !matches!(game_state_code, "C" | "G" | "M") {
-        return Err(format!(
-            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C, G, or M.",
-            game_state_code
-        ));
+
+    // The community WASM's move generator returns the changed checker
+    // position but leaves the OGID metadata at its default (commonly
+    // color=B, state=IW, move_id=0). Those fields are not a successor turn
+    // description. Validate the board and dice, then derive the next player
+    // from the position we actually asked HedgeHog to play.
+    if resulting_state.dice.is_some() {
+        return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
     }
-    if resulting_state.turn != position_before.turn.opponent() || resulting_state.dice.is_some() {
-        return Err("HedgeHog successor OGID has an inconsistent player-to-move or dice state.".into());
+    if !resulting_state.board.is_valid() {
+        return Err("HedgeHog successor OGID contains an invalid checker position.".into());
     }
+    resulting_state.turn = position_before.turn.opponent();
+    resulting_state.phase = if resulting_state.board.off[0] == 15
+        || resulting_state.board.off[1] == 15
+    {
+        TurnPhase::GameOver
+    } else {
+        TurnPhase::NeedRollOrDouble
+    };
+
     let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
     legal
         .into_iter()
