@@ -51,7 +51,29 @@
           mwc: move.mwc,
           cubeless_mwc: move.cubeless_mwc,
           emg_anchors: move.emg_anchors
-        }))
+        })),
+        matchRankByEquity: [...matchMoves]
+          .sort((a, b) => b.equity_nply - a.equity_nply)
+          .slice(0, 8)
+          .map((move) => ({
+            move: move.move_notation,
+            equity_nply: move.equity_nply,
+            cubeful_equity_nply: move.cubeful_equity_nply,
+            cubeless_equity: move.cubeless_equity,
+            checkers_off: move.checkers_off,
+            mwc: move.mwc
+          })),
+        matchRankByCubeful: [...matchMoves]
+          .sort((a, b) => (b.cubeful_equity_nply ?? -Infinity) - (a.cubeful_equity_nply ?? -Infinity))
+          .slice(0, 8)
+          .map((move) => ({
+            move: move.move_notation,
+            equity_nply: move.equity_nply,
+            cubeful_equity_nply: move.cubeful_equity_nply,
+            cubeless_equity: move.cubeless_equity,
+            checkers_off: move.checkers_off,
+            mwc: move.mwc
+          }))
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
     } catch (error) {
