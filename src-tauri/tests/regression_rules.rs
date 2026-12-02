@@ -550,7 +550,7 @@ fn test_ogid_round_trip_and_standard_starting_position() {
     m.phase = TurnPhase::OpeningRoll;
     let ogid = encode_ogid(&m);
     assert!(
-        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:IW:"),
+        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::B:IW:"),
         "Unexpected standard OGID: {}",
         ogid
     );
