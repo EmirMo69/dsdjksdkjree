@@ -147,6 +147,91 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
 /// checker-step sequence. Comparing resulting boards avoids coordinate-system
 /// assumptions (bar entry, player-relative direction, and bearing off).
 #[tauri::command]
+pub fn get_ogid_after_move(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+) -> Result<String, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor requires a position immediately before a checker move.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor requires the original dice roll.")?;
+    let board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The played move is not a complete legal move for this position.")?;
+    let mut after = position_before;
+    after.board = board;
+    after.turn = after.turn.opponent();
+    after.dice = None;
+    after.phase = TurnPhase::NeedRollOrDouble;
+    Ok(encode_ogid(&after))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HedgeHogTutorCandidate {
+    pub resulting_ogid: String,
+    pub move_notation: String,
+    pub equity: f64,
+}
+
+#[tauri::command]
+pub async fn analyze_hedgehog_move_decision(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+) -> Result<MoveDecisionEvaluation, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if position_before.phase != TurnPhase::NeedMove {
+            return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+        }
+        if position_before.mode == GameMode::MatchPlay {
+            return Err("HedgeHog Tutor grading for match play is not enabled yet; match-equity values need conversion before applying EMG error thresholds.".into());
+        }
+        let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+        let played_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &played_steps,
+        ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
+        let played = candidates.iter().find(|candidate| {
+            decode_ogid(&candidate.resulting_ogid)
+                .is_ok_and(|state| state.board == played_board)
+        }).ok_or("HedgeHog did not return an evaluation for the move that was played.")?;
+        let best = candidates.iter().max_by(|a, b| {
+            a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal)
+        }).ok_or("HedgeHog returned no ranked moves.")?;
+        let best_state = decode_ogid(&best.resulting_ogid)
+            .map_err(|e| format!("HedgeHog best move has invalid OGID: {e}"))?;
+        let equity_loss = (best.equity - played.equity).max(0.0);
+        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+        let explanation_fa = explain_move_difference_fa(
+            &played_board,
+            &best_state.board,
+            position_before.turn,
+            equity_loss,
+        );
+        Ok(MoveDecisionEvaluation {
+            match_id: position_before.id,
+            game_number: position_before.game_number,
+            turn_index: position_before.turn_index,
+            player: position_before.turn,
+            engine_id: "HedgeHog Fox v1.0".into(),
+            depth_label: "2-ply".into(),
+            played_move: played.move_notation.clone(),
+            best_move: best.move_notation.clone(),
+            played_equity: played.equity,
+            best_equity: best.equity,
+            equity_loss,
+            error_class,
+            explanation_fa,
+        })
+    }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
+}
+
+#[tauri::command]
 pub fn resolve_hedgehog_move(
     position_before: MatchState,
     resulting_ogid: String,
