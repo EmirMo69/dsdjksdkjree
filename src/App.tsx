@@ -595,10 +595,11 @@ export function App() {
 
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
     const positionBefore = snapshot?.state;
+    const positionOgid = snapshot?.ogid ?? "";
     const committed = await runAction("apply_move", { steps });
     if (committed && tutorEnabled && positionBefore) {
       // Commit first; then grade against the immutable pre-move snapshot without blocking play.
-      void evaluateTutorDecision(positionBefore, steps, snapshot?.ogid ?? "");
+      void evaluateTutorDecision(positionBefore, steps, positionOgid);
     }
     return committed;
   };
