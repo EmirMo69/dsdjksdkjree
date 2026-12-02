@@ -1179,6 +1179,32 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn resolves_official_hedgehog_checker_play_complete_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let candidate = &legal[0];
+
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after).replace(":PR:", ":C:");
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("official HedgeHog C successor state should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("official HedgeHog successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
     fn rejects_successor_ogid_with_opening_state_instead_of_post_move_state() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
