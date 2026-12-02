@@ -23,6 +23,8 @@ export interface HedgeHogMove {
   ply: number;
   equity_nply: number;
   cubeful_equity_nply?: number;
+  currency?: string;
+  board_set?: boolean;
   eval: HedgeHogEval;
 }
 
@@ -167,7 +169,7 @@ class HedgeHogClient {
     return result.eval;
   }
 
-  async getMoves(ogid: string, d1: number, d2: number, ply = 2): Promise<HedgeHogMove[]> {
+  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string): Promise<HedgeHogMove[]> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
@@ -179,7 +181,7 @@ class HedgeHogClient {
       success: boolean;
       moves?: HedgeHogMove[];
       error?: string;
-    }>("getMoves", { ogid, d1, d2, ply: safePly });
+    }>("getMoves", { ogid, d1, d2, ply: safePly, ...(playedBoard ? { board: playedBoard } : {}) });
     if (!result.success || !result.moves?.length) {
       throw new Error(result.error || "HedgeHog returned no legal moves.");
     }
