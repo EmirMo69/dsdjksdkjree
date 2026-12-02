@@ -41,4 +41,28 @@ describe("topTutorCandidates", () => {
     expect(topTutorCandidates(candidates, 0)).toEqual([]);
     expect(topTutorCandidates(candidates, -2)).toEqual([]);
   });
+  it("ranks match-play candidates by MWC rather than derived EMG", () => {
+    const candidates = [
+      { id: "higher-emg", equity_nply: 0.52, mwc: 0.47, cubeless_mwc: 0.46 },
+      { id: "higher-mwc", equity_nply: 0.43, mwc: 0.49, cubeless_mwc: 0.48 },
+      { id: "middle-mwc", equity_nply: 0.48, mwc: 0.48, cubeless_mwc: 0.47 },
+    ];
+
+    expect(topTutorCandidates(candidates, 5, "mwc").map((candidate) => candidate.id)).toEqual([
+      "higher-mwc", "middle-mwc", "higher-emg",
+    ]);
+  });
+
+  it("uses cubeless MWC and checkers-off as match-play tie breakers", () => {
+    const candidates = [
+      { id: "lower-tiebreak", equity_nply: 0.5, mwc: 0.5, cubeless_mwc: 0.49, checkers_off: 1 },
+      { id: "higher-off", equity_nply: 0.4, mwc: 0.5, cubeless_mwc: 0.49, checkers_off: 2 },
+      { id: "higher-cubeless", equity_nply: 0.3, mwc: 0.5, cubeless_mwc: 0.51, checkers_off: 0 },
+    ];
+
+    expect(topTutorCandidates(candidates, 5, "mwc").map((candidate) => candidate.id)).toEqual([
+      "higher-cubeless", "higher-off", "lower-tiebreak",
+    ]);
+  });
+
 });

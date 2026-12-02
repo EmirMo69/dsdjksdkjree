@@ -35,7 +35,7 @@
       }
 
       const rankedMoves = topTutorCandidates(moves, moves.length);
-      const rankedMatchMoves = topTutorCandidates(matchMoves, matchMoves.length);
+      const rankedMatchMoves = topTutorCandidates(matchMoves, matchMoves.length, "mwc");
       if (rankedMoves[0]?.equity_nply !== Math.max(...moves.map((move) => move.equity_nply))) {
         throw new Error("Tutor ranking did not place the highest-equity money-game move first.");
       }

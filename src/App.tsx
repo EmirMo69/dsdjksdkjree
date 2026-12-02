@@ -514,14 +514,14 @@ export function App() {
         }
         const { d1, d2 } = snapshot.state.dice;
         const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
-        // Keep the Tutor shortlist compact and consistent with HedgeHog's five-row Hint view.
-        const rankedCandidates = topTutorCandidates(candidates);
         const showMatchMwc = snapshot.state.mode === "MatchPlay" && snapshot.state.target_score > 1;
-        if (showMatchMwc && rankedCandidates.some((candidate) =>
+        if (showMatchMwc && candidates.some((candidate) =>
           !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
         )) {
           throw new Error("HedgeHog did not return valid 0–1 MWC values for this match position.");
         }
+        // Match play is ranked by MET-aware MWC, not the derived EMG currency.
+        const rankedCandidates = topTutorCandidates(candidates, 5, showMatchMwc ? "mwc" : "equity");
         const bestEquity = showMatchMwc
           ? (rankedCandidates[0]?.mwc ?? 0) * 100
           : rankedCandidates[0]?.equity_nply ?? 0;
