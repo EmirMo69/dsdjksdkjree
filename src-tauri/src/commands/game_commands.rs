@@ -1219,7 +1219,7 @@ mod hedgehog_move_resolution_tests {
         let mut invalid_after = before.clone();
         invalid_after.board = legal[0].resulting_board.clone();
         invalid_after.turn = invalid_after.turn.opponent();
-        invalid_after.phase = TurnPhase::NeedMove;
+        invalid_after.phase = TurnPhase::NeedRollOrDouble;
         invalid_after.dice = Some(DiceRoll { d1: 1, d2: 2 });
         let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
             .expect_err("a successor must not retain the previous roll");
