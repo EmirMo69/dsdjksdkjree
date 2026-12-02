@@ -1,6 +1,6 @@
 use super::board::{Board, Player};
 use super::dice::DiceRoll;
-use super::match_state::{CubeState, GameMode, MatchState, TurnPhase, TurnRecord};
+use super::match_state::{CubeState, GameMode, MatchState, TurnPhase};
 
 fn val_to_base26(v: u8) -> char {
     match v {
@@ -487,7 +487,7 @@ mod tests {
         state.phase = TurnPhase::NeedRollOrDouble;
         state.cube.value = 2;
         state.cube.owner = Some(Player::Black);
-        state.move_history.push(TurnRecord {
+        state.move_history.push(super::match_state::TurnRecord {
             game_number: state.game_number,
             turn_index: 1,
             player: Player::Black,
