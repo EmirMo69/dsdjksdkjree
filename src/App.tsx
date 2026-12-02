@@ -77,7 +77,17 @@ export function App() {
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [activeEngine, setActiveEngine] = useState<EngineKind>("auto");
+  const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_active_engine");
+      if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+        return saved;
+      }
+    } catch {
+      // Storage may be unavailable in restricted webviews; keep the safe default.
+    }
+    return "auto";
+  });
   const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_ai_pace");
@@ -122,10 +132,20 @@ export function App() {
       setEngineInfo(eng);
       setEnginePathInput(eng.executable_path ?? "");
       try {
-        const kind = await invoke<EngineKind>("get_active_engine_kind");
-        setActiveEngine(kind);
+        const saved = window.localStorage?.getItem("bg_active_engine");
+        if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+          setActiveEngine(saved);
+        } else {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        }
       } catch {
-        // default auto
+        try {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        } catch {
+          // Keep the initialized safe default.
+        }
       }
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
@@ -1014,6 +1034,11 @@ export function App() {
             activeEngine={activeEngine}
             onEngineChange={async (next) => {
               setActiveEngine(next);
+              try {
+                window.localStorage?.setItem("bg_active_engine", next);
+              } catch {
+                // Engine selection still applies for this session if storage is unavailable.
+              }
               if (next !== "hedgehog") {
                 await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
               } else {
