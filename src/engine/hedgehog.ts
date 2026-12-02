@@ -18,6 +18,7 @@ export interface HedgeHogEval {
 
 export interface HedgeHogMove {
   resulting_ogid: string;
+  move: Array<{ from: number; pips: number }>;
   move_notation: string;
   ply: number;
   equity_nply: number;
