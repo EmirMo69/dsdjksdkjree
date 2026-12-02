@@ -100,12 +100,17 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // OGID field 6 is the turn-state code, not a generic normal-state flag.
     // HedgeHog's parser treats unknown/legacy "N" values as an opening state,
     // which can turn a legal successor into an unrelated opening position.
+    let has_current_game_action = state.move_history.iter()
+        .any(|record| record.game_number == state.game_number);
     let state_str = match state.phase {
         TurnPhase::OpeningRoll => "IW",
         // A completed checker play is C. PR is a distinct pre-roll state and
         // must not be used as the successor of a checker move.
         TurnPhase::NeedRollOrDouble => "C",
         TurnPhase::CubeOffered => "D",
+        // The first play after the opening roll-off is IB; later checker turns
+        // use R. A forced opening pass is recorded and therefore not IB.
+        TurnPhase::NeedMove if state.turn_index == 0 && !has_current_game_action => "IB",
         TurnPhase::NeedMove => "R",
         TurnPhase::GameOver if state.cube.offered_by.is_some() => "P",
         TurnPhase::GameOver => "G",
@@ -231,7 +236,10 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     };
     let offered_by = match cube_action {
         'N' | 'T' => None,
-        'O' | 'P' => Some(last_mover.ok_or("Cube action requires a valid last-mover color.")?),
+        'O' => Some(last_mover.ok_or("Cube offer requires a valid last-mover color.")?),
+        // On a passed cube, the responder is the last mover, so the offerer
+        // is the opposite player.
+        'P' => Some(last_mover.ok_or("Passed cube requires a valid last-mover color.")?.opponent()),
         _ => unreachable!("cube action was validated above"),
     };
 
@@ -308,6 +316,22 @@ mod tests {
 
         state.phase = TurnPhase::MatchOver;
         assert_eq!(encode_ogid(&state).split(':').nth(5), Some("M"));
+    }
+
+    #[test]
+    fn encodes_opening_roll_result_as_ib_and_regular_roll_as_r() {
+        let mut opening = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        opening.phase = TurnPhase::NeedMove;
+        opening.turn = Player::Black;
+        opening.dice = Some(DiceRoll::new(5, 3).unwrap());
+        let opening_id = encode_ogid(&opening);
+        assert_eq!(opening_id.split(':').nth(4), Some("W"));
+        assert_eq!(opening_id.split(':').nth(5), Some("IB"));
+        assert_eq!(decode_ogid(&opening_id).unwrap().turn, Player::Black);
+
+        opening.turn_index = 1;
+        let regular_id = encode_ogid(&opening);
+        assert_eq!(regular_id.split(':').nth(5), Some("R"));
     }
 
     #[test]
