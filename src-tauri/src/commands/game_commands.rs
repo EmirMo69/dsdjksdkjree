@@ -205,7 +205,12 @@ fn evaluate_hedgehog_move_decision_sync(
     let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
         .filter(|candidate| candidate.equity.is_finite())
         .filter_map(|candidate| {
-            decode_ogid(&candidate.resulting_ogid).ok().map(|state| (candidate, state.board))
+            decode_ogid(&candidate.resulting_ogid)
+                .ok()
+                .filter(|state| {
+                    state.turn == position_before.turn.opponent() && state.dice.is_none()
+                })
+                .map(|state| (candidate, state.board))
         })
         .filter(|(_, board)| legal_boards.contains(board))
         .collect();
@@ -264,6 +269,9 @@ pub fn resolve_hedgehog_move(
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
+    if resulting_state.turn != position_before.turn.opponent() || resulting_state.dice.is_some() {
+        return Err("HedgeHog successor OGID has an inconsistent player-to-move or dice state.".into());
+    }
     let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
     legal
         .into_iter()
@@ -1161,6 +1169,44 @@ mod hedgehog_move_resolution_tests {
             error.contains("complete legal move") || error.contains("legal"),
             "unexpected validation error: {error}"
         );
+    }
+
+    #[test]
+    fn rejects_successor_ogid_with_wrong_player_to_move() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        // Keep the mover active instead of handing the turn to the opponent.
+        invalid_after.phase = TurnPhase::NeedRollOrDouble;
+        invalid_after.dice = None;
+        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
+            .expect_err("a successor with the mover still active must be rejected");
+        assert!(error.contains("inconsistent player-to-move"));
+    }
+
+    #[test]
+    fn tutor_ignores_legal_board_candidates_with_wrong_successor_turn() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        invalid_after.phase = TurnPhase::NeedRollOrDouble;
+        invalid_after.dice = None;
+        let candidates = vec![HedgeHogTutorCandidate {
+            resulting_ogid: encode_ogid(&invalid_after),
+            move_notation: "wrong-turn".into(),
+            equity: 0.5,
+        }];
+
+        let error = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect_err("Tutor must not grade a successor with an inconsistent active player");
+        assert!(error.contains("no legal evaluation") || error.contains("app-legal"));
     }
 
     #[test]
