@@ -197,6 +197,8 @@ fn evaluate_hedgehog_move_decision_sync(
 
     // Never grade against an engine-supplied successor unless the app's own
     // move generator independently confirms that board is legal for these dice.
+    // HedgeHog's WASM may leave color/state at its default IW metadata, so
+    // only the parsed checker board and cleared dice are authoritative here.
     let legal_boards: Vec<Board> = generate_legal_moves(
         &position_before.board,
         position_before.turn,
@@ -207,9 +209,7 @@ fn evaluate_hedgehog_move_decision_sync(
         .filter_map(|candidate| {
             decode_ogid(&candidate.resulting_ogid)
                 .ok()
-                .filter(|state| {
-                    state.turn == position_before.turn.opponent() && state.dice.is_none()
-                })
+                .filter(|state| state.dice.is_none() && state.board.is_valid())
                 .map(|state| (candidate, state.board))
         })
         .filter(|(_, board)| legal_boards.contains(board))
