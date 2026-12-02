@@ -1138,6 +1138,75 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn resolves_bar_entries_and_bear_off_moves() {
+        let mut bar_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bar_position.phase = TurnPhase::NeedMove;
+        bar_position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        bar_position.board.bar[0] = 1;
+        bar_position.board.points[5] -= 1;
+        assert!(bar_position.board.is_valid());
+
+        let bar_legal = generate_legal_moves(
+            &bar_position.board,
+            bar_position.turn,
+            DiceRoll { d1: 1, d2: 2 },
+        );
+        assert!(bar_legal.iter().any(|m| m.steps.iter().any(|s| s.from == 25)));
+        for candidate in bar_legal {
+            let mut after = bar_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bar_position.clone(), encode_ogid(&after))
+                .expect("bar-entry successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bar_position.board,
+                bar_position.turn,
+                DiceRoll { d1: 1, d2: 2 },
+                &resolved,
+            ).expect("resolved bar-entry move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+
+        let mut bear_off_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bear_off_position.phase = TurnPhase::NeedMove;
+        bear_off_position.dice = Some(DiceRoll { d1: 5, d2: 6 });
+        let mut board = Board::empty();
+        board.off[0] = 14;
+        board.set_relative_at(Player::White, 1, 1);
+        board.set_relative_at(Player::Black, 1, 2);
+        board.set_relative_at(Player::Black, 6, 5);
+        board.set_relative_at(Player::Black, 8, 3);
+        board.set_relative_at(Player::Black, 13, 5);
+        assert!(board.is_valid());
+        bear_off_position.board = board;
+
+        let bear_off_legal = generate_legal_moves(
+            &bear_off_position.board,
+            bear_off_position.turn,
+            DiceRoll { d1: 5, d2: 6 },
+        );
+        assert!(bear_off_legal.iter().any(|m| m.steps.iter().any(|s| s.to == 0)));
+        for candidate in bear_off_legal {
+            let mut after = bear_off_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bear_off_position.clone(), encode_ogid(&after))
+                .expect("bear-off successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bear_off_position.board,
+                bear_off_position.turn,
+                DiceRoll { d1: 5, d2: 6 },
+                &resolved,
+            ).expect("resolved bear-off move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+    }
+
+    #[test]
     fn resolves_every_legal_opening_move_for_all_dice_pairs() {
         for d1 in 1..=6 {
             for d2 in 1..=6 {
