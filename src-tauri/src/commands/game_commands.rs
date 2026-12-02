@@ -143,6 +143,35 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+/// Resolves a HedgeHog successor OGID to this application's canonical legal
+/// checker-step sequence. Comparing resulting boards avoids coordinate-system
+/// assumptions (bar entry, player-relative direction, and bearing off).
+#[tauri::command]
+pub fn resolve_hedgehog_move(
+    position_before: MatchState,
+    resulting_ogid: String,
+) -> Result<Vec<CheckerStep>, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("HedgeHog move resolution requires a position in NeedMove phase.".into());
+    }
+    let dice = position_before
+        .dice
+        .ok_or("HedgeHog move resolution requires the original dice roll.")?;
+    let resulting_state = decode_ogid(&resulting_ogid)
+        .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
+    let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
+    legal
+        .into_iter()
+        .find(|candidate| candidate.resulting_board == resulting_state.board)
+        .map(|candidate| candidate.steps)
+        .ok_or_else(|| {
+            format!(
+                "HedgeHog successor position does not match any legal move in this application: {}",
+                resulting_ogid
+            )
+        })
+}
+
 pub fn archive_before_new_match(
     db: &Database,
     current: &MatchState,
