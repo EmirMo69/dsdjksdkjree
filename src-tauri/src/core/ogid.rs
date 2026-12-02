@@ -263,5 +263,10 @@ mod tests {
         let decoded = decode_ogid(ogid).unwrap();
         assert_eq!(decoded.turn, Player::White);
         assert!(decoded.board.is_valid());
+
+        let round_trip = decode_ogid(&encode_ogid(&decoded)).unwrap();
+        assert_eq!(round_trip.turn, Player::White);
+        assert_eq!(round_trip.board, decoded.board);
+        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("B"));
     }
 }
