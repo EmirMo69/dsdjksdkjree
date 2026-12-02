@@ -356,7 +356,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn encodes_and_decodes_official_ogid_cube_actions() {
         let mut offered = MatchState::new(GameMode::MoneyGame, 0, false, false);
         offered.turn = Player::White;
