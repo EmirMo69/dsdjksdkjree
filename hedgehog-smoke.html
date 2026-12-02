@@ -8,7 +8,7 @@
     import { topTutorCandidates } from "/src/engine/tutorMoves.ts";
 
     const output = document.getElementById("result");
-    const ogid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:B:N:0:0:0:1";
+    const ogid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:B:R:0:0:0:1";
 
     try {
       const evaluation = await hedgeHog.evaluate(ogid);
@@ -19,20 +19,26 @@
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
       const whiteSuccessorColors = [...new Set(moves.map((move) => move.resulting_ogid.split(":")[4]))];
-      if (whiteSuccessorColors.some((color) => color !== "W" && color !== "B")) {
-        throw new Error(`White successor returned an invalid OGID color. Samples=${JSON.stringify(moves.slice(0, 5).map((move) => move.resulting_ogid))}`);
+      if (whiteSuccessorColors.length !== 1 || whiteSuccessorColors[0] !== "W") {
+        throw new Error(`White move must produce last-mover color W. Samples=${JSON.stringify(moves.slice(0, 5).map((move) => move.resulting_ogid))}`);
+      }
+      if (moves.some((move) => move.resulting_ogid.split(":")[5] !== "C")) {
+        throw new Error(`White successor must be in OGID checker-play-complete state C. Samples=${JSON.stringify(moves.slice(0, 5).map((move) => move.resulting_ogid))}`);
       }
       if (moves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
         throw new Error("White successor OGID unexpectedly retained the previous dice roll.");
       }
 
       // Also exercise Black-to-move: OGID B means White moved last, so Black acts now.
-      const blackOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:0:1";
+      const blackOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:R:0:0:0:1";
       const blackMoves = await hedgeHog.getMoves(blackOgid, 3, 1, 2);
       if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
       const blackSuccessorColors = [...new Set(blackMoves.map((move) => move.resulting_ogid.split(":")[4]))];
-      if (blackSuccessorColors.some((color) => color !== "W" && color !== "B")) {
-        throw new Error(`Black successor returned an invalid OGID color. Samples=${JSON.stringify(blackMoves.slice(0, 5).map((move) => move.resulting_ogid))}`);
+      if (blackSuccessorColors.length !== 1 || blackSuccessorColors[0] !== "B") {
+        throw new Error(`Black move must produce last-mover color B. Samples=${JSON.stringify(blackMoves.slice(0, 5).map((move) => move.resulting_ogid))}`);
+      }
+      if (blackMoves.some((move) => move.resulting_ogid.split(":")[5] !== "C")) {
+        throw new Error(`Black successor must be in OGID checker-play-complete state C. Samples=${JSON.stringify(blackMoves.slice(0, 5).map((move) => move.resulting_ogid))}`);
       }
       if (blackMoves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
         throw new Error("Black successor OGID unexpectedly retained the previous dice roll.");
