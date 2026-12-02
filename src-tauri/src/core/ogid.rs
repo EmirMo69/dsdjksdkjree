@@ -450,6 +450,8 @@ mod tests {
         let round_trip = decode_ogid(&encode_ogid(&decoded)).unwrap();
         assert_eq!(round_trip.turn, Player::White);
         assert_eq!(round_trip.board, decoded.board);
-        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("B"));
+        // The canonical IW state is always encoded with W, as in HedgeHog's
+        // published starting-position example.
+        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("W"));
     }
 }
