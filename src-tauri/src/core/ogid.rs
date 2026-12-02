@@ -147,6 +147,9 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     if parts.len() < 9 {
         return Err("OGID must have at least 9 colon-separated fields.".into());
     }
+    if parts.len() > 11 {
+        return Err("OGID cannot have more than 11 colon-separated fields.".into());
+    }
 
     let mut board = Board::empty();
 
@@ -156,6 +159,9 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     let checkers_per_side: u8 = parts.get(10).copied().filter(|s| !s.is_empty())
         .unwrap_or("15").parse()
         .map_err(|_| "Invalid OGID checker count.")?;
+    if !(1..=15).contains(&checkers_per_side) {
+        return Err("OGID checker count must be between 1 and 15.".into());
+    }
     let w_chars: Vec<char> = parts[0].chars().collect();
     if w_chars.len() > checkers_per_side as usize {
         return Err(format!(
