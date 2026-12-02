@@ -549,6 +549,9 @@ export function App() {
         }
         // Match play is ranked by MET-aware MWC, not the derived EMG currency.
         const rankedCandidates = topTutorCandidates(candidates, 5, showMatchMwc ? "mwc" : "equity");
+        if (rankedCandidates.length === 0) {
+          throw new Error("HedgeHog did not return any candidates with valid ranking scores.");
+        }
         const bestEquity = showMatchMwc
           ? (rankedCandidates[0]?.mwc ?? 0) * 100
           : rankedCandidates[0]?.equity_nply ?? 0;
