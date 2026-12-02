@@ -2,6 +2,10 @@ name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 run-name: Backgammon validation (${{ github.event_name }})
 # Feature branches run the same regression and Windows installer checks as releases.
 
+concurrency:
+  group: backgammon-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main, master ]
