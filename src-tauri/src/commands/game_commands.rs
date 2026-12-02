@@ -196,20 +196,31 @@ pub async fn analyze_hedgehog_move_decision(
             dice,
             &played_steps,
         ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
-        let played = candidates.iter().find(|candidate| {
-            decode_ogid(&candidate.resulting_ogid)
-                .is_ok_and(|state| state.board == played_board)
-        }).ok_or("HedgeHog did not return an evaluation for the move that was played.")?;
-        let best = candidates.iter().max_by(|a, b| {
-            a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal)
-        }).ok_or("HedgeHog returned no ranked moves.")?;
-        let best_state = decode_ogid(&best.resulting_ogid)
-            .map_err(|e| format!("HedgeHog best move has invalid OGID: {e}"))?;
+        // Never grade against an engine-supplied successor unless the app's own
+        // move generator independently confirms that board is legal for these dice.
+        let legal_boards: Vec<Board> = generate_legal_moves(
+            &position_before.board,
+            position_before.turn,
+            dice,
+        ).into_iter().map(|candidate| candidate.resulting_board).collect();
+        let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
+            .filter(|candidate| candidate.equity.is_finite())
+            .filter_map(|candidate| {
+                decode_ogid(&candidate.resulting_ogid).ok().map(|state| (candidate, state.board))
+            })
+            .filter(|(_, board)| legal_boards.contains(board))
+            .collect();
+        let (played, played_eval_board) = evaluated.iter()
+            .find(|(_, board)| *board == played_board)
+            .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
+        let (best, best_board) = evaluated.iter()
+            .max_by(|(a, _), (b, _)| a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal))
+            .ok_or("HedgeHog returned no app-legal ranked moves.")?;
         let equity_loss = (best.equity - played.equity).max(0.0);
         let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
         let explanation_fa = explain_move_difference_fa(
             &played_board,
-            &best_state.board,
+            best_board,
             position_before.turn,
             equity_loss,
         );
