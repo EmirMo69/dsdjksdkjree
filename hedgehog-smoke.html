@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HedgeHog browser smoke test</title></head>
+<body>
+  <pre id="result">running</pre>
+  <script type="module">
+    import { hedgeHog } from "/src/engine/hedgehog.ts";
+
+    const output = document.getElementById("result");
+    const ogid = "11ccccchhhjjjjj:1166666888ddddd:N0N:31:W:N:0:0:0:1";
+
+    try {
+      const evaluation = await hedgeHog.evaluate(ogid);
+      if (!Number.isFinite(evaluation.equity)) {
+        throw new Error("HedgeHog returned a non-finite equity value.");
+      }
+
+      const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
+      if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
+      for (const move of moves) {
+        if (!move.resulting_ogid || !Number.isFinite(move.equity_nply)) {
+          throw new Error("HedgeHog returned a malformed move candidate.");
+        }
+      }
+
+      window.__hedgehogSmokeResult = {
+        success: true,
+        evaluation,
+        moveCount: moves.length,
+        bestMove: moves[0].move_notation,
+        bestEquity: moves[0].equity_nply
+      };
+      output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
+    } catch (error) {
+      window.__hedgehogSmokeResult = { success: false, error: String(error?.stack || error) };
+      output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
+      throw error;
+    } finally {
+      hedgeHog.dispose();
+    }
+  </script>
+</body>
+</html>
