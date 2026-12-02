@@ -99,6 +99,12 @@ pub fn encode_ogid(state: &MatchState) -> String {
         TurnPhase::MatchOver => "M",
     };
 
+    let match_length_str = if state.is_crawford {
+        format!("{}C", state.target_score)
+    } else {
+        state.target_score.to_string()
+    };
+
     format!(
         "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
         white_str,
@@ -109,7 +115,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
         state_str,
         state.score[0],
         state.score[1],
-        state.target_score,
+        match_length_str,
         state.game_number
     )
 }
@@ -252,6 +258,35 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encodes_official_hedgehog_turn_state_codes() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("IW"));
+
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("PR"));
+
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 1).unwrap());
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("R"));
+
+        state.phase = TurnPhase::GameOver;
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("G"));
+
+        state.phase = TurnPhase::MatchOver;
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("M"));
+    }
+
+    #[test]
+    fn decodes_checker_play_complete_and_crawford_match_modifier() {
+        let ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:2:3:5C:7";
+        let decoded = decode_ogid(ogid).unwrap();
+        assert_eq!(decoded.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(decoded.target_score, 5);
+        assert!(decoded.is_crawford);
+        assert_eq!(encode_ogid(&decoded).split(':').nth(8), Some("5C"));
+    }
 
     #[test]
     fn ogid_color_field_is_last_mover_not_player_to_move() {
