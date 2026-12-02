@@ -1106,6 +1106,38 @@ mod hedgehog_move_resolution_tests {
     use super::*;
 
     #[test]
+    fn tutor_grades_played_move_against_best_app_legal_hedgehog_candidate() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        assert!(legal.len() >= 2, "test position must have at least two legal moves");
+
+        let played_steps = legal[0].steps.clone();
+        let candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, candidate)| {
+            let mut after = before.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: if index == 0 { 0.0 } else { 0.12 },
+            }
+        }).collect();
+
+        let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor should grade a legal played move when HedgeHog includes it");
+
+        assert_eq!(result.played_move, "candidate-0");
+        assert_eq!(result.best_move, "candidate-1");
+        assert!((result.equity_loss - 0.12).abs() < 1e-9);
+        assert_eq!(result.error_class, "Blunder");
+        assert!(!result.explanation_fa.trim().is_empty());
+    }
+
+    #[test]
     fn resolves_every_legal_opening_move_for_all_dice_pairs() {
         for d1 in 1..=6 {
             for d2 in 1..=6 {
