@@ -21,7 +21,7 @@ fn base26_to_val(c: char) -> Result<u8, String> {
 /// Encodes a `MatchState` into the open OGID (OpenGammon Position ID) format:
 /// `white:black:cube:dice:color:state:ws:bs:ml:mid`
 pub fn encode_ogid(state: &MatchState) -> String {
-    // White checkers: bar=0, points 24->1 mapped to 1..=24 (25 - white_rel_pt), off=25 ('p')
+    // White checkers: bar=0, points 24->1 mapped to 1..=24 (25 - white_rel_pt); off checkers are omitted.
     let mut w_vals: Vec<u8> = Vec::with_capacity(15);
     for _ in 0..state.board.bar[0] {
         w_vals.push(0);
@@ -39,10 +39,10 @@ pub fn encode_ogid(state: &MatchState) -> String {
     w_vals.sort_unstable();
     let white_str: String = w_vals.into_iter().map(val_to_base26).collect();
 
-    // Black checkers: bar=0, points 1..=24 mapped to black_rel_pt, off=25 ('p')
+    // Black checkers: bar=25 ('p'), points 1..=24 mapped to black_rel_pt; off checkers are omitted.
     let mut b_vals: Vec<u8> = Vec::with_capacity(15);
     for _ in 0..state.board.bar[1] {
-        b_vals.push(0);
+        b_vals.push(25);
     }
     for idx in 0..24 {
         let count = state.board.points[idx];
