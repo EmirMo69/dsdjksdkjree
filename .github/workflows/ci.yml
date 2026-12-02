@@ -38,6 +38,7 @@ jobs:
           npm test
           npm run build
 
+      # Executes the actual bundled Worker/WASM/model against a standard opening OGID.
       - name: Run real HedgeHog WASM worker smoke test in Chromium
         shell: pwsh
         run: |
