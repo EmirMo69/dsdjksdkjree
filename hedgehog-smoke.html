@@ -8,7 +8,7 @@
     import { topTutorCandidates } from "/src/engine/tutorMoves.ts";
 
     const output = document.getElementById("result");
-    const ogid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:0:1";
+    const ogid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:B:N:0:0:0:1";
 
     try {
       const evaluation = await hedgeHog.evaluate(ogid);
@@ -18,9 +18,20 @@
 
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
+      if (moves.some((move) => move.resulting_ogid.split(":")[4] !== "W")) {
+        throw new Error("White-to-move OGID did not encode White as the last mover in each successor.");
+      }
+
+      // Also exercise Black-to-move: OGID B means White moved last, so Black acts now.
+      const blackOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:0:1";
+      const blackMoves = await hedgeHog.getMoves(blackOgid, 3, 1, 2);
+      if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
+      if (blackMoves.some((move) => move.resulting_ogid.split(":")[4] !== "B")) {
+        throw new Error("Black-to-move OGID did not encode Black as the last mover in each successor.");
+      }
 
       // A 5-point match position must expose direct MWC values, not an EMG approximation.
-      const matchOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:5:1";
+      const matchOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:B:N:0:0:5:1";
       const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 2);
       const matchMwcValues = matchMoves.map((move) => move.mwc);
       if (!matchMwcValues.length || matchMwcValues.some((value) =>
@@ -50,6 +61,7 @@
         success: true,
         evaluation,
         moveCount: moves.length,
+        blackMoveCount: blackMoves.length,
         visibleMoveCount: Math.min(5, rankedMoves.length),
         bestMove: rankedMoves[0].move_notation,
         bestEquity: rankedMoves[0].equity_nply,
