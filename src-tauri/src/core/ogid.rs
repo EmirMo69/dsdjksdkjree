@@ -314,6 +314,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::match_state::TurnRecord;
 
     #[test]
     fn standard_starting_position_matches_official_ogid() {
@@ -493,7 +494,7 @@ mod tests {
         state.phase = TurnPhase::NeedRollOrDouble;
         state.cube.value = 2;
         state.cube.owner = Some(Player::Black);
-        state.move_history.push(super::match_state::TurnRecord {
+        state.move_history.push(TurnRecord {
             game_number: state.game_number,
             turn_index: 1,
             player: Player::Black,
