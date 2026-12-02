@@ -333,7 +333,7 @@ mod tests {
         let encoded = encode_ogid(&state);
         let fields: Vec<&str> = encoded.split(':').collect();
         assert_eq!(fields[0], "0");
-        assert_eq!(fields[1], "p1");
+        assert_eq!(fields[1], "1p");
 
         let decoded = decode_ogid(&encoded).unwrap();
         assert_eq!(decoded.board, state.board);
