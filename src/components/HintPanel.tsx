@@ -3,6 +3,7 @@ import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResu
 
 interface HintPanelProps {
   activeEngine: EngineKind;
+  onEngineChange: (engine: EngineKind) => void;
   uiMode: "simple" | "expert";
   engineInfo: EngineInfo | null;
   enginePathInput: string;
@@ -26,6 +27,7 @@ interface HintPanelProps {
 
 export const HintPanel: React.FC<HintPanelProps> = ({
   activeEngine,
+  onEngineChange,
   uiMode,
   engineInfo,
   enginePathInput,
@@ -52,11 +54,20 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   return (
     <div className="panel hint-panel">
       <div className="hint-header">
-        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint, Equity & Rollout"}</h3>
+        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint & Analysis"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isHedgeHog ? "HedgeHog WASM (Offline)" : isReady ? "GNUbg Connected" : "Heuristic (Offline)"}
+          {isHedgeHog ? "HedgeHog Offline" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
+      <label className="analysis-engine-select">
+        Analysis engine
+        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing}>
+          <option value="auto">Auto (GNUbg / Heuristic)</option>
+          <option value="gnubg">GNU Backgammon</option>
+          <option value="heuristic">Built-in Heuristic</option>
+          <option value="hedgehog">HedgeHog Fox (Offline · 2-ply)</option>
+        </select>
+      </label>
 
       {uiMode === "expert" && (
         <>
@@ -92,18 +103,18 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       {isHedgeHog && <p className="muted">HedgeHog runs locally from the bundled WebAssembly files. Public build depth is limited to 2-ply.</p>}
 
       <div className="analyze-controls">
-        <label title="GNUbg counts plies from 0 (0-ply = static NN eval; 1-ply = 1-roll lookahead; 2-ply = 2-roll lookahead)">
-          Depth:
-          <select
-            value={lookaheadRolls}
-            onChange={(e) => onLookaheadChange(Number(e.target.value))}
-            disabled={isAnalyzing}
-          >
-            <option value={0}>GNUbg 0-ply (Static NN)</option>
-            <option value={1}>GNUbg 1-ply (1-roll lookahead)</option>
-            <option value={2}>GNUbg 2-ply (2-roll lookahead)</option>
-          </select>
-        </label>
+        {isHedgeHog ? (
+          <span className="muted">Depth ثابت: HedgeHog Fox · 2-ply</span>
+        ) : (
+          <label title="GNUbg: 0-ply = static NN; 1-ply and 2-ply add lookahead">
+            Depth:
+            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing}>
+              <option value={0}>0-ply (Static NN)</option>
+              <option value={1}>1-ply</option>
+              <option value={2}>2-ply</option>
+            </select>
+          </label>
+        )}
 
         {!isAnalyzing ? (
           <button
