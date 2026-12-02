@@ -270,9 +270,11 @@ pub fn resolve_hedgehog_move(
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
     let game_state_code = resulting_ogid.split(':').nth(5).unwrap_or("");
-    if !matches!(game_state_code, "C" | "PR") {
+    // A checker play normally ends in C. If it bears off the final checker,
+    // the engine correctly reports the terminal game/match state instead.
+    if !matches!(game_state_code, "C" | "G" | "M") {
         return Err(format!(
-            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C (checker play complete) or PR (pre-roll).",
+            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C, G, or M.",
             game_state_code
         ));
     }
@@ -1191,7 +1193,8 @@ mod hedgehog_move_resolution_tests {
         after.turn = after.turn.opponent();
         after.phase = TurnPhase::NeedRollOrDouble;
         after.dice = None;
-        let resulting_ogid = encode_ogid(&after).replace(":PR:", ":C:");
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("C"));
 
         let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
             .expect("official HedgeHog C successor state should resolve");
