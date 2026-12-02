@@ -121,7 +121,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
         state.score[0],
         state.score[1],
         match_length_str,
-        state.game_number
+        state.turn_index
     )
 }
 
@@ -240,6 +240,9 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         .map_err(|_| "Invalid OGID match length.")?;
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
     let score_b: u32 = parts[7].parse().map_err(|_| "Invalid OGID Black score.")?;
+    // OGID field 10 is the move counter, not the game number.
+    let move_id: u32 = parts.get(9).copied().unwrap_or("0")
+        .parse().map_err(|_| "Invalid OGID move ID.")?;
 
     let mode = if target_score > 0 {
         GameMode::MatchPlay
@@ -257,6 +260,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.turn = turn;
     state.dice = dice;
     state.score = [score_w, score_b];
+    state.turn_index = move_id;
     state.is_crawford = is_crawford;
     state.phase = if offered_by.is_some() {
         TurnPhase::CubeOffered
@@ -340,6 +344,20 @@ mod tests {
         assert_eq!(encoded.split(':').nth(4), Some("W"));
         let decoded = decode_ogid(&encoded).unwrap();
         assert_eq!(decoded.turn, Player::Black);
+    }
+
+    #[test]
+    fn ogid_move_id_round_trips_as_turn_index_not_game_number() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.game_number = 9;
+        state.turn_index = 23;
+        state.phase = TurnPhase::NeedRollOrDouble;
+
+        let encoded = encode_ogid(&state);
+        assert_eq!(encoded.split(':').nth(9), Some("23"));
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.turn_index, 23);
+        assert_eq!(decoded.game_number, 1);
     }
 
     #[test]
