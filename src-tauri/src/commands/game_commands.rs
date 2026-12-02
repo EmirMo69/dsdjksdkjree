@@ -1138,6 +1138,32 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn tutor_rejects_match_play_until_mwc_conversion_is_supported() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedMove;
+
+        let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
+            .expect_err("MatchPlay must not be graded with money-game equity thresholds");
+
+        assert!(error.contains("MatchPlay"));
+    }
+
+    #[test]
+    fn tutor_rejects_an_incomplete_or_illegal_played_move() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
+            .expect_err("Tutor must reject an incomplete played move");
+
+        assert!(
+            error.contains("complete legal move") || error.contains("legal"),
+            "unexpected validation error: {error}"
+        );
+    }
+
+    #[test]
     fn resolves_bar_entries_and_bear_off_moves() {
         let mut bar_position = MatchState::new(GameMode::FreePlay, 0, false, false);
         bar_position.phase = TurnPhase::NeedMove;
