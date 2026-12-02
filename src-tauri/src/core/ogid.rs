@@ -68,28 +68,32 @@ pub fn encode_ogid(state: &MatchState) -> String {
         Some(Player::Black) => 'B',
     };
     let cube_pow = (state.cube.value.max(1) as f64).log2().round() as u32;
-    let offered_c = match state.cube.offered_by {
-        None => 'N',
-        Some(Player::White) => 'W',
-        Some(Player::Black) => 'B',
+    // OGID cube field 3 is [owner][log2(value)][action], not the
+    // identity of the player who offered the cube.
+    let cube_action = match (state.phase, state.cube.offered_by) {
+        (TurnPhase::CubeOffered, Some(_)) => 'O',
+        (TurnPhase::GameOver, Some(_)) => 'P',
+        _ => 'N',
     };
-    let cube_str = format!("{}{}{}", owner_c, cube_pow, offered_c);
+    let cube_str = format!("{}{}{}", owner_c, cube_pow, cube_action);
 
     let dice_str = match state.dice {
         Some(d) => format!("{}{}", d.d1, d.d2),
         None => String::new(),
     };
 
-    // IW is the canonical opening state: White is about to make the opening
-    // roll and the OGID color field is W. In every other phase, color names
-    // the player who reached the position, i.e. the opposite of state.turn.
-    let color_str = if state.phase == TurnPhase::OpeningRoll {
-        "W"
-    } else {
-        match state.turn.opponent() {
-            Player::White => "W",
-            Player::Black => "B",
-        }
+    // Color names the player who reached the position. While a double is
+    // pending (or has just been dropped), that is the cube offerer; the
+    // MatchState keeps turn on the offerer until the response is processed.
+    let last_mover = match (state.phase, state.cube.offered_by) {
+        (TurnPhase::CubeOffered, Some(player))
+        | (TurnPhase::GameOver, Some(player)) => player,
+        _ if state.phase == TurnPhase::OpeningRoll => Player::White,
+        _ => state.turn.opponent(),
+    };
+    let color_str = match last_mover {
+        Player::White => "W",
+        Player::Black => "B",
     };
 
     // OGID field 6 is the turn-state code, not a generic normal-state flag.
@@ -100,6 +104,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
         TurnPhase::NeedRollOrDouble => "PR",
         TurnPhase::CubeOffered => "D",
         TurnPhase::NeedMove => "R",
+        TurnPhase::GameOver if state.cube.offered_by.is_some() => "P",
         TurnPhase::GameOver => "G",
         TurnPhase::MatchOver => "M",
     };
@@ -188,12 +193,10 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         .to_digit(10)
         .ok_or("Invalid OGID cube power.")?;
     let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
-    let offered_by = match cube_chars[2] {
-        'N' => None,
-        'W' => Some(Player::White),
-        'B' => Some(Player::Black),
-        _ => return Err("Invalid OGID cube offer flag.".into()),
-    };
+    let cube_action = cube_chars[2];
+    if !matches!(cube_action, 'N' | 'O' | 'T' | 'P') {
+        return Err("Invalid OGID cube action (must be N, O, T, or P).".into());
+    }
 
     let dice = if parts[3].is_empty() || parts[3] == "00" {
         None
@@ -213,14 +216,20 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     // canonical opening state in which White is about to make the opening roll.
     // In all other phases, the color field names the player who reached the
     // position and therefore the opposite player is to move.
+    let last_mover = match parts[4] {
+        "W" => Some(Player::White),
+        "B" => Some(Player::Black),
+        _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
+    };
     let turn = if game_state == "IW" {
         Player::White
     } else {
-        match parts[4] {
-            "W" => Player::Black,
-            "B" => Player::White,
-            _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
-        }
+        last_mover.expect("validated OGID color").opponent()
+    };
+    let offered_by = match cube_action {
+        'N' | 'T' => None,
+        'O' | 'P' => Some(last_mover.ok_or("Cube action requires a valid last-mover color.")?),
+        _ => unreachable!("cube action was validated above"),
     };
 
     let phase = match game_state {
@@ -262,10 +271,10 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.score = [score_w, score_b];
     state.turn_index = move_id;
     state.is_crawford = is_crawford;
-    state.phase = if offered_by.is_some() {
-        TurnPhase::CubeOffered
-    } else {
-        phase
+    state.phase = match cube_action {
+        'O' => TurnPhase::CubeOffered,
+        'P' => TurnPhase::GameOver,
+        _ => phase,
     };
 
     Ok(state)
@@ -344,6 +353,33 @@ mod tests {
         assert_eq!(encoded.split(':').nth(4), Some("W"));
         let decoded = decode_ogid(&encoded).unwrap();
         assert_eq!(decoded.turn, Player::Black);
+    }
+
+    #[test]
+    #[test]
+    fn encodes_and_decodes_official_ogid_cube_actions() {
+        let mut offered = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        offered.turn = Player::White;
+        offered.phase = TurnPhase::CubeOffered;
+        offered.cube.offered_by = Some(Player::White);
+
+        let encoded_offer = encode_ogid(&offered);
+        assert_eq!(encoded_offer.split(':').nth(2), Some("N0O"));
+        assert_eq!(encoded_offer.split(':').nth(4), Some("W"));
+        assert_eq!(encoded_offer.split(':').nth(5), Some("D"));
+        let decoded_offer = decode_ogid(&encoded_offer).unwrap();
+        assert_eq!(decoded_offer.phase, TurnPhase::CubeOffered);
+        assert_eq!(decoded_offer.turn, Player::Black);
+        assert_eq!(decoded_offer.cube.offered_by, Some(Player::White));
+
+        let mut dropped = offered;
+        dropped.phase = TurnPhase::GameOver;
+        let encoded_drop = encode_ogid(&dropped);
+        assert_eq!(encoded_drop.split(':').nth(2), Some("N0P"));
+        assert_eq!(encoded_drop.split(':').nth(5), Some("P"));
+        let decoded_drop = decode_ogid(&encoded_drop).unwrap();
+        assert_eq!(decoded_drop.phase, TurnPhase::GameOver);
+        assert_eq!(decoded_drop.cube.offered_by, Some(Player::White));
     }
 
     #[test]
