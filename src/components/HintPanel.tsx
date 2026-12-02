@@ -56,7 +56,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       <div className="hint-header">
         <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint & Analysis"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isHedgeHog ? "HedgeHog Offline" : isReady ? "GNUbg Connected" : "Heuristic"}
+          {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
       <label className="analysis-engine-select">
@@ -65,7 +65,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           <option value="auto">Auto (GNUbg / Heuristic)</option>
           <option value="gnubg">GNU Backgammon</option>
           <option value="heuristic">Built-in Heuristic</option>
-          <option value="hedgehog">HedgeHog Fox (Offline · 2-ply)</option>
+          <option value="hedgehog">HedgeHog Fox (Local · 2-ply)</option>
         </select>
       </label>
 
