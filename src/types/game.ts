@@ -136,7 +136,7 @@ export interface RankedMoveEval {
   move_notation: string;
   steps?: CheckerStep[] | null;
   probabilities: ProbabilityVector;
-  equity_kind: string; // "Cubeful" | "Cubeless"
+  equity_kind: string; // "Cubeful" | "Cubeless" | "MWC" | "Heuristic"
   engine_equity: number;
   equity_diff: number | null;
   cubeless_equity: number;
