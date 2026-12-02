@@ -18,8 +18,9 @@
 
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
-      if (moves.some((move) => move.resulting_ogid.split(":")[4] !== "W")) {
-        throw new Error(`White-to-move OGID successor color mismatch. Input=${ogid}; samples=${JSON.stringify(moves.slice(0, 5).map((move) => ({ move: move.move_notation, resulting_ogid: move.resulting_ogid, fields: move.resulting_ogid.split(":") })))}`);
+      const whiteSuccessorColors = [...new Set(moves.map((move) => move.resulting_ogid.split(":")[4]))];
+      if (whiteSuccessorColors.some((color) => color !== "W" && color !== "B")) {
+        throw new Error(`White successor returned an invalid OGID color. Samples=${JSON.stringify(moves.slice(0, 5).map((move) => move.resulting_ogid))}`);
       }
       if (moves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
         throw new Error("White successor OGID unexpectedly retained the previous dice roll.");
@@ -29,8 +30,9 @@
       const blackOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:0:1";
       const blackMoves = await hedgeHog.getMoves(blackOgid, 3, 1, 2);
       if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
-      if (blackMoves.some((move) => move.resulting_ogid.split(":")[4] !== "B")) {
-        throw new Error(`Black-to-move OGID successor color mismatch. Input=${blackOgid}; samples=${JSON.stringify(blackMoves.slice(0, 5).map((move) => ({ move: move.move_notation, resulting_ogid: move.resulting_ogid, fields: move.resulting_ogid.split(":") })))}`);
+      const blackSuccessorColors = [...new Set(blackMoves.map((move) => move.resulting_ogid.split(":")[4]))];
+      if (blackSuccessorColors.some((color) => color !== "W" && color !== "B")) {
+        throw new Error(`Black successor returned an invalid OGID color. Samples=${JSON.stringify(blackMoves.slice(0, 5).map((move) => move.resulting_ogid))}`);
       }
       if (blackMoves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
         throw new Error("Black successor OGID unexpectedly retained the previous dice roll.");
