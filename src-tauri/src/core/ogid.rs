@@ -322,6 +322,7 @@ mod tests {
         assert_eq!(encode_ogid(&state).split(':').nth(5), Some("C"));
 
         state.phase = TurnPhase::NeedMove;
+        state.turn_index = 1;
         state.dice = Some(DiceRoll::new(3, 1).unwrap());
         assert_eq!(encode_ogid(&state).split(':').nth(5), Some("R"));
 
