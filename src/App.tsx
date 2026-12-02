@@ -547,7 +547,7 @@ export function App() {
             equity_kind: showMatchMwc ? "MWC" : "Cubeless",
             engine_equity: candidateValue,
             equity_diff: idx === 0 ? null : bestEquity - candidateValue,
-            cubeless_equity: candidate.equity_nply,
+            cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
             mwc: candidate.mwc ?? null,
             cubeless_mwc: candidate.cubeless_mwc ?? null,
             depth_label: "2-ply",
