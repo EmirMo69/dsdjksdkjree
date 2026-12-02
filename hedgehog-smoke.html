@@ -49,7 +49,9 @@
 
       // A 5-point match position must expose direct MWC values, not an EMG approximation.
       const matchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:R:0:0:5:1";
-      const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 2);
+      // MWC smoke uses 1-ply to exercise match scoring without turning
+      // the browser check into a long-running deep-analysis benchmark.
+      const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 1);
       const matchMwcValues = matchMoves.map((move) => move.mwc);
       if (!matchMwcValues.length || matchMwcValues.some((value) =>
         !Number.isFinite(value) || value < 0 || value > 1
