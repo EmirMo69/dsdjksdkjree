@@ -8,6 +8,7 @@
     import { topTutorCandidates } from "/src/engine/tutorMoves.ts";
 
     const output = document.getElementById("result");
+    const diagnostics = { whiteSuccessorSamples: [], blackSuccessorSamples: [] };
     const validateSuccessorOgids = (moves, label) => {
       const metadata = [];
       for (const move of moves) {
@@ -35,6 +36,7 @@
       }
 
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
+      diagnostics.whiteSuccessorSamples = moves.slice(0, 10).map((move) => move.resulting_ogid);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
       // The WASM currently leaves successor color/state metadata at its
       // defaults. Validate the OGID shape and cleared dice; Rust normalizes
@@ -44,6 +46,7 @@
       // Also exercise Black-to-move: OGID B means White moved last, so Black acts now.
       const blackOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:W:R:0:0:0:1";
       const blackMoves = await hedgeHog.getMoves(blackOgid, 3, 1, 2);
+      diagnostics.blackSuccessorSamples = blackMoves.slice(0, 10).map((move) => move.resulting_ogid);
       if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
       const blackSuccessorMetadata = validateSuccessorOgids(blackMoves, "Black");
 
@@ -107,7 +110,7 @@
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
     } catch (error) {
-      window.__hedgehogSmokeResult = { success: false, error: String(error?.stack || error) };
+      window.__hedgehogSmokeResult = { success: false, error: String(error?.stack || error), diagnostics };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
       throw error;
     } finally {
