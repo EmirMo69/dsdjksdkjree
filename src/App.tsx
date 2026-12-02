@@ -551,7 +551,7 @@ export function App() {
               p3_lose_gammon: candidate.eval.gammon_loss,
               p4_lose_bg: candidate.eval.bg_loss,
             },
-            equity_kind: showMatchMwc ? "MWC" : "Cubeless",
+            equity_kind: showMatchMwc ? "MWC" : (candidate.currency ?? "Cubeless"),
             engine_equity: candidateValue,
             equity_diff: idx === 0 ? null : bestEquity - candidateValue,
             cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,

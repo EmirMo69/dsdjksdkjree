@@ -66,6 +66,7 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getByText("12.0%")).toBeTruthy();
     expect(screen.getByText("+0.500")).toBeTruthy();
     expect(screen.getByText("(-0.020)")).toBeTruthy();
+    expect(screen.getByText("Cubeless / Diff")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
 

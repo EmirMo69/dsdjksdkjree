@@ -178,7 +178,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                       ? "Move Rank"
                       : hintResult.moves[0]?.equity_kind === "MWC"
                         ? "MWC / Diff"
-                        : "Eq / Diff"}
+                        : `${hintResult.moves[0]?.equity_kind ?? "Equity"} / Diff`}
                   </th>
                 </tr>
               </thead>

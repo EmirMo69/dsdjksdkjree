@@ -53,6 +53,12 @@
         visibleMoveCount: Math.min(5, rankedMoves.length),
         bestMove: rankedMoves[0].move_notation,
         bestEquity: rankedMoves[0].equity_nply,
+        moneyCurrencies: [...new Set(moves.map((move) => move.currency ?? null))],
+        moneyTopFive: rankedMoves.slice(0, 5).map((move) => ({
+          move: move.move_notation,
+          equity_nply: move.equity_nply,
+          currency: move.currency ?? null
+        })),
         matchMwcSample: rankedMwcValues.slice(0, 5),
         matchMwcMin: Math.min(...matchMwcValues),
         matchMwcMax: Math.max(...matchMwcValues),
