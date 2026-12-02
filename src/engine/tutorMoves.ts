@@ -19,27 +19,36 @@ export function topTutorCandidates<T extends TutorRankableMove>(
   limit = 5,
   ranking: TutorRanking = "equity"
 ): T[] {
+  const finiteOr = (value: number | undefined, fallback: number) =>
+    value !== undefined && Number.isFinite(value) ? value : fallback;
+
   return [...candidates]
+    // Never let a malformed engine score win by falling back to generation order.
+    .filter((candidate) => {
+      const primary = ranking === "mwc" ? candidate.mwc : candidate.equity_nply;
+      return Number.isFinite(primary) &&
+        (ranking !== "mwc" || (primary! >= 0 && primary! <= 1));
+    })
     .sort((a, b) => {
       if (ranking === "mwc") {
-        const mwcOrder = (b.mwc ?? -Infinity) - (a.mwc ?? -Infinity);
+        const mwcOrder = finiteOr(b.mwc, -Infinity) - finiteOr(a.mwc, -Infinity);
         if (mwcOrder !== 0) return mwcOrder;
 
-        const aCubelessMwc = a.cubeless_mwc ?? a.mwc ?? -Infinity;
-        const bCubelessMwc = b.cubeless_mwc ?? b.mwc ?? -Infinity;
+        const aCubelessMwc = finiteOr(a.cubeless_mwc, finiteOr(a.mwc, -Infinity));
+        const bCubelessMwc = finiteOr(b.cubeless_mwc, finiteOr(b.mwc, -Infinity));
         const cubelessMwcOrder = bCubelessMwc - aCubelessMwc;
         if (cubelessMwcOrder !== 0) return cubelessMwcOrder;
       } else {
         const equityOrder = b.equity_nply - a.equity_nply;
         if (equityOrder !== 0) return equityOrder;
 
-        const aCubeless = a.cubeless_equity ?? a.equity_nply;
-        const bCubeless = b.cubeless_equity ?? b.equity_nply;
+        const aCubeless = finiteOr(a.cubeless_equity, a.equity_nply);
+        const bCubeless = finiteOr(b.cubeless_equity, b.equity_nply);
         const cubelessOrder = bCubeless - aCubeless;
         if (cubelessOrder !== 0) return cubelessOrder;
       }
 
-      return (b.checkers_off ?? 0) - (a.checkers_off ?? 0);
+      return finiteOr(b.checkers_off, 0) - finiteOr(a.checkers_off, 0);
     })
     .slice(0, Math.max(0, Math.trunc(limit)));
 }
