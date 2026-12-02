@@ -76,6 +76,7 @@ jobs:
           }
 
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
+        if: always()
         working-directory: src-tauri
         run: cargo test --verbose
 
