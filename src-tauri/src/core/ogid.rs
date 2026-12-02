@@ -80,7 +80,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
         None => String::new(),
     };
 
-    let color_str = match state.turn {
+    // OGID's color field names the player who acted last, not the player
+    // whose turn it is. HedgeHog therefore expects the opposite of state.turn.
+    let color_str = match state.turn.opponent() {
         Player::White => "W",
         Player::Black => "B",
     };
@@ -190,10 +192,11 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         Some(DiceRoll::new(d1, d2)?)
     };
 
+    // OGID's color field is the last mover. The active player is the other side.
     let turn = match parts[4] {
-        "W" => Player::White,
-        "B" => Player::Black,
-        _ => return Err("Invalid OGID active color (must be W or B).".into()),
+        "W" => Player::Black,
+        "B" => Player::White,
+        _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
     };
 
     let is_crawford = parts[5] == "C";
@@ -227,4 +230,38 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     };
 
     Ok(state)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ogid_color_field_is_last_mover_not_player_to_move() {
+        let mut white_to_move = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        white_to_move.turn = Player::White;
+        white_to_move.dice = Some(DiceRoll::new(3, 1).unwrap());
+        white_to_move.phase = TurnPhase::NeedMove;
+
+        let encoded = encode_ogid(&white_to_move);
+        assert_eq!(encoded.split(':').nth(4), Some("B"));
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.turn, Player::White);
+
+        let mut black_to_move = white_to_move.clone();
+        black_to_move.turn = Player::Black;
+        let encoded = encode_ogid(&black_to_move);
+        assert_eq!(encoded.split(':').nth(4), Some("W"));
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.turn, Player::Black);
+    }
+
+    #[test]
+    fn decodes_the_reported_hedgehog_successor_color_correctly() {
+        let ogid = "1cccccchhjjjjkk:66666888dddddoo:N0N::B:IW:0:0:0:0";
+        let decoded = decode_ogid(ogid).unwrap();
+        assert_eq!(decoded.turn, Player::White);
+        assert!(decoded.board.is_valid());
+    }
 }
