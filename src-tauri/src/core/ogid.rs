@@ -213,10 +213,14 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         "M" | "F" | "RM" | "FF" => TurnPhase::MatchOver,
         other => return Err(format!("Invalid OGID game-state code: '{}'.", other)),
     };
-    let is_crawford = game_state == "C" || parts.get(8).is_some_and(|field| field.ends_with('C'));
+    let match_length_field = parts[8];
+    let is_crawford = match_length_field.ends_with('C');
+    let target_score: u32 = match_length_field
+        .trim_end_matches(['C', 'L'])
+        .parse()
+        .map_err(|_| "Invalid OGID match length.")?;
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
     let score_b: u32 = parts[7].parse().map_err(|_| "Invalid OGID Black score.")?;
-    let target_score: u32 = parts[8].parse().map_err(|_| "Invalid OGID match length.")?;
 
     let mode = if target_score > 0 {
         GameMode::MatchPlay
@@ -237,8 +241,6 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.is_crawford = is_crawford;
     state.phase = if offered_by.is_some() {
         TurnPhase::CubeOffered
-    } else if dice.is_some() && matches!(phase, TurnPhase::NeedMove | TurnPhase::OpeningRoll) {
-        phase
     } else {
         phase
     };
