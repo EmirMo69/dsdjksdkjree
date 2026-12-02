@@ -210,7 +210,7 @@ pub async fn analyze_hedgehog_move_decision(
             })
             .filter(|(_, board)| legal_boards.contains(board))
             .collect();
-        let (played, played_eval_board) = evaluated.iter()
+        let (played, _) = evaluated.iter()
             .find(|(_, board)| *board == played_board)
             .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
         let (best, best_board) = evaluated.iter()
