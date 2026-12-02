@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { hedgeHog } from "./engine/hedgehog";
+import { topTutorCandidates } from "./engine/tutorMoves";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -517,7 +518,7 @@ export function App() {
         const { d1, d2 } = snapshot.state.dice;
         const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
         // Keep the Tutor shortlist compact and consistent with HedgeHog's five-row Hint view.
-        const rankedCandidates = candidates.slice(0, 5);
+        const rankedCandidates = topTutorCandidates(candidates);
         const bestEquity = rankedCandidates[0]?.equity_nply ?? 0;
         const moves = await Promise.all(rankedCandidates.map(async (candidate, idx) => {
           const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
