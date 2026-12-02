@@ -24,6 +24,10 @@ export interface HedgeHogMove {
   equity_nply: number;
   cubeful_equity_nply?: number;
   currency?: string;
+  /** Match-winning chance from the engine's MET-aware match-play evaluation. */
+  mwc?: number;
+  cubeless_mwc?: number;
+  emg_anchors?: [number, number];
   board_set?: boolean;
   eval: HedgeHogEval;
 }

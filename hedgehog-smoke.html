@@ -17,6 +17,14 @@
 
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
+
+      // A 5-point match position must expose direct MWC values, not an EMG approximation.
+      const matchOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:5:1";
+      const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 2);
+      const matchMwcValues = matchMoves.map((move) => move.mwc);
+      if (!matchMwcValues.length || matchMwcValues.some((value) => !Number.isFinite(value))) {
+        throw new Error("HedgeHog did not return finite direct MWC values for a match-play position.");
+      }
       for (const move of moves) {
         if (!move.resulting_ogid || !Number.isFinite(move.equity_nply)) {
           throw new Error("HedgeHog returned a malformed move candidate.");
@@ -28,7 +36,10 @@
         evaluation,
         moveCount: moves.length,
         bestMove: moves[0].move_notation,
-        bestEquity: moves[0].equity_nply
+        bestEquity: moves[0].equity_nply,
+        matchMwcSample: matchMwcValues.slice(0, 5),
+        matchMwcMin: Math.min(...matchMwcValues),
+        matchMwcMax: Math.max(...matchMwcValues)
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
     } catch (error) {
