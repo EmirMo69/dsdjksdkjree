@@ -304,10 +304,13 @@ pub fn resolve_hedgehog_move(
             encode_ogid(&successor)
         })
         .collect();
+    let input_ogid = encode_ogid(&position_before);
     Err(format!(
-        "HedgeHog successor position does not match any legal move in this application. player={:?}, dice={:?}, returned_board={:?}, returned_ogid={}, legal_successor_ogids={:?}",
+        "HedgeHog successor position does not match any legal move in this application. player={:?}, dice={:?}, input_ogid={}, input_board={:?}, returned_board={:?}, returned_ogid={}, legal_successor_ogids={:?}",
         position_before.turn,
         dice,
+        input_ogid,
+        position_before.board,
         resulting_state.board,
         resulting_ogid,
         legal_successors
