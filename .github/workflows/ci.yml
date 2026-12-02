@@ -1,5 +1,6 @@
 name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 run-name: Backgammon validation (${{ github.event_name }})
+# Feature branches run the same regression and Windows installer checks as releases.
 
 on:
   push:
