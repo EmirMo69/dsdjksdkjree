@@ -1145,7 +1145,7 @@ mod hedgehog_move_resolution_tests {
         let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
             .expect_err("MatchPlay must not be graded with money-game equity thresholds");
 
-        assert!(error.contains("MatchPlay"));
+        assert!(error.to_lowercase().contains("match play"));
     }
 
     #[test]
