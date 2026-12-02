@@ -1233,34 +1233,47 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
-    fn resolves_every_legal_opening_move_for_all_dice_pairs() {
-        for d1 in 1..=6 {
-            for d2 in 1..=6 {
-                let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
-                before.phase = TurnPhase::NeedMove;
-                before.dice = Some(DiceRoll { d1, d2 });
+    fn resolves_every_legal_opening_move_for_both_players_and_all_dice_pairs() {
+        for player in [Player::White, Player::Black] {
+            for d1 in 1..=6 {
+                for d2 in 1..=6 {
+                    let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+                    before.turn = player;
+                    before.phase = TurnPhase::NeedMove;
+                    before.dice = Some(DiceRoll { d1, d2 });
 
-                let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1, d2 });
-                assert!(!legal.is_empty(), "no legal moves for dice {d1}-{d2}");
+                    let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1, d2 });
+                    assert!(!legal.is_empty(), "no legal moves for {player:?} with dice {d1}-{d2}");
 
-                for candidate in legal {
-                    let mut after = before.clone();
-                    after.board = candidate.resulting_board.clone();
-                    after.turn = after.turn.opponent();
-                    after.phase = TurnPhase::NeedRollOrDouble;
-                    after.dice = None;
-                    let resulting_ogid = encode_ogid(&after);
+                    for candidate in legal {
+                        let mut after = before.clone();
+                        after.board = candidate.resulting_board.clone();
+                        after.turn = after.turn.opponent();
+                        after.phase = TurnPhase::NeedRollOrDouble;
+                        after.dice = None;
+                        let resulting_ogid = encode_ogid(&after);
 
-                    let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
-                        .expect("every engine successor should map to an app-legal move");
-                    let resolved_board = validate_and_apply_step_sequence(
-                        &before.board,
-                        before.turn,
-                        DiceRoll { d1, d2 },
-                        &resolved,
-                    ).expect("resolved steps must remain legal");
+                        let expected_last_mover = match player {
+                            Player::White => "W",
+                            Player::Black => "B",
+                        };
+                        assert_eq!(
+                            resulting_ogid.split(':').nth(4),
+                            Some(expected_last_mover),
+                            "OGID must encode the player who just moved"
+                        );
 
-                    assert_eq!(resolved_board, candidate.resulting_board);
+                        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+                            .expect("every legal successor should map to an app-legal move");
+                        let resolved_board = validate_and_apply_step_sequence(
+                            &before.board,
+                            before.turn,
+                            DiceRoll { d1, d2 },
+                            &resolved,
+                        ).expect("resolved steps must remain legal");
+
+                        assert_eq!(resolved_board, candidate.resulting_board);
+                    }
                 }
             }
         }
