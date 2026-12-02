@@ -176,6 +176,70 @@ pub struct HedgeHogTutorCandidate {
     pub equity: f64,
 }
 
+fn evaluate_hedgehog_move_decision_sync(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+) -> Result<MoveDecisionEvaluation, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+    }
+    if position_before.mode == GameMode::MatchPlay {
+        return Err("HedgeHog Tutor grading for match play is not enabled yet; match-equity values need conversion before applying EMG error thresholds.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+    let played_board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+    // Never grade against an engine-supplied successor unless the app's own
+    // move generator independently confirms that board is legal for these dice.
+    let legal_boards: Vec<Board> = generate_legal_moves(
+        &position_before.board,
+        position_before.turn,
+        dice,
+    ).into_iter().map(|candidate| candidate.resulting_board).collect();
+    let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
+        .filter(|candidate| candidate.equity.is_finite())
+        .filter_map(|candidate| {
+            decode_ogid(&candidate.resulting_ogid).ok().map(|state| (candidate, state.board))
+        })
+        .filter(|(_, board)| legal_boards.contains(board))
+        .collect();
+    let (played, _) = evaluated.iter()
+        .find(|(_, board)| *board == played_board)
+        .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
+    let (best, best_board) = evaluated.iter()
+        .max_by(|(a, _), (b, _)| a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal))
+        .ok_or("HedgeHog returned no app-legal ranked moves.")?;
+    let equity_loss = (best.equity - played.equity).max(0.0);
+    let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+    let explanation_fa = explain_move_difference_fa(
+        &played_board,
+        best_board,
+        position_before.turn,
+        equity_loss,
+    );
+    Ok(MoveDecisionEvaluation {
+        match_id: position_before.id,
+        game_number: position_before.game_number,
+        turn_index: position_before.turn_index,
+        player: position_before.turn,
+        engine_id: "HedgeHog Fox v1.0".into(),
+        depth_label: "2-ply".into(),
+        played_move: played.move_notation.clone(),
+        best_move: best.move_notation.clone(),
+        played_equity: played.equity,
+        best_equity: best.equity,
+        equity_loss,
+        error_class,
+        explanation_fa,
+    })
+}
+
 #[tauri::command]
 pub async fn analyze_hedgehog_move_decision(
     position_before: MatchState,
@@ -183,62 +247,7 @@ pub async fn analyze_hedgehog_move_decision(
     candidates: Vec<HedgeHogTutorCandidate>,
 ) -> Result<MoveDecisionEvaluation, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if position_before.phase != TurnPhase::NeedMove {
-            return Err("Tutor evaluation requires the position immediately before a checker move.".into());
-        }
-        if position_before.mode == GameMode::MatchPlay {
-            return Err("HedgeHog Tutor grading for match play is not enabled yet; match-equity values need conversion before applying EMG error thresholds.".into());
-        }
-        let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
-        let played_board = validate_and_apply_step_sequence(
-            &position_before.board,
-            position_before.turn,
-            dice,
-            &played_steps,
-        ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
-        // Never grade against an engine-supplied successor unless the app's own
-        // move generator independently confirms that board is legal for these dice.
-        let legal_boards: Vec<Board> = generate_legal_moves(
-            &position_before.board,
-            position_before.turn,
-            dice,
-        ).into_iter().map(|candidate| candidate.resulting_board).collect();
-        let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
-            .filter(|candidate| candidate.equity.is_finite())
-            .filter_map(|candidate| {
-                decode_ogid(&candidate.resulting_ogid).ok().map(|state| (candidate, state.board))
-            })
-            .filter(|(_, board)| legal_boards.contains(board))
-            .collect();
-        let (played, _) = evaluated.iter()
-            .find(|(_, board)| *board == played_board)
-            .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
-        let (best, best_board) = evaluated.iter()
-            .max_by(|(a, _), (b, _)| a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal))
-            .ok_or("HedgeHog returned no app-legal ranked moves.")?;
-        let equity_loss = (best.equity - played.equity).max(0.0);
-        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
-        let explanation_fa = explain_move_difference_fa(
-            &played_board,
-            best_board,
-            position_before.turn,
-            equity_loss,
-        );
-        Ok(MoveDecisionEvaluation {
-            match_id: position_before.id,
-            game_number: position_before.game_number,
-            turn_index: position_before.turn_index,
-            player: position_before.turn,
-            engine_id: "HedgeHog Fox v1.0".into(),
-            depth_label: "2-ply".into(),
-            played_move: played.move_notation.clone(),
-            best_move: best.move_notation.clone(),
-            played_equity: played.equity,
-            best_equity: best.equity,
-            equity_loss,
-            error_class,
-            explanation_fa,
-        })
+        evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)
     }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
 }
 
