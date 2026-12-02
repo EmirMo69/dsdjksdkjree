@@ -826,9 +826,9 @@ export function App() {
         </div>
       )}
 
-      {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-      {autoSaveError && <div className="alert alert-error">{autoSaveError}</div>}
-      {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
+      <div className="sr-only" role="status" aria-live="polite">
+        {errorMsg || autoSaveError || statusMsg || ""}
+      </div>
 
       {resumePrompt && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
