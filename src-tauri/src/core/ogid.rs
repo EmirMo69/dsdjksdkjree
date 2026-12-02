@@ -36,7 +36,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
             }
         }
     }
-    w_vals.sort_unstable();
+    w_vals.sort_unstable_by(|a, b| b.cmp(a));
     let white_str: String = w_vals.into_iter().map(val_to_base26).collect();
 
     // Black checkers: bar=25 ('p'), points 1..=24 mapped to black_rel_pt; off checkers are omitted.
@@ -53,7 +53,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
             }
         }
     }
-    b_vals.sort_unstable();
+    b_vals.sort_unstable_by(|a, b| b.cmp(a));
     let black_str: String = b_vals.into_iter().map(val_to_base26).collect();
 
     let owner_c = match state.cube.owner {
@@ -333,7 +333,7 @@ mod tests {
         let encoded = encode_ogid(&state);
         let fields: Vec<&str> = encoded.split(':').collect();
         assert_eq!(fields[0], "0");
-        assert_eq!(fields[1], "1p");
+        assert_eq!(fields[1], "p1");
 
         let decoded = decode_ogid(&encoded).unwrap();
         assert_eq!(decoded.board, state.board);
