@@ -386,9 +386,8 @@ export function App() {
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
-            if (!cancelled && tutorEnabled) {
-              void evaluateTutorDecision(positionBefore, aiSteps, positionOgid);
-            }
+            // Tutor grades the human player's confirmed moves only.
+            // The computer's own move must not replace the user's latest feedback.
           }
         }
       } catch (e) {
