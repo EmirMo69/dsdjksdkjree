@@ -269,6 +269,13 @@ pub fn resolve_hedgehog_move(
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
+    let game_state_code = resulting_ogid.split(':').nth(5).unwrap_or("");
+    if !matches!(game_state_code, "C" | "PR" | "A") {
+        return Err(format!(
+            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C (checker play complete).",
+            game_state_code
+        ));
+    }
     if resulting_state.turn != position_before.turn.opponent() || resulting_state.dice.is_some() {
         return Err("HedgeHog successor OGID has an inconsistent player-to-move or dice state.".into());
     }
@@ -1169,6 +1176,22 @@ mod hedgehog_move_resolution_tests {
             error.contains("complete legal move") || error.contains("legal"),
             "unexpected validation error: {error}"
         );
+    }
+
+    #[test]
+    fn rejects_successor_ogid_with_opening_state_instead_of_post_move_state() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        invalid_after.turn = invalid_after.turn.opponent();
+        invalid_after.phase = TurnPhase::OpeningRoll;
+        invalid_after.dice = None;
+        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
+            .expect_err("a checker successor must not be tagged as a new opening roll");
+        assert!(error.contains("invalid post-move game state"));
     }
 
     #[test]
