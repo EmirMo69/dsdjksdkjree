@@ -267,7 +267,7 @@ pub fn resolve_hedgehog_move(
     let dice = position_before
         .dice
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
-    let mut resulting_state = decode_ogid(&resulting_ogid)
+    let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
 
     // The community WASM's move generator returns the changed checker
@@ -281,15 +281,6 @@ pub fn resolve_hedgehog_move(
     if !resulting_state.board.is_valid() {
         return Err("HedgeHog successor OGID contains an invalid checker position.".into());
     }
-    resulting_state.turn = position_before.turn.opponent();
-    resulting_state.phase = if resulting_state.board.off[0] == 15
-        || resulting_state.board.off[1] == 15
-    {
-        TurnPhase::GameOver
-    } else {
-        TurnPhase::NeedRollOrDouble
-    };
-
     let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
     legal
         .into_iter()
