@@ -36,9 +36,6 @@ pub fn encode_ogid(state: &MatchState) -> String {
             }
         }
     }
-    for _ in 0..state.board.off[0] {
-        w_vals.push(25);
-    }
     w_vals.sort_unstable();
     let white_str: String = w_vals.into_iter().map(val_to_base26).collect();
 
@@ -55,9 +52,6 @@ pub fn encode_ogid(state: &MatchState) -> String {
                 b_vals.push(black_rel);
             }
         }
-    }
-    for _ in 0..state.board.off[1] {
-        b_vals.push(25);
     }
     b_vals.sort_unstable();
     let black_str: String = b_vals.into_iter().map(val_to_base26).collect();
@@ -150,16 +144,25 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 
     let mut board = Board::empty();
 
+    // OGID omits borne-off checkers. Field 11 optionally changes the
+    // checker count for non-standard variants; ordinary backgammon defaults
+    // to fifteen. White's bar is pip 0; Black's bar is pip 25.
+    let checkers_per_side: u8 = parts.get(10).copied().filter(|s| !s.is_empty())
+        .unwrap_or("15").parse()
+        .map_err(|_| "Invalid OGID checker count.")?;
     let w_chars: Vec<char> = parts[0].chars().collect();
-    if w_chars.len() != 15 {
-        return Err(format!("OGID white field must have 15 checkers, got {}.", w_chars.len()));
+    if w_chars.len() > checkers_per_side as usize {
+        return Err(format!(
+            "OGID white field has {} checkers, exceeding the configured count {}.",
+            w_chars.len(), checkers_per_side
+        ));
     }
-    for ch in w_chars {
-        let v = base26_to_val(ch)?;
+    for ch in &w_chars {
+        let v = base26_to_val(*ch)?;
         if v == 0 {
             board.bar[0] += 1;
         } else if v == 25 {
-            board.off[0] += 1;
+            return Err("OGID White field cannot contain Black's bar pip.".into());
         } else {
             let white_rel = 25 - v;
             let idx = (white_rel - 1) as usize;
@@ -169,17 +172,21 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
             board.points[idx] += 1;
         }
     }
+    board.off[0] = checkers_per_side - w_chars.len() as u8;
 
     let b_chars: Vec<char> = parts[1].chars().collect();
-    if b_chars.len() != 15 {
-        return Err(format!("OGID black field must have 15 checkers, got {}.", b_chars.len()));
+    if b_chars.len() > checkers_per_side as usize {
+        return Err(format!(
+            "OGID black field has {} checkers, exceeding the configured count {}.",
+            b_chars.len(), checkers_per_side
+        ));
     }
-    for ch in b_chars {
-        let v = base26_to_val(ch)?;
+    for ch in &b_chars {
+        let v = base26_to_val(*ch)?;
         if v == 0 {
-            board.bar[1] += 1;
+            return Err("OGID Black field cannot contain White's bar pip.".into());
         } else if v == 25 {
-            board.off[1] += 1;
+            board.bar[1] += 1;
         } else {
             let black_rel = v;
             let idx = (24 - black_rel) as usize;
@@ -189,6 +196,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
             board.points[idx] -= 1;
         }
     }
+    board.off[1] = checkers_per_side - b_chars.len() as u8;
 
     let cube_chars: Vec<char> = parts[2].chars().collect();
     if cube_chars.len() != 3 {
