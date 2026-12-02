@@ -1,4 +1,5 @@
 name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
+run-name: Backgammon validation (${{ github.event_name }})
 
 on:
   push:
