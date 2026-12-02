@@ -211,7 +211,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 
     let game_state = parts.get(5).copied().unwrap_or("");
     let phase = match game_state {
-        "" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
+        "" | "N" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
         "IW" => TurnPhase::OpeningRoll,
         "IB" | "R" => TurnPhase::NeedMove,
         "D" => TurnPhase::CubeOffered,
