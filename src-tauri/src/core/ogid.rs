@@ -297,6 +297,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn standard_starting_position_matches_official_ogid() {
+        let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let encoded = encode_ogid(&state);
+        assert_eq!(
+            encoded,
+            "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:0:0"
+        );
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.board, state.board);
+        assert_eq!(decoded.turn, Player::White);
+        assert_eq!(decoded.phase, TurnPhase::OpeningRoll);
+    }
+
+    #[test]
     fn encodes_official_hedgehog_turn_state_codes() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let opening_ogid = encode_ogid(&state);
