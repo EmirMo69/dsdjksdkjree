@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { hedgeHog } from "./engine/hedgehog";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -335,7 +336,37 @@ export function App() {
           const positionBefore = snapshot.state;
           await sleep(pace.think);
           if (cancelled) return;
-          const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+          const aiSteps = activeEngine === "hedgehog"
+            ? await (async () => {
+                if (!snapshot.ogid || !snapshot.state.dice) {
+                  throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+                }
+                const candidates = await hedgeHog.getMoves(
+                  snapshot.ogid,
+                  snapshot.state.dice.d1,
+                  snapshot.state.dice.d2,
+                  2
+                );
+                const best = candidates[0];
+                if (!best?.move?.length) {
+                  throw new Error("HedgeHog حرکتی برنگرداند.");
+                }
+                const key = (steps: CheckerStep[]) =>
+                  steps.map((step) => `${step.from}:${step.to}`).sort().join("|");
+                const wanted = best.move.map((step) => ({
+                  from: step.from,
+                  to: Math.max(0, step.from - step.pips),
+                }));
+                const wantedKey = key(wanted.map((step) => ({ ...step, hit: false })));
+                const legal = snapshot.legal_moves.find((candidate) =>
+                  key(candidate.steps.map((step) => ({ ...step, hit: false }))) === wantedKey
+                );
+                if (!legal) {
+                  throw new Error(`حرکت پیشنهادی HedgeHog با حرکات قانونی برنامه تطبیق ندارد: ${best.move_notation}`);
+                }
+                return legal.steps;
+              })()
+            : await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
 
           setAiPendingSteps([]);
@@ -1107,15 +1138,15 @@ export function App() {
                         setActiveEngine(next);
                         if (next !== "hedgehog") {
                           await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
+                        } else {
+                          setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام اولین نوبت بارگذاری می‌شود.");
                         }
                       }}
                     >
                       <option value="auto">Auto (GNUbg/Heuristic)</option>
                       <option value="gnubg">GNUbg</option>
                       <option value="heuristic">Heuristic</option>
-                      <option value="hedgehog" disabled>
-                        HedgeHog WASM — evaluation preview only (AI integration pending)
-                      </option>
+                      <option value="hedgehog">HedgeHog WASM (offline, 2-ply)</option>
                     </select>
                   </label>
                   <label>
