@@ -273,8 +273,8 @@ pub fn resolve_hedgehog_move(
     // The community WASM's move generator returns the changed checker
     // position but leaves the OGID metadata at its default (commonly
     // color=B, state=IW, move_id=0). Those fields are not a successor turn
-    // description. Validate the board and dice, then derive the next player
-    // from the position we actually asked HedgeHog to play.
+    // description. Validate the returned board and cleared dice, then match
+    // the board only against legal moves for the original player and roll.
     if resulting_state.dice.is_some() {
         return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
     }
