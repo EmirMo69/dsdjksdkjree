@@ -87,12 +87,16 @@ pub fn encode_ogid(state: &MatchState) -> String {
         Player::Black => "B",
     };
 
-    let state_str = if state.is_crawford {
-        "C"
-    } else if state.phase == TurnPhase::GameOver || state.phase == TurnPhase::MatchOver {
-        "G"
-    } else {
-        "N"
+    // OGID field 6 is the turn-state code, not a generic normal-state flag.
+    // HedgeHog's parser treats unknown/legacy "N" values as an opening state,
+    // which can turn a legal successor into an unrelated opening position.
+    let state_str = match state.phase {
+        TurnPhase::OpeningRoll => "IW",
+        TurnPhase::NeedRollOrDouble => "PR",
+        TurnPhase::CubeOffered => "D",
+        TurnPhase::NeedMove => "R",
+        TurnPhase::GameOver => "G",
+        TurnPhase::MatchOver => "M",
     };
 
     format!(
@@ -199,7 +203,17 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
     };
 
-    let is_crawford = parts[5] == "C";
+    let game_state = parts.get(5).copied().unwrap_or("");
+    let phase = match game_state {
+        "" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
+        "IW" => TurnPhase::OpeningRoll,
+        "IB" | "R" => TurnPhase::NeedMove,
+        "D" => TurnPhase::CubeOffered,
+        "P" | "G" | "RG" => TurnPhase::GameOver,
+        "M" | "F" | "RM" | "FF" => TurnPhase::MatchOver,
+        other => return Err(format!("Invalid OGID game-state code: '{}'.", other)),
+    };
+    let is_crawford = game_state == "C" || parts.get(8).is_some_and(|field| field.ends_with('C'));
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
     let score_b: u32 = parts[7].parse().map_err(|_| "Invalid OGID Black score.")?;
     let target_score: u32 = parts[8].parse().map_err(|_| "Invalid OGID match length.")?;
@@ -223,10 +237,10 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.is_crawford = is_crawford;
     state.phase = if offered_by.is_some() {
         TurnPhase::CubeOffered
-    } else if dice.is_some() {
-        TurnPhase::NeedMove
+    } else if dice.is_some() && matches!(phase, TurnPhase::NeedMove | TurnPhase::OpeningRoll) {
+        phase
     } else {
-        TurnPhase::NeedRollOrDouble
+        phase
     };
 
     Ok(state)
