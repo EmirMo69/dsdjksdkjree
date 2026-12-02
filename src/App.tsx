@@ -416,7 +416,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt, tutorEnabled]);
+  }, [vsComputer, snapshot, resumePrompt, tutorEnabled, activeEngine]);
 
   const runAction = async (
     cmd: string,
