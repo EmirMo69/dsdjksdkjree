@@ -25,20 +25,7 @@ jobs:
         with:
           node-version: "22.12"
 
-      # The self-hosted Windows service runs as NetworkService, so explicitly
-      # expose the Rust toolchain installed for the machine's interactive user.
-      - name: Add existing Rust toolchain to runner PATH
-        shell: powershell
-        run: |
-          $cargoBin = "C:\Users\Emir\.cargo\bin"
-          $rustupHome = "C:\Users\Emir\.rustup"
-          if (!(Test-Path (Join-Path $cargoBin "rustup.exe"))) { throw "rustup.exe not found in $cargoBin" }
-          if (!(Test-Path (Join-Path $cargoBin "cargo.exe"))) { throw "cargo.exe not found in $cargoBin" }
-          if (!(Test-Path (Join-Path $rustupHome "toolchains\stable-x86_64-pc-windows-msvc"))) { throw "Stable MSVC Rust toolchain not found in $rustupHome" }
-          Add-Content -Path $env:GITHUB_PATH -Value $cargoBin
-          Add-Content -Path $env:GITHUB_ENV -Value "CARGO_HOME=$($cargoBin | Split-Path -Parent)"
-          Add-Content -Path $env:GITHUB_ENV -Value "RUSTUP_HOME=$rustupHome"
-
+      # Install Rust for the runner service account; never access an interactive user's profile.
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -97,7 +84,6 @@ jobs:
           }
 
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
-        if: always()
         working-directory: src-tauri
         run: cargo test --verbose
 
