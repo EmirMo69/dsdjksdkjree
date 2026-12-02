@@ -53,6 +53,27 @@ describe("topTutorCandidates", () => {
     ]);
   });
 
+  it("drops non-finite money-game scores instead of preserving engine generation order", () => {
+    const candidates = [
+      { id: "valid", equity_nply: 0.25, cubeless_equity: 0.2 },
+      { id: "nan", equity_nply: Number.NaN },
+      { id: "infinite", equity_nply: Number.POSITIVE_INFINITY },
+      { id: "missing", equity_nply: undefined as unknown as number },
+    ];
+
+    expect(topTutorCandidates(candidates, 5).map((candidate) => candidate.id)).toEqual(["valid"]);
+  });
+
+  it("drops invalid MWC scores before selecting a match-play move", () => {
+    const candidates = [
+      { id: "valid", equity_nply: 0.2, mwc: 0.51 },
+      { id: "nan", equity_nply: 0.9, mwc: Number.NaN },
+      { id: "out-of-range", equity_nply: 0.8, mwc: 1.2 },
+    ];
+
+    expect(topTutorCandidates(candidates, 5, "mwc").map((candidate) => candidate.id)).toEqual(["valid"]);
+  });
+
   it("uses cubeless MWC and checkers-off as match-play tie breakers", () => {
     const candidates = [
       { id: "lower-tiebreak", equity_nply: 0.5, mwc: 0.5, cubeless_mwc: 0.49, checkers_off: 1 },
