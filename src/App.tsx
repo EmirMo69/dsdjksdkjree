@@ -334,6 +334,7 @@ export function App() {
 
         if (phase === "NeedMove") {
           const positionBefore = snapshot.state;
+          const positionOgid = snapshot.ogid ?? "";
           await sleep(pace.think);
           if (cancelled) return;
           const aiSteps = activeEngine === "hedgehog"
@@ -386,7 +387,7 @@ export function App() {
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
             if (!cancelled && tutorEnabled) {
-              void evaluateTutorDecision(positionBefore, aiSteps);
+              void evaluateTutorDecision(positionBefore, aiSteps, positionOgid);
             }
           }
         }
