@@ -86,8 +86,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // pending (or has just been dropped), that is the cube offerer; the
     // MatchState keeps turn on the offerer until the response is processed.
     let last_mover = match (state.phase, state.cube.offered_by) {
-        (TurnPhase::CubeOffered, Some(player))
-        | (TurnPhase::GameOver, Some(player)) => player,
+        (TurnPhase::CubeOffered, Some(player)) => player,
+        // Passing a cube offer is the responder's final action.
+        (TurnPhase::GameOver, Some(player)) => player.opponent(),
         _ if state.phase == TurnPhase::OpeningRoll => Player::White,
         _ => state.turn.opponent(),
     };
@@ -101,7 +102,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // which can turn a legal successor into an unrelated opening position.
     let state_str = match state.phase {
         TurnPhase::OpeningRoll => "IW",
-        TurnPhase::NeedRollOrDouble => "PR",
+        // A completed checker play is C. PR is a distinct pre-roll state and
+        // must not be used as the successor of a checker move.
+        TurnPhase::NeedRollOrDouble => "C",
         TurnPhase::CubeOffered => "D",
         TurnPhase::NeedMove => "R",
         TurnPhase::GameOver if state.cube.offered_by.is_some() => "P",
@@ -294,7 +297,7 @@ mod tests {
         assert_eq!(decode_ogid(&opening_ogid).unwrap().turn, Player::White);
 
         state.phase = TurnPhase::NeedRollOrDouble;
-        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("PR"));
+        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("C"));
 
         state.phase = TurnPhase::NeedMove;
         state.dice = Some(DiceRoll::new(3, 1).unwrap());
@@ -313,6 +316,10 @@ mod tests {
         let rolled = decode_ogid(&format!("{base}R:0:0:0:1")).unwrap();
         assert_eq!(rolled.phase, TurnPhase::NeedMove);
         assert_eq!(rolled.turn, Player::White);
+
+        let checker_complete = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:C:0:0:0:1").unwrap();
+        assert_eq!(checker_complete.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(checker_complete.dice, None);
 
         let pre_roll = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:PR:0:0:0:1").unwrap();
         assert_eq!(pre_roll.phase, TurnPhase::NeedRollOrDouble);
