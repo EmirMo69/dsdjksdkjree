@@ -546,11 +546,10 @@ fn test_backgammon_engine_trait_and_heuristic_engine_fallback() {
 #[test]
 fn test_ogid_round_trip_and_standard_starting_position() {
     // 1) Standard board starting OGID matches canonical checker layout
-    let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
-    m.phase = TurnPhase::NeedRollOrDouble;
+    let m = MatchState::new(GameMode::MoneyGame, 0, false, false);
     let ogid = encode_ogid(&m);
     assert!(
-        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:"),
+        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:IW:"),
         "Unexpected standard OGID: {}",
         ogid
     );
