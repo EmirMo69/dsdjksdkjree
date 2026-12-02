@@ -1348,7 +1348,7 @@ mod hedgehog_move_resolution_tests {
 
         let evaluation = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
             .expect("Tutor must normalize HedgeHog's default successor metadata");
-        assert!(!evaluation.best_move.steps.is_empty());
+        assert_eq!(evaluation.best_move, "engine-best");
     }
 
     #[test]
