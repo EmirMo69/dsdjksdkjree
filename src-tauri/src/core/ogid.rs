@@ -72,7 +72,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // identity of the player who offered the cube.
     let cube_action = match (state.phase, state.cube.offered_by) {
         (TurnPhase::CubeOffered, Some(_)) => 'O',
-        (TurnPhase::GameOver, Some(_)) => 'P',
+        (TurnPhase::GameOver | TurnPhase::MatchOver, Some(_)) => 'P',
         _ => 'N',
     };
     let cube_str = format!("{}{}{}", owner_c, cube_pow, cube_action);
@@ -88,7 +88,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     let last_mover = match (state.phase, state.cube.offered_by) {
         (TurnPhase::CubeOffered, Some(player)) => player,
         // Passing a cube offer is the responder's final action.
-        (TurnPhase::GameOver, Some(player)) => player.opponent(),
+        (TurnPhase::GameOver | TurnPhase::MatchOver, Some(player)) => player.opponent(),
         _ if state.phase == TurnPhase::OpeningRoll => Player::White,
         // A checker play that ends the game does not advance MatchState.turn.
         // The mover remains active in the terminal snapshot.
@@ -285,11 +285,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.score = [score_w, score_b];
     state.turn_index = move_id;
     state.is_crawford = is_crawford;
-    state.phase = match cube_action {
-        'O' => TurnPhase::CubeOffered,
-        'P' => TurnPhase::GameOver,
-        _ => phase,
-    };
+    state.phase = phase;
 
     Ok(state)
 }
@@ -441,6 +437,16 @@ mod tests {
         let decoded_drop = decode_ogid(&encoded_drop).unwrap();
         assert_eq!(decoded_drop.phase, TurnPhase::GameOver);
         assert_eq!(decoded_drop.cube.offered_by, Some(Player::White));
+        assert_eq!(encoded_drop.split(':').nth(4), Some("B"));
+
+        let mut match_dropped = dropped;
+        match_dropped.phase = TurnPhase::MatchOver;
+        let encoded_match_drop = encode_ogid(&match_dropped);
+        assert_eq!(encoded_match_drop.split(':').nth(2), Some("N0P"));
+        assert_eq!(encoded_match_drop.split(':').nth(5), Some("M"));
+        let decoded_match_drop = decode_ogid(&encoded_match_drop).unwrap();
+        assert_eq!(decoded_match_drop.phase, TurnPhase::MatchOver);
+        assert_eq!(decoded_match_drop.cube.offered_by, Some(Player::White));
     }
 
     #[test]
