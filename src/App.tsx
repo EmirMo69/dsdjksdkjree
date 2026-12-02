@@ -571,8 +571,8 @@ export function App() {
           positionBefore,
           playedSteps: steps,
           candidates: candidates.map((candidate) => ({
-            resultingOgid: candidate.resulting_ogid,
-            moveNotation: candidate.move_notation,
+            resulting_ogid: candidate.resulting_ogid,
+            move_notation: candidate.move_notation,
             equity: candidate.equity_nply,
           })),
         });
