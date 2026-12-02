@@ -542,17 +542,47 @@ export function App() {
     await invoke("cancel_rollout");
   };
 
-  const evaluateTutorDecision = async (positionBefore: MatchState, steps: CheckerStep[]) => {
+  const evaluateTutorDecision = async (
+    positionBefore: MatchState,
+    steps: CheckerStep[],
+    positionOgid: string,
+  ) => {
     // Every decision gets its own generation so slower earlier evaluations cannot overwrite newer ones.
     const runId = ++tutorRunIdRef.current;
     setIsTutorAnalyzing(true);
     setAnalysisError(null);
     try {
-      const result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
-        positionBefore,
-        playedSteps: steps,
-        lookaheadRolls,
-      });
+      let result: MoveDecisionEvaluation;
+      if (activeEngine === "hedgehog") {
+        const dice = positionBefore.dice;
+        if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
+        const playedOgid = await invoke<string>("get_ogid_after_move", {
+          positionBefore,
+          playedSteps: steps,
+        });
+        const candidates = await hedgeHog.getMoves(
+          positionOgid,
+          dice.d1,
+          dice.d2,
+          2,
+          playedOgid,
+        );
+        result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          candidates: candidates.map((candidate) => ({
+            resultingOgid: candidate.resulting_ogid,
+            moveNotation: candidate.move_notation,
+            equity: candidate.equity_nply,
+          })),
+        });
+      } else {
+        result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          lookaheadRolls,
+        });
+      }
       if (runId === tutorRunIdRef.current) setTutorFeedback(result);
     } catch (e) {
       if (runId === tutorRunIdRef.current) {
@@ -568,7 +598,7 @@ export function App() {
     const committed = await runAction("apply_move", { steps });
     if (committed && tutorEnabled && positionBefore) {
       // Commit first; then grade against the immutable pre-move snapshot without blocking play.
-      void evaluateTutorDecision(positionBefore, steps);
+      void evaluateTutorDecision(positionBefore, steps, snapshot?.ogid ?? "");
     }
     return committed;
   };
