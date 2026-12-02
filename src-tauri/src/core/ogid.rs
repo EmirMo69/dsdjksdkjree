@@ -1,6 +1,6 @@
 use super::board::{Board, Player};
 use super::dice::DiceRoll;
-use super::match_state::{CubeState, GameMode, MatchState, TurnPhase};
+use super::match_state::{CubeState, GameMode, MatchState, TurnPhase, TurnRecord};
 
 fn val_to_base26(v: u8) -> char {
     match v {
@@ -62,11 +62,16 @@ pub fn encode_ogid(state: &MatchState) -> String {
         Some(Player::Black) => 'B',
     };
     let cube_pow = (state.cube.value.max(1) as f64).log2().round() as u32;
+    let cube_just_taken = state.phase == TurnPhase::NeedRollOrDouble
+        && state.move_history.last().is_some_and(|record| {
+            record.game_number == state.game_number && record.action_type == "double_take"
+        });
     // OGID cube field 3 is [owner][log2(value)][action], not the
     // identity of the player who offered the cube.
-    let cube_action = match (state.phase, state.cube.offered_by) {
-        (TurnPhase::CubeOffered, Some(_)) => 'O',
-        (TurnPhase::GameOver | TurnPhase::MatchOver, Some(_)) => 'P',
+    let cube_action = match (state.phase, state.cube.offered_by, cube_just_taken) {
+        (TurnPhase::CubeOffered, Some(_), _) => 'O',
+        (TurnPhase::GameOver | TurnPhase::MatchOver, Some(_), _) => 'P',
+        (_, _, true) => 'T',
         _ => 'N',
     };
     let cube_str = format!("{}{}{}", owner_c, cube_pow, cube_action);
@@ -103,6 +108,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
         TurnPhase::OpeningRoll => "IW",
         // A completed checker play is C. PR is a distinct pre-roll state and
         // must not be used as the successor of a checker move.
+        TurnPhase::NeedRollOrDouble if cube_just_taken => "A",
         TurnPhase::NeedRollOrDouble => "C",
         TurnPhase::CubeOffered => "D",
         // The first play after the opening roll-off is IB; later checker turns
@@ -472,6 +478,34 @@ mod tests {
         let decoded_match_drop = decode_ogid(&encoded_match_drop).unwrap();
         assert_eq!(decoded_match_drop.phase, TurnPhase::MatchOver);
         assert_eq!(decoded_match_drop.cube.offered_by, Some(Player::White));
+    }
+
+    #[test]
+    fn encodes_and_decodes_a_just_taken_cube_as_at() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 2;
+        state.cube.owner = Some(Player::Black);
+        state.move_history.push(TurnRecord {
+            game_number: state.game_number,
+            turn_index: 1,
+            player: Player::Black,
+            action_type: "double_take".into(),
+            dice: None,
+            steps: vec![],
+            board_after: state.board.clone(),
+        });
+
+        let encoded = encode_ogid(&state);
+        assert_eq!(encoded.split(':').nth(2), Some("B1T"));
+        assert_eq!(encoded.split(':').nth(4), Some("B"));
+        assert_eq!(encoded.split(':').nth(5), Some("A"));
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(decoded.turn, Player::White);
+        assert_eq!(decoded.cube.owner, Some(Player::Black));
+        assert_eq!(decoded.cube.offered_by, None);
     }
 
     #[test]
