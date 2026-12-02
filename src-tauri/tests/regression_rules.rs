@@ -583,7 +583,8 @@ fn test_ogid_round_trip_and_standard_starting_position() {
 
     // 3) Invalid OGID rejected
     assert!(decode_ogid("invalid:ogid").is_err());
-    assert!(decode_ogid("11cccc:66666888dddddoo:N0N::W:N:0:0:0:1").is_err());
+    // White's checker field cannot contain Black's bar pip (25).
+    assert!(decode_ogid("11pcccc:66666888dddddoo:N0N::W:C:0:0:0:1").is_err());
 }
 
 #[test]
