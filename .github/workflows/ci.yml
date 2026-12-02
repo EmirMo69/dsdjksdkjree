@@ -38,6 +38,34 @@ jobs:
           npm test
           npm run build
 
+      - name: Run real HedgeHog WASM worker smoke test in Chromium
+        shell: pwsh
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+          $server = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npx vite --host 127.0.0.1 --port 4173 --strictPort" -PassThru -RedirectStandardOutput vite-smoke.log -RedirectStandardError vite-smoke-error.log
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try {
+                Invoke-WebRequest "http://127.0.0.1:4173/hedgehog-smoke.html" -UseBasicParsing | Out-Null
+                $ready = $true
+                break
+              } catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+            if (!$ready) {
+              Get-Content vite-smoke.log -ErrorAction SilentlyContinue
+              Get-Content vite-smoke-error.log -ErrorAction SilentlyContinue
+              throw "Vite smoke-test server did not start."
+            }
+            node scripts/hedgehog-browser-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog browser smoke test failed." }
+          } finally {
+            if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
         working-directory: src-tauri
         run: cargo test --verbose
