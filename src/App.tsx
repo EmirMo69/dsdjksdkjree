@@ -351,20 +351,12 @@ export function App() {
                 if (!best?.move?.length) {
                   throw new Error("HedgeHog حرکتی برنگرداند.");
                 }
-                const key = (steps: CheckerStep[]) =>
-                  steps.map((step) => `${step.from}:${step.to}`).sort().join("|");
-                const wanted = best.move.map((step) => ({
-                  from: step.from,
-                  to: Math.max(0, step.from - step.pips),
-                }));
-                const wantedKey = key(wanted.map((step) => ({ ...step, hit: false })));
-                const legal = snapshot.legal_moves.find((candidate) =>
-                  key(candidate.steps.map((step) => ({ ...step, hit: false }))) === wantedKey
-                );
-                if (!legal) {
-                  throw new Error(`حرکت پیشنهادی HedgeHog با حرکات قانونی برنامه تطبیق ندارد: ${best.move_notation}`);
-                }
-                return legal.steps;
+                // Resolve by the engine's resulting position, not by guessing
+                // point coordinates: this also handles bar entry and bearing off.
+                return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+                  positionBefore: snapshot.state,
+                  resultingOgid: best.resulting_ogid,
+                });
               })()
             : await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled || !aiSteps || aiSteps.length === 0) return;
