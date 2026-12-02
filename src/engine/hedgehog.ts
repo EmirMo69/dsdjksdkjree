@@ -28,6 +28,8 @@ export interface HedgeHogMove {
   mwc?: number;
   cubeless_mwc?: number;
   emg_anchors?: [number, number];
+  cubeless_equity?: number;
+  checkers_off?: number;
   board_set?: boolean;
   eval: HedgeHogEval;
 }

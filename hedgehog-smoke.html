@@ -41,7 +41,17 @@
         bestEquity: moves[0].equity_nply,
         matchMwcSample: matchMwcValues.slice(0, 5),
         matchMwcMin: Math.min(...matchMwcValues),
-        matchMwcMax: Math.max(...matchMwcValues)
+        matchMwcMax: Math.max(...matchMwcValues),
+        matchMoveSamples: matchMoves.slice(0, 10).map((move) => ({
+          move: move.move_notation,
+          equity_nply: move.equity_nply,
+          cubeful_equity_nply: move.cubeful_equity_nply,
+          cubeless_equity: move.cubeless_equity,
+          checkers_off: move.checkers_off,
+          mwc: move.mwc,
+          cubeless_mwc: move.cubeless_mwc,
+          emg_anchors: move.emg_anchors
+        }))
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
     } catch (error) {
