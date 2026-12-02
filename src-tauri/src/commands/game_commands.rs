@@ -1188,6 +1188,22 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn rejects_successor_ogid_that_retains_the_previous_dice() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        invalid_after.turn = invalid_after.turn.opponent();
+        invalid_after.phase = TurnPhase::NeedMove;
+        invalid_after.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
+            .expect_err("a successor must not retain the previous roll");
+        assert!(error.contains("inconsistent player-to-move or dice state"));
+    }
+
+    #[test]
     fn tutor_ignores_legal_board_candidates_with_wrong_successor_turn() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
