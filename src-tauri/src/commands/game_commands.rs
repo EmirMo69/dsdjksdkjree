@@ -1285,6 +1285,28 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn resolves_real_wasm_white_successor_sample() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 3, d2: 1 });
+
+        // Captured from the real HedgeHog WASM smoke run. The checker board
+        // is the legal 3-1 successor; B:IW and move_id=0 are stale defaults.
+        let raw_successor =
+            "24ccccchhhjjjjj:66666888dddddoo:N0N::B:IW:0:0:0:0".to_string();
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor.clone())
+            .expect("real HedgeHog successor must resolve despite default metadata");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 3, d2: 1 },
+            &resolved,
+        ).expect("real WASM successor must be a legal 3-1 play");
+        let decoded = decode_ogid(&raw_successor).unwrap();
+        assert_eq!(applied, decoded.board);
+    }
+
+    #[test]
     fn resolves_successor_when_hedgehog_color_field_is_stale() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
