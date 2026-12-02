@@ -39,6 +39,14 @@ jobs:
           npm run build
 
       # Executes the actual bundled Worker/WASM/model against a standard opening OGID.
+      - name: Report npm dependency security advisories
+        shell: pwsh
+        run: |
+          cmd /c "npm audit --json > npm-audit.json"
+          $auditExit = $LASTEXITCODE
+          node -e 'const fs = require("node:fs"); const a = JSON.parse(fs.readFileSync("npm-audit.json", "utf8").replace(/^\\uFEFF/, "")); console.log("npm audit totals:", JSON.stringify(a.metadata?.vulnerabilities ?? {})); for (const [name, v] of Object.entries(a.vulnerabilities ?? {})) console.log(JSON.stringify({ name, severity: v.severity, range: v.range, fixAvailable: v.fixAvailable, via: (v.via ?? []).map(x => typeof x === "string" ? x : { name: x.name, title: x.title, url: x.url, range: x.range }) }));'
+          if ($auditExit -ne 0) { Write-Host "npm audit reported advisories; details are listed above." }
+
       - name: Run real HedgeHog WASM worker smoke test in Chromium
         shell: pwsh
         run: |
