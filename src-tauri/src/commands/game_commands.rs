@@ -1212,8 +1212,9 @@ mod hedgehog_move_resolution_tests {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.board = Board::empty();
         before.board.off[0] = 14;
-        before.board.off[1] = 15;
+        before.board.off[1] = 14;
         before.board.points[0] = 1;
+        before.board.points[23] = -1;
         before.turn = Player::White;
         before.phase = TurnPhase::NeedMove;
         before.dice = Some(DiceRoll { d1: 1, d2: 2 });
