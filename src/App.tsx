@@ -896,6 +896,7 @@ export function App() {
           </section>
 
           <HintPanel
+            activeEngine={activeEngine}
             uiMode={uiMode}
             engineInfo={engineInfo}
             enginePathInput={enginePathInput}
