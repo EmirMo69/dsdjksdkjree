@@ -318,6 +318,23 @@ mod tests {
     }
 
     #[test]
+    fn omits_borne_off_checkers_and_round_trips_both_bars() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.board = Board::empty();
+        state.board.off = [14, 13];
+        state.board.bar = [1, 1];
+        state.board.points[23] = -1;
+        let encoded = encode_ogid(&state);
+        let fields: Vec<&str> = encoded.split(':').collect();
+        assert_eq!(fields[0], "0");
+        assert_eq!(fields[1], "1p");
+
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.board, state.board);
+        assert!(decoded.board.is_valid());
+    }
+
+    #[test]
     fn encodes_official_hedgehog_turn_state_codes() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let opening_ogid = encode_ogid(&state);
