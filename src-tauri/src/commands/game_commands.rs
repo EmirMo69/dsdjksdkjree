@@ -1251,35 +1251,59 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
-    fn rejects_successor_ogid_with_opening_state_instead_of_post_move_state() {
+    fn resolves_successor_with_hedgehog_default_iw_metadata() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
         before.dice = Some(DiceRoll { d1: 1, d2: 2 });
         let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
-        let mut invalid_after = before.clone();
-        invalid_after.board = legal[0].resulting_board.clone();
-        invalid_after.turn = invalid_after.turn.opponent();
-        invalid_after.phase = TurnPhase::OpeningRoll;
-        invalid_after.dice = None;
-        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
-            .expect_err("a checker successor must not be tagged as a new opening roll");
-        assert!(error.contains("invalid post-move game state"));
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+
+        // This is the metadata shape returned by the real WASM worker for
+        // White's move: the board is updated, but the default B:IW metadata
+        // and move_id=0 are stale and must not control the app's turn.
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
+        let raw_successor = fields.join(":");
+
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor)
+            .expect("stale HedgeHog IW metadata must not reject a legal successor");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("normalized successor must resolve to legal steps");
+        assert_eq!(applied, legal[0].resulting_board);
     }
 
     #[test]
-    fn rejects_successor_ogid_with_wrong_player_to_move() {
+    fn resolves_successor_when_hedgehog_color_field_is_stale() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
         before.dice = Some(DiceRoll { d1: 1, d2: 2 });
         let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
-        let mut invalid_after = before.clone();
-        invalid_after.board = legal[0].resulting_board.clone();
-        // Keep the mover active instead of handing the turn to the opponent.
-        invalid_after.phase = TurnPhase::NeedRollOrDouble;
-        invalid_after.dice = None;
-        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
-            .expect_err("a successor with the mover still active must be rejected");
-        assert!(error.contains("inconsistent player-to-move"));
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        // HedgeHog may leave the input color unchanged in its successor.
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resolved = resolve_hedgehog_move(before.clone(), encode_ogid(&after))
+            .expect("the next player must be inferred from the requested mover");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("stale color metadata must not alter legal move resolution");
+        assert_eq!(applied, legal[0].resulting_board);
     }
 
     #[test]
@@ -1295,29 +1319,36 @@ mod hedgehog_move_resolution_tests {
         invalid_after.dice = Some(DiceRoll { d1: 1, d2: 2 });
         let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
             .expect_err("a successor must not retain the previous roll");
-        assert!(error.contains("inconsistent player-to-move or dice state"));
+        assert!(error.contains("retained a dice roll"));
     }
 
     #[test]
-    fn tutor_ignores_legal_board_candidates_with_wrong_successor_turn() {
+    fn tutor_accepts_candidates_with_hedgehog_default_metadata() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
         before.dice = Some(DiceRoll { d1: 1, d2: 2 });
         let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
         let played_steps = legal[0].steps.clone();
-        let mut invalid_after = before.clone();
-        invalid_after.board = legal[0].resulting_board.clone();
-        invalid_after.phase = TurnPhase::NeedRollOrDouble;
-        invalid_after.dice = None;
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
         let candidates = vec![HedgeHogTutorCandidate {
-            resulting_ogid: encode_ogid(&invalid_after),
-            move_notation: "wrong-turn".into(),
+            resulting_ogid: fields.join(":"),
+            move_notation: "engine-best".into(),
             equity: 0.5,
         }];
 
-        let error = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
-            .expect_err("Tutor must not grade a successor with an inconsistent active player");
-        assert!(error.contains("no legal evaluation") || error.contains("app-legal"));
+        let evaluation = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor must normalize HedgeHog's default successor metadata");
+        assert!(!evaluation.best_move.steps.is_empty());
     }
 
     #[test]
