@@ -28,7 +28,7 @@ jobs:
       # The self-hosted Windows service runs as NetworkService, so explicitly
       # expose the Rust toolchain installed for the machine's interactive user.
       - name: Add existing Rust toolchain to runner PATH
-        shell: pwsh
+        shell: powershell
         run: |
           $cargoBin = "C:\Users\Emir\.cargo\bin"
           $rustupHome = "C:\Users\Emir\.rustup"
@@ -61,7 +61,7 @@ jobs:
 
       # Executes the actual bundled Worker/WASM/model against a standard opening OGID.
       - name: Report npm dependency security advisories
-        shell: pwsh
+        shell: powershell
         run: |
           cmd /c "npm audit --json > npm-audit.json"
           $auditExit = $LASTEXITCODE
@@ -69,7 +69,7 @@ jobs:
           if ($auditExit -ne 0) { Write-Host "npm audit reported advisories; details are listed above." }
 
       - name: Run real HedgeHog WASM worker smoke test in Chromium
-        shell: pwsh
+        shell: powershell
         run: |
           npm install --no-save playwright
           npx playwright install chromium
@@ -117,7 +117,7 @@ jobs:
           $nsis | Select-Object Name, Length
 
       - name: Install, launch, and uninstall Windows app smoke test
-        shell: pwsh
+        shell: powershell
         run: |
           $installer = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" | Select-Object -First 1
           if (!$installer) { throw "Built NSIS installer not found for installation smoke test." }
