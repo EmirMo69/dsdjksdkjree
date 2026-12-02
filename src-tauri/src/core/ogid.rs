@@ -285,8 +285,12 @@ mod tests {
         assert_eq!(rolled.phase, TurnPhase::NeedMove);
         assert_eq!(rolled.turn, Player::White);
 
-        let pre_roll = decode_ogid(&format!("{base}PR:0:0:0:1")).unwrap();
+        let pre_roll = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:PR:0:0:0:1").unwrap();
         assert_eq!(pre_roll.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(pre_roll.dice, None);
+
+        let legacy = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:N:0:0:0:1").unwrap();
+        assert_eq!(legacy.phase, TurnPhase::NeedRollOrDouble);
 
         let opening = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:1:0").unwrap();
         assert_eq!(opening.phase, TurnPhase::OpeningRoll);
