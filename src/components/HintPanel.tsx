@@ -173,7 +173,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <tr>
                   <th>#</th>
                   <th>Move</th>
-                  <th>{hintResult.moves[0]?.equity_kind === "Heuristic" ? "Move Rank" : "Eq / Diff"}</th>
+                  <th>
+                    {hintResult.moves[0]?.equity_kind === "Heuristic"
+                      ? "Move Rank"
+                      : hintResult.moves[0]?.equity_kind === "MWC"
+                        ? "MWC / Diff"
+                        : "Eq / Diff"}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -189,9 +195,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                     <td className="mono">
                       {m.equity_kind === "Heuristic"
                         ? "—"
-                        : idx === 0 || m.equity_diff == null
-                          ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                          : `(-${m.equity_diff.toFixed(3)})`}
+                        : m.equity_kind === "MWC"
+                          ? idx === 0 || m.equity_diff == null
+                            ? `${m.engine_equity.toFixed(2)}%`
+                            : `(-${m.equity_diff.toFixed(2)}%)`
+                          : idx === 0 || m.equity_diff == null
+                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
+                            : `(-${m.equity_diff.toFixed(3)})`}
                     </td>
                   </tr>
                 ))}

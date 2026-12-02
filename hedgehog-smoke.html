@@ -22,8 +22,10 @@
       const matchOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:5:1";
       const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 2);
       const matchMwcValues = matchMoves.map((move) => move.mwc);
-      if (!matchMwcValues.length || matchMwcValues.some((value) => !Number.isFinite(value))) {
-        throw new Error("HedgeHog did not return finite direct MWC values for a match-play position.");
+      if (!matchMwcValues.length || matchMwcValues.some((value) =>
+        !Number.isFinite(value) || value < 0 || value > 1
+      )) {
+        throw new Error("HedgeHog did not return valid 0–1 direct MWC values for a match-play position.");
       }
       for (const move of moves) {
         if (!move.resulting_ogid || !Number.isFinite(move.equity_nply)) {

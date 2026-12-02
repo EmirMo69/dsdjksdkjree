@@ -509,9 +509,6 @@ export function App() {
     try {
       let res: HintAnalysisResult;
       if (activeEngine === "hedgehog") {
-        if (snapshot?.state.mode === "MatchPlay") {
-          throw new Error("تحلیل Equity با HedgeHog در حالت Match Play تا زمان پشتیبانی دقیق MWC غیرفعال است.");
-        }
         if (!snapshot?.ogid || !snapshot.state.dice) {
           throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
         }
@@ -519,12 +516,23 @@ export function App() {
         const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
         // Keep the Tutor shortlist compact and consistent with HedgeHog's five-row Hint view.
         const rankedCandidates = topTutorCandidates(candidates);
-        const bestEquity = rankedCandidates[0]?.equity_nply ?? 0;
+        const showMatchMwc = snapshot.state.mode === "MatchPlay" && snapshot.state.target_score > 1;
+        if (showMatchMwc && rankedCandidates.some((candidate) =>
+          !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+        )) {
+          throw new Error("HedgeHog did not return valid 0–1 MWC values for this match position.");
+        }
+        const bestEquity = showMatchMwc
+          ? (rankedCandidates[0]?.mwc ?? 0) * 100
+          : rankedCandidates[0]?.equity_nply ?? 0;
         const moves = await Promise.all(rankedCandidates.map(async (candidate, idx) => {
           const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
             positionBefore: snapshot.state,
             resultingOgid: candidate.resulting_ogid,
           });
+          const candidateValue = showMatchMwc
+            ? (candidate.mwc as number) * 100
+            : candidate.equity_nply;
           return {
             rank: idx + 1,
             move_notation: candidate.move_notation,
@@ -536,10 +544,12 @@ export function App() {
               p3_lose_gammon: candidate.eval.gammon_loss,
               p4_lose_bg: candidate.eval.bg_loss,
             },
-            equity_kind: "Cubeless",
-            engine_equity: candidate.equity_nply,
-            equity_diff: idx === 0 ? null : bestEquity - candidate.equity_nply,
+            equity_kind: showMatchMwc ? "MWC" : "Cubeless",
+            engine_equity: candidateValue,
+            equity_diff: idx === 0 ? null : bestEquity - candidateValue,
             cubeless_equity: candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
+            cubeless_mwc: candidate.cubeless_mwc ?? null,
             depth_label: "2-ply",
           };
         }));

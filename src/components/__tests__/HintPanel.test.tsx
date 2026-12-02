@@ -100,4 +100,43 @@ describe("HedgeHog HintPanel", () => {
     fireEvent.click(screen.getByText("move-2"));
     expect(onSelectMoveIdx).toHaveBeenCalledWith(1);
   });
+
+  it("renders direct match-winning chances as percentages, not money equity", () => {
+    const hintResult = makeHintResult();
+    hintResult.moves[0].equity_kind = "MWC";
+    hintResult.moves[0].engine_equity = 48.27;
+    hintResult.moves[1].equity_kind = "MWC";
+    hintResult.moves[1].engine_equity = 48.09;
+    hintResult.moves[1].equity_diff = 0.18;
+
+    render(
+      <HintPanel
+        activeEngine="hedgehog"
+        onEngineChange={vi.fn()}
+        uiMode="simple"
+        engineInfo={null}
+        enginePathInput=""
+        onEnginePathInputChange={vi.fn()}
+        onSaveEnginePath={vi.fn()}
+        hintResult={hintResult}
+        selectedMoveIdx={0}
+        onSelectMoveIdx={vi.fn()}
+        isAnalyzing={false}
+        canAnalyze={true}
+        lookaheadRolls={0}
+        onLookaheadChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onCancel={vi.fn()}
+        analysisError={null}
+        rolloutResult={null}
+        isRollingOut={false}
+        onRunRollout={vi.fn()}
+        onCancelRollout={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("MWC / Diff")).toBeTruthy();
+    expect(screen.getByText("48.27%")).toBeTruthy();
+    expect(screen.getByText("(-0.18%)")).toBeTruthy();
+  });
 });

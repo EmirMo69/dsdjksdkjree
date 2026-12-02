@@ -140,6 +140,8 @@ export interface RankedMoveEval {
   engine_equity: number;
   equity_diff: number | null;
   cubeless_equity: number;
+  mwc?: number | null;
+  cubeless_mwc?: number | null;
   depth_label: string;
 }
 
