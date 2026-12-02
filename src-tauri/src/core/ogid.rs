@@ -541,8 +541,8 @@ mod tests {
         let round_trip = decode_ogid(&encode_ogid(&decoded)).unwrap();
         assert_eq!(round_trip.turn, Player::White);
         assert_eq!(round_trip.board, decoded.board);
-        // The canonical IW state is always encoded with W, as in HedgeHog's
-        // published starting-position example.
-        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("W"));
+        // IW is the untouched opening position: B is the canonical sentinel,
+        // meaning White is next to act.
+        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("B"));
     }
 }
