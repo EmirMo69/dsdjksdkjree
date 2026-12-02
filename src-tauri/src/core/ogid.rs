@@ -90,6 +90,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
         // Passing a cube offer is the responder's final action.
         (TurnPhase::GameOver, Some(player)) => player.opponent(),
         _ if state.phase == TurnPhase::OpeningRoll => Player::White,
+        // A checker play that ends the game does not advance MatchState.turn.
+        // The mover remains active in the terminal snapshot.
+        _ if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) => state.turn,
         _ => state.turn.opponent(),
     };
     let color_str = match last_mover {
@@ -399,6 +402,19 @@ mod tests {
         assert_eq!(encoded.split(':').nth(4), Some("W"));
         let decoded = decode_ogid(&encoded).unwrap();
         assert_eq!(decoded.turn, Player::Black);
+    }
+
+    #[test]
+    fn terminal_checker_result_keeps_the_winner_as_last_mover() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.turn = Player::White;
+        state.phase = TurnPhase::GameOver;
+        state.board.off[0] = 15;
+        state.board.off[1] = 15;
+        let encoded = encode_ogid(&state);
+        assert_eq!(encoded.split(':').nth(4), Some("W"));
+        assert_eq!(encoded.split(':').nth(5), Some("G"));
+        assert_eq!(decode_ogid(&encoded).unwrap().turn, Player::Black);
     }
 
     #[test]
