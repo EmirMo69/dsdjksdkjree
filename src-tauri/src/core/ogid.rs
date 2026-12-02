@@ -222,7 +222,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     let match_length_field = parts[8];
     let is_crawford = match_length_field.ends_with('C');
     let target_score: u32 = match_length_field
-        .trim_end_matches(['C', 'L'])
+        .trim_end_matches(|ch| ch == 'C' || ch == 'L')
         .parse()
         .map_err(|_| "Invalid OGID match length.")?;
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
@@ -276,6 +276,20 @@ mod tests {
 
         state.phase = TurnPhase::MatchOver;
         assert_eq!(encode_ogid(&state).split(':').nth(5), Some("M"));
+    }
+
+    #[test]
+    fn decodes_official_hedgehog_turn_state_codes() {
+        let base = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:";
+        let rolled = decode_ogid(&format!("{base}R:0:0:0:1")).unwrap();
+        assert_eq!(rolled.phase, TurnPhase::NeedMove);
+        assert_eq!(rolled.turn, Player::White);
+
+        let pre_roll = decode_ogid(&format!("{base}PR:0:0:0:1")).unwrap();
+        assert_eq!(pre_roll.phase, TurnPhase::NeedRollOrDouble);
+
+        let opening = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:1:0").unwrap();
+        assert_eq!(opening.phase, TurnPhase::OpeningRoll);
     }
 
     #[test]
