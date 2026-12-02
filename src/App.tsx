@@ -508,6 +508,9 @@ export function App() {
     try {
       let res: HintAnalysisResult;
       if (activeEngine === "hedgehog") {
+        if (snapshot?.state.mode === "MatchPlay") {
+          throw new Error("تحلیل Equity با HedgeHog در حالت Match Play تا زمان پشتیبانی دقیق MWC غیرفعال است.");
+        }
         if (!snapshot?.ogid || !snapshot.state.dice) {
           throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
         }
