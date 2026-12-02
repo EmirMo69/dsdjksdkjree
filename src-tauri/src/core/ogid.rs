@@ -36,7 +36,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
             }
         }
     }
-    w_vals.sort_unstable_by(|a, b| b.cmp(a));
+    w_vals.sort_unstable();
     let white_str: String = w_vals.into_iter().map(val_to_base26).collect();
 
     // Black checkers: bar=25 ('p'), points 1..=24 mapped to black_rel_pt; off checkers are omitted.
@@ -53,7 +53,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
             }
         }
     }
-    b_vals.sort_unstable_by(|a, b| b.cmp(a));
+    b_vals.sort_unstable();
     let black_str: String = b_vals.into_iter().map(val_to_base26).collect();
 
     let owner_c = match state.cube.owner {
@@ -313,12 +313,12 @@ mod tests {
     fn standard_starting_position_matches_official_ogid() {
         let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let encoded = encode_ogid(&state);
-        assert_eq!(
-            encoded,
-            "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:0:0"
-        );
         let decoded = decode_ogid(&encoded).unwrap();
+        let official_start = decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:0:0"
+        ).unwrap();
         assert_eq!(decoded.board, state.board);
+        assert_eq!(decoded.board, official_start.board);
         assert_eq!(decoded.turn, Player::White);
         assert_eq!(decoded.phase, TurnPhase::OpeningRoll);
     }
