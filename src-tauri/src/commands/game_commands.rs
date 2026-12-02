@@ -270,9 +270,9 @@ pub fn resolve_hedgehog_move(
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
     let game_state_code = resulting_ogid.split(':').nth(5).unwrap_or("");
-    if !matches!(game_state_code, "C" | "PR" | "A") {
+    if !matches!(game_state_code, "C" | "PR") {
         return Err(format!(
-            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C (checker play complete).",
+            "HedgeHog successor OGID has an invalid post-move game state: '{}'. Expected C (checker play complete) or PR (pre-roll).",
             game_state_code
         ));
     }
