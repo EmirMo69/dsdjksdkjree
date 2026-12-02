@@ -376,7 +376,7 @@ export function App() {
                 }
                 // The worker returns generation order; always choose the top move in the correct currency.
                 const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
-                if (!best?.move?.length) {
+                if (!best) {
                   throw new Error("HedgeHog حرکتی برنگرداند.");
                 }
                 // Resolve by the engine's resulting position, not by guessing
@@ -387,7 +387,9 @@ export function App() {
                 });
               })()
             : await invoke<CheckerStep[] | null>("get_ai_best_move");
-          if (cancelled || !aiSteps || aiSteps.length === 0) return;
+          // An empty sequence is a valid forced pass. apply_move validates
+          // it against the app's legal move generator and advances the turn.
+          if (cancelled || !aiSteps) return;
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
