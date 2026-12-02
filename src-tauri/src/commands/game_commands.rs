@@ -1208,6 +1208,39 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn resolves_terminal_bear_off_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.board = Board::empty();
+        before.board.off[0] = 14;
+        before.board.off[1] = 15;
+        before.board.points[0] = 1;
+        before.turn = Player::White;
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let legal = generate_legal_moves(&before.board, Player::White, DiceRoll { d1: 1, d2: 2 });
+        let candidate = legal.iter()
+            .find(|candidate| candidate.resulting_board.off[0] == 15)
+            .expect("one checker should be borne off");
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.phase = TurnPhase::GameOver;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("G"));
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("terminal HedgeHog successor should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("terminal successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
     fn rejects_successor_ogid_with_opening_state_instead_of_post_move_state() {
         let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
         before.phase = TurnPhase::NeedMove;
