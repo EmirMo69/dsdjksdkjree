@@ -1,7 +1,8 @@
 import React from "react";
-import { EngineInfo, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
+import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
 
 interface HintPanelProps {
+  activeEngine: EngineKind;
   uiMode: "simple" | "expert";
   engineInfo: EngineInfo | null;
   enginePathInput: string;
@@ -24,6 +25,7 @@ interface HintPanelProps {
 }
 
 export const HintPanel: React.FC<HintPanelProps> = ({
+  activeEngine,
   uiMode,
   engineInfo,
   enginePathInput,
@@ -44,14 +46,15 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onRunRollout,
   onCancelRollout,
 }) => {
-  const isReady = engineInfo?.capabilities.is_ready ?? false;
+  const isHedgeHog = activeEngine === "hedgehog";
+  const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
 
   return (
     <div className="panel hint-panel">
       <div className="hint-header">
         <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint, Equity & Rollout"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isReady ? "GNUbg Connected" : "Heuristic (Offline)"}
+          {isHedgeHog ? "HedgeHog WASM (Offline)" : isReady ? "GNUbg Connected" : "Heuristic (Offline)"}
         </span>
       </div>
 
@@ -60,15 +63,15 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           <div className="engine-meta">
             <div>
               <strong>Engine:</strong>{" "}
-              {engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
+              {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
             </div>
             <div>
               <strong>Version:</strong>{" "}
-              {engineInfo?.capabilities.version ?? "Unavailable"}
+              {isHedgeHog ? "Fox v1.0 · 2-ply max" : engineInfo?.capabilities.version ?? "Unavailable"}
             </div>
           </div>
 
-          <div className="engine-path-row">
+          {!isHedgeHog && <div className="engine-path-row">
             <input
               type="text"
               placeholder="Path to gnubg-cli.exe (auto-detect if blank)"
@@ -76,7 +79,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               onChange={(e) => onEnginePathInputChange(e.target.value)}
             />
             <button onClick={onSaveEnginePath}>Set Path</button>
-          </div>
+          </div>}
         </>
       )}
 
@@ -85,6 +88,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           GNU Backgammon was not detected — Analyze Move &amp; Rollout run using the built-in Heuristic engine. Install gnubg-cli.exe for neural-network equity.
         </p>
       )}
+
+      {isHedgeHog && <p className="muted">HedgeHog runs locally from the bundled WebAssembly files. Public build depth is limited to 2-ply.</p>}
 
       <div className="analyze-controls">
         <label title="GNUbg counts plies from 0 (0-ply = static NN eval; 1-ply = 1-roll lookahead; 2-ply = 2-roll lookahead)">
