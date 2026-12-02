@@ -2,17 +2,18 @@ import { chromium } from "playwright";
 
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const origin = "http://127.0.0.1:4173";
   const requested = new Set();
   const externalRequests = [];
   page.setDefaultTimeout(180_000);
-  page.on("request", (request) => {
+  context.on("request", (request) => {
     const url = new URL(request.url());
     if (url.origin !== origin) externalRequests.push(request.url());
     else requested.add(url.pathname);
   });
-  await page.route("**/*", (route) => {
+  await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort("blockedbyclient");
     return route.continue();
