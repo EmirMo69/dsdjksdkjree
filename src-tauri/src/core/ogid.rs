@@ -88,7 +88,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
         (TurnPhase::CubeOffered, Some(player)) => player,
         // Passing a cube offer is the responder's final action.
         (TurnPhase::GameOver | TurnPhase::MatchOver, Some(player)) => player.opponent(),
-        _ if state.phase == TurnPhase::OpeningRoll => Player::White,
+        // IW is the untouched opening position. No player has acted yet;
+        // OGID uses the canonical B sentinel so White is the player to act.
+        _ if state.phase == TurnPhase::OpeningRoll => Player::Black,
         // A checker play that ends the game does not advance MatchState.turn.
         // The mover remains active in the terminal snapshot.
         _ if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) => state.turn,
@@ -322,7 +324,7 @@ mod tests {
         let encoded = encode_ogid(&state);
         let decoded = decode_ogid(&encoded).unwrap();
         let official_start = decode_ogid(
-            "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:0:0"
+            "11jjjjjhhhccccc:ooddddd88866666:N0N::B:IW:0:0:0:0"
         ).unwrap();
         assert_eq!(decoded.board, state.board);
         assert_eq!(decoded.board, official_start.board);
@@ -351,7 +353,7 @@ mod tests {
     fn encodes_official_hedgehog_turn_state_codes() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let opening_ogid = encode_ogid(&state);
-        assert_eq!(opening_ogid.split(':').nth(4), Some("W"));
+        assert_eq!(opening_ogid.split(':').nth(4), Some("B"));
         assert_eq!(opening_ogid.split(':').nth(5), Some("IW"));
         assert_eq!(decode_ogid(&opening_ogid).unwrap().turn, Player::White);
 
@@ -404,7 +406,7 @@ mod tests {
         let legacy = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:N:0:0:0:1").unwrap();
         assert_eq!(legacy.phase, TurnPhase::NeedRollOrDouble);
 
-        let opening = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:1:0").unwrap();
+        let opening = decode_ogid("11jjjjjhhhccccc:ooddddd88866666:N0N::B:IW:0:0:1:0").unwrap();
         assert_eq!(opening.phase, TurnPhase::OpeningRoll);
     }
 
