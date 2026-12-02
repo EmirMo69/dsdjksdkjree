@@ -71,6 +71,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
@@ -476,7 +477,7 @@ export function App() {
       setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
-      if (msg) setStatusMsg(msg);
+      if (msg && cmd !== "roll_opening_dice") setStatusMsg(msg);
       return true;
     } catch (e) {
       setErrorMsg(String(e));
@@ -503,8 +504,51 @@ export function App() {
   const handleAnalyze = async () => {
     setIsAnalyzing(true);
     setAnalysisError(null);
+    const startedAt = performance.now();
     try {
-      const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      let res: HintAnalysisResult;
+      if (activeEngine === "hedgehog") {
+        if (!snapshot?.ogid || !snapshot.state.dice) {
+          throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
+        }
+        const { d1, d2 } = snapshot.state.dice;
+        const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
+        const bestEquity = candidates[0]?.equity_nply ?? 0;
+        const moves = await Promise.all(candidates.map(async (candidate, idx) => {
+          const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+            positionBefore: snapshot.state,
+            resultingOgid: candidate.resulting_ogid,
+          });
+          return {
+            rank: idx + 1,
+            move_notation: candidate.move_notation,
+            steps,
+            probabilities: {
+              p0_win: candidate.eval.win,
+              p1_win_gammon: candidate.eval.gammon_win,
+              p2_win_bg: candidate.eval.bg_win,
+              p3_lose_gammon: candidate.eval.gammon_loss,
+              p4_lose_bg: candidate.eval.bg_loss,
+            },
+            equity_kind: "Cubeless",
+            engine_equity: candidate.equity_nply,
+            equity_diff: idx === 0 ? null : bestEquity - candidate.equity_nply,
+            cubeless_equity: candidate.equity_nply,
+            depth_label: "2-ply",
+          };
+        }));
+        res = {
+          engine_id: "hedgehog-fox",
+          engine_version: "Fox v1.0",
+          lookahead_rolls: 2,
+          native_ply_label: "HedgeHog Fox · 2-ply",
+          elapsed_ms: Math.round(performance.now() - startedAt),
+          moves,
+          raw_output: "",
+        };
+      } else {
+        res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      }
       setHintResult(res);
       setSelectedHintIdx(0);
     } catch (e) {
@@ -616,7 +660,6 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
   const activeDecisionPlayer =
     state.phase === "CubeOffered"
       ? state.cube.offered_by === "White"
@@ -671,10 +714,12 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
-            onClick={() => setTutorEnabled((v) => !v)}
+            className="tutor-pill"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title="Settings"
           >
-            Tutor {tutorEnabled ? "ON" : "OFF"}
+            ⚙ Settings
           </button>
           <button type="button" onClick={handleSave}>
             Save
@@ -688,6 +733,35 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {showSettings && (
+        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
+          <section className="settings-modal panel">
+            <div className="settings-modal-header">
+              <h2>Settings</h2>
+              <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>Close</button>
+            </div>
+            <label className="settings-toggle">
+              <span>Sound effects</span>
+              <input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); setSoundEnabled(e.target.checked); }} />
+            </label>
+            <label className="settings-toggle">
+              <span>Play against computer</span>
+              <input type="checkbox" checked={vsComputer} onChange={(e) => { const next=e.target.checked; setVsComputer(next); syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next); }} />
+            </label>
+            <label className="settings-toggle">
+              <span>Post-move Tutor</span>
+              <input type="checkbox" checked={tutorEnabled} onChange={(e) => setTutorEnabled(e.target.checked)} />
+            </label>
+            <label className="settings-field">
+              <span>Computer move speed</span>
+              <select value={aiPace} onChange={(e) => { const next=e.target.value as "normal" | "fast" | "instant"; setAiPace(next); try { window.localStorage?.setItem("bg_ai_pace", next); } catch { /* ignore */ } }}>
+                <option value="fast">Fast</option><option value="normal">Normal</option><option value="instant">Instant</option>
+              </select>
+            </label>
+          </section>
+        </div>
+      )}
 
       {showMatchMenu && (
         <div className="match-drawer">
@@ -915,6 +989,15 @@ export function App() {
 
           <HintPanel
             activeEngine={activeEngine}
+            onEngineChange={async (next) => {
+              setActiveEngine(next);
+              if (next !== "hedgehog") {
+                await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
+              } else {
+                setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+              }
+              setHintResult(null);
+            }}
             uiMode={uiMode}
             engineInfo={engineInfo}
             enginePathInput={enginePathInput}
@@ -935,12 +1018,6 @@ export function App() {
             onRunRollout={handleRunRollout}
             onCancelRollout={handleCancelRollout}
           />
-
-          <div className="score-strip-card">
-            <span>White {state.score[0]}</span>
-            <span className="muted-inline">{targetLabel}</span>
-            <span>Black {state.score[1]}</span>
-          </div>
 
           <div className="panel">
             <div className="tab-row">
@@ -1148,45 +1225,6 @@ export function App() {
                   >
                     Export OGXM
                   </button>
-                  <label>
-                    AI Engine:{" "}
-                    <select
-                      value={activeEngine}
-                      onChange={async (e) => {
-                        const next = e.target.value as EngineKind;
-                        setActiveEngine(next);
-                        if (next !== "hedgehog") {
-                          await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
-                        } else {
-                          setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام اولین نوبت بارگذاری می‌شود.");
-                        }
-                      }}
-                    >
-                      <option value="auto">Auto (GNUbg/Heuristic)</option>
-                      <option value="gnubg">GNUbg</option>
-                      <option value="heuristic">Heuristic</option>
-                      <option value="hedgehog">HedgeHog WASM (offline, 2-ply)</option>
-                    </select>
-                  </label>
-                  <label>
-                    AI Pace:{" "}
-                    <select
-                      value={aiPace}
-                      onChange={(e) => {
-                        const next = e.target.value as "normal" | "fast" | "instant";
-                        setAiPace(next);
-                        try {
-                          window.localStorage?.setItem("bg_ai_pace", next);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <option value="fast">Fast</option>
-                      <option value="normal">Normal</option>
-                      <option value="instant">Instant</option>
-                    </select>
-                  </label>
                 </div>
 
                 {ogxmExport && (
