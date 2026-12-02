@@ -282,16 +282,36 @@ pub fn resolve_hedgehog_move(
         return Err("HedgeHog successor OGID contains an invalid checker position.".into());
     }
     let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
-    legal
-        .into_iter()
+    if let Some(candidate) = legal
+        .iter()
         .find(|candidate| candidate.resulting_board == resulting_state.board)
-        .map(|candidate| candidate.steps)
-        .ok_or_else(|| {
-            format!(
-                "HedgeHog successor position does not match any legal move in this application: {}",
-                resulting_ogid
-            )
+    {
+        return Ok(candidate.steps.clone());
+    }
+
+    // Keep a useful, reproducible diagnostic: the engine's raw successor and
+    // every successor generated independently by the application's rules.
+    // This distinguishes a coordinate/encoding mismatch from a genuinely
+    // different or illegal board without weakening move validation.
+    let legal_successors: Vec<String> = legal
+        .iter()
+        .map(|candidate| {
+            let mut successor = position_before.clone();
+            successor.board = candidate.resulting_board.clone();
+            successor.turn = successor.turn.opponent();
+            successor.dice = None;
+            successor.phase = TurnPhase::NeedRollOrDouble;
+            encode_ogid(&successor)
         })
+        .collect();
+    Err(format!(
+        "HedgeHog successor position does not match any legal move in this application. player={:?}, dice={:?}, returned_board={:?}, returned_ogid={}, legal_successor_ogids={:?}",
+        position_before.turn,
+        dice,
+        resulting_state.board,
+        resulting_ogid,
+        legal_successors
+    ))
 }
 
 pub fn archive_before_new_match(
