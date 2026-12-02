@@ -80,11 +80,16 @@ pub fn encode_ogid(state: &MatchState) -> String {
         None => String::new(),
     };
 
-    // OGID's color field names the player who acted last, not the player
-    // whose turn it is. HedgeHog therefore expects the opposite of state.turn.
-    let color_str = match state.turn.opponent() {
-        Player::White => "W",
-        Player::Black => "B",
+    // IW is the canonical opening state: White is about to make the opening
+    // roll and the OGID color field is W. In every other phase, color names
+    // the player who reached the position, i.e. the opposite of state.turn.
+    let color_str = if state.phase == TurnPhase::OpeningRoll {
+        "W"
+    } else {
+        match state.turn.opponent() {
+            Player::White => "W",
+            Player::Black => "B",
+        }
     };
 
     // OGID field 6 is the turn-state code, not a generic normal-state flag.
@@ -202,14 +207,22 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         Some(DiceRoll::new(d1, d2)?)
     };
 
-    // OGID's color field is the last mover. The active player is the other side.
-    let turn = match parts[4] {
-        "W" => Player::Black,
-        "B" => Player::White,
-        _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
+    let game_state = parts.get(5).copied().unwrap_or("");
+
+    // IW is the one exception to the usual last-mover convention: it is the
+    // canonical opening state in which White is about to make the opening roll.
+    // In all other phases, the color field names the player who reached the
+    // position and therefore the opposite player is to move.
+    let turn = if game_state == "IW" {
+        Player::White
+    } else {
+        match parts[4] {
+            "W" => Player::Black,
+            "B" => Player::White,
+            _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
+        }
     };
 
-    let game_state = parts.get(5).copied().unwrap_or("");
     let phase = match game_state {
         "" | "N" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
         "IW" => TurnPhase::OpeningRoll,
@@ -262,7 +275,10 @@ mod tests {
     #[test]
     fn encodes_official_hedgehog_turn_state_codes() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        assert_eq!(encode_ogid(&state).split(':').nth(5), Some("IW"));
+        let opening_ogid = encode_ogid(&state);
+        assert_eq!(opening_ogid.split(':').nth(4), Some("W"));
+        assert_eq!(opening_ogid.split(':').nth(5), Some("IW"));
+        assert_eq!(decode_ogid(&opening_ogid).unwrap().turn, Player::White);
 
         state.phase = TurnPhase::NeedRollOrDouble;
         assert_eq!(encode_ogid(&state).split(':').nth(5), Some("PR"));
