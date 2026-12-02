@@ -557,16 +557,15 @@ export function App() {
       if (activeEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const playedOgid = await invoke<string>("get_ogid_after_move", {
-          positionBefore,
-          playedSteps: steps,
-        });
+        // A legal played move is already part of HedgeHog's complete 2-ply
+        // legal move list. Do not pass it as `board`: the worker reserves
+        // that parameter for an extra board_set candidate (typically an
+        // illegal play), not for identifying an ordinary legal candidate.
         const candidates = await hedgeHog.getMoves(
           positionOgid,
           dice.d1,
           dice.d2,
           2,
-          playedOgid,
         );
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
