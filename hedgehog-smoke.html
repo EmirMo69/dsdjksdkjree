@@ -41,7 +41,7 @@
       }
       const rankedMwcValues = rankedMatchMoves.map((move) => move.mwc);
       if (rankedMwcValues.some((value, index) =>
-        index > 0 && value! > rankedMwcValues[index - 1]! + 1e-6
+        index > 0 && value > rankedMwcValues[index - 1] + 1e-6
       )) {
         throw new Error("Tutor ranking did not preserve descending match-winning chance.");
       }
