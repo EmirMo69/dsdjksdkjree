@@ -16,6 +16,9 @@ on:
 jobs:
   windows-build-and-regression:
     runs-on: [self-hosted, Windows, X64]
+    env:
+      RUSTUP_HOME: C:\Rust\rustup
+      CARGO_HOME: C:\Rust\cargo
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,18 +28,23 @@ jobs:
         with:
           node-version: "22.12"
 
-      # Install Rust for the runner service account; never access an interactive user's profile.
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      # Rust is installed machine-wide for the dedicated gh-runner service account.
+      - name: Verify Rust
+        shell: powershell
+        run: |
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Rust\cargo\bin'
+          $env:PATH = "C:\Rust\cargo\bin;$env:PATH"
+          whoami
+          cargo --version
+          rustc --version
 
       - name: Cache Cargo & target
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
+            C:\Rust\cargo\registry\index\
+            C:\Rust\cargo\registry\cache\
+            C:\Rust\cargo\git\db\
             src-tauri/target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
 
