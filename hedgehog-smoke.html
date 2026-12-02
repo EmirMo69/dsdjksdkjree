@@ -21,6 +21,9 @@
       if (moves.some((move) => move.resulting_ogid.split(":")[4] !== "W")) {
         throw new Error("White-to-move OGID did not encode White as the last mover in each successor.");
       }
+      if (moves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
+        throw new Error("White successor OGID unexpectedly retained the previous dice roll.");
+      }
 
       // Also exercise Black-to-move: OGID B means White moved last, so Black acts now.
       const blackOgid = "11ccccchhhjjjjj:66666888dddddoo:N0N:31:W:N:0:0:0:1";
@@ -28,6 +31,9 @@
       if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
       if (blackMoves.some((move) => move.resulting_ogid.split(":")[4] !== "B")) {
         throw new Error("Black-to-move OGID did not encode Black as the last mover in each successor.");
+      }
+      if (blackMoves.some((move) => move.resulting_ogid.split(":")[3] !== "")) {
+        throw new Error("Black successor OGID unexpectedly retained the previous dice roll.");
       }
 
       // A 5-point match position must expose direct MWC values, not an EMG approximation.
