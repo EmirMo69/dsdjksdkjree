@@ -138,3 +138,41 @@ pub fn compute_game_summary(analyses: &[TurnAnalysis]) -> GameSummary {
             .into(),
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_retains_non_forced_decision_evidence() {
+        let decision = TurnAnalysis {
+            turn_index: 7,
+            player: Player::White,
+            is_cube_decision: false,
+            is_forced: false,
+            best_move: "13/8 6/5".into(),
+            played_move: "13/9 6/5".into(),
+            best_equity: 0.12,
+            played_equity: 0.01,
+            equity_loss_emg: 0.11,
+            error_class: ErrorClass::Blunder,
+        };
+        let forced = TurnAnalysis {
+            turn_index: 8,
+            player: Player::Black,
+            is_cube_decision: false,
+            is_forced: true,
+            best_move: "bar/22".into(),
+            played_move: "bar/22".into(),
+            best_equity: 0.0,
+            played_equity: 0.0,
+            equity_loss_emg: 0.0,
+            error_class: ErrorClass::None,
+        };
+        let summary = compute_game_summary(&[decision, forced]);
+        assert_eq!(summary.decisions.len(), 1);
+        assert_eq!(summary.decisions[0].turn_index, 7);
+        assert_eq!(summary.decisions[0].error_class, ErrorClass::Blunder);
+    }
+}
