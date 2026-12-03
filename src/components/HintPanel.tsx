@@ -27,6 +27,7 @@ interface HintPanelProps {
   onRunRollout: (profile: RolloutProfile) => void;
   rolloutTrials: number;
   onRolloutTrialsChange: (trials: number) => void;
+  onResetRollout: () => void;
   onCancelRollout: () => void;
 }
 
@@ -56,6 +57,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onCancelRollout,
   rolloutTrials,
   onRolloutTrialsChange,
+  onResetRollout,
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
@@ -269,6 +271,10 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           </div>
           {rolloutResult && (
             <div className="rollout-stats muted">
+              <div className="rollout-result-actions">
+                <strong>{rolloutResult.stopped_reason.includes("Paused / Cancelled") ? "Checkpoint saved · run again to resume" : "Rollout result"}</strong>
+                <button type="button" className="btn-small" onClick={onResetRollout}>شروع دوباره از صفر</button>
+              </div>
               <div>
                 <strong>Policy:</strong> {rolloutResult.policy_name}
               </div>
