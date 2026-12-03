@@ -625,6 +625,11 @@ pub async fn analyze_game_summary(
     let gnubg = Arc::clone(&app.gnubg);
 
     tauri::async_runtime::spawn_blocking(move || -> GameSummary {
+        if state_snapshot.mode == GameMode::MatchPlay {
+            let mut empty = compute_game_summary(&[]);
+            empty.note = "GNU Backgammon's current report adapter exposes money-game Equity only. Match Play PR is withheld until MET-aware MWC decision history is available; no money-game grade was applied.".into();
+            return empty;
+        }
         if !gnubg.info().capabilities.is_ready {
             let mut empty = compute_game_summary(&[]);
             empty.note =
