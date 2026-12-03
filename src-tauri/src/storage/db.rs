@@ -277,6 +277,14 @@ impl Database {
         Ok(())
     }
 
+    pub fn delete_rollout_checkpoint(&self, job_id: &str) -> Result<(), String> {
+        self.conn.execute(
+            "DELETE FROM rollout_checkpoints WHERE job_id = ?1",
+            params![job_id],
+        ).map_err(|e| format!("Failed to reset rollout checkpoint: {}", e))?;
+        Ok(())
+    }
+
     pub fn load_rollout_checkpoint(&self, job_id: &str) -> Result<Option<String>, String> {
         let res = self.conn.query_row(
             "SELECT checkpoint_json FROM rollout_checkpoints WHERE job_id = ?1",
