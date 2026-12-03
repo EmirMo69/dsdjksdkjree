@@ -39,6 +39,8 @@ describe("HedgeHog HintPanel", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
         onEngineChange={vi.fn()}
         uiMode="simple"
         engineInfo={null}
@@ -75,6 +77,8 @@ describe("HedgeHog HintPanel", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
         onEngineChange={vi.fn()}
         uiMode="simple"
         engineInfo={null}
@@ -113,6 +117,8 @@ describe("HedgeHog HintPanel", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
         onEngineChange={vi.fn()}
         uiMode="simple"
         engineInfo={null}
