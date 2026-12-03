@@ -1587,6 +1587,9 @@ export function App() {
                           {" • "}تصمیم‌های بررسی‌شده: {gameSummary.total_decisions}
                         </div>
                         <div>
+                          مهره‌ها: {gameSummary.checker_decisions} • تصمیم‌های داو: {gameSummary.cube_decisions}
+                        </div>
+                        <div>
                           Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
                         </div>
                         <div className="muted">{gameSummary.note}</div>
