@@ -72,6 +72,7 @@ export function App() {
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
+  const tutorCandidateCacheRef = useRef<{ key: string; promise: ReturnType<typeof hedgeHog.getMoves> } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -757,6 +758,35 @@ export function App() {
     }
   };
 
+  // Start the Tutor search as soon as the roll is known. The worker runs off the UI thread,
+  // so most of the search can overlap with the player's decision instead of delaying the commit.
+  useEffect(() => {
+    const state = snapshot?.state;
+    const dice = state?.dice;
+    if (
+      tutorMode !== "tutor" ||
+      activeEngine !== "hedgehog" ||
+      state?.phase !== "NeedMove" ||
+      !snapshot?.ogid ||
+      !dice
+    ) {
+      tutorCandidateCacheRef.current = null;
+      return;
+    }
+
+    const key = [snapshot.ogid, dice.d1, dice.d2, hedgehogModel].join(":");
+    if (tutorCandidateCacheRef.current?.key === key) return;
+
+    const entry = {
+      key,
+      promise: hedgeHog.getMoves(snapshot.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel),
+    };
+    tutorCandidateCacheRef.current = entry;
+    void entry.promise.catch(() => {
+      if (tutorCandidateCacheRef.current === entry) tutorCandidateCacheRef.current = null;
+    });
+  }, [snapshot?.ogid, snapshot?.state.phase, snapshot?.state.dice?.d1, snapshot?.state.dice?.d2, activeEngine, tutorMode, hedgehogModel]);
+
   const evaluateTutorDecision = async (
     positionBefore: MatchState,
     steps: CheckerStep[],
@@ -773,9 +803,14 @@ export function App() {
         const tutorPly = tutorMode === "hints" ? 1 : 2;
         // Search only after submission, never in the background while the
         // player is dragging or choosing checkers.
-        const candidates = await hedgeHog.getMoves(
-          positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel,
-        );
+        const cacheKey = [positionOgid, dice.d1, dice.d2, hedgehogModel].join(":");
+        const cached = tutorPly === 2 && tutorCandidateCacheRef.current?.key === cacheKey
+          ? tutorCandidateCacheRef.current
+          : null;
+        const candidates = cached
+          ? await cached.promise
+          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
+        if (cached && tutorCandidateCacheRef.current === cached) tutorCandidateCacheRef.current = null;
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
