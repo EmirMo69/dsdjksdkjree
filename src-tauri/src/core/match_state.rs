@@ -48,6 +48,9 @@ pub struct TurnRecord {
     pub action_type: String, // "move", "double_offer", "double_take", "double_pass", "beaver"
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
+    /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
+    #[serde(default)]
+    pub board_before: Option<Board>,
     pub board_after: Board,
 }
 
@@ -144,6 +147,7 @@ impl MatchState {
             action_type: "double_offer".into(),
             dice: None,
             steps: vec![],
+            board_before: Some(self.board.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -166,6 +170,7 @@ impl MatchState {
                 action_type: "double_pass".into(),
                 dice: None,
                 steps: vec![],
+                board_before: Some(self.board.clone()),
                 board_after: self.board.clone(),
             });
             self.award_game(offerer, GameOutcomeType::Normal, pts);
@@ -188,6 +193,7 @@ impl MatchState {
                 action_type: "beaver".into(),
                 dice: None,
                 steps: vec![],
+                board_before: Some(self.board.clone()),
                 board_after: self.board.clone(),
             });
             return Ok(());
@@ -206,6 +212,7 @@ impl MatchState {
             action_type: "double_take".into(),
             dice: None,
             steps: vec![],
+            board_before: Some(self.board.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -225,6 +232,7 @@ impl MatchState {
                 action_type: "pass_no_legal_move".into(),
                 dice: Some(roll),
                 steps: vec![],
+                board_before: Some(self.board.clone()),
                 board_after: self.board.clone(),
             });
             self.dice = None;
@@ -298,6 +306,7 @@ impl MatchState {
             return Err("Not in NeedMove phase.".into());
         }
         let roll = self.dice.ok_or("No dice rolled.")?;
+        let board_before = self.board.clone();
         let resulting_board = validate_and_apply_step_sequence(&self.board, self.turn, roll, &steps)
             .ok_or_else(|| "Submitted move sequence is not legal.".to_string())?;
 
@@ -310,6 +319,7 @@ impl MatchState {
             action_type: "move".into(),
             dice: Some(roll),
             steps,
+            board_before: Some(board_before),
             board_after: self.board.clone(),
         });
         self.dice = None;
@@ -359,6 +369,7 @@ impl MatchState {
             action_type: "resignation_offer".into(),
             dice: self.dice,
             steps: vec![],
+            board_before: Some(self.board.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -378,6 +389,7 @@ impl MatchState {
             action_type: if accept { "resignation_accept" } else { "resignation_reject" }.into(),
             dice: self.dice,
             steps: vec![],
+            board_before: Some(self.board.clone()),
             board_after: self.board.clone(),
         });
         self.resignation_offer = None;
