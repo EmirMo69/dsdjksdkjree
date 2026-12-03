@@ -5,7 +5,7 @@ use tauri::State;
 
 use crate::analysis::{
     classify_error, compute_game_summary, explain_move_difference_fa,
-    run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
+    build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutConfig, RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
@@ -1001,16 +1001,7 @@ pub async fn run_position_rollout(
         (state.board.clone(), state.turn, encode_xgid(&state))
     };
 
-    let mut expected_config = RolloutConfig::from_profile(profile);
-    if profile == RolloutProfile::Custom {
-        let min = min_trials.unwrap_or(100);
-        let max = max_trials.unwrap_or(1000);
-        if min < 2 || max < min || max > 10_000 {
-            return Err("Custom rollout trials must satisfy 2 <= minimum <= maximum <= 10000.".into());
-        }
-        expected_config.min_trials = min;
-        expected_config.max_trials = max;
-    }
+    let expected_config = build_rollout_config(profile, min_trials, max_trials)?;
     let jid = job_id.unwrap_or_else(|| format!("rollout-{}-{:?}-{}-{}", xgid, profile, expected_config.min_trials, expected_config.max_trials));
     let existing_cp: Option<RolloutCheckpoint> = {
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
