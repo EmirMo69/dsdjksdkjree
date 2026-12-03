@@ -1645,4 +1645,60 @@ mod hedgehog_tutor_match_tests {
             .expect_err("invalid engine rows must not be silently removed from the ranking");
         assert!(error.contains("invalid successor OGID"));
     }
+
+    #[test]
+    fn real_hedgehog_wasm_candidates_are_graded_by_tutor() {
+        let fixture_path = match std::env::var("HEDGEHOG_SMOKE_FIXTURE") {
+            Ok(path) => path,
+            Err(_) => return, // Local cargo test stays offline and independent of browser artifacts.
+        };
+        let fixture: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
+        ).expect("parse real HedgeHog browser smoke fixture");
+
+        for (scenario_name, expected_best, expected_loss) in [
+            ("opening62", Some("24/18 13/11"), Some(0.0053)),
+            ("opening53", None, None),
+        ] {
+            let scenario = &fixture[scenario_name];
+            let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
+            let d2 = scenario["d2"].as_u64().expect("fixture die 2") as u8;
+            let played_move = scenario["played_move"].as_str().expect("fixture played move");
+            let candidates: Vec<HedgeHogTutorCandidate> = serde_json::from_value(
+                scenario["candidates"].clone()
+            ).expect("deserialize real HedgeHog candidates");
+            assert!(!candidates.is_empty(), "{scenario_name} has no real candidates");
+
+            let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+            before.score = [0, 0];
+            before.phase = TurnPhase::NeedRollOrDouble;
+            before.roll_dice(Some(DiceRoll::new(d1, d2).expect("valid fixture dice")))
+                .expect("prepare real match position");
+            let played_candidate = candidates.iter()
+                .find(|candidate| candidate.move_notation == played_move)
+                .expect("fixture played move exists in real engine candidates");
+            let played_board = decode_ogid(&played_candidate.resulting_ogid)
+                .expect("decode real played successor OGID").board;
+            let legal = generate_legal_moves(&before.board, before.turn, before.dice.unwrap());
+            let played_steps = legal.iter()
+                .find(|movement| movement.resulting_board == played_board)
+                .expect("real HedgeHog played board is app-legal")
+                .steps.clone();
+
+            let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+                .expect("Tutor grades real HedgeHog browser candidates");
+            assert_eq!(result.score_label, "افت MWC");
+            assert_eq!(result.error_class, "NotClassified");
+            assert!(result.best_equity > result.played_equity);
+            assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+            if let Some(expected_best) = expected_best {
+                assert_eq!(result.best_move, expected_best);
+                assert!((result.best_equity - 0.5042).abs() < 0.002);
+                assert_eq!(result.played_move, "24/16");
+                assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
+            } else {
+                assert!(result.equity_loss > 0.001, "5-3 inferior play must have a meaningful MWC loss");
+            }
+        }
+    }
 }
