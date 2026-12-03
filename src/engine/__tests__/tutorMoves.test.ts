@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { topTutorCandidates } from "../tutorMoves";
+import { formatTutorScoreLoss, topTutorCandidates } from "../tutorMoves";
 
 describe("topTutorCandidates", () => {
   it("uses HedgeHog equity, cubeless tie-break, and checkers-off ordering before taking five", () => {
@@ -86,4 +86,19 @@ describe("topTutorCandidates", () => {
     ]);
   });
 
+});
+
+describe("formatTutorScoreLoss", () => {
+  it("shows normalized MWC loss as percentage points", () => {
+    expect(formatTutorScoreLoss("افت MWC", 0.091)).toBe("9.1 واحد درصد");
+  });
+
+  it("keeps money-game Equity in EMG units", () => {
+    expect(formatTutorScoreLoss("افت Equity", 0.091)).toBe("0.091");
+  });
+
+  it("does not display invalid losses", () => {
+    expect(formatTutorScoreLoss("افت MWC", Number.NaN)).toBe("—");
+    expect(formatTutorScoreLoss("افت Equity", -0.1)).toBe("—");
+  });
 });
