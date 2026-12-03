@@ -383,11 +383,14 @@ impl MatchState {
         self.resignation_offer = None;
         if accept {
             self.dice = None;
-            let outcome = match offer.level {
+            let mut outcome = match offer.level {
                 ResignationLevel::Single => GameOutcomeType::Normal,
                 ResignationLevel::Gammon => GameOutcomeType::Gammon,
                 ResignationLevel::Backgammon => GameOutcomeType::Backgammon,
             };
+            if self.jacoby && self.cube.value == 1 {
+                outcome = GameOutcomeType::Normal;
+            }
             let points = self.cube.value * (outcome as u32);
             self.award_game(responder, outcome, points);
         } else {
