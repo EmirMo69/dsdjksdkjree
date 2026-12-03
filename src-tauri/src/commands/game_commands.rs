@@ -1694,7 +1694,7 @@ mod hedgehog_tutor_match_tests {
             if let Some(expected_best) = expected_best {
                 assert_eq!(result.best_move, expected_best);
                 assert!((result.best_equity - 0.5042).abs() < 0.002);
-                assert_eq!(result.played_move, "24/16");
+                assert_eq!(result.played_move, played_move);
                 assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
             } else {
                 assert!(result.equity_loss > 0.001, "5-3 inferior play must have a meaningful MWC loss");
