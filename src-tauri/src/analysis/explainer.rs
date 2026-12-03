@@ -3,7 +3,9 @@ use crate::core::{generate_legal_moves, Board, DiceRoll, Player};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardFeatures {
     pub blots: u32,
-    pub direct_hit_shots: u32, // out of 36 rolls
+    pub direct_hit_shots: u32, // out of 36 ordered rolls; excludes hits made after bar entry
+    pub bar_entry_hit_shots: u32, // out of 36 ordered rolls; includes entry onto a blot or second-die hit after entry
+    pub total_hit_shots: u32, // unique ordered rolls with at least one legal hit
     pub longest_prime: u32,
     pub home_points_made: u32,
     pub anchors: u32,
@@ -37,32 +39,49 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
         }
     }
 
-    // Count all 36 ordered dice outcomes using the authoritative legal-move
-    // generator. This includes bar entry followed by a hit with the second die,
-    // doubles, blocked points, and the maximum-dice rule.
-    let mut hit_rolls = 0u32;
+    // Classify all 36 ordered dice outcomes with the authoritative legal-move
+    // generator. A hit made while entering from the bar (or with the second die
+    // after that entry) is kept separate from an ordinary direct shot.
+    let mut direct_hit_rolls = 0u32;
+    let mut bar_entry_hit_rolls = 0u32;
+    let mut total_hit_rolls = 0u32;
     for d1 in 1..=6u8 {
         for d2 in 1..=6u8 {
             let dice = DiceRoll::new(d1, d2).expect("dice values are in 1..=6");
-            let can_hit = generate_legal_moves(board, opp, dice)
-                .iter()
-                .any(|sequence| {
-                    sequence.steps.iter().enumerate().any(|(index, step)| {
-                        step.hit
-                            && (index == 0
-                                || (index == 1
-                                    && sequence.steps.first().is_some_and(|first| first.from == 25)))
-                    })
-                });
-            if can_hit {
-                hit_rolls += 1;
+            let mut direct_hit = false;
+            let mut bar_entry_hit = false;
+            for sequence in generate_legal_moves(board, opp, dice) {
+                for (index, step) in sequence.steps.iter().enumerate() {
+                    if !step.hit {
+                        continue;
+                    }
+                    if index == 0 && step.from != 25 {
+                        direct_hit = true;
+                    } else if (index == 0 && step.from == 25)
+                        || (index == 1
+                            && sequence.steps.first().is_some_and(|first| first.from == 25))
+                    {
+                        bar_entry_hit = true;
+                    }
+                }
+            }
+            if direct_hit {
+                direct_hit_rolls += 1;
+            }
+            if bar_entry_hit {
+                bar_entry_hit_rolls += 1;
+            }
+            if direct_hit || bar_entry_hit {
+                total_hit_rolls += 1;
             }
         }
     }
 
     BoardFeatures {
         blots,
-        direct_hit_shots: hit_rolls,
+        direct_hit_shots: direct_hit_rolls,
+        bar_entry_hit_shots: bar_entry_hit_rolls,
+        total_hit_shots: total_hit_rolls,
         longest_prime,
         home_points_made,
         anchors,
@@ -83,12 +102,19 @@ pub fn explain_move_difference_fa(
 
     let mut reasons = Vec::new();
 
-    if f_played.direct_hit_shots > f_best.direct_hit_shots {
-        let pct_played = (f_played.direct_hit_shots as f64 / 36.0) * 100.0;
-        let pct_best = (f_best.direct_hit_shots as f64 / 36.0) * 100.0;
+    if f_played.total_hit_shots > f_best.total_hit_shots {
+        let played_direct_pct = (f_played.direct_hit_shots as f64 / 36.0) * 100.0;
+        let best_direct_pct = (f_best.direct_hit_shots as f64 / 36.0) * 100.0;
+        let played_bar_pct = (f_played.bar_entry_hit_shots as f64 / 36.0) * 100.0;
+        let best_bar_pct = (f_best.bar_entry_hit_shots as f64 / 36.0) * 100.0;
         reasons.push(format!(
-            "در حرکت شما احتمال خوردن مستقیم مهره تک {} از ۳۶ تاس ({:.1}٪) است، در حالی که در حرکت برتر این ریسک {} از ۳۶ تاس ({:.1}٪) است",
-            f_played.direct_hit_shots, pct_played, f_best.direct_hit_shots, pct_best
+            "ریسک ضربه به مهره تک در حرکت شما {} از ۳۶ تاس است ({}٪ ضربه مستقیم و {}٪ پس از ورود از بار)؛ در حرکت برتر {} از ۳۶ تاس است ({}٪ مستقیم و {}٪ پس از ورود از بار)",
+            f_played.total_hit_shots,
+            format!("{:.1}", played_direct_pct),
+            format!("{:.1}", played_bar_pct),
+            f_best.total_hit_shots,
+            format!("{:.1}", best_direct_pct),
+            format!("{:.1}", best_bar_pct)
         ));
     } else if f_played.blots > f_best.blots {
         reasons.push(format!(
