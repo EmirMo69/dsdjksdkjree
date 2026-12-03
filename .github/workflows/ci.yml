@@ -15,10 +15,7 @@ on:
 
 jobs:
   windows-build-and-regression:
-    runs-on: [self-hosted, Windows, X64]
-    env:
-      RUSTUP_HOME: C:\Rust\rustup
-      CARGO_HOME: C:\Rust\cargo
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,23 +25,16 @@ jobs:
         with:
           node-version: "22.12"
 
-      # Rust is installed machine-wide for the dedicated gh-runner service account.
-      - name: Verify Rust
-        shell: powershell
-        run: |
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Rust\cargo\bin'
-          $env:PATH = "C:\Rust\cargo\bin;$env:PATH"
-          whoami
-          cargo --version
-          rustc --version
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo & target
         uses: actions/cache@v4
         with:
           path: |
-            C:\Rust\cargo\registry\index\
-            C:\Rust\cargo\registry\cache\
-            C:\Rust\cargo\git\db\
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
             src-tauri/target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
 
@@ -153,24 +143,19 @@ jobs:
           if-no-files-found: error
 
   gnubg-integration:
-    runs-on: [self-hosted, Windows, X64]
-    env:
-      RUSTUP_HOME: C:\Rust\rustup
-      CARGO_HOME: C:\Rust\cargo
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify Rust and GNU Backgammon CLI
-        shell: powershell
+      - name: Install GNU Backgammon CLI & WebKit/Tauri build deps
         run: |
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Rust\cargo\bin'
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Tools\gnubg'
-          $env:PATH = "C:\Tools\gnubg;C:\Rust\cargo\bin;$env:PATH"
-          whoami
-          cargo --version
-          rustc --version
-          & 'C:\Tools\gnubg\gnubg-cli.exe' --version
+          sudo apt-get update
+          sudo apt-get install -y gnubg libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          gnubg --version
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Run GNU Backgammon integration tests against real CLI
         shell: powershell
