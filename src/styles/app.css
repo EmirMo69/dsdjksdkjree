@@ -257,6 +257,10 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   border: 1px solid #d6cec4; background: #f4efe9;
   display: flex; align-items: center; justify-content: center;
 }
+.dice-pick-btn.die-btn-black { background: #262b33; border-color: #525b68; }
+.dice-pick-btn.die-btn-black .die-pip { background: #f4efe9; }
+.dice-pick-btn.die-btn-white { background: #f4efe9; border-color: #d6cec4; }
+.dice-pick-btn.die-btn-white .die-pip { background: #171310; }
 .dice-pick-active { border: 2px solid #facc15; }
 
 .sidebar { display: flex; flex-direction: column; gap: 10px; }
