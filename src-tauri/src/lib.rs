@@ -8,6 +8,7 @@ pub mod storage;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
+use tauri::path::BaseDirectory;
 
 use commands::game_commands::{
     analyze_current_hint, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
@@ -39,7 +40,15 @@ pub fn run() {
                 .get_setting("gnubg_path")
                 .ok()
                 .flatten()
-                .filter(|s| !s.trim().is_empty());
+                .filter(|s| !s.trim().is_empty())
+                .filter(|path| std::path::Path::new(path).is_file());
+            let bundled_gnubg_path = app
+                .path()
+                .resolve("gnubg/gnubg-cli.exe", BaseDirectory::Resource)
+                .ok()
+                .filter(|path| path.is_file())
+                .map(|path| path.to_string_lossy().into_owned());
+            let gnubg_path = saved_gnubg_path.or(bundled_gnubg_path);
             let saved_engine_kind = db
                 .get_setting("active_engine")
                 .ok()
@@ -50,7 +59,7 @@ pub fn run() {
             app.manage(AppState {
                 current_match: Mutex::new(MatchState::new(GameMode::FreePlay, 0, false, false)),
                 db: Mutex::new(db),
-                gnubg: Arc::new(GnuBgAdapter::new(saved_gnubg_path)),
+                gnubg: Arc::new(GnuBgAdapter::new(gnubg_path)),
                 active_engine: Mutex::new(saved_engine_kind),
                 rollout_cancel: Arc::new(AtomicBool::new(false)),
                 pending_steps: Mutex::new(Vec::new()),
