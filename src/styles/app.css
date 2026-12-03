@@ -28,6 +28,18 @@ body {
 .mode-controls { display: flex; gap: 8px; align-items: center; }
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
+.resign-menu-wrap { position: relative; display: inline-flex; align-items: center; }
+.resign-menu {
+  position: absolute; z-index: 60; top: calc(100% + 8px); inset-inline-end: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  min-width: 205px; padding: 10px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--panel); box-shadow: 0 12px 32px #0008;
+}
+.resign-menu strong { font-size: 12px; }
+.resign-menu .muted-inline { color: var(--muted); font-size: 11px; }
+.resign-menu button { display: flex; justify-content: space-between; align-items: center; gap: 18px; text-align: right; }
+.resign-menu button span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
 
 button, select, input {
   background: #2a231e; color: var(--text); border: 1px solid #3f352e;
