@@ -203,27 +203,36 @@ fn evaluate_hedgehog_move_decision_sync(
         dice,
     ).into_iter().map(|candidate| candidate.resulting_board).collect();
     let is_match_play = position_before.mode == GameMode::MatchPlay;
-    if is_match_play && candidates.iter().any(|candidate| {
-        !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc))
-    }) {
-        return Err("HedgeHog returned a candidate without a valid match-winning chance (MWC); no Match Play grade was generated.".into());
+    if candidates.is_empty() {
+        return Err("HedgeHog returned no candidates for Tutor evaluation.".into());
     }
-    let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
-        .filter(|candidate| {
-            if is_match_play {
-                candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc))
-            } else {
-                candidate.equity.is_finite()
+
+    // A partial candidate list can hide the actual best move. Reject the
+    // entire evaluation if even one returned row has an unusable score or
+    // successor board; never silently grade against an incomplete shortlist.
+    let mut evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = Vec::with_capacity(candidates.len());
+    for (index, candidate) in candidates.iter().enumerate() {
+        if is_match_play {
+            if !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc)) {
+                return Err(format!("HedgeHog candidate {} has no valid 0–1 MWC value; no Match Play grade was generated.", index + 1));
             }
-        })
-        .filter_map(|candidate| {
-            decode_ogid(&candidate.resulting_ogid)
-                .ok()
-                .filter(|state| state.dice.is_none() && state.board.is_valid())
-                .map(|state| (candidate, state.board))
-        })
-        .filter(|(_, board)| legal_boards.contains(board))
-        .collect();
+        } else if !candidate.equity.is_finite() {
+            return Err(format!("HedgeHog candidate {} has a non-finite Equity value; no Tutor grade was generated.", index + 1));
+        }
+
+        let state = decode_ogid(&candidate.resulting_ogid)
+            .map_err(|error| format!("HedgeHog candidate {} returned an invalid successor OGID: {error}", index + 1))?;
+        if state.dice.is_some() {
+            return Err(format!("HedgeHog candidate {} retained the original dice roll.", index + 1));
+        }
+        if !state.board.is_valid() {
+            return Err(format!("HedgeHog candidate {} returned an invalid checker board.", index + 1));
+        }
+        if !legal_boards.contains(&state.board) {
+            return Err(format!("HedgeHog candidate {} is not a legal successor for the original roll; no Tutor grade was generated.", index + 1));
+        }
+        evaluated.push((candidate, state.board));
+    }
     let (played, _) = evaluated.iter()
         .find(|(_, board)| *board == played_board)
         .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
@@ -1608,5 +1617,32 @@ mod hedgehog_tutor_match_tests {
         let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
             .expect_err("one invalid MWC candidate must invalidate the Match Play grade");
         assert!(error.contains("without a valid match-winning chance"));
+    }
+
+    #[test]
+    fn tutor_rejects_invalid_candidate_board_instead_of_grading_an_incomplete_list() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, movement)| {
+            let mut after = before.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: index as f64,
+                mwc: None,
+            }
+        }).collect();
+        candidates[1].resulting_ogid = "not-an-ogid".into();
+
+        let error = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect_err("invalid engine rows must not be silently removed from the ranking");
+        assert!(error.contains("invalid successor OGID"));
     }
 }
