@@ -749,6 +749,16 @@ pub struct MoveDecisionEvaluation {
     pub explanation_fa: String,
 }
 
+/// GNUbg's current hint parser exposes money-game Equity, not match-winning chance.
+/// Keep this boundary explicit so Match Play is never graded with money-game thresholds.
+fn validate_gnubg_tutor_mode(mode: GameMode) -> Result<(), String> {
+    if mode == GameMode::MatchPlay {
+        Err("GNUbg Tutor cannot yet grade Match Play: its current hint output is parsed as money-game Equity, not MET-aware MWC. Select HedgeHog for Match Play MWC evaluation; no money-game error class was applied.".into())
+    } else {
+        Ok(())
+    }
+}
+
 /// Evaluates a completed decision against the exact pre-move snapshot.
 /// Requires GNUbg-backed equity; the heuristic fallback is deliberately not used for grading.
 #[tauri::command]
@@ -758,9 +768,10 @@ pub async fn analyze_move_decision(
     played_steps: Vec<CheckerStep>,
     lookahead_rolls: u8,
 ) -> Result<MoveDecisionEvaluation, String> {
+    validate_gnubg_tutor_mode(position_before.mode)?;
     let selected_engine = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
     if selected_engine == EngineKind::Heuristic {
-        return Err("Equity-based Tutor grading is unavailable while the Heuristic engine is selected. Select Auto or GNUbg for a real neural-network evaluation.".into());
+        return Err("ارزیابی Equity مربی با موتور Heuristic انجام نمی‌شود؛ برای نمره‌دهی معتبر از GNUbg در بازی پولی یا HedgeHog برای MWC مسابقه استفاده کنید.".into());
     }
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
@@ -777,7 +788,7 @@ pub async fn analyze_move_decision(
         .ok_or("The submitted move is not a complete legal move for the saved position.")?;
 
         if !gnubg.info().capabilities.is_ready {
-            return Err("A GNU Backgammon neural-network engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
+            return Err("A GNU Backgammon engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
         }
 
         let hint = gnubg.analyze_hint(&position_before, lookahead_rolls.min(4), 32)?;
@@ -1171,6 +1182,20 @@ pub fn sync_ui_autosave(
     persist_autosave_state(&app, false)
 }
 
+
+    #[test]
+    fn gnubg_tutor_rejects_match_play_instead_of_using_money_equity_thresholds() {
+        let error = validate_gnubg_tutor_mode(GameMode::MatchPlay)
+            .expect_err("GNUbg money-game Equity must not classify Match Play errors");
+        assert!(error.contains("MWC"));
+        assert!(error.contains("no money-game error class"));
+    }
+
+    #[test]
+    fn gnubg_tutor_allows_money_game_equity_grading() {
+        assert!(validate_gnubg_tutor_mode(GameMode::MoneyGame).is_ok());
+        assert!(validate_gnubg_tutor_mode(GameMode::FreePlay).is_ok());
+    }
 
 #[cfg(test)]
 mod hedgehog_move_resolution_tests {
