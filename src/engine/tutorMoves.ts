@@ -52,3 +52,12 @@ export function topTutorCandidates<T extends TutorRankableMove>(
     })
     .slice(0, Math.max(0, Math.trunc(limit)));
 }
+
+
+/** Formats a normalized MWC loss as percentage points; money Equity stays in EMG. */
+export function formatTutorScoreLoss(scoreLabel: string, loss: number): string {
+  if (!Number.isFinite(loss) || loss < 0) return "—";
+  return scoreLabel === "افت MWC"
+    ? `${(loss * 100).toFixed(1)} واحد درصد`
+    : loss.toFixed(3);
+}
