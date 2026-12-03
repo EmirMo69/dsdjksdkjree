@@ -183,8 +183,7 @@ mod tests {
     fn unsupported_feature_differences_are_not_described_as_flexibility() {
         let board = Board::standard();
         let explanation = explain_move_difference_fa(&board, &board, Player::White, 0.1);
-        assert!(explanation.contains("دلیل تاکتیکی مشخص"));
-        assert!(explanation.contains("تبدیل نمی‌شود"));
+        assert!(explanation.contains("به یک دلیل تاکتیکی مشخص تبدیل نمی‌شود"));
         assert!(!explanation.contains("انعطاف‌پذیری"));
     }
 }
