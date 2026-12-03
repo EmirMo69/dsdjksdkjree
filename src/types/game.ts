@@ -167,6 +167,7 @@ export interface MoveDecisionEvaluation {
   played_equity: number;
   best_equity: number;
   equity_loss: number;
+  score_label: string;
   error_class: string;
   explanation_fa: string;
 }
