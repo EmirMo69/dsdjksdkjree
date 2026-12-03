@@ -146,7 +146,9 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
     let f_b = extract_board_features(&b2, Player::Black);
     assert_eq!(f_b.blots, 1);
-    assert_eq!(f_b.direct_hit_shots, 11); // White on bar hits with a 5 (11/36)!
+    assert_eq!(f_b.direct_hit_shots, 0); // A hit made while entering from the bar is classified separately.
+    assert_eq!(f_b.bar_entry_hit_shots, 11);
+    assert_eq!(f_b.total_hit_shots, 11);
 
     // 3. Prime length, Home board points, and Anchors
     let mut b3 = Board::empty();
@@ -173,6 +175,25 @@ fn test_explainer_exact_numeric_features_both_directions() {
         0.050,
     );
     assert!(text.contains("0.050"));
+}
+
+
+#[test]
+fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
+    // Black starts on the bar. Any ordered roll totaling 8 lets Black enter
+    // and use the second die to hit White's blot on point 8 (5 outcomes).
+    let mut board = Board::empty();
+    board.set_relative_at(Player::White, 8, 1);
+    board.off[Player::White.index()] = 14;
+    board.bar[Player::Black.index()] = 1;
+    board.off[Player::Black.index()] = 14;
+
+    assert!(board.is_valid());
+    let features = extract_board_features(&board, Player::White);
+    assert_eq!(features.blots, 1);
+    assert_eq!(features.direct_hit_shots, 0);
+    assert_eq!(features.bar_entry_hit_shots, 5);
+    assert_eq!(features.total_hit_shots, 5);
 }
 
 #[test]
