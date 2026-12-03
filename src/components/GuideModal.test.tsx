@@ -11,10 +11,11 @@ describe("GuideModal", () => {
     expect(screen.getByText(/به معنی «۸٫۴۹ درصد احتمال باخت در همین نوبت» نیست/)).toBeTruthy();
   });
 
-  it("explains that missing engine candidates must not receive guessed grades", () => {
+  it("describes the currently shipped pre-move Tutor warning accurately", () => {
     render(<GuideModal onClose={vi.fn()} />);
 
-    expect(screen.getByText(/از دادن نمره یا افت حدسی خودداری کند/)).toBeTruthy();
+    expect(screen.getByText(/پیش از ثبت حرکت دربارهٔ خطر آن هشدار بدهد/)).toBeTruthy();
+    expect(screen.getByText(/هشدار پیش از ثبت حرکت را با ارزیابی کامل پس از حرکت اشتباه نگیرید/)).toBeTruthy();
   });
 
   it("closes when Escape is pressed", () => {
