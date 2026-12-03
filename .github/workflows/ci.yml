@@ -12,6 +12,12 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "Build and test the Windows installer (release validation only)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   windows-build-and-regression:
@@ -104,7 +110,10 @@ jobs:
           if (!(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "Staged GNUbg CLI is missing." }
           cargo test --verbose
 
+      # Packaging is opt-in and reserved for an explicitly requested release check.
       - name: Build Windows NSIS Installer & Verify Output
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
+        shell: powershell
         run: |
           npx tauri build --bundles nsis
           $exePath = "src-tauri\target\release\backgammon-studio.exe"
@@ -120,6 +129,7 @@ jobs:
           $nsis | Select-Object Name, Length
 
       - name: Install, launch, and uninstall Windows app smoke test
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
         run: |
           # WebView2 Runtime 150+ ignores environment-supplied browser flags for
@@ -163,7 +173,7 @@ jobs:
           }
 
       - name: Restore runner network after offline smoke and verify artifact endpoint
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
         run: |
           # The installed-app smoke deliberately blocks all outbound traffic.
@@ -189,6 +199,7 @@ jobs:
           if (!$resolved) { throw "GitHub Actions artifact service DNS is still unavailable after firewall cleanup." }
 
       - name: Upload Windows NSIS Installer Artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         uses: actions/upload-artifact@v4
         with:
           name: backgammon-studio-windows-mvp-installer
