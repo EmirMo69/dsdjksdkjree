@@ -5,6 +5,7 @@ import { HintPanel } from "./components/HintPanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
+import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -719,38 +720,33 @@ export function App() {
       const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
       // A mode change or a newer evaluation while the engine was working makes
       // this result stale. Keep the move pending; never commit under old rules.
-      if (tutorRunIdRef.current !== evaluationRunId + 1) return false;
-      if ((!evaluation || evaluation.error_class === "NotClassified") && tutorMode === "tutor") {
+      if (!isTutorEvaluationCurrent(evaluationRunId, tutorRunIdRef.current)) return false;
+      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class);
+      if (policy === "block_unclassified") {
         setTutorWarning({
           messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
           pendingSteps: steps,
         });
         return false;
       }
-      if (evaluation) {
-        const classification = evaluation.error_class;
-        const shouldWarn =
-          tutorMode === "hints"
-            ? classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
-            : classification === "Blunder";
-        if (shouldWarn) {
-          const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
-          const warning = {
-            messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
-            pendingSteps: steps,
-          };
-          if (tutorMode === "hints") {
-            // Hints is advisory: commit the legal move, then leave the warning
-            // visible so the player can learn from it without being blocked.
-            const committed = await runAction("apply_move", { steps });
-            if (committed) setTutorWarning(warning);
-            return committed;
-          }
-          // Tutor pauses before commit; the player must explicitly choose
-          // whether to revise the move or accept the serious mistake.
-          setTutorWarning(warning);
-          return false;
+      if (policy === "commit_with_warning" || policy === "block_with_warning") {
+        const classification = evaluation?.error_class ?? "NotClassified";
+        const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+        const warning = {
+          messageFa: evaluation
+            ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
+            : label,
+          pendingSteps: steps,
+        };
+        if (policy === "commit_with_warning") {
+          // Hints is advisory: commit the legal move, then leave the warning visible.
+          const committed = await runAction("apply_move", { steps });
+          if (committed) setTutorWarning(warning);
+          return committed;
         }
+        // Tutor pauses before commit; the player must explicitly revise or override.
+        setTutorWarning(warning);
+        return false;
       }
     }
 
