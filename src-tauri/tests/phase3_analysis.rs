@@ -445,3 +445,20 @@ fn test_rollout_concurrent_cancel_and_checkpoint_resume() {
     let resumed = run_rollout_sync(loaded_cp, &b, Player::White, &cancel_resume);
     assert!(resumed.completed_trials >= cfg.min_trials);
 }
+
+
+#[test]
+fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
+    // Black starts on the bar. With a 3-5 or 5-3 roll, Black can enter
+    // and use the second die to hit White's blot on point 8.
+    let mut board = Board::empty();
+    board.set_relative_at(Player::White, 8, 1);
+    board.off[Player::White.index()] = 14;
+    board.bar[Player::Black.index()] = 1;
+    board.off[Player::Black.index()] = 14;
+
+    assert!(board.is_valid());
+    let features = extract_board_features(&board, Player::White);
+    assert_eq!(features.blots, 1);
+    assert_eq!(features.direct_hit_shots, 2);
+}
