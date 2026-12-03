@@ -1283,7 +1283,10 @@ export function App() {
             isAnalyzing={isAnalyzing}
             canAnalyze={state.phase === "NeedMove" && state.dice !== null}
             lookaheadRolls={lookaheadRolls}
-            onLookaheadChange={setLookaheadRolls}
+            onLookaheadChange={(next) => {
+              setLookaheadRolls(next);
+              try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+            }}
             onAnalyze={handleAnalyze}
             onCancel={handleCancelAnalysis}
             analysisError={analysisError}
