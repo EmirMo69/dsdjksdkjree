@@ -687,7 +687,7 @@ export function App() {
   const handleRunRollout = async (profile: RolloutProfile) => {
     setIsRollingOut(true);
     try {
-      const res = await invoke<RolloutResult>("run_position_rollout", { profile, jobId: null });
+      const res = await invoke<RolloutResult>("run_position_rollout", { profile, jobId: `${snapshot?.xgid ?? "position"}:${profile}` });
       setRolloutResult(res);
     } catch (e) {
       setAnalysisError(String(e));
