@@ -101,8 +101,18 @@ try {
         .find((button) => button.textContent?.includes("راهنما و آموزش"));
       if (!guideButton) throw new Error("Persian guide entry point is missing from the installed app.");
       guideButton.click();
-      const guide = document.querySelector('[role="dialog"][aria-labelledby="guide-title"]');
-      if (!guide) throw new Error("Persian learning guide did not open in the installed app.");
+      // React may commit the state update after the click handler returns.
+      // Wait for the modal to appear instead of querying synchronously in the
+      // same JavaScript task as the synthetic click.
+      const guideDeadline = Date.now() + 5_000;
+      let guide = null;
+      while (Date.now() < guideDeadline && !guide) {
+        guide = document.querySelector('[role="dialog"][aria-labelledby="guide-title"]');
+        if (!guide) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (!guide) {
+        throw new Error("Persian learning guide did not open in the installed app after clicking its entry point.");
+      }
       const guideText = guide.textContent || "";
       const requiredGuidePhrases = [
         "راهنمای یادگیری تخته‌نرد",
