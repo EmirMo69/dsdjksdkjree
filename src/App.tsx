@@ -1694,6 +1694,7 @@ export function App() {
                 />
 
                 <div className="scroll-list" style={{ marginTop: 6 }}>
+                  {savedList.length === 0 && <p className="muted">هنوز مسابقه‌ای ذخیره نشده است.</p>}
                   {savedList
                     .filter((item) => {
                       const q = savedSearch.trim().toLowerCase();
