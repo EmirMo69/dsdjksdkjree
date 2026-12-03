@@ -382,6 +382,7 @@ impl MatchState {
         });
         self.resignation_offer = None;
         if accept {
+            self.dice = None;
             let outcome = match offer.level {
                 ResignationLevel::Single => GameOutcomeType::Normal,
                 ResignationLevel::Gammon => GameOutcomeType::Gammon,
@@ -434,6 +435,51 @@ impl MatchState {
         self.last_game_winner = None;
         self.resignation_offer = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod resignation_tests {
+    use super::*;
+
+    #[test]
+    fn rejected_resignation_restores_the_original_turn_phase_and_dice() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 5).unwrap());
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        assert_eq!(state.phase, TurnPhase::ResignationOffered);
+        state.respond_resignation(false).unwrap();
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
+        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.move_history.last().unwrap().action_type, "resignation_reject");
+    }
+
+    #[test]
+    fn accepted_resignation_awards_the_offered_points_and_ends_the_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(true).unwrap();
+        assert_eq!(state.score[Player::Black.index()], 1);
+        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert!(state.dice.is_none());
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn resignation_level_is_validated_against_the_losing_position() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.offer_resignation(ResignationLevel::Gammon).is_ok());
+
+        let mut backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
+        backgammon.phase = TurnPhase::NeedRollOrDouble;
+        backgammon.board.bar[Player::White.index()] = 1;
+        backgammon.board.points[23] -= 1;
+        assert!(backgammon.offer_resignation(ResignationLevel::Backgammon).is_ok());
     }
 }
 
