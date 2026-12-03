@@ -515,6 +515,7 @@ mod forced_pass_tests {
             board.set_relative_at(Player::Black, point, 2);
         }
         assert!(board.is_valid());
+        let original_board = board.clone();
         state.board = board;
         state.turn = Player::White;
         state.phase = TurnPhase::NeedRollOrDouble;
@@ -533,5 +534,7 @@ mod forced_pass_tests {
         assert_eq!(last.action_type, "pass_no_legal_move");
         assert_eq!(last.player, Player::White);
         assert!(last.steps.is_empty());
+        assert_eq!(last.board_before, Some(original_board));
+        assert_eq!(last.board_after, state.board);
     }
 }
