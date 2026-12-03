@@ -729,24 +729,19 @@ export function App() {
         });
         return false;
       }
-      if (policy === "commit_with_warning" || policy === "block_with_warning") {
+      if (policy === "pause_with_warning" || policy === "block_with_warning") {
         const classification = evaluation?.error_class ?? "NotClassified";
         const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
-        const warning = {
+        setTutorWarning({
           messageFa: evaluation
             ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
             : label,
           pendingSteps: steps,
-        };
-        if (policy === "commit_with_warning") {
-          // Hints is advisory: commit the legal move, then leave the warning visible.
-          const committed = await runAction("apply_move", { steps });
-          if (committed) setTutorWarning(warning);
-          return committed;
-        }
-        // Tutor pauses before commit; the player must explicitly revise or override.
-        setTutorWarning(warning);
+        });
+        // Hints pauses only for acknowledgement; Tutor pauses only for a Blunder.
+        // In both cases the board remains unchanged until the user chooses.
         return false;
+      }
       }
     }
 
@@ -1009,24 +1004,16 @@ export function App() {
             <div className="alert alert-warn" dir="rtl">
               <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                {tutorMode === "hints" ? (
-                  <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                    متوجه شدم
-                  </button>
-                ) : (
-                  <>
-                    <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                      بازگشت و اصلاح حرکت
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-small btn-warn"
-                      onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
-                    >
-                      با مسئولیت خودم ثبت کن
-                    </button>
-                  </>
-                )}
+                <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                  بازگشت و اصلاح حرکت
+                </button>
+                <button
+                  type="button"
+                  className="btn-small btn-warn"
+                  onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                >
+                  {tutorMode === "hints" ? "ثبت حرکت با وجود هشدار" : "با مسئولیت خودم ثبت کن"}
+                </button>
               </div>
             </div>
           )}
