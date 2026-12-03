@@ -10,5 +10,5 @@ pub use pr::{
 };
 pub use rollout::{
     pick_best_heuristic_move, run_rollout_sync, run_rollout_with_hook, RolloutCheckpoint,
-    RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
+    build_rollout_config, RolloutConfig, RolloutProfile, RolloutResult, HEURISTIC_POLICY_VERSION,
 };
