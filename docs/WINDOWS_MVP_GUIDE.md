@@ -6,7 +6,7 @@
    - بازی آزاد (`Free Play`)، مسابقه (`Match Play` با جدول Crawford و MWC) و `Money Game` (Jacoby + Beaver)
    - قوانین کامل تخته، ورود از Bar، Bear-off، دوبل و نمایش Pip Count
    - ذخیره و بازیابی بازی‌ها در دیتابیس محلی SQLite و ورود/خروج `XGID`
-   - شبیه‌سازی آماری `Rollout (Heuristic Sim)` با سیاست `heuristic-playout-v1` (شبیه‌سازی مونت‌کارلو، نه شبکه عصبی)
+   - شبیه‌سازی آماری `Rollout (Heuristic Sim)` با سیاست `heuristic-playout-v1` (مونت‌کارلو با سیاست حرکت ابتکاری)
 
 ## ۲. اتصال اختیاری GNU Backgammon (برای تحلیل حرکت و Tutor فارسی)
 فایل نصب‌کننده شامل باینری `GNU Backgammon` (مجوز GPLv3) **نیست**. برای فعال‌سازی تحلیل حرکت (`0-ply / 1-ply / 2-ply`) و مربی فارسی (`Tutor Mode`):
