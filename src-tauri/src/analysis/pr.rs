@@ -134,7 +134,7 @@ pub fn compute_game_summary(analyses: &[TurnAnalysis]) -> GameSummary {
         mistakes,
         blunders,
         decisions: analyses.iter().filter(|a| !a.is_forced).cloned().collect(),
-        note: "Provisional PR (backed by active Engine Adapter; pending XG2 reference calibration)."
+        note: "Checker-move-only provisional PR; cube decisions are not included. Backed by the active Engine Adapter and pending XG2 reference calibration."
             .into(),
     }
 }
