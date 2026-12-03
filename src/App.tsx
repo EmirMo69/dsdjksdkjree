@@ -661,6 +661,7 @@ export function App() {
             resulting_ogid: candidate.resulting_ogid,
             move_notation: candidate.move_notation,
             equity: candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
           })),
         });
       } else {
@@ -1017,8 +1018,8 @@ export function App() {
             {tutorFeedback ? (
               <>
                 <div className="tutor-feedback-line">
-                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
-                  <span>افت Equity: <b className="mono">{tutorFeedback.equity_loss.toFixed(3)}</b></span>
+                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
+                  <span>{tutorFeedback.score_label}: <b className="mono">{tutorFeedback.equity_loss.toFixed(3)}</b></span>
                   <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
                   <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
                 </div>
