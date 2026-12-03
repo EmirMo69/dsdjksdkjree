@@ -198,7 +198,7 @@ describe("HedgeHog HintPanel", () => {
     );
 
     expect(screen.getByText("Resume Fast (42)")).toBeTruthy();
-    expect(screen.getByText("Deep (576)")).toBeTruthy();
+    expect(screen.getByText("Deep (216–576)")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("تعداد شبیه‌سازی سفارشی"), { target: { value: "2500" } });
     expect(onRolloutTrialsChange).toHaveBeenCalledWith(2500);
     fireEvent.click(screen.getByText("اجرا"));
