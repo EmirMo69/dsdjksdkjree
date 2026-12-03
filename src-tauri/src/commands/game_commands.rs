@@ -1061,6 +1061,15 @@ pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn reset_rollout_checkpoint(app: State<AppState>, job_id: String) -> Result<(), String> {
+    if job_id.trim().is_empty() {
+        return Err("A rollout job ID is required.".into());
+    }
+    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.delete_rollout_checkpoint(&job_id)
+}
+
 fn pick_move_with_engine(
     kind: EngineKind,
     gnubg: &GnuBgAdapter,
