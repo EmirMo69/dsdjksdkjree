@@ -180,6 +180,16 @@ impl Database {
             .map_err(|e| format!("Failed to deserialize MatchState: {}", e))
     }
 
+    pub fn delete_match(&self, id: &str) -> Result<(), String> {
+        let deleted = self.conn
+            .execute("DELETE FROM matches WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed to delete saved match: {}", e))?;
+        if deleted == 0 {
+            return Err(format!("Saved match '{}' was not found.", id));
+        }
+        Ok(())
+    }
+
     pub fn list_matches(&self) -> Result<Vec<SavedMatchSummary>, String> {
         let mut stmt = self
             .conn
