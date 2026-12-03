@@ -1,0 +1,26 @@
+HedgeHog WebAssembly Engine and Open-Weight Networks
+======================================================
+
+The HedgeHog engine and open-weight neural network files are third-party
+components, not owned by this application.
+
+HedgeHog's published community terms permit use and redistribution of the
+WebAssembly engine and published open-weight networks in non-commercial
+personal, research, teaching, and open-source projects, provided that the
+HedgeHog credit and this license notice are kept with redistributed copies.
+
+Commercial use requires prior agreement with HedgeHog. Reverse-engineering
+or decompiling the engine binary to reconstruct its source is not permitted
+under the published community terms.
+
+Official project and terms:
+https://hedgehog-bg.com/community
+
+Model catalogue:
+https://hedgehog-bg.com/models/
+
+Bundled models:
+- FOX v1.0: fox_v1.0_2026-11-02_2.ogxf
+- Aureus v0.12: aureus_v0.12_2026-09-26.ogxf
+
+HedgeHog is credited as the provider of these third-party components.
