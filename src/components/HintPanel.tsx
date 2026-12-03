@@ -1,6 +1,6 @@
 import React from "react";
 import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
-import { HedgeHogModelId } from "../engine/hedgehog";
+import type { HedgeHogModelId } from "../engine/hedgehog";
 
 interface HintPanelProps {
   activeEngine: EngineKind;
