@@ -127,8 +127,18 @@ impl GnuBgAdapter {
         let timeout_ms = self.timeout_ms.lock().map(|g| *g).unwrap_or(15_000);
 
         let started = Instant::now();
-        let mut child = build_background_command(&exe)
-            .args(["-t", "-q"])
+        let mut command = build_background_command(&exe);
+        // Windows ships a dedicated gnubg-cli.exe; the -t switch is for the
+        // Unix GUI binary and is not supported by the Windows CLI executable.
+        #[cfg(windows)]
+        command.arg("-q");
+        #[cfg(not(windows))]
+        command.args(["-t", "-q"]);
+        if let Some(parent) = PathBuf::from(&exe).parent() {
+            command.current_dir(parent);
+        }
+
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -581,6 +591,29 @@ mod tests {
             assert!(out.status.success());
             assert!(String::from_utf8_lossy(&out.stdout).contains("bg-silent-ok"));
         }
+    }
+
+    #[test]
+    fn test_bundled_gnubg_cli_performs_real_offline_analysis_when_staged() {
+        let Some(executable) = std::env::var_os("GNUBG_TEST_EXECUTABLE") else {
+            return;
+        };
+        let executable = std::path::PathBuf::from(executable);
+        assert!(executable.is_file(), "staged GNUbg CLI is missing: {}", executable.display());
+
+        let adapter = GnuBgAdapter::new(Some(executable.to_string_lossy().into_owned()));
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(6, 2).unwrap());
+
+        let analysis = adapter
+            .analyze_hint(&state, 0, 5)
+            .expect("bundled Windows GNUbg CLI should analyze the opening position offline");
+        assert!(!analysis.moves.is_empty(), "GNUbg returned no evaluated moves");
+        assert!(
+            analysis.moves.iter().all(|movement| movement.steps.is_some()),
+            "GNUbg candidates must resolve to legal board moves"
+        );
     }
 
     #[test]
