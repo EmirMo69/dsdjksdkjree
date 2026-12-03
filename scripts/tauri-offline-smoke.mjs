@@ -95,6 +95,20 @@ try {
       if (!moveResult?.success || !Array.isArray(moveResult.moves) || moveResult.moves.length === 0) {
         throw new Error(moveResult?.error || "Installed HedgeHog returned no move analysis.");
       }
+
+      // Verify that the installed Tauri backend resolved the bundled GNUbg CLI.
+      const tauriInvoke = window.__TAURI_INTERNALS__?.invoke;
+      if (typeof tauriInvoke !== "function") {
+        throw new Error("Installed Tauri IPC bridge is unavailable for GNUbg verification.");
+      }
+      const gnubgInfo = await tauriInvoke("get_engine_info");
+      if (!gnubgInfo?.capabilities?.is_ready) {
+        throw new Error("Installed app did not initialize the bundled GNU Backgammon engine.");
+      }
+      if (!gnubgInfo.executable_path?.toLowerCase().includes("gnubg-cli.exe")) {
+        throw new Error(`Installed app resolved an unexpected GNUbg executable: ${gnubgInfo.executable_path}`);
+      }
+
       // Verify the Persian learning guide is part of the installed frontend,
       // not merely present in the repository or a separate development page.
       const guideButton = [...document.querySelectorAll("button")]
@@ -136,6 +150,9 @@ try {
         candidateCount: moveResult.moves.length,
         bestMove: moveResult.moves[0].move_notation,
         bestMwc: moveResult.moves[0].mwc,
+        gnubgReady: gnubgInfo.capabilities.is_ready,
+        gnubgVersion: gnubgInfo.capabilities.version,
+        gnubgExecutable: gnubgInfo.executable_path,
         persianGuideLoaded: true,
         verifiedGuideSections: requiredGuidePhrases,
         appOrigin: location.origin,
