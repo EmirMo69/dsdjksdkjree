@@ -105,3 +105,44 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
         .collect();
     Ok(state)
 }
+
+
+#[cfg(test)]
+mod pre_action_board_ogxm_tests {
+    use super::*;
+    use crate::core::match_state::GameMode;
+
+    fn sample_match() -> MatchState {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.move_history.push(TurnRecord {
+            game_number: 1,
+            turn_index: 1,
+            player: Player::White,
+            action_type: "move".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(Board::standard()),
+            board_after: Board::standard(),
+        });
+        state
+    }
+
+    #[test]
+    fn ogxm_round_trip_preserves_pre_action_board() {
+        let encoded = encode_ogxm(&sample_match()).unwrap();
+        let decoded = decode_ogxm(&encoded).unwrap();
+        assert_eq!(decoded.move_history[0].board_before, Some(Board::standard()));
+    }
+
+    #[test]
+    fn legacy_ogxm_without_pre_action_board_still_imports() {
+        let encoded = encode_ogxm(&sample_match()).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        value["moves"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("board_before");
+        let decoded = decode_ogxm(&value.to_string()).unwrap();
+        assert!(decoded.move_history[0].board_before.is_none());
+    }
+}
