@@ -61,6 +61,17 @@
       )) {
         throw new Error("HedgeHog did not return valid 0–1 direct MWC values for a match-play position.");
       }
+
+      // A one-point Match Play is still Match Play. Verify that the engine
+      // supplies direct MWC instead of silently falling back to money-game Equity.
+      const onePointMatchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:R:0:0:1:1";
+      const onePointMatchMoves = await hedgeHog.getMoves(onePointMatchOgid, 3, 1, 1);
+      const onePointMwcValues = onePointMatchMoves.map((move) => move.mwc);
+      if (!onePointMwcValues.length || onePointMwcValues.some((value) =>
+        !Number.isFinite(value) || value < 0 || value > 1
+      )) {
+        throw new Error("HedgeHog did not return direct MWC values for a one-point Match Play position.");
+      }
       for (const move of moves) {
         if (!move.resulting_ogid || !Number.isFinite(move.equity_nply)) {
           throw new Error("HedgeHog returned a malformed move candidate.");
@@ -100,6 +111,7 @@
         matchMwcSample: rankedMwcValues.slice(0, 5),
         matchMwcMin: Math.min(...matchMwcValues),
         matchMwcMax: Math.max(...matchMwcValues),
+        onePointMatchMwcSample: onePointMwcValues.slice(0, 5),
         matchTopFive: rankedMatchMoves.slice(0, 5).map((move) => ({
           move: move.move_notation,
           equity_nply: move.equity_nply,
