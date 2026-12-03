@@ -120,6 +120,7 @@ export function App() {
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
+  const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
     try {
@@ -1437,6 +1438,8 @@ export function App() {
                   <select value={historyGameFilter} onChange={(e) => {
                     setHistoryGameFilter(e.target.value === "all" ? "all" : Number(e.target.value));
                     setReplayIndex(null);
+                    setGameSummary(null);
+                    setGameSummaryGame(null);
                   }}>
                     <option value="all">همهٔ دست‌ها</option>
                     {Array.from(new Set(state.move_history.map((rec) => rec.game_number))).sort((a, b) => a - b).map((game) => (
@@ -1484,6 +1487,7 @@ export function App() {
                             gameNumber: reportGame,
                           });
                           setGameSummary(summary);
+                          setGameSummaryGame(reportGame);
                         } catch (e) {
                           setErrorMsg(String(e));
                         } finally {
@@ -1495,6 +1499,7 @@ export function App() {
                     </button>
                     {gameSummary && (
                       <div className="pr-summary-box" data-testid="pr-summary-box">
+                        <div><strong>گزارش دست {gameSummaryGame ?? state.game_number}</strong></div>
                         <div>
                           <strong>PR:</strong>{" "}
                           {gameSummary.provisional_pr !== null
