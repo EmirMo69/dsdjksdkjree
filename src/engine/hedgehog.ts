@@ -63,6 +63,8 @@ class HedgeHogClient {
   private nextId = 1;
   private readyPromise: Promise<void> | null = null;
   private loadedModel: HedgeHogModelId | null = null;
+  private lifecycleGeneration = 0;
+  private startupCancel: (() => void) | null = null;
   // The worker has one active network. Serialize model selection and the
   // evaluation that depends on it as one operation to prevent cross-model races.
   private engineQueue = new SerialTaskQueue();
@@ -80,6 +82,12 @@ class HedgeHogClient {
     this.pending.clear();
   }
 
+  private assertGeneration(generation: number): void {
+    if (generation !== this.lifecycleGeneration) {
+      throw new Error("HedgeHog client disposed.");
+    }
+  }
+
   private ensureWorker(): Promise<void> {
     if (this.readyPromise) return this.readyPromise;
 
@@ -93,10 +101,29 @@ class HedgeHogClient {
       }
 
       const worker = this.worker;
-      const startupTimer = setTimeout(() => {
+      let settled = false;
+      let startupTimer: ReturnType<typeof setTimeout>;
+      const clearStartup = () => {
+        clearTimeout(startupTimer);
+        if (this.startupCancel === cancelStartup) this.startupCancel = null;
+      };
+      const cancelStartup = () => {
+        if (settled) return;
+        settled = true;
+        clearStartup();
+        worker.terminate();
+        if (this.worker === worker) this.worker = null;
+        this.readyPromise = null;
+        reject(new Error("HedgeHog client disposed."));
+      };
+      this.startupCancel = cancelStartup;
+      startupTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        clearStartup();
         this.failAll(new Error("HedgeHog worker startup timed out."));
         worker.terminate();
-        this.worker = null;
+        if (this.worker === worker) this.worker = null;
         this.readyPromise = null;
         reject(new Error("HedgeHog worker startup timed out."));
       }, 30000);
@@ -104,13 +131,15 @@ class HedgeHogClient {
       worker.onmessage = (event: MessageEvent<WorkerReply<unknown>>) => {
         const message = event.data;
         if (message.type === "ready") {
-          clearTimeout(startupTimer);
+          if (settled) return;
+          settled = true;
+          clearStartup();
           if (message.success) resolve();
           else {
             const error = new Error(message.error || "HedgeHog WASM initialization failed.");
             this.readyPromise = null;
             worker.terminate();
-            this.worker = null;
+            if (this.worker === worker) this.worker = null;
             reject(error);
           }
           return;
@@ -126,12 +155,14 @@ class HedgeHogClient {
       };
 
       worker.onerror = (event) => {
-        clearTimeout(startupTimer);
+        if (settled) return;
+        settled = true;
+        clearStartup();
         const error = new Error(event.message || "HedgeHog worker crashed.");
         this.failAll(error);
         this.readyPromise = null;
         worker.terminate();
-        this.worker = null;
+        if (this.worker === worker) this.worker = null;
         reject(error);
       };
     });
@@ -156,23 +187,32 @@ class HedgeHogClient {
   }
 
   private enqueueModelTask<T>(modelId: HedgeHogModelId, task: () => Promise<T>): Promise<T> {
+    const generation = this.lifecycleGeneration;
     return this.engineQueue.run(async () => {
-      await this.ensureModelLoaded(modelId);
+      this.assertGeneration(generation);
+      await this.ensureModelLoaded(modelId, generation);
+      this.assertGeneration(generation);
       return task();
     });
   }
 
-  private async ensureModelLoaded(modelId: HedgeHogModelId): Promise<void> {
+  private async ensureModelLoaded(modelId: HedgeHogModelId, generation: number): Promise<void> {
+    this.assertGeneration(generation);
     if (this.loadedModel === modelId) return;
     await this.ensureWorker();
+    this.assertGeneration(generation);
     const response = await fetch(MODEL_URLS[modelId], { credentials: "same-origin", cache: "force-cache" });
     if (!response.ok) throw new Error(`Could not load bundled HedgeHog model (${response.status}).`);
     const data = await response.arrayBuffer();
+    // dispose() may have run while the model was being fetched. Never let an
+    // obsolete task recreate the worker or load a model after disposal.
+    this.assertGeneration(generation);
     const result = await this.request<{ success: boolean; error?: string }>(
       "loadModel",
       { data },
       [data]
     );
+    this.assertGeneration(generation);
     if (!result.success) throw new Error(result.error || "HedgeHog rejected the model file.");
     this.loadedModel = modelId;
   }
@@ -213,6 +253,11 @@ class HedgeHogClient {
   }
 
   dispose() {
+    // Invalidate queued and in-flight work before tearing down the worker.
+    // New calls after dispose() capture the new generation and may restart it.
+    this.lifecycleGeneration += 1;
+    this.startupCancel?.();
+    this.startupCancel = null;
     this.failAll(new Error("HedgeHog client disposed."));
     this.worker?.terminate();
     this.worker = null;
