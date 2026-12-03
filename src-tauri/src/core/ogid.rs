@@ -122,6 +122,10 @@ pub fn encode_ogid(state: &MatchState) -> String {
         // use R. A forced opening pass is recorded and therefore not IB.
         TurnPhase::NeedMove if state.turn_index == 0 && !has_current_game_action => "IB",
         TurnPhase::NeedMove => "R",
+        // Normally converted to its resume phase above; keep malformed or
+        // partially restored resignation snapshots safely representable.
+        TurnPhase::ResignationOffered if state.dice.is_some() => "R",
+        TurnPhase::ResignationOffered => "C",
         TurnPhase::GameOver if state.cube.offered_by.is_some() => "P",
         TurnPhase::GameOver => "G",
         TurnPhase::MatchOver => "M",
