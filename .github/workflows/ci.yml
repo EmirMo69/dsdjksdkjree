@@ -135,7 +135,14 @@ jobs:
           $webViewProfile = Join-Path $env:TEMP "BackgammonStudio-WebView2-$PID"
           New-Item -ItemType Directory -Force -Path $webViewProfile | Out-Null
           $env:WEBVIEW2_USER_DATA_FOLDER = $webViewProfile
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
+          # Reserve an unused loopback port instead of assuming 9222 is free on the hosted runner.
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $debugPort = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          $env:TAURI_SMOKE_DEBUG_PORT = "$debugPort"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$debugPort --remote-allow-origins=*"
+          Write-Host "WebView2 smoke CDP port: $debugPort"
           try {
             $app = Start-Process -FilePath $installedExe.FullName -PassThru
             Start-Sleep -Seconds 5
@@ -150,6 +157,7 @@ jobs:
           } finally {
             Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
             Remove-Item Env:WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue
+            Remove-Item Env:TAURI_SMOKE_DEBUG_PORT -ErrorAction SilentlyContinue
             Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
             if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
           }
