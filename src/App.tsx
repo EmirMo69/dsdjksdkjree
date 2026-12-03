@@ -725,7 +725,7 @@ export function App() {
             ? classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
             : classification === "Blunder";
         if (shouldWarn) {
-          const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : "اشتباه (Mistake)";
+          const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
           setTutorWarning({
             messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
             pendingSteps: steps,
