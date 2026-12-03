@@ -532,6 +532,7 @@ mod tests {
             action_type: "double_take".into(),
             dice: None,
             steps: vec![],
+            board_before: None,
             board_after: state.board.clone(),
         });
 
