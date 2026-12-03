@@ -31,3 +31,8 @@ The HedgeHog community converter accepted and returned both of these inputs unch
 - `11jjjjjhhhccccc:ooddddd88866666:N0N::B:IW:0:0:1:0`
 
 In the `B:IW` converter experiment, the corresponding XGID ended in `:1:8` and the board display placed White at the bottom; the reported `W:IW` experiment showed the opposite board orientation and a `-1` turn marker. These observations are consistent with both forms representing White's opening roll under the XGID bottom-player sign convention. They are converter experiments, not raw output captured from a newly created live HedgeHog game; they do not independently prove the engine's runtime serialization.
+
+### Converter UI observation for `B:IW`
+
+A further user-provided HedgeHog converter screenshot used the exact OGID input
+`11jjjjjhhhccccc:ooddddd88866666:N0N::B:IW:0:0:1:0` with `playerColor=white`. The displayed board showed the standard starting checker layout with White at the bottom, and the UI identified White as the player to act. The OGID dice field was empty; the displayed 6–2 roll and suggested play (`24/18 13/11`) were selected/displayed by the UI and are not encoded in that OGID input. This is additional UI-level evidence that `B:IW` with `playerColor=white` represents White opening, not a raw OGID serialization captured from a newly created live game.
