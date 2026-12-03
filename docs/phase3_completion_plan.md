@@ -23,7 +23,7 @@ It deliberately distinguishes a working implementation from a placeholder, a des
 
 ## Completion sequence
 
-1. **Tutor correctness (A3):** verify complete legal-move matching, exact pre-move snapshots, correct equity currency (money EMG vs match MWC), thresholds, and stale-result handling. No heuristic score may be presented as a neural-network grade.
+1. **Tutor correctness (A3):** verify complete legal-move matching, exact pre-move snapshots, correct equity currency (money EMG vs match MWC), thresholds, and stale-result handling. No heuristic score may be presented as an engine-backed grade.
 2. **Teaching and Coaching (A4/A5):** separate learning explanations from coaching UI; coaching must not leak raw equity/MWC or unsupported engine internals.
 3. **Performance summary (I1):** calculate from complete game history, exclude forced decisions, separate checker and cube decisions, and label provisional metrics honestly until calibrated.
 4. **Position and automated play (A9/A10):** board editor must validate 15 checkers per side and legal state invariants; engine-vs-engine must be cancellable and bounded.
