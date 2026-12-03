@@ -995,6 +995,40 @@ export function App() {
               </select>
             </label>
             <label className="settings-field">
+              <span>Analysis engine</span>
+              <select value={activeEngine} onChange={async (e) => {
+                const next = e.target.value as EngineKind;
+                setActiveEngine(next);
+                try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
+                if (next !== "hedgehog") {
+                  try { await invoke("set_active_engine_kind", { kind: next }); }
+                  catch (error) { setAnalysisError(String(error)); }
+                } else {
+                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                }
+                setHintResult(null);
+              }}>
+                <option value="auto">Auto</option>
+                <option value="gnubg">GNU Backgammon</option>
+                <option value="heuristic">Built-in Heuristic</option>
+                <option value="hedgehog">HedgeHog Local</option>
+              </select>
+            </label>
+            {activeEngine === "hedgehog" && (
+              <label className="settings-field">
+                <span>HedgeHog model</span>
+                <select value={hedgehogModel} onChange={(e) => {
+                  const next = e.target.value as HedgeHogModelId;
+                  setHedgehogModel(next);
+                  try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
+                  setHintResult(null);
+                }}>
+                  <option value="fox">FOX v1.0 · سریع‌تر</option>
+                  <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
+                </select>
+              </label>
+            )}
+            <label className="settings-field">
               <span>Default analysis depth</span>
               <select value={lookaheadRolls} onChange={(e) => {
                 const next = Number(e.target.value);
