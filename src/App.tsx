@@ -863,23 +863,6 @@ export function App() {
               <input type="checkbox" checked={vsComputer} onChange={(e) => { const next=e.target.checked; setVsComputer(next); syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next); }} />
             </label>
             <label className="settings-field">
-              <span>حالت مربی HedgeHog</span>
-              <select
-                value={tutorMode}
-                onChange={(e) => {
-                  const next = e.target.value as "hands_off" | "hints" | "tutor";
-                  setTutorMode(next);
-                  try { window.localStorage?.setItem("bg_tutor_mode", next); } catch { /* session setting remains active */ }
-                  setTutorWarning(null);
-                  setTutorFeedback(null);
-                }}
-              >
-                <option value="hands_off">Hands-off — تحلیل فقط با درخواست</option>
-                <option value="hints">Hints — هشدار پیش از ثبت اشتباه</option>
-                <option value="tutor">Tutor — توقف پیش از ثبت Blunder</option>
-              </select>
-            </label>
-            <label className="settings-field">
               <span>Computer move speed</span>
               <select value={aiPace} onChange={(e) => { const next=e.target.value as "normal" | "fast" | "instant"; setAiPace(next); try { window.localStorage?.setItem("bg_ai_pace", next); } catch { /* ignore */ } }}>
                 <option value="fast">Fast</option><option value="normal">Normal</option><option value="instant">Instant</option>
@@ -1110,6 +1093,24 @@ export function App() {
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
             </div>
+            <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
+              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Hands-off
+              </button>
+              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Hints
+              </button>
+              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Tutor
+              </button>
+            </div>
+            <p className="tutor-mode-description">
+              {tutorMode === "hands_off"
+                ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
+                : tutorMode === "hints"
+                  ? "پیش از ثبت حرکت ضعیف به شما هشدار می‌دهد"
+                  : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
+            </p>
             {tutorFeedback ? (
               <>
                 <div className="tutor-feedback-line">
