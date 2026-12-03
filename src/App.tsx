@@ -368,7 +368,7 @@ export function App() {
                   snapshot.state.dice.d2,
                   2
                 );
-                const useMatchMwc = snapshot.state.mode === "MatchPlay" && snapshot.state.target_score > 1;
+                const useMatchMwc = snapshot.state.mode === "MatchPlay";
                 if (useMatchMwc && candidates.some((candidate) =>
                   !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
                 )) {
@@ -543,7 +543,7 @@ export function App() {
         }
         const { d1, d2 } = snapshot.state.dice;
         const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
-        const showMatchMwc = snapshot.state.mode === "MatchPlay" && snapshot.state.target_score > 1;
+        const showMatchMwc = snapshot.state.mode === "MatchPlay";
         if (showMatchMwc && candidates.some((candidate) =>
           !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
         )) {
@@ -1019,7 +1019,7 @@ export function App() {
               <>
                 <div className="tutor-feedback-line">
                   <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
-                  <span>{tutorFeedback.score_label}: <b className="mono">{tutorFeedback.equity_loss.toFixed(3)}</b></span>
+                  <span>{tutorFeedback.score_label}: <b className="mono">{tutorFeedback.score_label === "افت MWC" ? `${(tutorFeedback.equity_loss * 100).toFixed(1)} واحد درصد` : tutorFeedback.equity_loss.toFixed(3)}</b></span>
                   <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
                   <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
                 </div>
