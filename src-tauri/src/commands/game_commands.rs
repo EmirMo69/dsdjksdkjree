@@ -639,6 +639,9 @@ pub async fn analyze_game_summary(
         }
 
         let mut analyses: Vec<TurnAnalysis> = Vec::new();
+        let has_legacy_records = state_snapshot.move_history.iter()
+            .filter(|record| record.game_number == target_game)
+            .any(|record| record.board_before.is_none());
         let mut prev_board = Board::standard();
         let thresholds = ErrorThresholds::default();
 
@@ -706,7 +709,11 @@ pub async fn analyze_game_summary(
             prev_board = rec.board_after.clone();
         }
 
-        compute_game_summary(&analyses)
+        let mut summary = compute_game_summary(&analyses);
+        if has_legacy_records {
+            summary.note.push_str(" Older saved turns do not contain exact pre-action boards; custom-position histories from those versions may be reconstructed incompletely.");
+        }
+        summary
     })
     .await
     .map_err(|e| format!("Game summary worker failed: {}", e))
