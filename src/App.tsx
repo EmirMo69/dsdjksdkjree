@@ -747,6 +747,7 @@ export function App() {
 
   const handleResetRollout = async () => {
     if (!rolloutJobId) return;
+    if (!window.confirm("پیشرفت این Rollout حذف شود و اجرای بعدی از صفر شروع شود؟")) return;
     try {
       await invoke("reset_rollout_checkpoint", { jobId: rolloutJobId });
       setRolloutResult(null);
