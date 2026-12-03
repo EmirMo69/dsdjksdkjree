@@ -60,8 +60,10 @@ class HedgeHogClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private readyPromise: Promise<void> | null = null;
-  private modelPromises = new Map<HedgeHogModelId, Promise<void>>();
   private loadedModel: HedgeHogModelId | null = null;
+  // The worker has one active network. Serialize model selection and the
+  // evaluation that depends on it as one operation to prevent cross-model races.
+  private engineQueue: Promise<void> = Promise.resolve();
   private pending = new Map<number, {
     resolve: (value: unknown) => void;
     reject: (reason: Error) => void;
@@ -151,37 +153,45 @@ class HedgeHogClient {
     });
   }
 
-  async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
-    if (this.loadedModel === modelId) return;
-    const modelPromise = (async () => {
-      await this.ensureWorker();
-      const response = await fetch(MODEL_URLS[modelId], { credentials: "same-origin", cache: "force-cache" });
-      if (!response.ok) throw new Error(`Could not load bundled HedgeHog model (${response.status}).`);
-      const data = await response.arrayBuffer();
-      const result = await this.request<{ success: boolean; error?: string }>(
-        "loadModel",
-        { data },
-        [data]
-      );
-      if (!result.success) throw new Error(result.error || "HedgeHog rejected the model file.");
-    })().then(() => {
-      this.loadedModel = modelId;
-    }).catch((error) => {
-      this.modelPromises.delete(modelId);
-      throw error;
+  private enqueueModelTask<T>(modelId: HedgeHogModelId, task: () => Promise<T>): Promise<T> {
+    const run = this.engineQueue.then(async () => {
+      await this.ensureModelLoaded(modelId);
+      return task();
     });
-    this.modelPromises.set(modelId, modelPromise);
-    return modelPromise;
+    // Keep the queue usable after a failed request while preserving this
+    // caller's original rejection.
+    this.engineQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async ensureModelLoaded(modelId: HedgeHogModelId): Promise<void> {
+    if (this.loadedModel === modelId) return;
+    await this.ensureWorker();
+    const response = await fetch(MODEL_URLS[modelId], { credentials: "same-origin", cache: "force-cache" });
+    if (!response.ok) throw new Error(`Could not load bundled HedgeHog model (${response.status}).`);
+    const data = await response.arrayBuffer();
+    const result = await this.request<{ success: boolean; error?: string }>(
+      "loadModel",
+      { data },
+      [data]
+    );
+    if (!result.success) throw new Error(result.error || "HedgeHog rejected the model file.");
+    this.loadedModel = modelId;
+  }
+
+  async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
+    await this.enqueueModelTask(modelId, async () => undefined);
   }
 
   async evaluate(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogEval> {
-    await this.loadModel(modelId);
-    const result = await this.request<{ success: boolean; eval?: HedgeHogEval; error?: string }>(
-      "evaluate",
-      { ogid }
-    );
-    if (!result.success || !result.eval) throw new Error(result.error || "HedgeHog could not evaluate this position.");
-    return result.eval;
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; eval?: HedgeHogEval; error?: string }>(
+        "evaluate",
+        { ogid }
+      );
+      if (!result.success || !result.eval) throw new Error(result.error || "HedgeHog could not evaluate this position.");
+      return result.eval;
+    });
   }
 
   async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogMove[]> {
@@ -189,18 +199,19 @@ class HedgeHogClient {
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
     }
-    await this.loadModel(modelId);
-    // The public/community WASM build supports at most 2-ply.
-    const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
-    const result = await this.request<{
-      success: boolean;
-      moves?: HedgeHogMove[];
-      error?: string;
-    }>("getMoves", { ogid, d1, d2, ply: safePly, ...(playedBoard ? { board: playedBoard } : {}) });
-    if (!result.success || !result.moves?.length) {
-      throw new Error(result.error || "HedgeHog returned no legal moves.");
-    }
-    return result.moves;
+    return this.enqueueModelTask(modelId, async () => {
+      // The public/community WASM build supports at most 2-ply.
+      const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
+      const result = await this.request<{
+        success: boolean;
+        moves?: HedgeHogMove[];
+        error?: string;
+      }>("getMoves", { ogid, d1, d2, ply: safePly, ...(playedBoard ? { board: playedBoard } : {}) });
+      if (!result.success || !result.moves?.length) {
+        throw new Error(result.error || "HedgeHog returned no legal moves.");
+      }
+      return result.moves;
+    });
   }
 
   dispose() {
@@ -208,7 +219,6 @@ class HedgeHogClient {
     this.worker?.terminate();
     this.worker = null;
     this.readyPromise = null;
-    this.modelPromises.clear();
     this.loadedModel = null;
   }
 }
