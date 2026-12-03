@@ -47,7 +47,13 @@ export function App() {
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
-  const [tutorEnabled, setTutorEnabled] = useState(false);
+  const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_tutor_mode");
+      if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
+    } catch { /* use safe default */ }
+    return "hands_off";
+  });
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
@@ -437,7 +443,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt, tutorEnabled, activeEngine]);
+  }, [vsComputer, snapshot, resumePrompt, tutorMode, activeEngine]);
 
   const runAction = async (
     cmd: string,
@@ -636,8 +642,7 @@ export function App() {
     positionBefore: MatchState,
     steps: CheckerStep[],
     positionOgid: string,
-  ) => {
-    // Every decision gets its own generation so slower earlier evaluations cannot overwrite newer ones.
+  ): Promise<MoveDecisionEvaluation | null> => {
     const runId = ++tutorRunIdRef.current;
     setIsTutorAnalyzing(true);
     setAnalysisError(null);
@@ -646,16 +651,7 @@ export function App() {
       if (activeEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        // A legal played move is already part of HedgeHog's complete 2-ply
-        // legal move list. Do not pass it as `board`: the worker reserves
-        // that parameter for an extra board_set candidate (typically an
-        // illegal play), not for identifying an ordinary legal candidate.
-        const candidates = await hedgeHog.getMoves(
-          positionOgid,
-          dice.d1,
-          dice.d2,
-          2,
-        );
+        const candidates = await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
@@ -674,10 +670,12 @@ export function App() {
         });
       }
       if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+      return result;
     } catch (e) {
       if (runId === tutorRunIdRef.current) {
-        setAnalysisError(`Tutor could not grade this move: ${String(e)}`);
+        setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
       }
+      return null;
     } finally {
       if (runId === tutorRunIdRef.current) setIsTutorAnalyzing(false);
     }
@@ -686,12 +684,29 @@ export function App() {
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
-    const committed = await runAction("apply_move", { steps });
-    if (committed && tutorEnabled && positionBefore) {
-      // Commit first; then grade against the immutable pre-move snapshot without blocking play.
-      void evaluateTutorDecision(positionBefore, steps, positionOgid);
+
+    // Hands-off never runs automatic grading. Hints and Tutor evaluate the
+    // complete legal turn before apply_move can mutate the match state.
+    if (tutorMode !== "hands_off" && positionBefore) {
+      const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
+      if (evaluation) {
+        const classification = evaluation.error_class;
+        const shouldWarn =
+          tutorMode === "hints"
+            ? classification === "Mistake" || classification === "Blunder"
+            : classification === "Blunder";
+        if (shouldWarn) {
+          const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : "اشتباه (Mistake)";
+          setTutorWarning({
+            messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+            pendingSteps: steps,
+          });
+          return false;
+        }
+      }
     }
-    return committed;
+
+    return runAction("apply_move", { steps });
   };
 
   const handleSave = async () => {
@@ -801,9 +816,22 @@ export function App() {
               <span>Play against computer</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => { const next=e.target.checked; setVsComputer(next); syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next); }} />
             </label>
-            <label className="settings-toggle">
-              <span>Post-move Tutor</span>
-              <input type="checkbox" checked={tutorEnabled} onChange={(e) => setTutorEnabled(e.target.checked)} />
+            <label className="settings-field">
+              <span>حالت مربی HedgeHog</span>
+              <select
+                value={tutorMode}
+                onChange={(e) => {
+                  const next = e.target.value as "hands_off" | "hints" | "tutor";
+                  setTutorMode(next);
+                  try { window.localStorage?.setItem("bg_tutor_mode", next); } catch { /* session setting remains active */ }
+                  setTutorWarning(null);
+                  setTutorFeedback(null);
+                }}
+              >
+                <option value="hands_off">Hands-off — تحلیل فقط با درخواست</option>
+                <option value="hints">Hints — هشدار پیش از ثبت اشتباه</option>
+                <option value="tutor">Tutor — توقف پیش از ثبت Blunder</option>
+              </select>
             </label>
             <label className="settings-field">
               <span>Computer move speed</span>
@@ -1015,7 +1043,7 @@ export function App() {
             <div className="tutor-feedback-header">
               <strong>مربی حرکت</strong>
               <span className="muted-inline" role="status">
-                {isTutorAnalyzing ? "در حال تحلیل حرکت جدید…" : tutorFeedback ? "آخرین ارزیابی" : tutorEnabled ? "آماده ارزیابی" : "غیرفعال"}
+                {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
             </div>
             {tutorFeedback ? (
@@ -1034,7 +1062,7 @@ export function App() {
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing ? "نتیجه قبلی پس از پایان تحلیل به‌روزرسانی می‌شود." : "پس از انجام حرکت، ارزیابی در همین قسمت نمایش داده می‌شود."}
+                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت کامل پیش از ثبت ارزیابی می‌شود."}
               </div>
             )}
           </section>
