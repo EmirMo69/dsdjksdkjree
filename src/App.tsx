@@ -1580,7 +1580,7 @@ export function App() {
                       <div className="pr-summary-box" data-testid="pr-summary-box">
                         <div><strong>گزارش دست {gameSummaryGame ?? state.game_number}</strong></div>
                         <div>
-                          <strong>PR:</strong>{" "}
+                          <strong>PR موقت:</strong>{" "}
                           {gameSummary.provisional_pr !== null
                             ? gameSummary.provisional_pr.toFixed(1)
                             : "N/A"}
