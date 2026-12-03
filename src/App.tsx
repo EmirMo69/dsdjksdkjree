@@ -588,6 +588,10 @@ export function App() {
       setSnapshot(snap);
       setReplayIndex(null);
       setGameSummary(null);
+      setGameSummaryGame(null);
+      if (["new_match", "load_saved_match", "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd)) {
+        setHistoryGameFilter("all");
+      }
       setOgxmExport(null);
       if (cmd === "new_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
