@@ -709,6 +709,7 @@ export function App() {
 
   const handleRunRollout = async (profile: RolloutProfile) => {
     setIsRollingOut(true);
+    setRolloutResult(null);
     try {
       const jobId = `${snapshot?.xgid ?? "position"}:${profile}:${profile === "Custom" ? rolloutTrials : "default"}`;
       setRolloutJobId(jobId);
