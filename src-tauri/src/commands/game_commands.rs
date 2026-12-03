@@ -732,6 +732,15 @@ pub fn list_saved_matches(app: State<AppState>) -> Result<Vec<SavedMatchSummary>
 }
 
 #[tauri::command]
+pub fn delete_saved_match(app: State<AppState>, id: String) -> Result<(), String> {
+    if id.trim().is_empty() {
+        return Err("A saved match ID is required.".into());
+    }
+    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.delete_match(&id)
+}
+
+#[tauri::command]
 pub fn get_engine_info(app: State<AppState>) -> Result<EngineInfo, String> {
     Ok(app.gnubg.info())
 }
