@@ -711,9 +711,9 @@ export function App() {
     // complete legal turn before apply_move can mutate the match state.
     if (tutorMode !== "hands_off" && positionBefore) {
       const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
-      if (!evaluation && tutorMode === "tutor") {
+      if ((!evaluation || evaluation.error_class === "NotClassified") && tutorMode === "tutor") {
         setTutorWarning({
-          messageFa: "موتور نتوانست این حرکت را ارزیابی کند. برای جلوگیری از ثبت بدون بررسی، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
+          messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
           pendingSteps: steps,
         });
         return false;
