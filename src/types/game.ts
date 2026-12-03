@@ -6,6 +6,7 @@ export type TurnPhase =
   | "OpeningRoll"
   | "NeedRollOrDouble"
   | "CubeOffered"
+  | "ResignationOffered"
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -30,6 +31,14 @@ export interface Board {
 export interface MoveSequence {
   steps: CheckerStep[];
   resulting_board: Board;
+}
+
+export type ResignationLevel = "Single" | "Gammon" | "Backgammon";
+
+export interface ResignationOffer {
+  offered_by: Player;
+  level: ResignationLevel;
+  resume_phase: TurnPhase;
 }
 
 export interface CubeState {
