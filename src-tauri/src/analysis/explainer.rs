@@ -97,6 +97,10 @@ pub fn explain_move_difference_fa(
     player: Player,
     equity_loss: f64,
 ) -> String {
+    if equity_loss <= 1e-6 {
+        return "بر اساس ارزیابی موتور، حرکت شما با بهترین گزینه هم‌ارزش است؛ در عمق فعلی تحلیل افت Equity معناداری ثبت نشده.".into();
+    }
+
     let f_played = extract_board_features(board_played, player);
     let f_best = extract_board_features(board_best, player);
 
@@ -150,7 +154,7 @@ pub fn explain_move_difference_fa(
 
     if reasons.is_empty() {
         format!(
-            "بر اساس ارزیابی موتور، این حرکت از نظر ساختار کلی موقعیت و انعطاف‌پذیری تاس‌های بعدی {:.3} واحد Equity از دست می‌دهد.",
+            "ارزیابی موتور نشان می‌دهد این حرکت {:.3} واحد Equity ضعیف‌تر است؛ بااین‌حال، این اختلاف از ویژگی‌های ساده‌ای که مربی فعلاً روی تخته بررسی می‌کند به یک دلیل تاکتیکی مشخص تبدیل نمی‌شود. برای تشخیص علت دقیق، تحلیل عمیق‌تر لازم است.",
             equity_loss
         )
     } else {
@@ -159,5 +163,27 @@ pub fn explain_move_difference_fa(
             reasons.join("؛ "),
             equity_loss
         )
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_equity_does_not_invent_a_tactical_reason() {
+        let board = Board::standard();
+        let explanation = explain_move_difference_fa(&board, &board, Player::White, 0.0);
+        assert!(explanation.contains("هم‌ارزش است"));
+        assert!(!explanation.contains("از دست می‌دهد"));
+    }
+
+    #[test]
+    fn unsupported_feature_differences_are_not_described_as_flexibility() {
+        let board = Board::standard();
+        let explanation = explain_move_difference_fa(&board, &board, Player::White, 0.1);
+        assert!(explanation.contains("دلیل تاکتیکی مشخص نمی‌شود"));
+        assert!(!explanation.contains("انعطاف‌پذیری"));
     }
 }
