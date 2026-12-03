@@ -801,46 +801,6 @@ export function App() {
       }
 
       const evaluation = await evaluationPromise;
-          if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
-          if (evaluation && getTutorPolicyAction("hints", evaluation.error_class) === "commit_with_warning") {
-            const classification = evaluation.error_class;
-            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
-            setTutorWarning({
-              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
-              pendingSteps: steps,
-              committed: true,
-            });
-          }
-          const committed = await runAction("apply_move", { steps }, undefined, true);
-          if (!committed) setTutorWarning(null);
-          return committed;
-        }
-
-        // Hints must never hold up a legal move. If the quick search is still
-        // running (or the selected engine has no prefetch path), commit now
-        // and show any warning as soon as the background evaluation finishes.
-        const committed = await runAction("apply_move", { steps }, undefined, true);
-        if (committed) {
-          void evaluationPromise.then((evaluation) => {
-            if (
-              !evaluation ||
-              tutorRunIdRef.current !== evaluationRunId ||
-              tutorMode !== "hints" ||
-              getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
-            ) return;
-            const classification = evaluation.error_class;
-            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
-            setTutorWarning({
-              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
-              pendingSteps: steps,
-              committed: true,
-            });
-          });
-        }
-        return committed;
-      }
-
-      const evaluation = await evaluationPromise;
       // A mode change or a newer evaluation makes this result stale.
       if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
       const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class);
