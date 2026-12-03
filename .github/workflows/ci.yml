@@ -130,9 +130,18 @@ jobs:
           # the packaged worker, WASM and model and request a real engine move.
           $offlineRule = "Backgammon Studio offline CI $PID"
           New-NetFirewallRule -DisplayName $offlineRule -Direction Outbound -Action Block -Profile Any | Out-Null
+          # Give this app an isolated WebView2 profile. Otherwise an already-running
+          # WebView2 browser process can be reused without the requested CDP flags.
+          $webViewProfile = Join-Path $env:TEMP "BackgammonStudio-WebView2-$PID"
+          New-Item -ItemType Directory -Force -Path $webViewProfile | Out-Null
+          $env:WEBVIEW2_USER_DATA_FOLDER = $webViewProfile
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
           try {
             $app = Start-Process -FilePath $installedExe.FullName -PassThru
+            Start-Sleep -Seconds 5
+            Get-CimInstance Win32_Process |
+              Where-Object { $_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -match "9222" } |
+              Select-Object ProcessId, CommandLine | Format-List
             node scripts/tauri-offline-smoke.mjs
             if ($LASTEXITCODE -ne 0) { throw "Installed Tauri offline HedgeHog smoke test failed." }
             $app.Refresh()
@@ -140,6 +149,7 @@ jobs:
             Stop-Process -Id $app.Id -Force
           } finally {
             Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+            Remove-Item Env:WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue
             Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
             if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
           }
