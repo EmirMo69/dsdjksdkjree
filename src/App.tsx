@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { hedgeHog } from "./engine/hedgehog";
-import { topTutorCandidates } from "./engine/tutorMoves";
+import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -1019,7 +1019,7 @@ export function App() {
               <>
                 <div className="tutor-feedback-line">
                   <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
-                  <span>{tutorFeedback.score_label}: <b className="mono">{tutorFeedback.score_label === "افت MWC" ? `${(tutorFeedback.equity_loss * 100).toFixed(1)} واحد درصد` : tutorFeedback.equity_loss.toFixed(3)}</b></span>
+                  <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
                   <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
                   <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
                 </div>
