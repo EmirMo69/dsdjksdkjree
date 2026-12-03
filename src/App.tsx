@@ -62,6 +62,9 @@ export function App() {
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
+  const tutorCandidateCacheRef = useRef(new Map<string, ReturnType<typeof hedgeHog.getMoves>>());
+  const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId) =>
+    [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId].join(":");
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -284,6 +287,49 @@ export function App() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt]);
+
+  // Start the full move search as soon as the dice are rolled, while the player
+  // is still choosing checkers. This keeps the final move confirmation responsive.
+  useEffect(() => {
+    if (
+      !snapshot ||
+      resumePrompt !== null ||
+      replayIndex !== null ||
+      tutorMode === "hands_off" ||
+      activeEngine !== "hedgehog" ||
+      (vsComputer && snapshot.state.turn !== "White") ||
+      snapshot.state.phase !== "NeedMove" ||
+      !snapshot.state.dice ||
+      !snapshot.ogid
+    ) return;
+
+    const { dice } = snapshot.state;
+    const key = tutorCandidateCacheKey(snapshot.state, snapshot.ogid, hedgehogModel);
+    if (tutorCandidateCacheRef.current.has(key)) return;
+
+    const request = hedgeHog.getMoves(
+      snapshot.ogid,
+      dice.d1,
+      dice.d2,
+      2,
+      undefined,
+      hedgehogModel,
+    );
+    tutorCandidateCacheRef.current.set(key, request);
+    // A prefetch can fail before the player finishes moving. Consume the
+    // rejection here and let the normal evaluation path report the error.
+    void request.catch(() => {
+      if (tutorCandidateCacheRef.current.get(key) === request) {
+        tutorCandidateCacheRef.current.delete(key);
+      }
+    });
+    while (tutorCandidateCacheRef.current.size > 6) {
+      const oldest = tutorCandidateCacheRef.current.keys().next().value;
+      if (oldest === undefined) break;
+      tutorCandidateCacheRef.current.delete(oldest);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel, vsComputer]);
 
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
@@ -679,7 +725,12 @@ export function App() {
       if (activeEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const candidates = await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+        const cacheKey = tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel);
+        const prefetched = tutorCandidateCacheRef.current.get(cacheKey);
+        const candidates = prefetched
+          ? await prefetched
+          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+        tutorCandidateCacheRef.current.delete(cacheKey);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
@@ -694,7 +745,8 @@ export function App() {
         result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
           positionBefore,
           playedSteps: steps,
-          lookaheadRolls,
+          // Hints prioritizes responsiveness; Tutor retains the configured deeper search.
+          lookaheadRolls: tutorMode === "hints" ? Math.min(1, lookaheadRolls) : lookaheadRolls,
         });
       }
       if (runId === tutorRunIdRef.current) setTutorFeedback(result);
@@ -839,20 +891,28 @@ export function App() {
           {replayIndex === null &&
             (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
             (!vsComputer || state.turn === "White") && (
-              <button type="button" className="tutor-pill" onClick={() => setShowResignMenu((v) => !v)}>
-                تسلیم
+              <button
+                type="button"
+                className="tutor-pill"
+                aria-label="گزینه‌های بیشتر مسابقه"
+                aria-expanded={showResignMenu}
+                title="گزینه‌های بیشتر مسابقه"
+                onClick={() => setShowResignMenu((v) => !v)}
+              >
+                ⋯
               </button>
             )}
         </div>
       </header>
 
       {showResignMenu && (
-        <div className="match-drawer" dir="rtl">
-          <strong>نوع تسلیم را انتخاب کنید</strong>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>باخت معمولی</button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>باخت گامون (۲ امتیاز)</button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>باخت بک‌گامون (۳ امتیاز)</button>
-          <button type="button" onClick={() => setShowResignMenu(false)}>انصراف</button>
+        <div className="match-drawer" dir="rtl" role="group" aria-label="گزینه‌های مسابقه">
+          <strong>گزینه‌های مسابقه</strong>
+          <span className="muted-inline">پیشنهاد تسلیم:</span>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>تک‌امتیازی · ۱</button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون · ۲</button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون · ۳</button>
+          <button type="button" className="btn-small" onClick={() => setShowResignMenu(false)}>بستن</button>
         </div>
       )}
 
