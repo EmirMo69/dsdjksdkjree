@@ -94,7 +94,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
           <div className="board-dice-group">
             <button
               type="button"
-              className="die-btn"
+              className="die-btn die-btn-white"
               disabled
               aria-label={`White opening die ${dice.d1}`}
             >
@@ -134,9 +134,13 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
     setEditingIdx(null);
   };
 
+  // Keep the dice visually tied to their owner: White always uses light dice,
+  // Black always uses dark dice, regardless of which side is currently moving.
+  const ownerDieClass = turn === "White" ? "die-btn-white" : "die-btn-black";
   const dieClass = (state: number, idx: 0 | 1) =>
     [
       "die-btn",
+      ownerDieClass,
       editingIdx === idx ? "die-btn-active" : "",
       state === 1 ? "die-btn-used" : state === 0.5 ? "die-btn-half" : idx === 0 ? "die-btn-priority" : "",
       canConfirm ? "die-btn-confirm" : "",
@@ -216,7 +220,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
                   <button
                     key={v}
                     type="button"
-                    className={`dice-pick-btn ${current === v ? "dice-pick-active" : ""}`}
+                    className={`dice-pick-btn ${ownerDieClass} ${current === v ? "dice-pick-active" : ""}`}
                     onClick={() => handlePick(v)}
                     aria-label={`Set die ${editingIdx + 1} to ${v}`}
                     title={`${v}`}
