@@ -85,7 +85,7 @@
       const rankedOpening62 = topTutorCandidates(opening62Moves, opening62Moves.length, "mwc");
       diagnostics.opening62Candidates = opening62Moves.map((move) => ({ move: move.move_notation, mwc: move.mwc, equity_nply: move.equity_nply }));
       const referenceBest = rankedOpening62[0];
-      const referenceSecond = rankedOpening62.find((move) => move.move_notation === "24/16");
+      // The engine serializes the same checker path as two die-steps: 24/18 18/16 (Study shorthand: 24/16).\n      const referenceSecond = rankedOpening62.find((move) => ["24/16", "24/18 18/16"].includes(move.move_notation));
       if (referenceBest?.move_notation !== "24/18 13/11") throw new Error("6-2 best move mismatch: " + (referenceBest?.move_notation ?? "none"));
       if (!Number.isFinite(referenceBest.mwc) || Math.abs(referenceBest.mwc - 0.5042) > 0.002) throw new Error("6-2 best MWC outside tolerance: " + referenceBest.mwc);
       if (!referenceSecond || !Number.isFinite(referenceSecond.mwc)) throw new Error("6-2 second move 24/16 missing or invalid.");
@@ -162,7 +162,7 @@
         },
         engineFixture: {
           opening62: {
-            d1: 6, d2: 2, played_move: "24/16",
+            d1: 6, d2: 2, played_move: referenceSecond.move_notation,
             candidates: opening62Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
           },
           opening53: {
