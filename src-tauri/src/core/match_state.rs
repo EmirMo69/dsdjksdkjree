@@ -541,6 +541,28 @@ mod forced_pass_tests {
 
 
 #[cfg(test)]
+mod pre_action_board_tests {
+    use super::*;
+
+    #[test]
+    fn checker_move_record_keeps_the_exact_position_before_the_move() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let roll = DiceRoll::new(1, 2).unwrap();
+        state.roll_dice(Some(roll)).unwrap();
+        let before = state.board.clone();
+        let move_sequence = generate_legal_moves(&before, state.turn, roll)
+            .into_iter()
+            .next()
+            .expect("standard position should have a legal move");
+        state.apply_move(move_sequence.steps).unwrap();
+        let record = state.move_history.last().unwrap();
+        assert_eq!(record.board_before, Some(before));
+        assert_eq!(record.board_after, state.board);
+    }
+}
+
+#[cfg(test)]
 mod history_compatibility_tests {
     use super::*;
 
