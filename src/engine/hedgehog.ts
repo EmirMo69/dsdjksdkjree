@@ -155,15 +155,17 @@ export class HedgeHogClient {
       };
 
       worker.onerror = (event) => {
-        if (settled) return;
-        settled = true;
-        clearStartup();
+        const wasStarting = !settled;
+        if (wasStarting) {
+          settled = true;
+          clearStartup();
+        }
         const error = new Error(event.message || "HedgeHog worker crashed.");
         this.failAll(error);
         this.readyPromise = null;
         worker.terminate();
         if (this.worker === worker) this.worker = null;
-        reject(error);
+        if (wasStarting) reject(error);
       };
     });
 
