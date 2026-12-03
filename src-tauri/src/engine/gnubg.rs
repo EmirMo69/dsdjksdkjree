@@ -73,6 +73,16 @@ impl GnuBgAdapter {
         self.cancel_requested.store(true, Ordering::SeqCst);
     }
 
+    /// Clear a cancellation left by a previous UI lifecycle before starting a new request.
+    /// A cancellation arriving after this point remains visible to the running process loop.
+    pub fn prepare_analysis(&self) -> Result<(), String> {
+        if self.is_busy.load(Ordering::SeqCst) {
+            return Err("Another GNU Backgammon analysis request is already running.".into());
+        }
+        self.cancel_requested.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
     pub fn auto_detect_path() -> Option<String> {
         let candidates = [
             "gnubg-cli.exe",
