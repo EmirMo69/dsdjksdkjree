@@ -149,8 +149,10 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
     let f_b = extract_board_features(&b2, Player::Black);
     assert_eq!(f_b.blots, 1);
-    assert_eq!(f_b.direct_hit_shots, 11);
-    assert_eq!(f_b.bar_entry_hit_shots, 4);
+    // White starts on the bar, so all 15 hit outcomes are bar-entry sequences:
+    // 11 hits on entry plus four hits with the second die after entering safely.
+    assert_eq!(f_b.direct_hit_shots, 0);
+    assert_eq!(f_b.bar_entry_hit_shots, 15);
     assert_eq!(f_b.total_hit_shots, 15);
 
     // 3. Prime length, Home board points, and Anchors
