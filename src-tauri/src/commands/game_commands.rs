@@ -506,7 +506,7 @@ pub fn offer_resignation(
         guard.offer_resignation(level)?;
         build_snapshot(&guard)
     };
-    persist_autosave_state(&app, false)?;
+    persist_autosave_state(&app, true)?;
     Ok(snap)
 }
 
