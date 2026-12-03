@@ -121,6 +121,18 @@ export interface GameSummary {
   inaccuracies: number;
   mistakes: number;
   blunders: number;
+  decisions: Array<{
+    turn_index: number;
+    player: Player;
+    is_cube_decision: boolean;
+    is_forced: boolean;
+    best_move: string;
+    played_move: string;
+    best_equity: number;
+    played_equity: number;
+    equity_loss_emg: number;
+    error_class: "None" | "Inaccuracy" | "Mistake" | "Blunder";
+  }>;
   note: string;
 }
 
