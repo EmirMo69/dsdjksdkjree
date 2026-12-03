@@ -54,6 +54,8 @@ export interface TurnRecord {
   action_type: string;
   dice: DiceRoll | null;
   steps: CheckerStep[];
+  /** Exact board before the action; absent on legacy saved match records. */
+  board_before?: Board | null;
   board_after: Board;
 }
 
