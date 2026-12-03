@@ -452,6 +452,15 @@ mod tests {
     }
 
     #[test]
+    fn rollout_checkpoint_can_be_reset_for_a_fresh_run() {
+        let db = Database::open_in_memory().unwrap();
+        db.save_rollout_checkpoint("job-1", "XGID=test", "{\"completed_trials\":42}").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_some());
+        db.delete_rollout_checkpoint("job-1").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_none());
+    }
+
+    #[test]
     fn deleting_saved_match_removes_only_the_requested_entry() {
         let db = Database::open_in_memory().unwrap();
         let first = MatchState::new(GameMode::MatchPlay, 5, false, false);
