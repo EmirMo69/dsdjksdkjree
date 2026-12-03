@@ -1397,6 +1397,23 @@ export function App() {
                           Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
                         </div>
                         <div className="muted">{gameSummary.note}</div>
+                        {gameSummary.decisions.length > 0 && (
+                          <details className="tutor-feedback-details" style={{ marginTop: 8 }}>
+                            <summary>جزئیات {gameSummary.decisions.length} تصمیم بررسی‌شده</summary>
+                            <div className="scroll-list" style={{ maxHeight: 240, marginTop: 8 }}>
+                              {gameSummary.decisions.map((decision) => (
+                                <div key={decision.turn_index} className="move-option" style={{ display: "grid", gap: 3, cursor: "default" }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                                    <strong>نوبت {decision.turn_index} · {decision.player === "White" ? "سفید" : "سیاه"}</strong>
+                                    <span className="muted-inline">{decision.error_class === "Blunder" ? "اشتباه فاحش" : decision.error_class === "Mistake" ? "اشتباه" : decision.error_class === "Inaccuracy" ? "کم‌دقت" : "قابل‌قبول"}</span>
+                                  </div>
+                                  <span className="mono">شما: {decision.played_move} · برتر: {decision.best_move}</span>
+                                  <span className="muted-inline">افت Equity: {decision.equity_loss_emg.toFixed(3)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
                       </div>
                     )}
                   </div>
