@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog } from "./engine/hedgehog";
+import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import {
   playBlockedSound,
@@ -96,6 +96,9 @@ export function App() {
       // Storage may be unavailable in restricted webviews; keep the safe default.
     }
     return "auto";
+  });
+  const [hedgehogModel, setHedgehogModel] = useState<HedgeHogModelId>(() => {
+    try { return window.localStorage?.getItem("bg_hedgehog_model") === "aureus" ? "aureus" : "fox"; } catch { return "fox"; }
   });
   const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
     try {
@@ -572,7 +575,7 @@ export function App() {
           throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
         }
         const { d1, d2 } = snapshot.state.dice;
-        const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
+        const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2, undefined, hedgehogModel);
         const showMatchMwc = snapshot.state.mode === "MatchPlay";
         if (showMatchMwc && candidates.some((candidate) =>
           !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
@@ -616,10 +619,10 @@ export function App() {
           };
         }));
         res = {
-          engine_id: "hedgehog-fox",
-          engine_version: "Fox v1.0",
+          engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
+          engine_version: hedgehogModel === "aureus" ? "Aureus v0.12" : "Fox v1.0",
           lookahead_rolls: 2,
-          native_ply_label: "HedgeHog Fox · 2-ply",
+          native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
           elapsed_ms: Math.round(performance.now() - startedAt),
           moves,
           raw_output: "",
@@ -673,7 +676,7 @@ export function App() {
       if (activeEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const candidates = await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2);
+        const candidates = await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
@@ -1134,6 +1137,13 @@ export function App() {
 
           <HintPanel
             activeEngine={activeEngine}
+            hedgehogModel={hedgehogModel}
+            onHedgehogModelChange={(model) => {
+              setHedgehogModel(model);
+              try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
+              setHintResult(null);
+              setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+            }}
             onEngineChange={async (next) => {
               setActiveEngine(next);
               try {
