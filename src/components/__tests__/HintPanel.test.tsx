@@ -35,7 +35,7 @@ function makeHintResult(): HintAnalysisResult {
 }
 
 describe("HedgeHog HintPanel", () => {
-  it("renders percentage chances and negative relative values for ranked moves", () => {
+  it("hides raw probabilities and equity in simple coaching mode while keeping move choices", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
@@ -62,11 +62,13 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
-    expect(screen.getByText("48.3%")).toBeTruthy();
-    expect(screen.getByText("12.0%")).toBeTruthy();
-    expect(screen.getByText("+0.500")).toBeTruthy();
-    expect(screen.getByText("(-0.020)")).toBeTruthy();
-    expect(screen.getByText("Cubeless / Diff")).toBeTruthy();
+    expect(screen.queryByText("48.3%")).toBeNull();
+    expect(screen.queryByText("12.0%")).toBeNull();
+    expect(screen.queryByText("+0.500")).toBeNull();
+    expect(screen.queryByText("Cubeless / Diff")).toBeNull();
+    expect(screen.getByText("راهنما")).toBeTruthy();
+    expect(screen.getByText("بهترین حرکت")).toBeTruthy();
+    expect(screen.getByText("گزینه جایگزین")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
 
@@ -114,7 +116,7 @@ describe("HedgeHog HintPanel", () => {
       <HintPanel
         activeEngine="hedgehog"
         onEngineChange={vi.fn()}
-        uiMode="simple"
+        uiMode="expert"
         engineInfo={null}
         enginePathInput=""
         onEnginePathInputChange={vi.fn()}
