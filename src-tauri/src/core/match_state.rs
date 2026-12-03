@@ -17,6 +17,7 @@ pub enum TurnPhase {
     OpeningRoll,
     NeedRollOrDouble,
     CubeOffered,
+    ResignationOffered,
     NeedMove,
     GameOver,
     MatchOver,
@@ -50,6 +51,20 @@ pub struct TurnRecord {
     pub board_after: Board,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResignationLevel {
+    Single,
+    Gammon,
+    Backgammon,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct ResignationOffer {
+    pub offered_by: Player,
+    pub level: ResignationLevel,
+    pub resume_phase: TurnPhase,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchState {
     pub id: String,
@@ -69,6 +84,8 @@ pub struct MatchState {
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
     pub last_game_winner: Option<(Player, GameOutcomeType, u32)>,
+    #[serde(default)]
+    pub resignation_offer: Option<ResignationOffer>,
 }
 
 impl MatchState {
@@ -91,6 +108,7 @@ impl MatchState {
             turn_index: 0,
             move_history: Vec::new(),
             last_game_winner: None,
+            resignation_offer: None,
         }
     }
 
@@ -310,6 +328,73 @@ impl MatchState {
         Ok(())
     }
 
+    pub fn offer_resignation(&mut self, level: ResignationLevel) -> Result<(), String> {
+        if !matches!(self.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
+            return Err("Resignation can only be offered during an active turn.".into());
+        }
+        let loser = self.turn;
+        let winner = loser.opponent();
+        if self.resignation_offer.is_some() {
+            return Err("A resignation offer is already pending.".into());
+        }
+        if level != ResignationLevel::Single && self.board.off[loser.index()] != 0 {
+            return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
+        }
+        if level == ResignationLevel::Backgammon {
+            let loser_in_winner_home = self.board.bar[loser.index()] > 0
+                || (19..=24u8).any(|point| self.board.relative_at(loser, point) > 0);
+            if !loser_in_winner_home {
+                return Err("Backgammon resignation is unavailable: no checker is on the bar or in the winner's home board.".into());
+            }
+        }
+
+        let resume_phase = self.phase;
+        self.resignation_offer = Some(ResignationOffer { offered_by: loser, level, resume_phase });
+        self.phase = TurnPhase::ResignationOffered;
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: loser,
+            action_type: "resignation_offer".into(),
+            dice: self.dice,
+            steps: vec![],
+            board_after: self.board.clone(),
+        });
+        Ok(())
+    }
+
+    pub fn respond_resignation(&mut self, accept: bool) -> Result<(), String> {
+        if self.phase != TurnPhase::ResignationOffered {
+            return Err("No resignation offer is currently pending.".into());
+        }
+        let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
+        let responder = offer.offered_by.opponent();
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: responder,
+            action_type: if accept { "resignation_accept" } else { "resignation_reject" }.into(),
+            dice: self.dice,
+            steps: vec![],
+            board_after: self.board.clone(),
+        });
+        self.resignation_offer = None;
+        if accept {
+            let outcome = match offer.level {
+                ResignationLevel::Single => GameOutcomeType::Normal,
+                ResignationLevel::Gammon => GameOutcomeType::Gammon,
+                ResignationLevel::Backgammon => GameOutcomeType::Backgammon,
+            };
+            let points = self.cube.value * (outcome as u32);
+            self.award_game(responder, outcome, points);
+        } else {
+            self.phase = offer.resume_phase;
+        }
+        Ok(())
+    }
+
     fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
         self.score[winner.index()] += pts;
         self.last_game_winner = Some((winner, outcome_type, pts));
@@ -347,6 +432,7 @@ impl MatchState {
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
+        self.resignation_offer = None;
         Ok(())
     }
 }
