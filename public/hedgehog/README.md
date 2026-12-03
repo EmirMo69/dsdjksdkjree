@@ -6,12 +6,12 @@ This directory contains the HedgeHog WebAssembly engine and the public FOX v1.0 
 
 - `ogx.js`, `ogx.wasm`, `ogx_worker.js` — HedgeHog OGX WebAssembly engine and worker.
 - `fox_v1.0_2026-11-02_2.ogxf` — public FOX v1.0 model.
-- `aureus_v0.12_2026-09-26.ogxf` — public Aureus v0.12 model, downloaded from the official HedgeHog model catalogue during `npm run dev` / `npm run build` when it is not already present.
+- `aureus_v0.12_2026-09-26.ogxf` — public Aureus v0.12 model. This binary must be committed into this directory before producing a release installer; it must never be fetched during build or at runtime.
 - `LICENSE.txt` — HedgeHog non-commercial community terms and attribution.
 
 ## Runtime behavior
 
-The application loads these assets from its own packaged `public/hedgehog` directory. The build helper obtains the published Aureus model before Vite packages the app; the installed application then loads either selected model from its own files. The worker loads `ogx.wasm` relative to `ogx.js`. No CDN, remote engine service, account, API key, or runtime model download is used.
+The application loads these assets from its own packaged `public/hedgehog` directory. Both model binaries must be present in this directory before packaging. The installed application loads the selected model only from its own files. No build-time or runtime network download is allowed. The worker loads `ogx.wasm` relative to `ogx.js`. No CDN, remote engine service, account, API key, or runtime model download is used.
 
 The public/community WASM integration is limited to the capabilities exposed by the bundled build; the current AI adapter requests at most 2-ply.
 
