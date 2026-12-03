@@ -1301,6 +1301,39 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn tutor_does_not_guess_a_grade_when_played_move_is_absent_from_engine_candidates() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        assert!(legal.len() >= 2, "test position must have at least two distinct legal moves");
+        assert_ne!(legal[0].resulting_board, legal[1].resulting_board);
+
+        let mut engine_after = before.clone();
+        engine_after.board = legal[1].resulting_board.clone();
+        engine_after.turn = engine_after.turn.opponent();
+        engine_after.phase = TurnPhase::NeedRollOrDouble;
+        engine_after.dice = None;
+        let candidates = vec![HedgeHogTutorCandidate {
+            resulting_ogid: encode_ogid(&engine_after),
+            move_notation: "engine-ranked-alternative-only".into(),
+            equity: 0.25,
+            mwc: None,
+        }];
+
+        let error = evaluate_hedgehog_move_decision_sync(
+            before,
+            legal[0].steps.clone(),
+            candidates,
+        ).expect_err("Tutor must not infer a grade for a move the engine did not evaluate");
+
+        assert!(
+            error.contains("did not return a legal evaluation for the move that was played"),
+            "unexpected missing-candidate error: {error}"
+        );
+    }
+
+    #[test]
     fn tutor_rejects_an_incomplete_or_illegal_played_move() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedMove;
