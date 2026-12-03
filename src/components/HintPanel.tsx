@@ -28,6 +28,7 @@ interface HintPanelProps {
   rolloutTrials?: number;
   onRolloutTrialsChange?: (trials: number) => void;
   onResetRollout?: () => void;
+  rolloutLastProfile?: RolloutProfile | null;
   onCancelRollout: () => void;
 }
 
@@ -58,9 +59,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   rolloutTrials = 1000,
   onRolloutTrialsChange = () => {},
   onResetRollout = () => {},
+  rolloutLastProfile = null,
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
+  const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
 
   return (
     <div className="panel hint-panel">
@@ -241,16 +244,16 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             {!isRollingOut ? (
               <>
                 <button className="btn-small" onClick={() => onRunRollout("NativeFast")}>
-                  Fast (42)
+                  {canResumeRollout && rolloutLastProfile === "NativeFast" ? "Resume Fast" : "Fast"} (42)
                 </button>
                 <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
-                  Standard (360)
+                  {canResumeRollout && rolloutLastProfile === "NativeStandard" ? "Resume Standard" : "Standard"} (360)
                 </button>
                 <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
-                  Deep (576)
+                  {canResumeRollout && rolloutLastProfile === "NativeDeep" ? "Resume Deep" : "Deep"} (576)
                 </button>
                 <label className="rollout-custom-control">
-                  <span>سفارشی</span>
+                  <span>{canResumeRollout && rolloutLastProfile === "Custom" ? "ادامهٔ سفارشی" : "سفارشی"}</span>
                   <input
                     type="number"
                     min={100}
