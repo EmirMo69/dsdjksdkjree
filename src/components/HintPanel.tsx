@@ -151,7 +151,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </span>
           </div>
 
-          {hintResult.engine_id !== "heuristic-internal" &&
+          {uiMode === "expert" &&
+            hintResult.engine_id !== "heuristic-internal" &&
             hintResult.moves[0]?.equity_kind !== "Heuristic" &&
             (() => {
               const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
@@ -174,11 +175,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                   <th>#</th>
                   <th>Move</th>
                   <th>
-                    {hintResult.moves[0]?.equity_kind === "Heuristic"
-                      ? "Move Rank"
-                      : hintResult.moves[0]?.equity_kind === "MWC"
-                        ? "MWC / Diff"
-                        : `${hintResult.moves[0]?.equity_kind ?? "Equity"} / Diff`}
+                    {uiMode === "simple"
+                      ? "راهنما"
+                      : hintResult.moves[0]?.equity_kind === "Heuristic"
+                        ? "Move Rank"
+                        : hintResult.moves[0]?.equity_kind === "MWC"
+                          ? "MWC / Diff"
+                          : `${hintResult.moves[0]?.equity_kind ?? "Equity"} / Diff`}
                   </th>
                 </tr>
               </thead>
@@ -193,15 +196,17 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                     <td>{m.rank}</td>
                     <td className="mono">{m.move_notation}</td>
                     <td className="mono">
-                      {m.equity_kind === "Heuristic"
-                        ? "—"
-                        : m.equity_kind === "MWC"
-                          ? idx === 0 || m.equity_diff == null
-                            ? `${m.engine_equity.toFixed(2)}%`
-                            : `(-${m.equity_diff.toFixed(2)}%)`
-                          : idx === 0 || m.equity_diff == null
-                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                            : `(-${m.equity_diff.toFixed(3)})`}
+                      {uiMode === "simple"
+                        ? idx === 0 ? "بهترین حرکت" : "گزینه جایگزین"
+                        : m.equity_kind === "Heuristic"
+                          ? "—"
+                          : m.equity_kind === "MWC"
+                            ? idx === 0 || m.equity_diff == null
+                              ? `${m.engine_equity.toFixed(2)}%`
+                              : `(-${m.equity_diff.toFixed(2)}%)`
+                            : idx === 0 || m.equity_diff == null
+                              ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
+                              : `(-${m.equity_diff.toFixed(3)})`}
                     </td>
                   </tr>
                 ))}
