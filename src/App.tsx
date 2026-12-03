@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { GuideModal } from "./components/GuideModal";
 import { hedgeHog } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import {
@@ -73,6 +74,7 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
@@ -737,6 +739,7 @@ export function App() {
         </div>
 
         <div className="mode-controls">
+          <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
           <button
             type="button"
             className={`tutor-pill ${soundOn ? "tutor-pill-on" : ""}`}
@@ -1325,6 +1328,7 @@ export function App() {
           </div>
         </aside>
       </main>
+      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
     </div>
   );
 }
