@@ -14,9 +14,15 @@ $resourceRoot = Join-Path $PSScriptRoot "..\src-tauri\resources"
 $engineDir = Join-Path $resourceRoot "gnubg"
 $licenseDir = Join-Path $resourceRoot "licenses\gnubg"
 
-New-Item -ItemType Directory -Force -Path $tempRoot, $engineDir, $licenseDir | Out-Null
+New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+foreach ($directory in @($engineDir, $licenseDir)) {
+  if (Test-Path $directory) {
+    Get-ChildItem $directory -Force | Remove-Item -Recurse -Force
+  }
+  New-Item -ItemType Directory -Force -Path $directory | Out-Null
+}
 Write-Host "Downloading official GNU Backgammon $version Windows installer..."
-Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath
+Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath
 $actualHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash
 if ($actualHash -ne $installerSha256) {
   throw "GNUbg installer SHA256 mismatch. Expected $installerSha256, got $actualHash."
@@ -33,13 +39,24 @@ if (!(Test-Path $cli -PathType Leaf)) {
   Get-ChildItem $installDir -Recurse | Select-Object FullName
   throw "Official GNUbg installer did not produce gnubg-cli.exe."
 }
+Push-Location $installDir
+try {
+  $versionOutput = & ".\gnubg-cli.exe" --version 2>&1
+  $versionExit = $LASTEXITCODE
+} finally {
+  Pop-Location
+}
+if ($versionExit -ne 0) {
+  throw "Staged GNUbg CLI failed its --version check: $versionOutput"
+}
+Write-Host "Verified GNUbg CLI: $versionOutput"
 Copy-Item (Join-Path $installDir "*") $engineDir -Recurse -Force
 if (!(Test-Path (Join-Path $engineDir "gnubg-cli.exe") -PathType Leaf)) {
   throw "GNUbg CLI was not copied into the Tauri resource staging folder."
 }
 
 Write-Host "Downloading corresponding GNU Backgammon source archive for GPL compliance..."
-Invoke-WebRequest -Uri $sourceUrl -OutFile $sourcePath
+Invoke-WebRequest -UseBasicParsing -Uri $sourceUrl -OutFile $sourcePath
 Copy-Item $sourcePath (Join-Path $licenseDir $sourceName) -Force
 $copying = Join-Path $tempRoot "COPYING"
 $copyingEntry = & tar.exe -tzf $sourcePath |
