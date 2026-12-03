@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { HintPanel } from "../HintPanel";
-import type { HintAnalysisResult } from "../../types/game";
+import type { HintAnalysisResult, RolloutResult } from "../../types/game";
 
 afterEach(cleanup);
 
@@ -146,4 +146,65 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getByText("48.27%")).toBeTruthy();
     expect(screen.getByText("(-0.18%)")).toBeTruthy();
   });
+  it("exposes deep and custom rollout controls and lets a paused run resume or reset", () => {
+    const onRunRollout = vi.fn();
+    const onRolloutTrialsChange = vi.fn();
+    const onResetRollout = vi.fn();
+    const pausedResult: RolloutResult = {
+      policy_name: "Heuristic Playout Policy (No NN, Cubeless Only)",
+      cubeful_supported: false,
+      completed_trials: 120,
+      unfinished_games: 0,
+      mean_equity: 0.1,
+      std_dev: 0.9,
+      ci_95_half_width: 0.16,
+      ci_95_full_width: 0.32,
+      ci_status: "Approximate 95% CI",
+      win_rate: 0.55,
+      gammon_rate: 0.12,
+      backgammon_rate: 0.02,
+      variance_reduction_applied: false,
+      stratified_sampling_applied: true,
+      stopped_reason: "Paused / Cancelled (checkpoint saved)",
+    };
+    render(
+      <HintPanel
+        activeEngine="auto"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
+        onEngineChange={vi.fn()}
+        uiMode="expert"
+        engineInfo={null}
+        enginePathInput=""
+        onEnginePathInputChange={vi.fn()}
+        onSaveEnginePath={vi.fn()}
+        hintResult={null}
+        isAnalyzing={false}
+        canAnalyze={false}
+        lookaheadRolls={1}
+        onLookaheadChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onCancel={vi.fn()}
+        analysisError={null}
+        rolloutResult={pausedResult}
+        isRollingOut={false}
+        onRunRollout={onRunRollout}
+        onCancelRollout={vi.fn()}
+        rolloutTrials={2000}
+        onRolloutTrialsChange={onRolloutTrialsChange}
+        onResetRollout={onResetRollout}
+        rolloutLastProfile="NativeFast"
+      />
+    );
+
+    expect(screen.getByText("Resume Fast (42)")).toBeTruthy();
+    expect(screen.getByText("Deep (576)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("تعداد شبیه‌سازی سفارشی"), { target: { value: "2500" } });
+    expect(onRolloutTrialsChange).toHaveBeenCalledWith(2500);
+    fireEvent.click(screen.getByText("اجرا"));
+    expect(onRunRollout).toHaveBeenCalledWith("Custom");
+    fireEvent.click(screen.getByText("شروع دوباره از صفر"));
+    expect(onResetRollout).toHaveBeenCalledOnce();
+  });
+
 });
