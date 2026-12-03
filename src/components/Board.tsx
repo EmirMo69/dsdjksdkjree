@@ -31,10 +31,14 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
     if (!el) return;
     const anim = el.animate(
       [
-        { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.06)` },
-        { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)` },
+        { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.02)`, offset: 0 },
+        {
+          transform: `translate3d(${(item.fromX + item.toX) / 2 - 22}px, ${(item.fromY + item.toY) / 2 - 30}px, 0) scale(1.12)`,
+          offset: 0.52,
+        },
+        { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)`, offset: 1 },
       ],
-      { duration: 145, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" }
+      { duration: 280, easing: "cubic-bezier(0.22, 0.75, 0.25, 1)", fill: "forwards" }
     );
     return () => anim.cancel();
     // Run strictly once on mount so parent re-renders never restart mid-flight animation.
@@ -369,7 +373,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList((cur) => [...cur, ...items]);
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 155);
+    }, 300);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
