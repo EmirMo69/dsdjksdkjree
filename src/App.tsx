@@ -920,6 +920,34 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
+  const canOfferResignation =
+    replayIndex === null &&
+    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
+    (!vsComputer || state.turn === "White");
+  const resignationControl = canOfferResignation ? (
+    <div className="resign-menu-wrap" ref={resignMenuRef}>
+      <button
+        type="button"
+        className="tutor-pill resign-trigger"
+        aria-label="پیشنهاد تسلیم"
+        aria-expanded={showResignMenu}
+        aria-controls="resign-options-menu"
+        title="پیشنهاد تسلیم"
+        onClick={() => setShowResignMenu((v) => !v)}
+      >
+        🏳️ تسلیم
+      </button>
+      {showResignMenu && (
+        <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
+          <strong>پیشنهاد تسلیم</strong>
+          <span className="muted-inline">میزان باخت را انتخاب کنید</span>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+        </div>
+      )}
+    </div>
+  ) : null;
   const activeDecisionPlayer =
     state.phase === "CubeOffered"
       ? state.cube.offered_by === "White"
@@ -998,32 +1026,7 @@ export function App() {
           >
             + New Match
           </button>
-          {replayIndex === null &&
-            (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
-            (!vsComputer || state.turn === "White") && (
-              <div className="resign-menu-wrap" ref={resignMenuRef}>
-                <button
-                  type="button"
-                  className="tutor-pill resign-trigger"
-                  aria-label="پیشنهاد تسلیم"
-                  aria-expanded={showResignMenu}
-                  aria-controls="resign-options-menu"
-                  title="پیشنهاد تسلیم"
-                  onClick={() => setShowResignMenu((v) => !v)}
-                >
-                  🏳️ تسلیم
-                </button>
-                {showResignMenu && (
-                  <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
-                    <strong>پیشنهاد تسلیم</strong>
-                    <span className="muted-inline">میزان باخت را انتخاب کنید</span>
-                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
-                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
-                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
-                  </div>
-                )}
-              </div>
-            )}
+
         </div>
       </header>
 
@@ -1227,6 +1230,7 @@ export function App() {
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
             <div className="player-meta">
+              {state.turn === "Black" && resignationControl}
               {state.is_crawford && <span className="crawford-tag">CRAWFORD</span>}
               {mwcInfo && uiMode === "expert" && (
                 <span className="mwc-tag" title={mwcInfo.source_note}>
@@ -1343,6 +1347,7 @@ export function App() {
               <span className="muted-inline">Off: {state.board.off[0]}</span>
             </div>
             <div className="player-meta">
+              {state.turn === "White" && resignationControl}
               <span className="muted-inline">
                 Turn: <strong>{state.turn}</strong> • {state.phase}
               </span>
