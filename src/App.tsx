@@ -801,8 +801,7 @@ export function App() {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
         const tutorPly = tutorMode === "hints" ? 1 : 2;
-        // Search only after submission, never in the background while the
-        // player is dragging or choosing checkers.
+        // Tutor reuses the 2-ply search prefetched after the roll; Hints keeps its lighter 1-ply search.
         const cacheKey = [positionOgid, dice.d1, dice.d2, hedgehogModel].join(":");
         const cached = tutorPly === 2 && tutorCandidateCacheRef.current?.key === cacheKey
           ? tutorCandidateCacheRef.current
