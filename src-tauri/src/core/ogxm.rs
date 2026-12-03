@@ -15,6 +15,8 @@ pub struct OgxmTurn {
     pub action_type: String,
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
+    #[serde(default)]
+    pub board_before: Option<Board>,
     pub board_after: Board,
 }
 
@@ -60,6 +62,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
                 action_type: r.action_type.clone(),
                 dice: r.dice,
                 steps: r.steps.clone(),
+                board_before: r.board_before.clone(),
                 board_after: r.board_after.clone(),
             })
             .collect(),
@@ -96,6 +99,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             action_type: m.action_type,
             dice: m.dice,
             steps: m.steps,
+            board_before: m.board_before,
             board_after: m.board_after,
         })
         .collect();
