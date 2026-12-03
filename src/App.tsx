@@ -117,6 +117,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
+  const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
@@ -1416,26 +1417,41 @@ export function App() {
                   </div>
                 )}
 
+                <label className="settings-field history-game-filter">
+                  <span>نمایش حرکت‌های</span>
+                  <select value={historyGameFilter} onChange={(e) => {
+                    setHistoryGameFilter(e.target.value === "all" ? "all" : Number(e.target.value));
+                    setReplayIndex(null);
+                  }}>
+                    <option value="all">همهٔ دست‌ها</option>
+                    {Array.from(new Set(state.move_history.map((rec) => rec.game_number))).sort((a, b) => a - b).map((game) => (
+                      <option key={game} value={game}>دست {game}</option>
+                    ))}
+                  </select>
+                </label>
                 <div className="scroll-list">
                   {state.move_history.length === 0 ? (
                     <p className="muted">No moves played yet in Game {state.game_number}.</p>
                   ) : (
-                    state.move_history.map((rec, idx) => (
-                      <button
-                        type="button"
-                        key={idx}
-                        className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
-                        onClick={() => setReplayIndex(idx)}
-                      >
-                        <span className="muted-inline">{rec.turn_index}.</span>
-                        <span className="mono">
-                          {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
-                        </span>
-                        <span className="mono">
-                          {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
-                        </span>
-                      </button>
-                    ))
+                    state.move_history
+                      .map((rec, idx) => ({ rec, idx }))
+                      .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                      .map(({ rec, idx }) => (
+                        <button
+                          type="button"
+                          key={idx}
+                          className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
+                          onClick={() => setReplayIndex(idx)}
+                        >
+                          <span className="muted-inline">G{rec.game_number} · {rec.turn_index}.</span>
+                          <span className="mono">
+                            {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
+                          </span>
+                          <span className="mono">
+                            {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
+                          </span>
+                        </button>
+                      ))
                   )}
                 </div>
 
@@ -1448,8 +1464,9 @@ export function App() {
                       onClick={async () => {
                         setIsSummarizing(true);
                         try {
+                          const reportGame = historyGameFilter === "all" ? state.game_number : historyGameFilter;
                           const summary = await invoke<GameSummary>("analyze_game_summary", {
-                            gameNumber: state.game_number,
+                            gameNumber: reportGame,
                           });
                           setGameSummary(summary);
                         } catch (e) {
