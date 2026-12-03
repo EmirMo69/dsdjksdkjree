@@ -969,14 +969,14 @@ export function App() {
               <div className="resign-menu-wrap" ref={resignMenuRef}>
                 <button
                   type="button"
-                  className="tutor-pill"
-                  aria-label="گزینه‌های بیشتر مسابقه"
+                  className="tutor-pill resign-trigger"
+                  aria-label="پیشنهاد تسلیم"
                   aria-expanded={showResignMenu}
                   aria-controls="resign-options-menu"
-                  title="گزینه‌های بیشتر مسابقه"
+                  title="پیشنهاد تسلیم"
                   onClick={() => setShowResignMenu((v) => !v)}
                 >
-                  ⋯
+                  🏳️ تسلیم
                 </button>
                 {showResignMenu && (
                   <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
