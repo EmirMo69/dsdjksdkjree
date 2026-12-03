@@ -29,6 +29,7 @@ body {
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
 .resign-menu-wrap { position: relative; display: inline-flex; align-items: center; }
+.resign-menu-up .resign-menu { top: auto; bottom: calc(100% + 8px); }
 .resign-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding-inline: 12px; font-weight: 600; white-space: nowrap; }
 .resign-menu {
   position: absolute; z-index: 60; top: calc(100% + 8px); inset-inline-end: 0;
