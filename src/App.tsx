@@ -804,7 +804,7 @@ export function App() {
               committed: true,
             });
           }
-          const committed = await runAction("apply_move", { steps });
+          const committed = await runAction("apply_move", { steps }, undefined, true);
           if (!committed) setTutorWarning(null);
           return committed;
         }
