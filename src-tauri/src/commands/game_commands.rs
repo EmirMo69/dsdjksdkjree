@@ -203,6 +203,11 @@ fn evaluate_hedgehog_move_decision_sync(
         dice,
     ).into_iter().map(|candidate| candidate.resulting_board).collect();
     let is_match_play = position_before.mode == GameMode::MatchPlay;
+    if is_match_play && candidates.iter().any(|candidate| {
+        !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc))
+    }) {
+        return Err("HedgeHog returned a candidate without a valid match-winning chance (MWC); no Match Play grade was generated.".into());
+    }
     let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
         .filter(|candidate| {
             if is_match_play {
@@ -1577,11 +1582,9 @@ mod hedgehog_tutor_match_tests {
     #[test]
     fn match_play_tutor_rejects_missing_or_invalid_mwc_instead_of_falling_back_to_equity() {
         let (state, played_steps, mut candidates) = match_position_and_candidates();
-        for candidate in &mut candidates {
-            candidate.mwc = None;
-        }
+        candidates[1].mwc = Some(f64::NAN);
         let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
-            .expect_err("Match Play must not silently grade with money-game equity");
-        assert!(error.contains("did not return a legal evaluation"));
+            .expect_err("one invalid MWC candidate must invalidate the Match Play grade");
+        assert!(error.contains("without a valid match-winning chance"));
     }
 }
