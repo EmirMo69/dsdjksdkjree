@@ -1,15 +1,17 @@
 # HedgeHog offline engine assets
 
-This directory contains the HedgeHog WebAssembly engine and public Fox neural-network model bundled with Backgammon Studio.
+This directory contains the HedgeHog WebAssembly engine and the public FOX v1.0 and Aureus v0.12 neural-network models bundled with Backgammon Studio.
 
 ## Bundled files
 
 - `ogx.js`, `ogx.wasm`, `ogx_worker.js` — HedgeHog OGX WebAssembly engine and worker.
-- `fox_v1.0_2026-11-02_2.ogxf` — public Fox v1.0 model (the uploaded filename includes the GitHub duplicate suffix `_2`).
+- `fox_v1.0_2026-11-02_2.ogxf` — public FOX v1.0 model.
+- `aureus_v0.12_2026-09-26.ogxf` — public Aureus v0.12 model, downloaded from the official HedgeHog model catalogue during `npm run dev` / `npm run build` when it is not already present.
+- `LICENSE.txt` — HedgeHog non-commercial community terms and attribution.
 
 ## Runtime behavior
 
-The application loads these assets from its own packaged `public/hedgehog` directory. The worker loads `ogx.wasm` relative to `ogx.js`, and the frontend loads the model from the same application origin. No CDN, remote engine service, account, API key, or runtime download is intended.
+The application loads these assets from its own packaged `public/hedgehog` directory. The build helper obtains the published Aureus model before Vite packages the app; the installed application then loads either selected model from its own files. The worker loads `ogx.wasm` relative to `ogx.js`. No CDN, remote engine service, account, API key, or runtime model download is used.
 
 The public/community WASM integration is limited to the capabilities exposed by the bundled build; the current AI adapter requests at most 2-ply.
 
