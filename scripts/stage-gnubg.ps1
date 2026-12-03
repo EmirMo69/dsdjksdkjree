@@ -42,12 +42,28 @@ Write-Host "Downloading corresponding GNU Backgammon source archive for GPL comp
 Invoke-WebRequest -Uri $sourceUrl -OutFile $sourcePath
 Copy-Item $sourcePath (Join-Path $licenseDir $sourceName) -Force
 $copying = Join-Path $tempRoot "COPYING"
-& tar.exe -xOf $sourcePath "gnubg-release-$version/COPYING" | Set-Content -Path $copying -Encoding utf8
-if (!(Test-Path $copying -PathType Leaf) -or (Get-Item $copying).Length -lt 1000) {
-  # Source archive layouts may include a top-level directory or store COPYING at root.
-  & tar.exe -xOf $sourcePath "COPYING" | Set-Content -Path $copying -Encoding utf8
+$copyingEntry = & tar.exe -tzf $sourcePath |
+  Where-Object { $_ -match '(^|/)COPYING
+Copy-Item $copying (Join-Path $licenseDir "COPYING") -Force
+@"
+GNU Backgammon $version
+Windows binaries: official GNU FTP installer
+Corresponding source: $sourceName
+Source URL: $sourceUrl
+License: GNU General Public License, version 3 or later.
+The complete corresponding source archive and COPYING text are included alongside this application.
+"@ | Set-Content -Path (Join-Path $licenseDir "NOTICE.txt") -Encoding utf8
+
+Write-Host "Staged GNUbg CLI and corresponding source archive."
+Get-Item (Join-Path $engineDir "gnubg-cli.exe"), (Join-Path $licenseDir $sourceName) |
+  Select-Object FullName, Length
+ } |
+  Select-Object -First 1
+if (!$copyingEntry) {
+  throw "The GNUbg source archive does not contain a COPYING license file."
 }
-if (!(Test-Path $copying -PathType Leaf) -or (Get-Item $copying).Length -lt 1000) {
+& tar.exe -xOf $sourcePath $copyingEntry | Set-Content -Path $copying -Encoding utf8
+if ($LASTEXITCODE -ne 0 -or !(Test-Path $copying -PathType Leaf) -or (Get-Item $copying).Length -lt 1000) {
   throw "Could not extract GNUbg's GPL license text from the corresponding source archive."
 }
 Copy-Item $copying (Join-Path $licenseDir "COPYING") -Force
