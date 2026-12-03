@@ -25,6 +25,8 @@ interface HintPanelProps {
   rolloutResult: RolloutResult | null;
   isRollingOut: boolean;
   onRunRollout: (profile: RolloutProfile) => void;
+  rolloutTrials: number;
+  onRolloutTrialsChange: (trials: number) => void;
   onCancelRollout: () => void;
 }
 
@@ -52,6 +54,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   isRollingOut,
   onRunRollout,
   onCancelRollout,
+  rolloutTrials,
+  onRolloutTrialsChange,
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
@@ -243,6 +247,19 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
                   Deep (576)
                 </button>
+                <label className="rollout-custom-control">
+                  <span>سفارشی</span>
+                  <input
+                    type="number"
+                    min={100}
+                    max={10000}
+                    step={100}
+                    value={rolloutTrials}
+                    onChange={(e) => onRolloutTrialsChange(Math.max(100, Math.min(10000, Number(e.target.value) || 100)))}
+                    aria-label="تعداد شبیه‌سازی سفارشی"
+                  />
+                  <button className="btn-small" onClick={() => onRunRollout("Custom")}>اجرا</button>
+                </label>
               </>
             ) : (
               <button className="btn-small btn-danger" onClick={onCancelRollout}>
