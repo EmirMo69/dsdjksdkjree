@@ -84,6 +84,7 @@ export function App() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
+  const [rolloutTrials, setRolloutTrials] = useState(1000);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -687,7 +688,13 @@ export function App() {
   const handleRunRollout = async (profile: RolloutProfile) => {
     setIsRollingOut(true);
     try {
-      const res = await invoke<RolloutResult>("run_position_rollout", { profile, jobId: `${snapshot?.xgid ?? "position"}:${profile}` });
+      const jobId = `${snapshot?.xgid ?? "position"}:${profile}:${profile === "Custom" ? rolloutTrials : "default"}`;
+      const res = await invoke<RolloutResult>("run_position_rollout", {
+        profile,
+        jobId,
+        minTrials: profile === "Custom" ? 100 : null,
+        maxTrials: profile === "Custom" ? rolloutTrials : null,
+      });
       setRolloutResult(res);
     } catch (e) {
       setAnalysisError(String(e));
@@ -1294,6 +1301,8 @@ export function App() {
             isRollingOut={isRollingOut}
             onRunRollout={handleRunRollout}
             onCancelRollout={handleCancelRollout}
+            rolloutTrials={rolloutTrials}
+            onRolloutTrialsChange={setRolloutTrials}
           />
 
           <div className="panel">
