@@ -784,16 +784,31 @@ export function App() {
       const evaluationRunId = tutorRunIdRef.current;
 
       if (tutorMode === "hints") {
-        const dice = positionBefore.dice;
-        const cacheKey = activeEngine === "hedgehog" && dice && positionOgid
-          ? tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel, 1)
-          : null;
-        const candidatesAlreadyReady = cacheKey !== null && tutorCandidateReadyRef.current.has(cacheKey);
+        // Never await evaluation in Hints: even a prefetched candidate list
+        // still needs native classification. Commit first, then display the
+        // warning when the background result is ready.
+        const committed = await runAction("apply_move", { steps }, undefined, true);
+        if (committed) {
+          void evaluationPromise.then((evaluation) => {
+            if (
+              !evaluation ||
+              tutorRunIdRef.current !== evaluationRunId ||
+              tutorMode !== "hints" ||
+              getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
+            ) return;
+            const classification = evaluation.error_class;
+            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+            setTutorWarning({
+              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+              pendingSteps: steps,
+              committed: true,
+            });
+          });
+        }
+        return committed;
+      }
 
-        if (candidatesAlreadyReady) {
-          // The 1-ply search was prepared while the player was moving. Use it
-          // to show the warning before commit, without waiting on a fresh search.
-          const evaluation = await evaluationPromise;
+      const evaluation = await evaluationPromise;
           if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
           if (evaluation && getTutorPolicyAction("hints", evaluation.error_class) === "commit_with_warning") {
             const classification = evaluation.error_class;
