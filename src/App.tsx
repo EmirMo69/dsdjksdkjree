@@ -715,7 +715,11 @@ export function App() {
     // Hands-off never runs automatic grading. Hints and Tutor evaluate the
     // complete legal turn before apply_move can mutate the match state.
     if (tutorMode !== "hands_off" && positionBefore) {
+      const evaluationRunId = tutorRunIdRef.current;
       const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
+      // A mode change or a newer evaluation while the engine was working makes
+      // this result stale. Keep the move pending; never commit under old rules.
+      if (tutorRunIdRef.current !== evaluationRunId + 1) return false;
       if ((!evaluation || evaluation.error_class === "NotClassified") && tutorMode === "tutor") {
         setTutorWarning({
           messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
@@ -1117,13 +1121,13 @@ export function App() {
               </span>
             </div>
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
-              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
                 Hands-off
               </button>
-              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
                 Hints
               </button>
-              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
                 Tutor
               </button>
             </div>
