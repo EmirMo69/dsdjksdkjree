@@ -17,8 +17,8 @@ jobs:
   windows-build-and-regression:
     runs-on: [self-hosted, Windows, X64]
     env:
-      RUSTUP_HOME: C:\\Rust\\rustup
-      CARGO_HOME: C:\\Rust\\cargo
+      RUSTUP_HOME: C:\Rust\rustup
+      CARGO_HOME: C:\Rust\cargo
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,8 +32,8 @@ jobs:
       - name: Verify Rust
         shell: powershell
         run: |
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\\Rust\\cargo\\bin'
-          $env:PATH = "C:\\Rust\\cargo\\bin;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Rust\cargo\bin'
+          $env:PATH = "C:\Rust\cargo\bin;$env:PATH"
           whoami
           cargo --version
           rustc --version
@@ -42,9 +42,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            C:\\Rust\\cargo\\registry\\index\\
-            C:\\Rust\\cargo\\registry\\cache\\
-            C:\\Rust\\cargo\\git\\db\\
+            C:\Rust\cargo\registry\index\
+            C:\Rust\cargo\registry\cache\
+            C:\Rust\cargo\git\db\
             src-tauri/target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
 
@@ -104,12 +104,12 @@ jobs:
       - name: Build Windows NSIS Installer & Verify Output
         run: |
           npx tauri build --bundles nsis
-          $exePath = "src-tauri\\target\\release\\backgammon-studio.exe"
+          $exePath = "src-tauri\target\release\backgammon-studio.exe"
           if (!(Test-Path $exePath)) {
             Write-Error "Compiled Windows executable not found!"
             exit 1
           }
-          $nsis = Get-ChildItem "src-tauri\\target\\release\\bundle\\nsis\\*.exe" -ErrorAction SilentlyContinue
+          $nsis = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" -ErrorAction SilentlyContinue
           if (!$nsis) {
             Write-Error "NSIS installer executable not found!"
             exit 1
@@ -119,7 +119,7 @@ jobs:
       - name: Install, launch, and uninstall Windows app smoke test
         shell: powershell
         run: |
-          $installer = Get-ChildItem "src-tauri\\target\\release\\bundle\\nsis\\*.exe" | Select-Object -First 1
+          $installer = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" | Select-Object -First 1
           if (!$installer) { throw "Built NSIS installer not found for installation smoke test." }
           $installDir = Join-Path $env:LOCALAPPDATA "Backgammon Studio"
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
@@ -155,8 +155,8 @@ jobs:
   gnubg-integration:
     runs-on: [self-hosted, Windows, X64]
     env:
-      RUSTUP_HOME: C:\\Rust\\rustup
-      CARGO_HOME: C:\\Rust\\cargo
+      RUSTUP_HOME: C:\Rust\rustup
+      CARGO_HOME: C:\Rust\cargo
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -164,13 +164,13 @@ jobs:
       - name: Verify Rust and GNU Backgammon CLI
         shell: powershell
         run: |
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\\Rust\\cargo\\bin'
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\\Tools\\gnubg'
-          $env:PATH = "C:\\Tools\\gnubg;C:\\Rust\\cargo\\bin;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Rust\cargo\bin'
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Tools\gnubg'
+          $env:PATH = "C:\Tools\gnubg;C:\Rust\cargo\bin;$env:PATH"
           whoami
           cargo --version
           rustc --version
-          & 'C:\\Tools\\gnubg\\gnubg-cli.exe' --version
+          & 'C:\Tools\gnubg\gnubg-cli.exe' --version
 
       - name: Run GNU Backgammon integration tests against real CLI
         shell: powershell
