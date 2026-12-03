@@ -6,7 +6,7 @@ use tauri::State;
 use crate::analysis::{
     classify_error, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
-    RolloutConfig, RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
+    RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
