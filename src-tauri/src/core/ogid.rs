@@ -333,6 +333,26 @@ mod tests {
     }
 
     #[test]
+    fn opening_roll_decodes_both_color_variants_as_white_to_roll() {
+        // Both forms were accepted unchanged by the HedgeHog community converter.
+        // IW is the opening-roll state, so its color field does not change who rolls first.
+        let white_color = decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:1:0"
+        ).unwrap();
+        let black_color = decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0N::B:IW:0:0:1:0"
+        ).unwrap();
+
+        for opening in [&white_color, &black_color] {
+            assert_eq!(opening.turn, Player::White);
+            assert_eq!(opening.phase, TurnPhase::OpeningRoll);
+        }
+        assert_eq!(white_color.board, black_color.board);
+        assert_eq!(white_color.turn, black_color.turn);
+        assert_eq!(white_color.phase, black_color.phase);
+    }
+
+    #[test]
     fn omits_borne_off_checkers_and_round_trips_both_bars() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.board = Board::empty();
