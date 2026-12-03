@@ -288,9 +288,15 @@ pub async fn analyze_hedgehog_move_decision(
     position_before: MatchState,
     played_steps: Vec<CheckerStep>,
     candidates: Vec<HedgeHogTutorCandidate>,
+    depth_label: String,
 ) -> Result<MoveDecisionEvaluation, String> {
+    if depth_label != "1-ply" && depth_label != "2-ply" {
+        return Err("HedgeHog Tutor depth must be 1-ply or 2-ply.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)
+        let mut result = evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)?;
+        result.depth_label = depth_label;
+        Ok(result)
     }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
 }
 
