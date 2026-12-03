@@ -1,8 +1,7 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::core::{encode_xgid, generate_legal_moves, Board, CheckerStep, DiceRoll, MatchState, Player};
@@ -26,11 +25,16 @@ pub fn build_background_command(program: &str) -> Command {
     cmd
 }
 
+#[derive(Debug, Default)]
+struct RunState {
+    active: bool,
+    cancel_requested: bool,
+}
+
 #[derive(Debug)]
 pub struct GnuBgAdapter {
     executable_path: Mutex<Option<String>>,
-    is_busy: AtomicBool,
-    cancel_requested: Arc<AtomicBool>,
+    run_state: Mutex<RunState>,
     timeout_ms: Mutex<u64>,
 }
 
@@ -39,19 +43,19 @@ impl GnuBgAdapter {
         let resolved = custom_path.or_else(Self::auto_detect_path);
         Self {
             executable_path: Mutex::new(resolved),
-            is_busy: AtomicBool::new(false),
-            cancel_requested: Arc::new(AtomicBool::new(false)),
+            run_state: Mutex::new(RunState::default()),
             timeout_ms: Mutex::new(15_000),
         }
     }
 
     pub fn set_path(&self, path: Option<String>) -> Result<(), String> {
-        if self.is_busy.load(Ordering::SeqCst) {
+        let state = self.run_state.lock().map_err(|_| "GNU Backgammon run state is unavailable.".to_string())?;
+        if state.active {
             return Err("Cannot change engine path while analysis is running.".into());
         }
-        if let Ok(mut guard) = self.executable_path.lock() {
-            *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
-        }
+        let mut guard = self.executable_path.lock().map_err(|_| "GNU Backgammon path lock is unavailable.".to_string())?;
+        *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
+        drop(state);
         Ok(())
     }
 
@@ -60,17 +64,31 @@ impl GnuBgAdapter {
     }
 
     pub fn set_timeout_ms(&self, ms: u64) -> Result<(), String> {
-        if self.is_busy.load(Ordering::SeqCst) {
+        let state = self.run_state.lock().map_err(|_| "GNU Backgammon run state is unavailable.".to_string())?;
+        if state.active {
             return Err("Cannot change timeout while analysis is running.".into());
         }
-        if let Ok(mut guard) = self.timeout_ms.lock() {
-            *guard = ms.max(10);
-        }
+        let mut guard = self.timeout_ms.lock().map_err(|_| "GNU Backgammon timeout lock is unavailable.".to_string())?;
+        *guard = ms.max(10);
+        drop(state);
         Ok(())
     }
 
     pub fn cancel_active(&self) {
-        self.cancel_requested.store(true, Ordering::SeqCst);
+        // Serialize cancellation with both run startup and teardown. This prevents
+        // an idle cancellation from racing with the next invocation.
+        if let Ok(mut state) = self.run_state.lock() {
+            if state.active {
+                state.cancel_requested = true;
+            }
+        }
+    }
+
+    fn is_cancel_requested(&self) -> bool {
+        self.run_state
+            .lock()
+            .map(|state| state.cancel_requested)
+            .unwrap_or(true)
     }
 
     pub fn auto_detect_path() -> Option<String> {
@@ -100,24 +118,27 @@ impl GnuBgAdapter {
     }
 
     fn run_cli_session(&self, commands: &str) -> Result<(String, u64), String> {
-        if self
-            .is_busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
         {
-            return Err("Another GNU Backgammon analysis request is already running.".into());
+            let mut state = self.run_state.lock().map_err(|_| "GNU Backgammon run state is unavailable.".to_string())?;
+            if state.active {
+                return Err("Another GNU Backgammon analysis request is already running.".into());
+            }
+            state.active = true;
+            state.cancel_requested = false;
         }
 
-        // Ensure `is_busy` is always released on exit
-        struct BusyGuard<'a>(&'a AtomicBool);
-        impl<'a> Drop for BusyGuard<'a> {
+        // Startup, cancellation, and teardown share one mutex. A cancellation
+        // cannot leak across the boundary between two engine invocations.
+        struct BusyGuard<'a>(&'a Mutex<RunState>);
+        impl Drop for BusyGuard<'_> {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::SeqCst);
+                let mut state = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.cancel_requested = false;
+                state.active = false;
             }
         }
-        let _guard = BusyGuard(&self.is_busy);
-        // Check if cancellation was requested right as the job started
-        if self.cancel_requested.swap(false, Ordering::SeqCst) {
+        let _guard = BusyGuard(&self.run_state);
+        if self.is_cancel_requested() {
             return Err("Analysis request was cancelled before process spawn.".into());
         }
 
@@ -157,7 +178,7 @@ impl GnuBgAdapter {
         });
 
         let exit_status = loop {
-            if self.cancel_requested.load(Ordering::SeqCst) {
+            if self.is_cancel_requested() {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = stdout_handle.join();
@@ -581,6 +602,55 @@ mod tests {
             assert!(out.status.success());
             assert!(String::from_utf8_lossy(&out.stdout).contains("bg-silent-ok"));
         }
+    }
+
+    #[test]
+    fn test_cancel_active_does_not_poison_next_idle_request() {
+        let adapter = GnuBgAdapter::new(None);
+        assert!(!adapter.run_state.lock().unwrap().active);
+
+        adapter.cancel_active();
+
+        assert!(
+            !adapter.run_state.lock().unwrap().cancel_requested,
+            "Cancelling while idle must not cancel the next engine request"
+        );
+    }
+
+    #[test]
+    fn test_cancel_active_marks_an_running_request() {
+        let adapter = GnuBgAdapter::new(None);
+        adapter.run_state.lock().unwrap().active = true;
+
+        adapter.cancel_active();
+
+        assert!(adapter.run_state.lock().unwrap().cancel_requested);
+    }
+
+    #[test]
+    fn test_idle_cancel_waiting_on_teardown_does_not_cancel_next_run() {
+        let adapter = std::sync::Arc::new(GnuBgAdapter::new(None));
+        let mut state = adapter.run_state.lock().unwrap();
+        state.active = true;
+
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let cancel_adapter = std::sync::Arc::clone(&adapter);
+        let cancel_thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            cancel_adapter.cancel_active();
+        });
+
+        started_rx.recv().unwrap();
+        // Simulate the active request finishing before the waiting cancel obtains
+        // the lifecycle lock. The cancel must observe idle and leave the next run alone.
+        state.active = false;
+        state.cancel_requested = false;
+        drop(state);
+
+        cancel_thread.join().unwrap();
+        let state = adapter.run_state.lock().unwrap();
+        assert!(!state.active);
+        assert!(!state.cancel_requested);
     }
 
     #[test]
