@@ -155,7 +155,6 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     // If non-double and only 1 die can be used, must use the higher die if possible
     if !dice.is_double() && max_len == 1 {
         let high = dice.d1.max(dice.d2);
-        let low = dice.d1.min(dice.d2);
         let has_high = filtered.iter().any(|(s, _)| {
             let st = s[0];
             if st.to == 0 {
