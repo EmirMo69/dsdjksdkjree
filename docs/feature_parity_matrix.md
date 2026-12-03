@@ -70,7 +70,6 @@
 | C7 | توقف (Pause)، ادامه (Resume) و ذخیره خودکار (Auto-Save) | XG2 | Not Started | SQLite Checkpoint (every 5s) | بستن اجباری برنامه در میانه Rollout و ادامه دقیق از همان Trial | — | بالا |
 | C8 | نمایش تعداد بازی، Confidence Interval (Half/Full) و شاخص اطمینان | XG2 | Not Started | Statistical Aggregator | صحت فرمول `1.96 * s / sqrt(n)` روی داده‌های نمونه | — | بالا |
 | C9 | تنظیم مستقل **Variance Reduction** و **Stratified Sampling** | XG2 | Not Started | Control Variates + Balanced RNG | اثبات کاهش واریانس با VR روشن در مقایسه با VR خاموش | پیاده‌سازی دقیق VR حساس است | متوسط-بالا |
-| C10 | مقایسه زنده نتایج Rollout با ارزیابی شبکه عصبی (NN Eval) | XG2 | Not Started | Comparison Panel | نمایش هم‌زمان اختلاف Equity بین NN و Rollout | — | بالا |
 
 ---
 
@@ -83,7 +82,7 @@
 | D3 | نمایش پیشنهاد Opening Book در پنل Hint + امکان غیرفعال‌سازی | XG2 | Not Started | Hint Panel Hook | قطع و وصل گزینه در تنظیمات و تغییر فوری خروجی پنل | — | بالا |
 | D4 | به‌روزرسانی پایگاه داده + **ثبت و نمایش نام سازنده Rollout** | XG2 | Not Started | Attribution Schema | نمایش اجباری نام نویسنده Rollout در هر رکورد واردشده | — | بالا |
 | E1 | **Bear-off DB**: محاسبه دقیق برد/گمن، **EPC** و شانس Race | XG2 | Not Started | Exact DP Engine | تطابق ۱۰۰٪ مقادیر EPC با مقادیر ریاضی مرجع | — | بالا |
-| E2 | اتصال Bear-off DB به موتور تحلیل به‌جای شبکه عصبی | XG2 | Not Started | Engine Adapter Hook | تأیید استفاده از Exact Lookup در موقعیت‌های ۶ مهره | — | بالا |
+| E2 | اتصال Bear-off DB به موتور تحلیل به‌جای تخمین تقریبی | XG2 | Not Started | Engine Adapter Hook | تأیید استفاده از Exact Lookup در موقعیت‌های ۶ مهره | — | بالا |
 | E3 | تولید Bear-off DB در تنظیمات با انتخاب اندازه متناسب با RAM | XG2 | Not Started | DB Generator, RAM Profiler | تولید موفق دیتابیس ۶ مهره و اعمال محدودیت حافظه | دیتابیس ۱۳ نقطه نیازمند چند GB فضا | بالا |
 | F1 | محاسبه **MWC** بر اساس امتیاز فعلی و پشتیبانی از **Crawford Rule** | XG2 / HH | Not Started | MET Engine | بررسی مقادیر جدول در بازی Crawford و Post-Crawford | — | بالا |
 | F2 | انتخاب جدول MET استاندارد و افزودن جدول سفارشی | XG2 | Not Started | MET Parser (CSV/JSON) | وارد کردن جدول سفارشی و استفاده از آن در محاسبه MWC | — | بالا |
@@ -159,7 +158,6 @@
 * اتصال اختیاری به **GNU Backgammon** از طریق **External Process Integration** (به‌عنوان مرجع و موتور کمکی).
 
 ### ۲. قابلیت‌های نیازمند توسعه موتور اختصاصی (In-House Engine Development)
-* **شبکه عصبی بومی (Native Neural Network):** آموزش یا پیاده‌سازی وزن‌های مستقل و باکیفیت برای موقعیت‌های Contact، Race و Backgame (بدون استفاده از کد یا وزن‌های XG یا GnuBG).
 * **موتور جستجوی سریع `1-ply` تا `5-ply+`:** پیاده‌سازی بهینه در Rust با AVX2، Move Filtering و Cache تا ۲ گیگابایت.
 * **موتور Rollout مستقل:** پیاده‌سازی دقیق **Variance Reduction**، **Stratified Sampling**، توقف پویای CI و Checkpoint Pause/Resume.
 * **موتور توضیح‌دهنده فارسی (Tactical Explainer):** استخراج بردار ویژگی از تخته و تولید متن آموزشی دقیق فارسی بدون حدس.
