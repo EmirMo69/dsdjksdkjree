@@ -158,6 +158,5 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run GNU Backgammon integration tests against real CLI
-        shell: powershell
         working-directory: src-tauri
         run: cargo test --test gnubg_integration -- --ignored --nocapture
