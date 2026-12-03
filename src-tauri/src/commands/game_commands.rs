@@ -1249,6 +1249,58 @@ mod hedgehog_move_resolution_tests {
     }
 
     #[test]
+    fn tutor_matches_equivalent_checker_orderings_by_final_board_not_notation() {
+        let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 6, d2: 2 });
+
+        // Both legal orders move the same checker from 24 to 16:
+        // 24/18 18/16 and 24/22 22/16. Their final boards must be identical.
+        let engine_order = vec![
+            CheckerStep { from: 24, to: 18, hit: false },
+            CheckerStep { from: 18, to: 16, hit: false },
+        ];
+        let user_order = vec![
+            CheckerStep { from: 24, to: 22, hit: false },
+            CheckerStep { from: 22, to: 16, hit: false },
+        ];
+        let engine_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &engine_order,
+        ).expect("first checker ordering must be legal");
+        let user_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &user_order,
+        ).expect("alternative checker ordering must be legal");
+        assert_eq!(engine_board, user_board, "equivalent orders must reach the same final board");
+
+        let mut after = before.clone();
+        after.board = engine_board;
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        let candidates = vec![
+            HedgeHogTutorCandidate {
+                resulting_ogid: resulting_ogid.clone(),
+                move_notation: "24/18 18/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+            HedgeHogTutorCandidate {
+                resulting_ogid,
+                move_notation: "24/22 22/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+        ];
+
+        let result = evaluate_hedgehog_move_decision_sync(before, user_order, candidates)
+            .expect("Tutor must match the user's equivalent order by resulting board");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert!((result.equity_loss).abs() < 1e-9, "equivalent notation must not create a false move loss");
+    }
+
+    #[test]
     fn tutor_rejects_an_incomplete_or_illegal_played_move() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedMove;
@@ -1656,9 +1708,9 @@ mod hedgehog_tutor_match_tests {
             &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
         ).expect("parse real HedgeHog browser smoke fixture");
 
-        for (scenario_name, expected_best, expected_loss) in [
-            ("opening62", Some("24/18 13/11"), Some(0.0053)),
-            ("opening53", None, None),
+        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss) in [
+            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053)),
+            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488)),
         ] {
             let scenario = &fixture[scenario_name];
             let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
@@ -1691,14 +1743,11 @@ mod hedgehog_tutor_match_tests {
             assert_eq!(result.error_class, "NotClassified");
             assert!(result.best_equity > result.played_equity);
             assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
-            if let Some(expected_best) = expected_best {
-                assert_eq!(result.best_move, expected_best);
-                assert!((result.best_equity - 0.5042).abs() < 0.002);
-                assert_eq!(result.played_move, played_move);
-                assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
-            } else {
-                assert!(result.equity_loss > 0.001, "5-3 inferior play must have a meaningful MWC loss");
-            }
+            assert_eq!(result.best_move, expected_best.unwrap());
+            assert_eq!(result.played_move, expected_played.unwrap());
+            assert!((result.best_equity - expected_best_mwc.unwrap()).abs() < 0.002);
+            assert!((result.played_equity - expected_played_mwc.unwrap()).abs() < 0.002);
+            assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
         }
     }
 }
