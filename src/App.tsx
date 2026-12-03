@@ -58,11 +58,13 @@ export function App() {
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
+    committed: boolean;
   } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const tutorCandidateCacheRef = useRef(new Map<string, ReturnType<typeof hedgeHog.getMoves>>());
+  const tutorCandidateReadyRef = useRef(new Map<string, Awaited<ReturnType<typeof hedgeHog.getMoves>>>());
   const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId, ply: number) =>
     [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId, ply].join(":");
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
@@ -319,9 +321,14 @@ export function App() {
     tutorCandidateCacheRef.current.set(key, request);
     // A prefetch can fail before the player finishes moving. Consume the
     // rejection here and let the normal evaluation path report the error.
-    void request.catch(() => {
+    void request.then((candidates) => {
+      if (tutorCandidateCacheRef.current.get(key) === request) {
+        tutorCandidateReadyRef.current.set(key, candidates);
+      }
+    }).catch(() => {
       if (tutorCandidateCacheRef.current.get(key) === request) {
         tutorCandidateCacheRef.current.delete(key);
+        tutorCandidateReadyRef.current.delete(key);
       }
     });
     while (tutorCandidateCacheRef.current.size > 6) {
@@ -733,6 +740,7 @@ export function App() {
           ? await prefetched
           : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
         tutorCandidateCacheRef.current.delete(cacheKey);
+        tutorCandidateReadyRef.current.delete(cacheKey);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
@@ -768,33 +776,79 @@ export function App() {
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
-    // Hands-off never runs automatic grading. Hints and Tutor evaluate the
-    // complete legal turn before apply_move can mutate the match state.
     if (tutorMode !== "hands_off" && positionBefore) {
+      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
       const evaluationRunId = tutorRunIdRef.current;
-      const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
-      // A mode change or a newer evaluation while the engine was working makes
-      // this result stale. Keep the move pending; never commit under old rules.
-      if (!isTutorEvaluationCurrent(evaluationRunId, tutorRunIdRef.current)) return false;
+
+      if (tutorMode === "hints") {
+        const dice = positionBefore.dice;
+        const cacheKey = activeEngine === "hedgehog" && dice && positionOgid
+          ? tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel, 1)
+          : null;
+        const candidatesAlreadyReady = cacheKey !== null && tutorCandidateReadyRef.current.has(cacheKey);
+
+        if (candidatesAlreadyReady) {
+          // The 1-ply search was prepared while the player was moving. Use it
+          // to show the warning before commit, without waiting on a fresh search.
+          const evaluation = await evaluationPromise;
+          if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
+          if (evaluation && getTutorPolicyAction("hints", evaluation.error_class) === "commit_with_warning") {
+            const classification = evaluation.error_class;
+            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+            setTutorWarning({
+              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+              pendingSteps: steps,
+              committed: true,
+            });
+          }
+          return runAction("apply_move", { steps });
+        }
+
+        // Hints must never hold up a legal move. If the quick search is still
+        // running (or the selected engine has no prefetch path), commit now
+        // and show any warning as soon as the background evaluation finishes.
+        const committed = await runAction("apply_move", { steps });
+        if (committed) {
+          void evaluationPromise.then((evaluation) => {
+            if (
+              !evaluation ||
+              tutorRunIdRef.current !== evaluationRunId ||
+              tutorMode !== "hints" ||
+              getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
+            ) return;
+            const classification = evaluation.error_class;
+            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+            setTutorWarning({
+              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+              pendingSteps: steps,
+              committed: true,
+            });
+          });
+        }
+        return committed;
+      }
+
+      const evaluation = await evaluationPromise;
+      // A mode change or a newer evaluation makes this result stale.
+      if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
       const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class);
       if (policy === "block_unclassified") {
         setTutorWarning({
           messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
           pendingSteps: steps,
+          committed: false,
         });
         return false;
       }
-      if (policy === "pause_with_warning" || policy === "block_with_warning") {
-        const classification = evaluation?.error_class ?? "NotClassified";
-        const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+      if (policy === "block_with_warning") {
+        const label = "اشتباه جدی (Blunder)";
         setTutorWarning({
           messageFa: evaluation
             ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
             : label,
           pendingSteps: steps,
+          committed: false,
         });
-        // Hints pauses only for acknowledgement; Tutor pauses only for a Blunder.
-        // In both cases the board remains unchanged until the user chooses.
         return false;
       }
     }
@@ -1066,16 +1120,24 @@ export function App() {
             <div className="alert alert-warn" dir="rtl">
               <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                  بازگشت و اصلاح حرکت
-                </button>
-                <button
-                  type="button"
-                  className="btn-small btn-warn"
-                  onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
-                >
-                  {tutorMode === "hints" ? "ثبت حرکت با وجود هشدار" : "با مسئولیت خودم ثبت کن"}
-                </button>
+                {tutorWarning.committed ? (
+                  <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                    متوجه شدم
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                      بازگشت و اصلاح حرکت
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-small btn-warn"
+                      onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                    >
+                      با مسئولیت خودم ثبت کن
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
