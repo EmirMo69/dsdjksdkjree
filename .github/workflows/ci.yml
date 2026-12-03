@@ -125,13 +125,31 @@ jobs:
             Get-ChildItem $installDir -Recurse | Select-Object FullName
             throw "Installed Backgammon executable was not found."
           }
-          $app = Start-Process -FilePath $installedExe.FullName -PassThru
-          Start-Sleep -Seconds 8
-          $app.Refresh()
-          if ($app.HasExited -and $app.ExitCode -ne 0) {
-            throw "Installed app exited during startup with code $($app.ExitCode)."
+          # Confirm the actual packaged local engine assets exist beside the installed app.
+          $wasm = Get-ChildItem $installDir -Filter "ogx.wasm" -Recurse -File | Select-Object -First 1
+          $model = Get-ChildItem $installDir -Filter "*.ogxf" -Recurse -File | Select-Object -First 1
+          if (!$wasm -or $wasm.Length -lt 1MB) { throw "Installed package is missing the local OGX WASM runtime." }
+          if (!$model -or $model.Length -lt 1MB) { throw "Installed package is missing the local Fox evaluation model." }
+          Write-Host "Packaged offline assets: WASM=$($wasm.Length) bytes; model=$($model.Length) bytes"
+
+          # Block outbound traffic during the installed-app startup check. The app must
+          # start using its packaged frontend/assets without relying on a network fetch.
+          $offlineRule = "Backgammon Studio offline CI $PID"
+          New-NetFirewallRule -DisplayName $offlineRule -Direction Outbound -Action Block -Profile Any | Out-Null
+          try {
+            $app = Start-Process -FilePath $installedExe.FullName -PassThru
+            Start-Sleep -Seconds 8
+            $app.Refresh()
+            if ($app.HasExited -and $app.ExitCode -ne 0) {
+              throw "Installed app exited during offline startup with code $($app.ExitCode)."
+            }
+            if ($app.HasExited) {
+              throw "Installed app closed unexpectedly during offline startup."
+            }
+            Stop-Process -Id $app.Id -Force
+          } finally {
+            Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
           }
-          if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
           $uninstaller = Get-ChildItem $installDir -Filter "uninstall.exe" -Recurse | Select-Object -First 1
           if (!$uninstaller) { throw "Installed NSIS uninstaller was not found." }
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
