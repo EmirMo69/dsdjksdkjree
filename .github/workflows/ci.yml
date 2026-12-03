@@ -39,10 +39,14 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
 
       - name: Install frontend dependencies, TypeScript check, Vitest & Vite build
+        shell: powershell
         run: |
           npm install
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
           npm test
+          if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
           npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
 
       # Executes the actual bundled Worker/WASM/model against a standard opening OGID.
       - name: Report npm dependency security advisories
