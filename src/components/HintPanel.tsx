@@ -247,10 +247,10 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                   {canResumeRollout && rolloutLastProfile === "NativeFast" ? "Resume Fast" : "Fast"} (42)
                 </button>
                 <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
-                  {canResumeRollout && rolloutLastProfile === "NativeStandard" ? "Resume Standard" : "Standard"} (360)
+                  {canResumeRollout && rolloutLastProfile === "NativeStandard" ? "Resume Standard" : "Standard"} (180–360)
                 </button>
                 <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
-                  {canResumeRollout && rolloutLastProfile === "NativeDeep" ? "Resume Deep" : "Deep"} (576)
+                  {canResumeRollout && rolloutLastProfile === "NativeDeep" ? "Resume Deep" : "Deep"} (216–576)
                 </button>
                 <label className="rollout-custom-control">
                   <span>{canResumeRollout && rolloutLastProfile === "Custom" ? "ادامهٔ سفارشی" : "سفارشی"}</span>
