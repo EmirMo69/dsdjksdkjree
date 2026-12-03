@@ -531,7 +531,8 @@ export function App() {
   const runAction = async (
     cmd: string,
     args?: Record<string, unknown>,
-    msg?: string
+    msg?: string,
+    preserveTutorState = false
   ): Promise<boolean> => {
     try {
       setRestoredPendingSteps([]);
@@ -547,8 +548,9 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
-      // Any successfully committed state change invalidates an older in-flight Tutor result.
-      tutorRunIdRef.current += 1;
+      // Most state changes invalidate older Tutor work. Hints deliberately
+      // keeps its just-committed move evaluation alive to show the warning.
+      if (!preserveTutorState) tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -595,7 +597,7 @@ export function App() {
       setMwcInfo(mwc);
       setHintResult(null);
       setRolloutResult(null);
-      setTutorWarning(null);
+      if (!preserveTutorState) setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
       if (msg && cmd !== "roll_opening_dice") setStatusMsg(msg);
@@ -810,7 +812,7 @@ export function App() {
         // Hints must never hold up a legal move. If the quick search is still
         // running (or the selected engine has no prefetch path), commit now
         // and show any warning as soon as the background evaluation finishes.
-        const committed = await runAction("apply_move", { steps });
+        const committed = await runAction("apply_move", { steps }, undefined, true);
         if (committed) {
           void evaluationPromise.then((evaluation) => {
             if (
