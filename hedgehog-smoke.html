@@ -83,6 +83,7 @@
       const opening62Ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1";
       const opening62Moves = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2);
       const rankedOpening62 = topTutorCandidates(opening62Moves, opening62Moves.length, "mwc");
+      diagnostics.opening62Candidates = rankedOpening62.map((move) => ({ move: move.move_notation, mwc: move.mwc, equity_nply: move.equity_nply }));
       const referenceBest = rankedOpening62[0];
       const referenceSecond = rankedOpening62.find((move) => move.move_notation === "24/16");
       if (referenceBest?.move_notation !== "24/18 13/11") throw new Error("6-2 best move mismatch: " + (referenceBest?.move_notation ?? "none"));
