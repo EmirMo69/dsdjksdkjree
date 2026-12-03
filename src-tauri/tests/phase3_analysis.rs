@@ -449,8 +449,8 @@ fn test_rollout_concurrent_cancel_and_checkpoint_resume() {
 
 #[test]
 fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
-    // Black starts on the bar. With a 3-5 or 5-3 roll, Black can enter
-    // and use the second die to hit White's blot on point 8.
+    // Black starts on the bar. Any ordered roll totaling 8 lets Black enter
+    // and use the second die to hit White's blot on point 8 (5 outcomes).
     let mut board = Board::empty();
     board.set_relative_at(Player::White, 8, 1);
     board.off[Player::White.index()] = 14;
@@ -460,5 +460,5 @@ fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
     assert!(board.is_valid());
     let features = extract_board_features(&board, Player::White);
     assert_eq!(features.blots, 1);
-    assert_eq!(features.direct_hit_shots, 2);
+    assert_eq!(features.direct_hit_shots, 5);
 }
