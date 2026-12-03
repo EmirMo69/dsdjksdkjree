@@ -6,6 +6,8 @@
  * and reads the model shipped with the application.
  */
 
+import { SerialTaskQueue } from "./serialTaskQueue";
+
 export interface HedgeHogEval {
   win: number;
   gammon_win: number;
@@ -63,7 +65,7 @@ class HedgeHogClient {
   private loadedModel: HedgeHogModelId | null = null;
   // The worker has one active network. Serialize model selection and the
   // evaluation that depends on it as one operation to prevent cross-model races.
-  private engineQueue: Promise<void> = Promise.resolve();
+  private engineQueue = new SerialTaskQueue();
   private pending = new Map<number, {
     resolve: (value: unknown) => void;
     reject: (reason: Error) => void;
@@ -154,14 +156,10 @@ class HedgeHogClient {
   }
 
   private enqueueModelTask<T>(modelId: HedgeHogModelId, task: () => Promise<T>): Promise<T> {
-    const run = this.engineQueue.then(async () => {
+    return this.engineQueue.run(async () => {
       await this.ensureModelLoaded(modelId);
       return task();
     });
-    // Keep the queue usable after a failed request while preserving this
-    // caller's original rejection.
-    this.engineQueue = run.then(() => undefined, () => undefined);
-    return run;
   }
 
   private async ensureModelLoaded(modelId: HedgeHogModelId): Promise<void> {
