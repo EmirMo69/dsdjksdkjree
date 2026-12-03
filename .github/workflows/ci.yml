@@ -89,7 +89,10 @@ jobs:
 
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
         working-directory: src-tauri
-        run: cargo test --verbose
+        shell: powershell
+        run: |
+          $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
+          cargo test --verbose
 
       - name: Build Windows NSIS Installer & Verify Output
         run: |
