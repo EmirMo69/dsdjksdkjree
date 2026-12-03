@@ -63,8 +63,8 @@ export function App() {
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const tutorCandidateCacheRef = useRef(new Map<string, ReturnType<typeof hedgeHog.getMoves>>());
-  const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId) =>
-    [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId].join(":");
+  const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId, ply: number) =>
+    [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId, ply].join(":");
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -304,14 +304,15 @@ export function App() {
     ) return;
 
     const { dice } = snapshot.state;
-    const key = tutorCandidateCacheKey(snapshot.state, snapshot.ogid, hedgehogModel);
+    const tutorPly = tutorMode === "hints" ? 1 : 2;
+    const key = tutorCandidateCacheKey(snapshot.state, snapshot.ogid, hedgehogModel, tutorPly);
     if (tutorCandidateCacheRef.current.has(key)) return;
 
     const request = hedgeHog.getMoves(
       snapshot.ogid,
       dice.d1,
       dice.d2,
-      2,
+      tutorPly,
       undefined,
       hedgehogModel,
     );
@@ -725,15 +726,17 @@ export function App() {
       if (activeEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const cacheKey = tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel);
+        const tutorPly = tutorMode === "hints" ? 1 : 2;
+        const cacheKey = tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel, tutorPly);
         const prefetched = tutorCandidateCacheRef.current.get(cacheKey);
         const candidates = prefetched
           ? await prefetched
-          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
         tutorCandidateCacheRef.current.delete(cacheKey);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
+          depthLabel: `${tutorPly}-ply`,
           candidates: candidates.map((candidate) => ({
             resulting_ogid: candidate.resulting_ogid,
             move_notation: candidate.move_notation,
