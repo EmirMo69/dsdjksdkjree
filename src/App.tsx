@@ -79,6 +79,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showResignMenu, setShowResignMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -304,7 +305,11 @@ export function App() {
     if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
     const { turn, phase, cube } = snapshot.state;
     const activeDecisionPlayer =
-      phase === "CubeOffered" ? (cube.offered_by === "White" ? "Black" : "White") : turn;
+      phase === "CubeOffered"
+        ? (cube.offered_by === "White" ? "Black" : "White")
+        : phase === "ResignationOffered"
+          ? turn === "White" ? "Black" : "White"
+          : turn;
     if (
       activeDecisionPlayer !== "Black" ||
       phase === "OpeningRoll" ||
@@ -322,6 +327,23 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
+        if (phase === "ResignationOffered") {
+          await sleep(600);
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
+          if (!cancelled) {
+            setSnapshot(nextSnap);
+            const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+            if (!cancelled) setMwcInfo(mwc);
+            if (nextSnap.state.last_game_winner) {
+              playGameEndSound(
+                nextSnap.state.last_game_winner[0] === "White",
+                nextSnap.state.phase === "MatchOver"
+              );
+            }
+          }
+          return;
+        }
         if (phase === "CubeOffered") {
           await sleep(600);
           if (cancelled) return;
@@ -798,8 +820,25 @@ export function App() {
           >
             + New Match
           </button>
+          {replayIndex === null &&
+            (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
+            (!vsComputer || state.turn === "White") && (
+              <button type="button" className="tutor-pill" onClick={() => setShowResignMenu((v) => !v)}>
+                تسلیم
+              </button>
+            )}
         </div>
       </header>
+
+      {showResignMenu && (
+        <div className="match-drawer" dir="rtl">
+          <strong>نوع تسلیم را انتخاب کنید</strong>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>باخت معمولی</button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>باخت گامون (۲ امتیاز)</button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>باخت بک‌گامون (۳ امتیاز)</button>
+          <button type="button" onClick={() => setShowResignMenu(false)}>انصراف</button>
+        </div>
+      )}
 
       {showSettings && (
         <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
@@ -943,6 +982,23 @@ export function App() {
               )}
             </div>
           </div>
+
+          {state.phase === "ResignationOffered" && state.resignation_offer && (
+            <div className="alert alert-warn" dir="rtl" role="alert">
+              <strong>پیشنهاد تسلیم</strong>
+              <p>
+                {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
+                {state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
+                {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
+              </p>
+              {!(vsComputer && state.resignation_offer.offered_by === "White") && (
+                <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
+                  <button type="button" className="btn-small btn-warn" onClick={() => void runAction("respond_resignation", { accept: true })}>قبول باخت</button>
+                  <button type="button" className="btn-small" onClick={() => void runAction("respond_resignation", { accept: false })}>رد پیشنهاد</button>
+                </div>
+              )}
+            </div>
+          )}
 
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
