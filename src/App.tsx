@@ -742,7 +742,6 @@ export function App() {
         // In both cases the board remains unchanged until the user chooses.
         return false;
       }
-      }
     }
 
     return runAction("apply_move", { steps });
