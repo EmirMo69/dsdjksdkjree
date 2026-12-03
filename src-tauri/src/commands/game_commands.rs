@@ -820,6 +820,7 @@ pub async fn analyze_move_decision(
             played_equity: played.engine_equity,
             best_equity: best.engine_equity,
             equity_loss,
+            score_label: "افت Equity".into(),
             error_class,
             explanation_fa,
         })
