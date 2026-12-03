@@ -1029,6 +1029,18 @@ export function App() {
                 <option value="hedgehog">HedgeHog Local</option>
               </select>
             </label>
+            {activeEngine !== "hedgehog" && (
+              <div className="engine-path-row">
+                <input
+                  type="text"
+                  aria-label="GNU Backgammon executable path"
+                  placeholder="مسیر gnubg-cli.exe (خالی = تشخیص خودکار)"
+                  value={enginePathInput}
+                  onChange={(e) => setEnginePathInput(e.target.value)}
+                />
+                <button type="button" className="btn-small" onClick={handleSaveEnginePath}>ذخیره مسیر</button>
+              </div>
+            )}
             {activeEngine === "hedgehog" && (
               <label className="settings-field">
                 <span>HedgeHog model</span>
