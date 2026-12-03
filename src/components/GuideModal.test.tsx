@@ -7,8 +7,18 @@ describe("GuideModal", () => {
     render(<GuideModal onClose={vi.fn()} />);
 
     expect(screen.getByText(/MWC شانس بردن کل مسابقه را نشان می‌دهد/)).toBeTruthy();
+    expect(screen.getByText(/مسابقهٔ یک‌امتیازی/)).toBeTruthy();
+    expect(screen.getByText(/هر دو عدد MWC هستند/)).toBeTruthy();
+    expect(screen.getByText(/مثال مقایسهٔ MWC با Equity نیست/)).toBeTruthy();
     expect(screen.getByText(/۸٫۴۹ واحد درصد/)).toBeTruthy();
     expect(screen.getByText(/به معنی «۸٫۴۹ درصد احتمال باخت در همین نوبت» نیست/)).toBeTruthy();
+  });
+
+  it("limits beginner instruction to reading and comparing actual engine analysis", () => {
+    render(<GuideModal onClose={vi.fn()} />);
+
+    expect(screen.getByText(/چطور از تحلیل موتور یاد بگیرم/)).toBeTruthy();
+    expect(screen.getByText(/ادعای ارائهٔ آموزش کامل تاکتیک یا استراتژی تخته‌نرد ندارد/)).toBeTruthy();
   });
 
   it("describes the currently shipped pre-move Tutor warning accurately", () => {
