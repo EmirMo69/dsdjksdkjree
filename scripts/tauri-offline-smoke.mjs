@@ -33,7 +33,26 @@ try {
     );
     if (!page) await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  if (!page) throw new Error("Could not find the installed Tauri application WebView.");
+  if (!page) {
+    const targets = {};
+    for (const endpoint of ["/json/list", "/json"]) {
+      try {
+        const response = await fetch(`${debugUrl}${endpoint}`);
+        targets[endpoint] = {
+          status: response.status,
+          body: (await response.text()).slice(0, 12000),
+        };
+      } catch (error) {
+        targets[endpoint] = { error: String(error) };
+      }
+    }
+    const contextSummary = browser.contexts().map((context) => ({
+      pages: context.pages().map((candidate) => candidate.url()),
+    }));
+    throw new Error(
+      `Could not find the installed Tauri application WebView. CDP diagnostics: ${JSON.stringify({ targets, contextSummary, version })}`
+    );
+  }
 
   await page.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => {});
   const result = await page.evaluate(async () => {
