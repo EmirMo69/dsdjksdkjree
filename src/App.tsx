@@ -1584,7 +1584,7 @@ export function App() {
                           {gameSummary.provisional_pr !== null
                             ? gameSummary.provisional_pr.toFixed(1)
                             : "N/A"}
-                          {" • "}Decisions: {gameSummary.total_decisions}
+                          {" • "}تصمیم‌های بررسی‌شده: {gameSummary.total_decisions}
                         </div>
                         <div>
                           Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
