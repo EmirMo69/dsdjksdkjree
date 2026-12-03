@@ -444,6 +444,22 @@ mod tests {
     }
 
     #[test]
+    fn deleting_saved_match_removes_only_the_requested_entry() {
+        let db = Database::open_in_memory().unwrap();
+        let first = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        let second = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&first).unwrap();
+        db.save_match(&second).unwrap();
+
+        db.delete_match(&first.id).unwrap();
+        let remaining = db.list_matches().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second.id);
+        assert!(db.load_match(&first.id).is_err());
+        assert!(db.delete_match(&first.id).is_err());
+    }
+
+    #[test]
     fn test_corrupted_autosave_returns_error_without_losing_matches_and_recovers() {
         let mut db = Database::open_in_memory().unwrap();
         let saved = MatchState::new(GameMode::MatchPlay, 5, false, false);
