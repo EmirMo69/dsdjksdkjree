@@ -343,7 +343,6 @@ impl MatchState {
             return Err("Resignation can only be offered during an active turn.".into());
         }
         let loser = self.turn;
-        let winner = loser.opponent();
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
         }
