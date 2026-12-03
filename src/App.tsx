@@ -42,7 +42,10 @@ export function App() {
     catch { return "expert"; }
   });
   const [vsComputer, setVsComputer] = useState(true);
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => {
+    try { return window.localStorage?.getItem("bg_sound_enabled") !== "false"; }
+    catch { return true; }
+  });
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
@@ -875,6 +878,7 @@ export function App() {
               const next = !soundOn;
               setSoundOn(next);
               setSoundEnabled(next);
+              try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
             }}
             title="Toggle sound effects"
           >
@@ -972,7 +976,12 @@ export function App() {
             </label>
             <label className="settings-toggle">
               <span>Sound effects</span>
-              <input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); setSoundEnabled(e.target.checked); }} />
+              <input type="checkbox" checked={soundOn} onChange={(e) => {
+                const next = e.target.checked;
+                setSoundOn(next);
+                setSoundEnabled(next);
+                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
+              }} />
             </label>
             <label className="settings-toggle">
               <span>Play against computer</span>
