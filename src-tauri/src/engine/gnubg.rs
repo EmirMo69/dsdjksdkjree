@@ -134,7 +134,10 @@ impl GnuBgAdapter {
         command.arg("-q");
         #[cfg(not(windows))]
         command.args(["-t", "-q"]);
-        if let Some(parent) = PathBuf::from(&exe).parent() {
+        if let Some(parent) = PathBuf::from(&exe)
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
             command.current_dir(parent);
         }
 
