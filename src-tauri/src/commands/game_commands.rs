@@ -727,6 +727,7 @@ pub async fn analyze_current_hint(
             .map_err(|_| "Engine lock poisoned")?;
         (guard.clone(), kind)
     };
+    app.gnubg.prepare_analysis()?;
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
         // An explicit GNUbg selection must never silently downgrade to the
