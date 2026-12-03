@@ -25,9 +25,9 @@ interface HintPanelProps {
   rolloutResult: RolloutResult | null;
   isRollingOut: boolean;
   onRunRollout: (profile: RolloutProfile) => void;
-  rolloutTrials: number;
-  onRolloutTrialsChange: (trials: number) => void;
-  onResetRollout: () => void;
+  rolloutTrials?: number;
+  onRolloutTrialsChange?: (trials: number) => void;
+  onResetRollout?: () => void;
   onCancelRollout: () => void;
 }
 
@@ -55,9 +55,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   isRollingOut,
   onRunRollout,
   onCancelRollout,
-  rolloutTrials,
-  onRolloutTrialsChange,
-  onResetRollout,
+  rolloutTrials = 1000,
+  onRolloutTrialsChange = () => {},
+  onResetRollout = () => {},
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
