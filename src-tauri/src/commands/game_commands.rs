@@ -729,9 +729,20 @@ pub async fn analyze_current_hint(
     };
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
-        if engine_kind != EngineKind::Heuristic && gnubg.info().capabilities.is_ready {
-            if let Ok(res) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
-                return Ok(res);
+        // An explicit GNUbg selection must never silently downgrade to the
+        // approximate heuristic engine: doing so would misrepresent analysis
+        // quality and make offline packaging failures invisible.
+        if engine_kind == EngineKind::Gnubg {
+            if !gnubg.info().capabilities.is_ready {
+                return Err("GNU Backgammon was selected, but the bundled/configured engine is not ready.".into());
+            }
+            return gnubg
+                .analyze_hint(&state, lookahead_rolls, 12)
+                .map_err(|error| format!("GNU Backgammon analysis failed: {}", error));
+        }
+        if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
+            if let Ok(result) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
+                return Ok(result);
             }
         }
         HeuristicEngine::new().analyze_hint(&state, lookahead_rolls, 12)
