@@ -240,6 +240,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
                   Standard (360)
                 </button>
+                <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
+                  Deep (576)
+                </button>
               </>
             ) : (
               <button className="btn-small btn-danger" onClick={onCancelRollout}>
