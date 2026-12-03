@@ -146,9 +146,15 @@ jobs:
           try {
             $app = Start-Process -FilePath $installedExe.FullName -PassThru
             Start-Sleep -Seconds 5
-            Get-CimInstance Win32_Process |
-              Where-Object { $_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -match "9222" } |
-              Select-Object ProcessId, CommandLine | Format-List
+            Write-Host "WEBVIEW2_USER_DATA_FOLDER=$env:WEBVIEW2_USER_DATA_FOLDER"
+            Write-Host "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+            $webViewProcesses = Get-CimInstance Win32_Process |
+              Where-Object { $_.Name -eq "msedgewebview2.exe" }
+            if (!$webViewProcesses) { throw "Installed app did not create an msedgewebview2.exe process." }
+            $webViewProcesses | Select-Object ProcessId, ParentProcessId, CommandLine | Format-List
+            if (!(($webViewProcesses | Where-Object { $_.CommandLine -match "--remote-debugging-port=$debugPort" }))) {
+              throw "WebView2 child process did not inherit the requested remote-debugging port $debugPort."
+            }
             node scripts/tauri-offline-smoke.mjs
             if ($LASTEXITCODE -ne 0) { throw "Installed Tauri offline HedgeHog smoke test failed." }
             $app.Refresh()
