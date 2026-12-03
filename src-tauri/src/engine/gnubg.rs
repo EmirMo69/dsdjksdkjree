@@ -630,6 +630,17 @@ mod tests {
     }
 
     #[test]
+    fn prepare_analysis_clears_only_stale_cancellation_before_new_request() {
+        let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+        adapter.cancel_active();
+        adapter.prepare_analysis().expect("idle adapter should prepare a fresh request");
+        assert!(!adapter.cancel_requested.load(Ordering::SeqCst));
+
+        adapter.cancel_active();
+        assert!(adapter.cancel_requested.load(Ordering::SeqCst), "a cancellation after preparation must remain active");
+    }
+
+    #[test]
     fn test_gnubg_unavailable_falls_back_cleanly() {
         let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
         let info = adapter.info();
