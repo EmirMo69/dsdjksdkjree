@@ -26,6 +26,8 @@ describe("GuideModal", () => {
 
     expect(screen.getByText(/پیش از ثبت حرکت دربارهٔ خطر آن هشدار بدهد/)).toBeTruthy();
     expect(screen.getByText(/هشدار پیش از ثبت حرکت را با ارزیابی کامل پس از حرکت اشتباه نگیرید/)).toBeTruthy();
+    expect(screen.getByText(/اگر حرکت انتخابی شما در فهرست حرکت‌های ارزیابی‌شدهٔ موتور نباشد/)).toBeTruthy();
+    expect(screen.getByText(/برنامه نباید برای آن نمره یا درجه حدس بزند/)).toBeTruthy();
   });
 
   it("closes when Escape is pressed", () => {
