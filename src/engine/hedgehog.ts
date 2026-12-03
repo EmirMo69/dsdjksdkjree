@@ -49,13 +49,19 @@ interface WorkerRequest {
 }
 
 const WORKER_URL = "/hedgehog/ogx_worker.js";
-const MODEL_URL = "/hedgehog/fox_v1.0_2026-11-02_2.ogxf";
+const MODEL_URLS = {
+  fox: "/hedgehog/fox_v1.0_2026-11-02_2.ogxf",
+  aureus: "/hedgehog/aureus_v0.12_2026-09-26.ogxf",
+} as const;
+
+export type HedgeHogModelId = keyof typeof MODEL_URLS;
 
 class HedgeHogClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private readyPromise: Promise<void> | null = null;
-  private modelPromise: Promise<void> | null = null;
+  private modelPromises = new Map<HedgeHogModelId, Promise<void>>();
+  private loadedModel: HedgeHogModelId | null = null;
   private pending = new Map<number, {
     resolve: (value: unknown) => void;
     reject: (reason: Error) => void;
@@ -145,11 +151,13 @@ class HedgeHogClient {
     });
   }
 
-  async loadModel(): Promise<void> {
-    if (this.modelPromise) return this.modelPromise;
-    this.modelPromise = (async () => {
+  async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
+    if (this.loadedModel === modelId) return;
+    const existing = this.modelPromises.get(modelId);
+    if (existing) return existing;
+    const modelPromise = (async () => {
       await this.ensureWorker();
-      const response = await fetch(MODEL_URL, { credentials: "same-origin", cache: "force-cache" });
+      const response = await fetch(MODEL_URLS[modelId], { credentials: "same-origin", cache: "force-cache" });
       if (!response.ok) throw new Error(`Could not load bundled HedgeHog model (${response.status}).`);
       const data = await response.arrayBuffer();
       const result = await this.request<{ success: boolean; error?: string }>(
@@ -158,15 +166,18 @@ class HedgeHogClient {
         [data]
       );
       if (!result.success) throw new Error(result.error || "HedgeHog rejected the model file.");
-    })().catch((error) => {
-      this.modelPromise = null;
+    })().then(() => {
+      this.loadedModel = modelId;
+    }).catch((error) => {
+      this.modelPromises.delete(modelId);
       throw error;
     });
-    return this.modelPromise;
+    this.modelPromises.set(modelId, modelPromise);
+    return modelPromise;
   }
 
-  async evaluate(ogid: string): Promise<HedgeHogEval> {
-    await this.loadModel();
+  async evaluate(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogEval> {
+    await this.loadModel(modelId);
     const result = await this.request<{ success: boolean; eval?: HedgeHogEval; error?: string }>(
       "evaluate",
       { ogid }
@@ -175,12 +186,12 @@ class HedgeHogClient {
     return result.eval;
   }
 
-  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string): Promise<HedgeHogMove[]> {
+  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogMove[]> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
     }
-    await this.loadModel();
+    await this.loadModel(modelId);
     // The public/community WASM build supports at most 2-ply.
     const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
     const result = await this.request<{
@@ -199,7 +210,8 @@ class HedgeHogClient {
     this.worker?.terminate();
     this.worker = null;
     this.readyPromise = null;
-    this.modelPromise = null;
+    this.modelPromises.clear();
+    this.loadedModel = null;
   }
 }
 
