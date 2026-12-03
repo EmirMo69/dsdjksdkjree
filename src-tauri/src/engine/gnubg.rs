@@ -70,7 +70,12 @@ impl GnuBgAdapter {
     }
 
     pub fn cancel_active(&self) {
-        self.cancel_requested.store(true, Ordering::SeqCst);
+        // Cancellation is meaningful only while a GNUbg process is active.
+        // UI actions such as starting a new match may call this while idle;
+        // latching that request would incorrectly cancel the next analysis.
+        if self.is_busy.load(Ordering::SeqCst) {
+            self.cancel_requested.store(true, Ordering::SeqCst);
+        }
     }
 
     /// Clear a cancellation left by a previous UI lifecycle before starting a new request.
@@ -630,14 +635,20 @@ mod tests {
     }
 
     #[test]
-    fn prepare_analysis_clears_only_stale_cancellation_before_new_request() {
+    fn idle_cancel_does_not_poison_the_next_analysis_but_active_cancel_is_preserved() {
         let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+
+        // UI may issue cancel while no process exists (e.g. starting a new match).
         adapter.cancel_active();
-        adapter.prepare_analysis().expect("idle adapter should prepare a fresh request");
         assert!(!adapter.cancel_requested.load(Ordering::SeqCst));
 
+        adapter.is_busy.store(true, Ordering::SeqCst);
         adapter.cancel_active();
-        assert!(adapter.cancel_requested.load(Ordering::SeqCst), "a cancellation after preparation must remain active");
+        assert!(adapter.cancel_requested.load(Ordering::SeqCst), "active analysis cancellation must be preserved");
+        adapter.is_busy.store(false, Ordering::SeqCst);
+
+        adapter.prepare_analysis().expect("idle adapter should prepare a fresh request");
+        assert!(!adapter.cancel_requested.load(Ordering::SeqCst));
     }
 
     #[test]
