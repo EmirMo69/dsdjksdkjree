@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { GuideModal } from "./components/GuideModal";
 import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
 import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
 import {
@@ -45,6 +46,7 @@ export function App() {
   const aiRunIdRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorEnabled, setTutorEnabled] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
@@ -624,6 +626,7 @@ export function App() {
           >
             Tutor {tutorEnabled ? "ON" : "OFF"}
           </button>
+          <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
           <button type="button" onClick={handleSave}>
             Save
           </button>
@@ -636,6 +639,8 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
 
       {showMatchMenu && (
         <div className="match-drawer">
