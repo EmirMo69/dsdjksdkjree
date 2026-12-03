@@ -82,6 +82,25 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showResignMenu, setShowResignMenu] = useState(false);
+  const resignMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showResignMenu) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !resignMenuRef.current?.contains(event.target)) {
+        setShowResignMenu(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowResignMenu(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [showResignMenu]);
+
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -876,7 +895,7 @@ export function App() {
           {replayIndex === null &&
             (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
             (!vsComputer || state.turn === "White") && (
-              <div className="resign-menu-wrap">
+              <div className="resign-menu-wrap" ref={resignMenuRef}>
                 <button
                   type="button"
                   className="tutor-pill"
