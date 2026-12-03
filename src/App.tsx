@@ -399,7 +399,9 @@ export function App() {
                   snapshot.ogid,
                   snapshot.state.dice.d1,
                   snapshot.state.dice.d2,
-                  2
+                  2,
+                  undefined,
+                  hedgehogModel
                 );
                 const useMatchMwc = snapshot.state.mode === "MatchPlay";
                 if (useMatchMwc && candidates.some((candidate) =>
