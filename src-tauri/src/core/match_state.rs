@@ -538,3 +538,27 @@ mod forced_pass_tests {
         assert_eq!(last.board_after, state.board);
     }
 }
+
+
+#[cfg(test)]
+mod history_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_turn_records_without_pre_action_board_still_deserialize() {
+        let record = TurnRecord {
+            game_number: 1,
+            turn_index: 1,
+            player: Player::White,
+            action_type: "move".into(),
+            dice: Some(DiceRoll::new(1, 2).unwrap()),
+            steps: vec![],
+            board_before: Some(Board::standard()),
+            board_after: Board::standard(),
+        };
+        let mut value = serde_json::to_value(record).unwrap();
+        value.as_object_mut().unwrap().remove("board_before");
+        let restored: TurnRecord = serde_json::from_value(value).unwrap();
+        assert!(restored.board_before.is_none());
+    }
+}
