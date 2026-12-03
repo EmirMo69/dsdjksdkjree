@@ -58,6 +58,6 @@ export function topTutorCandidates<T extends TutorRankableMove>(
 export function formatTutorScoreLoss(scoreLabel: string, loss: number): string {
   if (!Number.isFinite(loss) || loss < 0) return "—";
   return scoreLabel === "افت MWC"
-    ? `${(loss * 100).toFixed(2)} واحد درصد`
+    ? `${(loss * 100).toFixed(2).replace(/\.?0+$/, "")} واحد درصد`
     : loss.toFixed(3);
 }
