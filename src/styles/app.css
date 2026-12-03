@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
+
 :root {
   --bg: #141210;
   --panel: #1d1916;
@@ -13,7 +15,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: "Vazirmatn", Tahoma, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -348,3 +350,92 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   background: #141210; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border);
 }
 .resume-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+
+
+/* Compact, persistent Tutor feedback */
+.tutor-feedback {
+  direction: rtl;
+  min-height: 64px;
+  padding: 7px 10px;
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  font-family: "Vazirmatn", Tahoma, sans-serif;
+}
+.tutor-feedback-header,
+.tutor-feedback-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 3px;
+  line-height: 1.55;
+}
+.tutor-feedback-header {
+  justify-content: space-between;
+  font-size: 12px;
+}
+.tutor-feedback-line {
+  font-size: 11px;
+}
+.tutor-feedback-line strong { color: var(--accent); }
+.tutor-feedback-line code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+.tutor-feedback-details {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+  font-size: 11px;
+}
+.tutor-feedback-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+}
+.tutor-feedback-details p {
+  margin: 5px 0 0;
+  line-height: 1.7;
+}
+body, button, select, input, textarea {
+  font-family: "Vazirmatn", Tahoma, sans-serif;
+}
+
+
+/* Settings and compact analysis controls */
+.settings-backdrop {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; background: rgba(8, 7, 6, 0.78); backdrop-filter: blur(4px);
+}
+.settings-modal { width: min(460px, 100%); display: flex; flex-direction: column; gap: 14px; box-shadow: 0 18px 48px rgba(0,0,0,.7); }
+.settings-modal-header { display: flex; align-items: center; justify-content: space-between; }
+.settings-modal-header h2 { margin: 0; font-size: 17px; }
+.settings-toggle, .settings-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 13px; }
+.settings-toggle input { width: 17px; height: 17px; accent-color: var(--accent); }
+.settings-field select { min-width: 150px; }
+.analysis-engine-select { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+.analysis-engine-select select { width: 100%; }
+@media (max-width: 900px) {
+  .main-grid { grid-template-columns: 1fr; }
+  .sidebar { min-width: 0; }
+  .mode-controls { flex-wrap: wrap; justify-content: flex-end; }
+}
+
+
+/* Keep app announcements available to assistive technology without a visible banner. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

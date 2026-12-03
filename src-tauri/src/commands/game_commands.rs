@@ -143,6 +143,218 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+/// Resolves a HedgeHog successor OGID to this application's canonical legal
+/// checker-step sequence. Comparing resulting boards avoids coordinate-system
+/// assumptions (bar entry, player-relative direction, and bearing off).
+#[tauri::command]
+pub fn get_ogid_after_move(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+) -> Result<String, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor requires a position immediately before a checker move.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor requires the original dice roll.")?;
+    let board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The played move is not a complete legal move for this position.")?;
+    let mut after = position_before;
+    after.board = board;
+    after.turn = after.turn.opponent();
+    after.dice = None;
+    after.phase = TurnPhase::NeedRollOrDouble;
+    Ok(encode_ogid(&after))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HedgeHogTutorCandidate {
+    pub resulting_ogid: String,
+    pub move_notation: String,
+    pub equity: f64,
+    pub mwc: Option<f64>,
+}
+
+fn evaluate_hedgehog_move_decision_sync(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+) -> Result<MoveDecisionEvaluation, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+    let played_board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+    // Never grade against an engine-supplied successor unless the app's own
+    // move generator independently confirms that board is legal for these dice.
+    // HedgeHog's WASM may leave color/state at its default IW metadata, so
+    // only the parsed checker board and cleared dice are authoritative here.
+    let legal_boards: Vec<Board> = generate_legal_moves(
+        &position_before.board,
+        position_before.turn,
+        dice,
+    ).into_iter().map(|candidate| candidate.resulting_board).collect();
+    let is_match_play = position_before.mode == GameMode::MatchPlay;
+    if candidates.is_empty() {
+        return Err("HedgeHog returned no candidates for Tutor evaluation.".into());
+    }
+
+    // A partial candidate list can hide the actual best move. Reject the
+    // entire evaluation if even one returned row has an unusable score or
+    // successor board; never silently grade against an incomplete shortlist.
+    let mut evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = Vec::with_capacity(candidates.len());
+    for (index, candidate) in candidates.iter().enumerate() {
+        if is_match_play {
+            if !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc)) {
+                return Err(format!("HedgeHog candidate {} has no valid 0–1 MWC value; no Match Play grade was generated.", index + 1));
+            }
+        } else if !candidate.equity.is_finite() {
+            return Err(format!("HedgeHog candidate {} has a non-finite Equity value; no Tutor grade was generated.", index + 1));
+        }
+
+        let state = decode_ogid(&candidate.resulting_ogid)
+            .map_err(|error| format!("HedgeHog candidate {} returned an invalid successor OGID: {error}", index + 1))?;
+        if state.dice.is_some() {
+            return Err(format!("HedgeHog candidate {} retained the original dice roll.", index + 1));
+        }
+        if !state.board.is_valid() {
+            return Err(format!("HedgeHog candidate {} returned an invalid checker board.", index + 1));
+        }
+        if !legal_boards.contains(&state.board) {
+            return Err(format!("HedgeHog candidate {} is not a legal successor for the original roll; no Tutor grade was generated.", index + 1));
+        }
+        evaluated.push((candidate, state.board));
+    }
+    let (played, _) = evaluated.iter()
+        .find(|(_, board)| *board == played_board)
+        .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
+    let (best, best_board) = evaluated.iter()
+        .max_by(|(a, _), (b, _)| {
+            let a_score = if is_match_play { a.mwc.unwrap_or(f64::NEG_INFINITY) } else { a.equity };
+            let b_score = if is_match_play { b.mwc.unwrap_or(f64::NEG_INFINITY) } else { b.equity };
+            a_score.partial_cmp(&b_score).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .ok_or("HedgeHog returned no app-legal ranked moves.")?;
+    let (score_loss, score_label, error_class, explanation_fa) = if is_match_play {
+        let played_mwc = played.mwc.ok_or("HedgeHog did not return MWC for the played match move.")?;
+        let best_mwc = best.mwc.ok_or("HedgeHog did not return MWC for the best match move.")?;
+        let loss = (best_mwc - played_mwc).max(0.0);
+        let explanation = format!(
+            "در این مسابقه، شانس برد نهایی (MWC) حرکت شما {:.1}٪ و حرکت برتر {:.1}٪ است؛ اختلاف به سود حرکت برتر {:.1} واحد درصد است. این اختلاف مستقیماً با آستانه‌های خطای Equity بازی پولی طبقه‌بندی نشده است.",
+            played_mwc * 100.0,
+            best_mwc * 100.0,
+            loss * 100.0
+        );
+        (loss, "افت MWC".to_string(), "NotClassified".to_string(), explanation)
+    } else {
+        let loss = (best.equity - played.equity).max(0.0);
+        let class = format!("{:?}", classify_error(loss, ErrorThresholds::default()));
+        let explanation = explain_move_difference_fa(
+            &played_board,
+            best_board,
+            position_before.turn,
+            loss,
+        );
+        (loss, "افت Equity".to_string(), class, explanation)
+    };
+    Ok(MoveDecisionEvaluation {
+        match_id: position_before.id,
+        game_number: position_before.game_number,
+        turn_index: position_before.turn_index,
+        player: position_before.turn,
+        engine_id: "HedgeHog Fox v1.0".into(),
+        depth_label: "2-ply".into(),
+        played_move: played.move_notation.clone(),
+        best_move: best.move_notation.clone(),
+        played_equity: if is_match_play { played.mwc.unwrap_or_default() } else { played.equity },
+        best_equity: if is_match_play { best.mwc.unwrap_or_default() } else { best.equity },
+        equity_loss: score_loss,
+        score_label,
+        error_class,
+        explanation_fa,
+    })
+}
+
+#[tauri::command]
+pub async fn analyze_hedgehog_move_decision(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+) -> Result<MoveDecisionEvaluation, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)
+    }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn resolve_hedgehog_move(
+    position_before: MatchState,
+    resulting_ogid: String,
+) -> Result<Vec<CheckerStep>, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("HedgeHog move resolution requires a position in NeedMove phase.".into());
+    }
+    let dice = position_before
+        .dice
+        .ok_or("HedgeHog move resolution requires the original dice roll.")?;
+    let resulting_state = decode_ogid(&resulting_ogid)
+        .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
+
+    // The community WASM's move generator returns the changed checker
+    // position but leaves the OGID metadata at its default (commonly
+    // color=B, state=IW, move_id=0). Those fields are not a successor turn
+    // description. Validate the returned board and cleared dice, then match
+    // the board only against legal moves for the original player and roll.
+    if resulting_state.dice.is_some() {
+        return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
+    }
+    if !resulting_state.board.is_valid() {
+        return Err("HedgeHog successor OGID contains an invalid checker position.".into());
+    }
+    let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
+    if let Some(candidate) = legal
+        .iter()
+        .find(|candidate| candidate.resulting_board == resulting_state.board)
+    {
+        return Ok(candidate.steps.clone());
+    }
+
+    // Keep a useful, reproducible diagnostic: the engine's raw successor and
+    // every successor generated independently by the application's rules.
+    // This distinguishes a coordinate/encoding mismatch from a genuinely
+    // different or illegal board without weakening move validation.
+    let legal_successors: Vec<String> = legal
+        .iter()
+        .map(|candidate| {
+            let mut successor = position_before.clone();
+            successor.board = candidate.resulting_board.clone();
+            successor.turn = successor.turn.opponent();
+            successor.dice = None;
+            successor.phase = TurnPhase::NeedRollOrDouble;
+            encode_ogid(&successor)
+        })
+        .collect();
+    let input_ogid = encode_ogid(&position_before);
+    Err(format!(
+        "HedgeHog successor position does not match any legal move in this application. player={:?}, dice={:?}, input_ogid={}, input_board={:?}, returned_board={:?}, returned_ogid={}, legal_successor_ogids={:?}",
+        position_before.turn,
+        dice,
+        input_ogid,
+        position_before.board,
+        resulting_state.board,
+        resulting_ogid,
+        legal_successors
+    ))
+}
+
 pub fn archive_before_new_match(
     db: &Database,
     current: &MatchState,
@@ -528,6 +740,120 @@ pub async fn analyze_current_hint(
     .map_err(|e| format!("Analysis worker task failed: {}", e))?
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveDecisionEvaluation {
+    pub match_id: String,
+    pub game_number: u32,
+    pub turn_index: u32,
+    pub player: Player,
+    pub engine_id: String,
+    pub depth_label: String,
+    pub played_move: String,
+    pub best_move: String,
+    pub played_equity: f64,
+    pub best_equity: f64,
+    pub equity_loss: f64,
+    pub score_label: String,
+    pub error_class: String,
+    pub explanation_fa: String,
+}
+
+/// GNUbg's current hint parser exposes money-game Equity, not match-winning chance.
+/// Keep this boundary explicit so Match Play is never graded with money-game thresholds.
+fn validate_gnubg_tutor_mode(mode: GameMode) -> Result<(), String> {
+    if mode == GameMode::MatchPlay {
+        Err("GNUbg Tutor cannot yet grade Match Play: its current hint output is parsed as money-game Equity, not MET-aware MWC. Select HedgeHog for Match Play MWC evaluation; no money-game error class was applied.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Evaluates a completed decision against the exact pre-move snapshot.
+/// Requires GNUbg-backed equity; the heuristic fallback is deliberately not used for grading.
+#[tauri::command]
+pub async fn analyze_move_decision(
+    app: State<'_, AppState>,
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    lookahead_rolls: u8,
+) -> Result<MoveDecisionEvaluation, String> {
+    validate_gnubg_tutor_mode(position_before.mode)?;
+    let selected_engine = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    if selected_engine == EngineKind::Heuristic {
+        return Err("ارزیابی Equity مربی با موتور Heuristic انجام نمی‌شود؛ برای نمره‌دهی معتبر از GNUbg در بازی پولی یا HedgeHog برای MWC مسابقه استفاده کنید.".into());
+    }
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if position_before.phase != TurnPhase::NeedMove {
+            return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+        }
+        let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+        let played_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &played_steps,
+        )
+        .ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+        if !gnubg.info().capabilities.is_ready {
+            return Err("A GNU Backgammon engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
+        }
+
+        let hint = gnubg.analyze_hint(&position_before, lookahead_rolls.min(4), 32)?;
+        let best = hint.moves.first().ok_or("GNU Backgammon returned no ranked moves.")?;
+        let best_steps = best.steps.as_ref().ok_or("The engine's best move could not be resolved to legal checker steps.")?;
+        let best_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            best_steps,
+        )
+        .ok_or("The engine's best move failed legal-move validation.")?;
+
+        let played = hint.moves.iter().find(|candidate| {
+            candidate.steps.as_ref().is_some_and(|steps| {
+                validate_and_apply_step_sequence(
+                    &position_before.board,
+                    position_before.turn,
+                    dice,
+                    steps,
+                )
+                .is_some_and(|board| board == played_board)
+            })
+        })
+        .ok_or("GNU Backgammon did not return an equity for the move that was played; no grade was generated.")?;
+
+        let equity_loss = (best.engine_equity - played.engine_equity).max(0.0);
+        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+        let explanation_fa = explain_move_difference_fa(
+            &played_board,
+            &best_board,
+            position_before.turn,
+            equity_loss,
+        );
+
+        Ok(MoveDecisionEvaluation {
+            match_id: position_before.id,
+            game_number: position_before.game_number,
+            turn_index: position_before.turn_index,
+            player: position_before.turn,
+            engine_id: hint.engine_id,
+            depth_label: hint.native_ply_label,
+            played_move: played.move_notation.clone(),
+            best_move: best.move_notation.clone(),
+            played_equity: played.engine_equity,
+            best_equity: best.engine_equity,
+            equity_loss,
+            score_label: "افت Equity".into(),
+            error_class,
+            explanation_fa,
+        })
+    })
+    .await
+    .map_err(|e| format!("Tutor evaluation worker failed: {}", e))?
+}
+
 #[tauri::command]
 pub fn cancel_engine_analysis(app: State<AppState>) -> Result<(), String> {
     app.gnubg.cancel_active();
@@ -863,4 +1189,565 @@ pub fn sync_ui_autosave(
         *vc = vs_computer;
     }
     persist_autosave_state(&app, false)
+}
+
+
+#[cfg(test)]
+mod gnubg_tutor_mode_tests {
+    use super::*;
+
+    #[test]
+    fn gnubg_tutor_rejects_match_play_instead_of_using_money_equity_thresholds() {
+        let error = validate_gnubg_tutor_mode(GameMode::MatchPlay)
+            .expect_err("GNUbg money-game Equity must not classify Match Play errors");
+        assert!(error.contains("MWC"));
+        assert!(error.contains("no money-game error class"));
+    }
+
+    #[test]
+    fn gnubg_tutor_allows_money_game_equity_grading() {
+        assert!(validate_gnubg_tutor_mode(GameMode::MoneyGame).is_ok());
+        assert!(validate_gnubg_tutor_mode(GameMode::FreePlay).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_move_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn tutor_grades_played_move_against_best_app_legal_hedgehog_candidate() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        assert!(legal.len() >= 2, "test position must have at least two legal moves");
+
+        let played_steps = legal[0].steps.clone();
+        let candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, candidate)| {
+            let mut after = before.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: if index == 0 { 0.0 } else { 0.12 },
+                mwc: None,
+            }
+        }).collect();
+
+        let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor should grade a legal played move when HedgeHog includes it");
+
+        assert_eq!(result.played_move, "candidate-0");
+        assert_eq!(result.best_move, "candidate-1");
+        assert!((result.equity_loss - 0.12).abs() < 1e-9);
+        assert_eq!(result.error_class, "Blunder");
+        assert!(!result.explanation_fa.trim().is_empty());
+    }
+
+    #[test]
+    fn tutor_matches_equivalent_checker_orderings_by_final_board_not_notation() {
+        let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 6, d2: 2 });
+
+        // Both legal orders move the same checker from 24 to 16:
+        // 24/18 18/16 and 24/22 22/16. Their final boards must be identical.
+        let engine_order = vec![
+            CheckerStep { from: 24, to: 18, hit: false },
+            CheckerStep { from: 18, to: 16, hit: false },
+        ];
+        let user_order = vec![
+            CheckerStep { from: 24, to: 22, hit: false },
+            CheckerStep { from: 22, to: 16, hit: false },
+        ];
+        let engine_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &engine_order,
+        ).expect("first checker ordering must be legal");
+        let user_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &user_order,
+        ).expect("alternative checker ordering must be legal");
+        assert_eq!(engine_board, user_board, "equivalent orders must reach the same final board");
+
+        let mut after = before.clone();
+        after.board = engine_board;
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        let candidates = vec![
+            HedgeHogTutorCandidate {
+                resulting_ogid: resulting_ogid.clone(),
+                move_notation: "24/18 18/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+            HedgeHogTutorCandidate {
+                resulting_ogid,
+                move_notation: "24/22 22/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+        ];
+
+        let result = evaluate_hedgehog_move_decision_sync(before, user_order, candidates)
+            .expect("Tutor must match the user's equivalent order by resulting board");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert!((result.equity_loss).abs() < 1e-9, "equivalent notation must not create a false move loss");
+    }
+
+    #[test]
+    fn tutor_rejects_an_incomplete_or_illegal_played_move() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
+            .expect_err("Tutor must reject an incomplete played move");
+
+        assert!(
+            error.contains("complete legal move") || error.contains("legal"),
+            "unexpected validation error: {error}"
+        );
+    }
+
+    #[test]
+    fn resolves_official_hedgehog_checker_play_complete_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let candidate = &legal[0];
+
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("C"));
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("official HedgeHog C successor state should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("official HedgeHog successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
+    fn resolves_terminal_bear_off_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.board = Board::empty();
+        before.board.off[0] = 14;
+        before.board.off[1] = 14;
+        before.board.points[0] = 1;
+        before.board.points[23] = -1;
+        before.turn = Player::White;
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let legal = generate_legal_moves(&before.board, Player::White, DiceRoll { d1: 1, d2: 2 });
+        let candidate = legal.iter()
+            .find(|candidate| candidate.resulting_board.off[0] == 15)
+            .expect("one checker should be borne off");
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.phase = TurnPhase::GameOver;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("G"));
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("terminal HedgeHog successor should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("terminal successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
+    fn resolves_successor_with_hedgehog_default_iw_metadata() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+
+        // This is the metadata shape returned by the real WASM worker for
+        // White's move: the board is updated, but the default B:IW metadata
+        // and move_id=0 are stale and must not control the app's turn.
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
+        let raw_successor = fields.join(":");
+
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor)
+            .expect("stale HedgeHog IW metadata must not reject a legal successor");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("normalized successor must resolve to legal steps");
+        assert_eq!(applied, legal[0].resulting_board);
+    }
+
+    #[test]
+    fn resolves_real_wasm_white_successor_sample() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 3, d2: 1 });
+
+        // Captured from the real HedgeHog WASM smoke run. The checker board
+        // is the legal 3-1 successor; B:IW and move_id=0 are stale defaults.
+        let raw_successor =
+            "24ccccchhhjjjjj:66666888dddddoo:N0N::B:IW:0:0:0:0".to_string();
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor.clone())
+            .expect("real HedgeHog successor must resolve despite default metadata");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 3, d2: 1 },
+            &resolved,
+        ).expect("real WASM successor must be a legal 3-1 play");
+        let decoded = decode_ogid(&raw_successor).unwrap();
+        assert_eq!(applied, decoded.board);
+    }
+
+    #[test]
+    fn resolves_successor_when_hedgehog_color_field_is_stale() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        // HedgeHog may leave the input color unchanged in its successor.
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resolved = resolve_hedgehog_move(before.clone(), encode_ogid(&after))
+            .expect("the next player must be inferred from the requested mover");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("stale color metadata must not alter legal move resolution");
+        assert_eq!(applied, legal[0].resulting_board);
+    }
+
+    #[test]
+    fn rejects_successor_ogid_that_retains_the_previous_dice() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        invalid_after.turn = invalid_after.turn.opponent();
+        invalid_after.phase = TurnPhase::NeedRollOrDouble;
+        invalid_after.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
+            .expect_err("a successor must not retain the previous roll");
+        assert!(error.contains("retained a dice roll"));
+    }
+
+    #[test]
+    fn tutor_accepts_candidates_with_hedgehog_default_metadata() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
+        let candidates = vec![HedgeHogTutorCandidate {
+            resulting_ogid: fields.join(":"),
+            move_notation: "engine-best".into(),
+            equity: 0.5,
+            mwc: None,
+        }];
+
+        let evaluation = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor must normalize HedgeHog's default successor metadata");
+        assert_eq!(evaluation.best_move, "engine-best");
+    }
+
+    #[test]
+    fn resolves_bar_entries_and_bear_off_moves() {
+        let mut bar_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bar_position.phase = TurnPhase::NeedMove;
+        bar_position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        bar_position.board.bar[0] = 1;
+        bar_position.board.points[5] -= 1;
+        assert!(bar_position.board.is_valid());
+
+        let bar_legal = generate_legal_moves(
+            &bar_position.board,
+            bar_position.turn,
+            DiceRoll { d1: 1, d2: 2 },
+        );
+        assert!(bar_legal.iter().any(|m| m.steps.iter().any(|s| s.from == 25)));
+        for candidate in bar_legal {
+            let mut after = bar_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bar_position.clone(), encode_ogid(&after))
+                .expect("bar-entry successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bar_position.board,
+                bar_position.turn,
+                DiceRoll { d1: 1, d2: 2 },
+                &resolved,
+            ).expect("resolved bar-entry move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+
+        let mut bear_off_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bear_off_position.phase = TurnPhase::NeedMove;
+        bear_off_position.dice = Some(DiceRoll { d1: 5, d2: 6 });
+        let mut board = Board::empty();
+        board.off[0] = 14;
+        board.set_relative_at(Player::White, 1, 1);
+        board.set_relative_at(Player::Black, 1, 2);
+        board.set_relative_at(Player::Black, 6, 5);
+        board.set_relative_at(Player::Black, 8, 3);
+        board.set_relative_at(Player::Black, 13, 5);
+        assert!(board.is_valid());
+        bear_off_position.board = board;
+
+        let bear_off_legal = generate_legal_moves(
+            &bear_off_position.board,
+            bear_off_position.turn,
+            DiceRoll { d1: 5, d2: 6 },
+        );
+        assert!(bear_off_legal.iter().any(|m| m.steps.iter().any(|s| s.to == 0)));
+        for candidate in bear_off_legal {
+            let mut after = bear_off_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bear_off_position.clone(), encode_ogid(&after))
+                .expect("bear-off successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bear_off_position.board,
+                bear_off_position.turn,
+                DiceRoll { d1: 5, d2: 6 },
+                &resolved,
+            ).expect("resolved bear-off move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+    }
+
+    #[test]
+    fn resolves_every_legal_opening_move_for_both_players_and_all_dice_pairs() {
+        for player in [Player::White, Player::Black] {
+            for d1 in 1..=6 {
+                for d2 in 1..=6 {
+                    let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+                    before.turn = player;
+                    before.phase = TurnPhase::NeedMove;
+                    before.dice = Some(DiceRoll { d1, d2 });
+
+                    let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1, d2 });
+                    assert!(!legal.is_empty(), "no legal moves for {player:?} with dice {d1}-{d2}");
+
+                    for candidate in legal {
+                        let mut after = before.clone();
+                        after.board = candidate.resulting_board.clone();
+                        after.turn = after.turn.opponent();
+                        after.phase = TurnPhase::NeedRollOrDouble;
+                        after.dice = None;
+                        let resulting_ogid = encode_ogid(&after);
+
+                        let expected_last_mover = match player {
+                            Player::White => "W",
+                            Player::Black => "B",
+                        };
+                        assert_eq!(
+                            resulting_ogid.split(':').nth(4),
+                            Some(expected_last_mover),
+                            "OGID must encode the player who just moved"
+                        );
+
+                        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+                            .expect("every legal successor should map to an app-legal move");
+                        let resolved_board = validate_and_apply_step_sequence(
+                            &before.board,
+                            before.turn,
+                            DiceRoll { d1, d2 },
+                            &resolved,
+                        ).expect("resolved steps must remain legal");
+
+                        assert_eq!(resolved_board, candidate.resulting_board);
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod hedgehog_tutor_match_tests {
+    use super::*;
+
+    fn match_position_and_candidates() -> (MatchState, Vec<CheckerStep>, Vec<HedgeHogTutorCandidate>) {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 1];
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
+        assert!(legal.len() > 1);
+
+        let played_steps = legal[0].steps.clone();
+        let candidates = legal.iter().enumerate().map(|(index, movement)| {
+            let mut after = state.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.dice = None;
+            after.phase = TurnPhase::NeedRollOrDouble;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: 0.0,
+                mwc: Some(if index == 0 { 0.61 } else { 0.70 + index as f64 / 100.0 }),
+            }
+        }).collect();
+        (state, played_steps, candidates)
+    }
+
+    #[test]
+    fn match_play_tutor_uses_mwc_and_does_not_apply_money_equity_thresholds() {
+        let (state, played_steps, candidates) = match_position_and_candidates();
+        let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect("valid HedgeHog MWC candidates should be graded in Match Play");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert_eq!(result.error_class, "NotClassified");
+        assert!((result.played_equity - 0.61).abs() < 1e-9);
+        assert!(result.best_equity > result.played_equity);
+        assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+        assert!(result.explanation_fa.contains("MWC"));
+        assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+    }
+
+    #[test]
+    fn match_play_tutor_rejects_missing_or_invalid_mwc_instead_of_falling_back_to_equity() {
+        let (state, played_steps, mut candidates) = match_position_and_candidates();
+        candidates[1].mwc = Some(f64::NAN);
+        let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect_err("one invalid MWC candidate must invalidate the Match Play grade");
+        assert!(error.contains("valid 0–1 MWC value"));
+    }
+
+    #[test]
+    fn tutor_rejects_invalid_candidate_board_instead_of_grading_an_incomplete_list() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, movement)| {
+            let mut after = before.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: index as f64,
+                mwc: None,
+            }
+        }).collect();
+        candidates[1].resulting_ogid = "not-an-ogid".into();
+
+        let error = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect_err("invalid engine rows must not be silently removed from the ranking");
+        assert!(error.contains("invalid successor OGID"));
+    }
+
+    #[test]
+    fn real_hedgehog_wasm_candidates_are_graded_by_tutor() {
+        let fixture_path = match std::env::var("HEDGEHOG_SMOKE_FIXTURE") {
+            Ok(path) => path,
+            Err(_) => return, // Local cargo test stays offline and independent of browser artifacts.
+        };
+        let fixture: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
+        ).expect("parse real HedgeHog browser smoke fixture");
+
+        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss) in [
+            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053)),
+            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488)),
+        ] {
+            let scenario = &fixture[scenario_name];
+            let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
+            let d2 = scenario["d2"].as_u64().expect("fixture die 2") as u8;
+            let played_move = scenario["played_move"].as_str().expect("fixture played move");
+            let candidates: Vec<HedgeHogTutorCandidate> = serde_json::from_value(
+                scenario["candidates"].clone()
+            ).expect("deserialize real HedgeHog candidates");
+            assert!(!candidates.is_empty(), "{scenario_name} has no real candidates");
+
+            let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+            before.score = [0, 0];
+            before.phase = TurnPhase::NeedRollOrDouble;
+            before.roll_dice(Some(DiceRoll::new(d1, d2).expect("valid fixture dice")))
+                .expect("prepare real match position");
+            let played_candidate = candidates.iter()
+                .find(|candidate| candidate.move_notation == played_move)
+                .expect("fixture played move exists in real engine candidates");
+            let played_board = decode_ogid(&played_candidate.resulting_ogid)
+                .expect("decode real played successor OGID").board;
+            let legal = generate_legal_moves(&before.board, before.turn, before.dice.unwrap());
+            let played_steps = legal.iter()
+                .find(|movement| movement.resulting_board == played_board)
+                .expect("real HedgeHog played board is app-legal")
+                .steps.clone();
+
+            let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+                .expect("Tutor grades real HedgeHog browser candidates");
+            assert_eq!(result.score_label, "افت MWC");
+            assert_eq!(result.error_class, "NotClassified");
+            assert!(result.best_equity > result.played_equity);
+            assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+            assert_eq!(result.best_move, expected_best.unwrap());
+            assert_eq!(result.played_move, expected_played.unwrap());
+            assert!((result.best_equity - expected_best_mwc.unwrap()).abs() < 0.002);
+            assert!((result.played_equity - expected_played_mwc.unwrap()).abs() < 0.002);
+            assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
+        }
+    }
 }

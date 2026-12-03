@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
-import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
+import { hedgeHog } from "./engine/hedgehog";
+import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -23,6 +23,8 @@ import {
   HintAnalysisResult,
   MatchMwcInfo,
   MatchSnapshot,
+  MatchState,
+  MoveDecisionEvaluation,
   Player,
   ResumeGamePayload,
   ResumePromptInfo,
@@ -49,6 +51,10 @@ export function App() {
     messageFa: string;
     pendingSteps: CheckerStep[];
   } | null>(null);
+  const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
+  const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
+  const tutorRunIdRef = useRef(0);
+  const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
@@ -66,12 +72,22 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [activeEngine, setActiveEngine] = useState<EngineKind>("auto");
-  const [hedgeHogStatus, setHedgeHogStatus] = useState<HedgeHogStatus>({ ready: false });
+  const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_active_engine");
+      if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+        return saved;
+      }
+    } catch {
+      // Storage may be unavailable in restricted webviews; keep the safe default.
+    }
+    return "auto";
+  });
   const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_ai_pace");
@@ -116,12 +132,21 @@ export function App() {
       setEngineInfo(eng);
       setEnginePathInput(eng.executable_path ?? "");
       try {
-        const kind = await invoke<EngineKind>("get_active_engine_kind");
-        setActiveEngine(kind);
+        const saved = window.localStorage?.getItem("bg_active_engine");
+        if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+          setActiveEngine(saved);
+        } else {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        }
       } catch {
-        // default auto
+        try {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        } catch {
+          // Keep the initialized safe default.
+        }
       }
-      hedgeHogClient.getStatus().then(setHedgeHogStatus).catch(() => {});
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setErrorMsg(null);
@@ -150,6 +175,8 @@ export function App() {
   const handleResumePreviousGame = async () => {
     try {
       const payload = await invoke<ResumeGamePayload>("resume_previous_game");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps(payload.pending_steps);
       setRestoredDiceSwapped(payload.dice_swapped);
       setVsComputer(payload.vs_computer);
@@ -168,6 +195,8 @@ export function App() {
   const handleStartFreshFromPrompt = async () => {
     try {
       const snap = await invoke<MatchSnapshot>("discard_autosave_and_start_new");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       setSnapshot(snap);
@@ -247,7 +276,19 @@ export function App() {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
     if (last && last.action_type === "pass_no_legal_move" && last.dice) {
-      playBlockedSound();
+      // A forced pass belongs to the whole roll, not to each individual die.
+      // Guard against the same snapshot being reported twice by overlapping UI paths.
+      const blockedKey = [
+        last.game_number,
+        last.turn_index,
+        last.player,
+        last.dice.d1,
+        last.dice.d2,
+      ].join(":");
+      if (lastBlockedSoundKeyRef.current !== blockedKey) {
+        lastBlockedSoundKeyRef.current = blockedKey;
+        playBlockedSound();
+      }
     }
   };
 
@@ -316,8 +357,39 @@ export function App() {
         if (phase === "NeedMove") {
           await sleep(pace.think);
           if (cancelled) return;
-          const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
-          if (cancelled || !aiSteps || aiSteps.length === 0) return;
+          const aiSteps = activeEngine === "hedgehog"
+            ? await (async () => {
+                if (!snapshot.ogid || !snapshot.state.dice) {
+                  throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+                }
+                const candidates = await hedgeHog.getMoves(
+                  snapshot.ogid,
+                  snapshot.state.dice.d1,
+                  snapshot.state.dice.d2,
+                  2
+                );
+                const useMatchMwc = snapshot.state.mode === "MatchPlay";
+                if (useMatchMwc && candidates.some((candidate) =>
+                  !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+                )) {
+                  throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
+                }
+                // The worker returns generation order; always choose the top move in the correct currency.
+                const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
+                if (!best) {
+                  throw new Error("HedgeHog حرکتی برنگرداند.");
+                }
+                // Resolve by the engine's resulting position, not by guessing
+                // point coordinates: this also handles bar entry and bearing off.
+                return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+                  positionBefore: snapshot.state,
+                  resultingOgid: best.resulting_ogid,
+                });
+              })()
+            : await invoke<CheckerStep[] | null>("get_ai_best_move");
+          // An empty sequence is a valid forced pass. apply_move validates
+          // it against the app's legal move generator and advances the turn.
+          if (cancelled || !aiSteps) return;
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
@@ -363,7 +435,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt]);
+  }, [vsComputer, snapshot, resumePrompt, tutorEnabled, activeEngine]);
 
   const runAction = async (
     cmd: string,
@@ -384,6 +456,8 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      // Any successfully committed state change invalidates an older in-flight Tutor result.
+      tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -433,7 +507,7 @@ export function App() {
       setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
-      if (msg) setStatusMsg(msg);
+      if (msg && cmd !== "roll_opening_dice") setStatusMsg(msg);
       return true;
     } catch (e) {
       setErrorMsg(String(e));
@@ -460,8 +534,69 @@ export function App() {
   const handleAnalyze = async () => {
     setIsAnalyzing(true);
     setAnalysisError(null);
+    const startedAt = performance.now();
     try {
-      const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      let res: HintAnalysisResult;
+      if (activeEngine === "hedgehog") {
+        if (!snapshot?.ogid || !snapshot.state.dice) {
+          throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
+        }
+        const { d1, d2 } = snapshot.state.dice;
+        const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2);
+        const showMatchMwc = snapshot.state.mode === "MatchPlay";
+        if (showMatchMwc && candidates.some((candidate) =>
+          !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+        )) {
+          throw new Error("HedgeHog did not return valid 0–1 MWC values for this match position.");
+        }
+        // Match play is ranked by MET-aware MWC, not the derived EMG currency.
+        const rankedCandidates = topTutorCandidates(candidates, 5, showMatchMwc ? "mwc" : "equity");
+        if (rankedCandidates.length === 0) {
+          throw new Error("HedgeHog did not return any candidates with valid ranking scores.");
+        }
+        const bestEquity = showMatchMwc
+          ? (rankedCandidates[0]?.mwc ?? 0) * 100
+          : rankedCandidates[0]?.equity_nply ?? 0;
+        const moves = await Promise.all(rankedCandidates.map(async (candidate, idx) => {
+          const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+            positionBefore: snapshot.state,
+            resultingOgid: candidate.resulting_ogid,
+          });
+          const candidateValue = showMatchMwc
+            ? (candidate.mwc as number) * 100
+            : candidate.equity_nply;
+          return {
+            rank: idx + 1,
+            move_notation: candidate.move_notation,
+            steps,
+            probabilities: {
+              p0_win: candidate.eval.win,
+              p1_win_gammon: candidate.eval.gammon_win,
+              p2_win_bg: candidate.eval.bg_win,
+              p3_lose_gammon: candidate.eval.gammon_loss,
+              p4_lose_bg: candidate.eval.bg_loss,
+            },
+            equity_kind: showMatchMwc ? "MWC" : (candidate.currency ?? "Cubeless"),
+            engine_equity: candidateValue,
+            equity_diff: idx === 0 ? null : bestEquity - candidateValue,
+            cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
+            cubeless_mwc: candidate.cubeless_mwc ?? null,
+            depth_label: "2-ply",
+          };
+        }));
+        res = {
+          engine_id: "hedgehog-fox",
+          engine_version: "Fox v1.0",
+          lookahead_rolls: 2,
+          native_ply_label: "HedgeHog Fox · 2-ply",
+          elapsed_ms: Math.round(performance.now() - startedAt),
+          moves,
+          raw_output: "",
+        };
+      } else {
+        res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      }
       setHintResult(res);
       setSelectedHintIdx(0);
     } catch (e) {
@@ -495,56 +630,66 @@ export function App() {
     await invoke("cancel_rollout");
   };
 
-  const stepsKey = (steps: CheckerStep[]) =>
-    [...steps]
-      .sort((a, b) => (a.from !== b.from ? a.from - b.from : a.to - b.to))
-      .map((s) => `${s.from}/${s.to}`)
-      .join(" ");
+  const evaluateTutorDecision = async (
+    positionBefore: MatchState,
+    steps: CheckerStep[],
+    positionOgid: string,
+  ) => {
+    // Every decision gets its own generation so slower earlier evaluations cannot overwrite newer ones.
+    const runId = ++tutorRunIdRef.current;
+    setIsTutorAnalyzing(true);
+    setAnalysisError(null);
+    try {
+      let result: MoveDecisionEvaluation;
+      if (activeEngine === "hedgehog") {
+        const dice = positionBefore.dice;
+        if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
+        // A legal played move is already part of HedgeHog's complete 2-ply
+        // legal move list. Do not pass it as `board`: the worker reserves
+        // that parameter for an extra board_set candidate (typically an
+        // illegal play), not for identifying an ordinary legal candidate.
+        const candidates = await hedgeHog.getMoves(
+          positionOgid,
+          dice.d1,
+          dice.d2,
+          2,
+        );
+        result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          candidates: candidates.map((candidate) => ({
+            resulting_ogid: candidate.resulting_ogid,
+            move_notation: candidate.move_notation,
+            equity: candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
+          })),
+        });
+      } else {
+        result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          lookaheadRolls,
+        });
+      }
+      if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+    } catch (e) {
+      if (runId === tutorRunIdRef.current) {
+        setAnalysisError(`Tutor could not grade this move: ${String(e)}`);
+      }
+    } finally {
+      if (runId === tutorRunIdRef.current) setIsTutorAnalyzing(false);
+    }
+  };
 
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
-    if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
-      try {
-        const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
-        setHintResult(res);
-        const playedKey = stepsKey(steps);
-        const playedBoard = applyStepSequence(snapshot.state.board, snapshot.state.turn, steps);
-        const played = res.moves.find((m) =>
-          m.steps && m.steps.length > 0
-            ? boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, m.steps)
-              ) || stepsKey(m.steps) === playedKey
-            : false
-        );
-        const best = res.moves[0];
-        const bestDiffers =
-          best && best.steps && best.steps.length > 0
-            ? !boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, best.steps)
-              ) && stepsKey(best.steps) !== playedKey
-            : false;
-        if (
-          played &&
-          best &&
-          best.steps &&
-          bestDiffers &&
-          best.engine_equity - played.engine_equity >= 0.08
-        ) {
-          const loss = best.engine_equity - played.engine_equity;
-          const faMsg = await invoke<string>("explain_move_persian", {
-            playedSteps: steps,
-            bestSteps: best.steps,
-            equityLoss: loss,
-          });
-          setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
-          return false;
-        }
-      } catch {
-        // If engine fails, allow move to proceed offline
-      }
+    const positionBefore = snapshot?.state;
+    const positionOgid = snapshot?.ogid ?? "";
+    const committed = await runAction("apply_move", { steps });
+    if (committed && tutorEnabled && positionBefore) {
+      // Commit first; then grade against the immutable pre-move snapshot without blocking play.
+      void evaluateTutorDecision(positionBefore, steps, positionOgid);
     }
-    return runAction("apply_move", { steps });
+    return committed;
   };
 
   const handleSave = async () => {
@@ -564,7 +709,6 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
   const activeDecisionPlayer =
     state.phase === "CubeOffered"
       ? state.cube.offered_by === "White"
@@ -619,10 +763,12 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
-            onClick={() => setTutorEnabled((v) => !v)}
+            className="tutor-pill"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title="Settings"
           >
-            Tutor {tutorEnabled ? "ON" : "OFF"}
+            ⚙ Settings
           </button>
           <button type="button" onClick={handleSave}>
             Save
@@ -636,6 +782,35 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {showSettings && (
+        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
+          <section className="settings-modal panel">
+            <div className="settings-modal-header">
+              <h2>Settings</h2>
+              <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>Close</button>
+            </div>
+            <label className="settings-toggle">
+              <span>Sound effects</span>
+              <input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); setSoundEnabled(e.target.checked); }} />
+            </label>
+            <label className="settings-toggle">
+              <span>Play against computer</span>
+              <input type="checkbox" checked={vsComputer} onChange={(e) => { const next=e.target.checked; setVsComputer(next); syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next); }} />
+            </label>
+            <label className="settings-toggle">
+              <span>Post-move Tutor</span>
+              <input type="checkbox" checked={tutorEnabled} onChange={(e) => setTutorEnabled(e.target.checked)} />
+            </label>
+            <label className="settings-field">
+              <span>Computer move speed</span>
+              <select value={aiPace} onChange={(e) => { const next=e.target.value as "normal" | "fast" | "instant"; setAiPace(next); try { window.localStorage?.setItem("bg_ai_pace", next); } catch { /* ignore */ } }}>
+                <option value="fast">Fast</option><option value="normal">Normal</option><option value="instant">Instant</option>
+              </select>
+            </label>
+          </section>
+        </div>
+      )}
 
       {showMatchMenu && (
         <div className="match-drawer">
@@ -677,9 +852,9 @@ export function App() {
         </div>
       )}
 
-      {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-      {autoSaveError && <div className="alert alert-error">{autoSaveError}</div>}
-      {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
+      <div className="sr-only" role="status" aria-live="polite">
+        {errorMsg || autoSaveError || statusMsg || ""}
+      </div>
 
       {resumePrompt && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
@@ -833,7 +1008,50 @@ export function App() {
         </section>
 
         <aside className="sidebar">
+          <section className="panel tutor-feedback" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
+            <div className="tutor-feedback-header">
+              <strong>مربی حرکت</strong>
+              <span className="muted-inline" role="status">
+                {isTutorAnalyzing ? "در حال تحلیل حرکت جدید…" : tutorFeedback ? "آخرین ارزیابی" : tutorEnabled ? "آماده ارزیابی" : "غیرفعال"}
+              </span>
+            </div>
+            {tutorFeedback ? (
+              <>
+                <div className="tutor-feedback-line">
+                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
+                  <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
+                  <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
+                  <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
+                </div>
+                <details className="tutor-feedback-details">
+                  <summary>توضیح آموزشی و عمق تحلیل</summary>
+                  <p>{tutorFeedback.explanation_fa}</p>
+                  <p className="muted-inline">عمق تحلیل: {tutorFeedback.depth_label}</p>
+                </details>
+              </>
+            ) : (
+              <div className="tutor-feedback-line muted-inline">
+                {isTutorAnalyzing ? "نتیجه قبلی پس از پایان تحلیل به‌روزرسانی می‌شود." : "پس از انجام حرکت، ارزیابی در همین قسمت نمایش داده می‌شود."}
+              </div>
+            )}
+          </section>
+
           <HintPanel
+            activeEngine={activeEngine}
+            onEngineChange={async (next) => {
+              setActiveEngine(next);
+              try {
+                window.localStorage?.setItem("bg_active_engine", next);
+              } catch {
+                // Engine selection still applies for this session if storage is unavailable.
+              }
+              if (next !== "hedgehog") {
+                await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
+              } else {
+                setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+              }
+              setHintResult(null);
+            }}
             uiMode={uiMode}
             engineInfo={engineInfo}
             enginePathInput={enginePathInput}
@@ -854,12 +1072,6 @@ export function App() {
             onRunRollout={handleRunRollout}
             onCancelRollout={handleCancelRollout}
           />
-
-          <div className="score-strip-card">
-            <span>White {state.score[0]}</span>
-            <span className="muted-inline">{targetLabel}</span>
-            <span>Black {state.score[1]}</span>
-          </div>
 
           <div className="panel">
             <div className="tab-row">
@@ -1067,45 +1279,6 @@ export function App() {
                   >
                     Export OGXM
                   </button>
-                  <label>
-                    AI Engine:{" "}
-                    <select
-                      value={activeEngine}
-                      onChange={async (e) => {
-                        const next = e.target.value as EngineKind;
-                        setActiveEngine(next);
-                        if (next !== "hedgehog") {
-                          await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
-                        }
-                      }}
-                    >
-                      <option value="auto">Auto (GNUbg/Heuristic)</option>
-                      <option value="gnubg">GNUbg</option>
-                      <option value="heuristic">Heuristic</option>
-                      <option value="hedgehog">
-                        HedgeHog WASM {hedgeHogStatus.ready ? "(Ready)" : "(Not Installed)"}
-                      </option>
-                    </select>
-                  </label>
-                  <label>
-                    AI Pace:{" "}
-                    <select
-                      value={aiPace}
-                      onChange={(e) => {
-                        const next = e.target.value as "normal" | "fast" | "instant";
-                        setAiPace(next);
-                        try {
-                          window.localStorage?.setItem("bg_ai_pace", next);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <option value="fast">Fast</option>
-                      <option value="normal">Normal</option>
-                      <option value="instant">Instant</option>
-                    </select>
-                  </label>
                 </div>
 
                 {ogxmExport && (

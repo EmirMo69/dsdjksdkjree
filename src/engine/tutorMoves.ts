@@ -1,0 +1,63 @@
+/**
+ * Match HedgeHog's MOVE_EQUITY_DESC ordering for the active currency.
+ * Money/cubeless play uses equity_nply, then cubeless_equity, then checkers_off.
+ * Match play uses MET-aware MWC, then cubeless_mwc, then checkers_off.
+ * The worker returns generation order; it does not sort candidates for the UI.
+ */
+type TutorRankableMove = {
+  equity_nply: number;
+  cubeless_equity?: number;
+  checkers_off?: number;
+  mwc?: number;
+  cubeless_mwc?: number;
+};
+
+type TutorRanking = "equity" | "mwc";
+
+export function topTutorCandidates<T extends TutorRankableMove>(
+  candidates: readonly T[],
+  limit = 5,
+  ranking: TutorRanking = "equity"
+): T[] {
+  const finiteOr = (value: number | undefined, fallback: number) =>
+    value !== undefined && Number.isFinite(value) ? value : fallback;
+
+  return [...candidates]
+    // Never let a malformed engine score win by falling back to generation order.
+    .filter((candidate) => {
+      const primary = ranking === "mwc" ? candidate.mwc : candidate.equity_nply;
+      return Number.isFinite(primary) &&
+        (ranking !== "mwc" || (primary! >= 0 && primary! <= 1));
+    })
+    .sort((a, b) => {
+      if (ranking === "mwc") {
+        const mwcOrder = finiteOr(b.mwc, -Infinity) - finiteOr(a.mwc, -Infinity);
+        if (mwcOrder !== 0) return mwcOrder;
+
+        const aCubelessMwc = finiteOr(a.cubeless_mwc, finiteOr(a.mwc, -Infinity));
+        const bCubelessMwc = finiteOr(b.cubeless_mwc, finiteOr(b.mwc, -Infinity));
+        const cubelessMwcOrder = bCubelessMwc - aCubelessMwc;
+        if (cubelessMwcOrder !== 0) return cubelessMwcOrder;
+      } else {
+        const equityOrder = b.equity_nply - a.equity_nply;
+        if (equityOrder !== 0) return equityOrder;
+
+        const aCubeless = finiteOr(a.cubeless_equity, a.equity_nply);
+        const bCubeless = finiteOr(b.cubeless_equity, b.equity_nply);
+        const cubelessOrder = bCubeless - aCubeless;
+        if (cubelessOrder !== 0) return cubelessOrder;
+      }
+
+      return finiteOr(b.checkers_off, 0) - finiteOr(a.checkers_off, 0);
+    })
+    .slice(0, Math.max(0, Math.trunc(limit)));
+}
+
+
+/** Formats a normalized MWC loss as percentage points; money Equity stays in EMG. */
+export function formatTutorScoreLoss(scoreLabel: string, loss: number): string {
+  if (!Number.isFinite(loss) || loss < 0) return "—";
+  return scoreLabel === "افت MWC"
+    ? `${(loss * 100).toFixed(2)} واحد درصد`
+    : loss.toFixed(3);
+}

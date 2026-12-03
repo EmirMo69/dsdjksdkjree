@@ -547,10 +547,10 @@ fn test_backgammon_engine_trait_and_heuristic_engine_fallback() {
 fn test_ogid_round_trip_and_standard_starting_position() {
     // 1) Standard board starting OGID matches canonical checker layout
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
-    m.phase = TurnPhase::NeedRollOrDouble;
+    m.phase = TurnPhase::OpeningRoll;
     let ogid = encode_ogid(&m);
     assert!(
-        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:"),
+        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:IW:"),
         "Unexpected standard OGID: {}",
         ogid
     );
@@ -584,7 +584,8 @@ fn test_ogid_round_trip_and_standard_starting_position() {
 
     // 3) Invalid OGID rejected
     assert!(decode_ogid("invalid:ogid").is_err());
-    assert!(decode_ogid("11cccc:66666888dddddoo:N0N::W:N:0:0:0:1").is_err());
+    // White's checker field cannot contain Black's bar pip (25).
+    assert!(decode_ogid("11pcccc:66666888dddddoo:N0N::W:C:0:0:0:1").is_err());
 }
 
 #[test]

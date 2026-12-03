@@ -1,0 +1,206 @@
+/**
+ * Offline HedgeHog WebAssembly client.
+ *
+ * The worker, WASM binary and model are bundled under /hedgehog. No CDN,
+ * remote API, telemetry, or runtime download is used: fetch() is same-origin
+ * and reads the model shipped with the application.
+ */
+
+export interface HedgeHogEval {
+  win: number;
+  gammon_win: number;
+  bg_win: number;
+  gammon_loss: number;
+  bg_loss: number;
+  equity: number;
+  cubeful_equity?: number;
+}
+
+export interface HedgeHogMove {
+  resulting_ogid: string;
+  move: Array<{ from: number; pips: number }>;
+  move_notation: string;
+  ply: number;
+  equity_nply: number;
+  cubeful_equity_nply?: number;
+  currency?: string;
+  /** Match-winning chance from the engine's MET-aware match-play evaluation. */
+  mwc?: number;
+  cubeless_mwc?: number;
+  emg_anchors?: [number, number];
+  cubeless_equity?: number;
+  checkers_off?: number;
+  board_set?: boolean;
+  eval: HedgeHogEval;
+}
+
+interface WorkerReply<T> {
+  id?: number;
+  type: "ready" | "result" | "error";
+  success?: boolean;
+  result?: T;
+  error?: string;
+}
+
+interface WorkerRequest {
+  id: number;
+  action: string;
+  params?: Record<string, unknown>;
+}
+
+const WORKER_URL = "/hedgehog/ogx_worker.js";
+const MODEL_URL = "/hedgehog/fox_v1.0_2026-11-02_2.ogxf";
+
+class HedgeHogClient {
+  private worker: Worker | null = null;
+  private nextId = 1;
+  private readyPromise: Promise<void> | null = null;
+  private modelPromise: Promise<void> | null = null;
+  private pending = new Map<number, {
+    resolve: (value: unknown) => void;
+    reject: (reason: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
+
+  private failAll(error: Error) {
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(error);
+    }
+    this.pending.clear();
+  }
+
+  private ensureWorker(): Promise<void> {
+    if (this.readyPromise) return this.readyPromise;
+
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      try {
+        this.worker = new Worker(WORKER_URL, { type: "module", name: "hedgehog-engine" });
+      } catch (error) {
+        this.readyPromise = null;
+        reject(new Error(`Could not start HedgeHog worker: ${String(error)}`));
+        return;
+      }
+
+      const worker = this.worker;
+      const startupTimer = setTimeout(() => {
+        this.failAll(new Error("HedgeHog worker startup timed out."));
+        worker.terminate();
+        this.worker = null;
+        this.readyPromise = null;
+        reject(new Error("HedgeHog worker startup timed out."));
+      }, 30000);
+
+      worker.onmessage = (event: MessageEvent<WorkerReply<unknown>>) => {
+        const message = event.data;
+        if (message.type === "ready") {
+          clearTimeout(startupTimer);
+          if (message.success) resolve();
+          else {
+            const error = new Error(message.error || "HedgeHog WASM initialization failed.");
+            this.readyPromise = null;
+            worker.terminate();
+            this.worker = null;
+            reject(error);
+          }
+          return;
+        }
+
+        if (typeof message.id !== "number") return;
+        const pending = this.pending.get(message.id);
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        this.pending.delete(message.id);
+        if (message.type === "error") pending.reject(new Error(message.error || "HedgeHog request failed."));
+        else pending.resolve(message.result);
+      };
+
+      worker.onerror = (event) => {
+        clearTimeout(startupTimer);
+        const error = new Error(event.message || "HedgeHog worker crashed.");
+        this.failAll(error);
+        this.readyPromise = null;
+        worker.terminate();
+        this.worker = null;
+        reject(error);
+      };
+    });
+
+    return this.readyPromise;
+  }
+
+  private async request<T>(action: string, params: Record<string, unknown> = {}, transfer: Transferable[] = []): Promise<T> {
+    await this.ensureWorker();
+    if (!this.worker) throw new Error("HedgeHog worker is unavailable.");
+
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`HedgeHog request timed out: ${action}`));
+      }, 120000);
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
+      const request: WorkerRequest = { id, action, params };
+      this.worker!.postMessage(request, transfer);
+    });
+  }
+
+  async loadModel(): Promise<void> {
+    if (this.modelPromise) return this.modelPromise;
+    this.modelPromise = (async () => {
+      await this.ensureWorker();
+      const response = await fetch(MODEL_URL, { credentials: "same-origin", cache: "force-cache" });
+      if (!response.ok) throw new Error(`Could not load bundled HedgeHog model (${response.status}).`);
+      const data = await response.arrayBuffer();
+      const result = await this.request<{ success: boolean; error?: string }>(
+        "loadModel",
+        { data },
+        [data]
+      );
+      if (!result.success) throw new Error(result.error || "HedgeHog rejected the model file.");
+    })().catch((error) => {
+      this.modelPromise = null;
+      throw error;
+    });
+    return this.modelPromise;
+  }
+
+  async evaluate(ogid: string): Promise<HedgeHogEval> {
+    await this.loadModel();
+    const result = await this.request<{ success: boolean; eval?: HedgeHogEval; error?: string }>(
+      "evaluate",
+      { ogid }
+    );
+    if (!result.success || !result.eval) throw new Error(result.error || "HedgeHog could not evaluate this position.");
+    return result.eval;
+  }
+
+  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string): Promise<HedgeHogMove[]> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
+      throw new Error("Dice values must be integers from 1 to 6.");
+    }
+    await this.loadModel();
+    // The public/community WASM build supports at most 2-ply.
+    const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
+    const result = await this.request<{
+      success: boolean;
+      moves?: HedgeHogMove[];
+      error?: string;
+    }>("getMoves", { ogid, d1, d2, ply: safePly, ...(playedBoard ? { board: playedBoard } : {}) });
+    if (!result.success || !result.moves?.length) {
+      throw new Error(result.error || "HedgeHog returned no legal moves.");
+    }
+    return result.moves;
+  }
+
+  dispose() {
+    this.failAll(new Error("HedgeHog client disposed."));
+    this.worker?.terminate();
+    this.worker = null;
+    this.readyPromise = null;
+    this.modelPromise = null;
+  }
+}
+
+export const hedgeHog = new HedgeHogClient();

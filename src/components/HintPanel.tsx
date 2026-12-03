@@ -1,7 +1,9 @@
 import React from "react";
-import { EngineInfo, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
+import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
 
 interface HintPanelProps {
+  activeEngine: EngineKind;
+  onEngineChange: (engine: EngineKind) => void;
   uiMode: "simple" | "expert";
   engineInfo: EngineInfo | null;
   enginePathInput: string;
@@ -24,6 +26,8 @@ interface HintPanelProps {
 }
 
 export const HintPanel: React.FC<HintPanelProps> = ({
+  activeEngine,
+  onEngineChange,
   uiMode,
   engineInfo,
   enginePathInput,
@@ -44,31 +48,41 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onRunRollout,
   onCancelRollout,
 }) => {
-  const isReady = engineInfo?.capabilities.is_ready ?? false;
+  const isHedgeHog = activeEngine === "hedgehog";
+  const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
 
   return (
     <div className="panel hint-panel">
       <div className="hint-header">
-        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint, Equity & Rollout"}</h3>
+        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "Hint & Analysis"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isReady ? "GNUbg Connected" : "Heuristic (Offline)"}
+          {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
+      <label className="analysis-engine-select">
+        Analysis engine
+        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing}>
+          <option value="auto">Auto (GNUbg / Heuristic)</option>
+          <option value="gnubg">GNU Backgammon</option>
+          <option value="heuristic">Built-in Heuristic</option>
+          <option value="hedgehog">HedgeHog Fox (Local · 2-ply)</option>
+        </select>
+      </label>
 
       {uiMode === "expert" && (
         <>
           <div className="engine-meta">
             <div>
               <strong>Engine:</strong>{" "}
-              {engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
+              {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
             </div>
             <div>
               <strong>Version:</strong>{" "}
-              {engineInfo?.capabilities.version ?? "Unavailable"}
+              {isHedgeHog ? "Fox v1.0 · 2-ply max" : engineInfo?.capabilities.version ?? "Unavailable"}
             </div>
           </div>
 
-          <div className="engine-path-row">
+          {!isHedgeHog && <div className="engine-path-row">
             <input
               type="text"
               placeholder="Path to gnubg-cli.exe (auto-detect if blank)"
@@ -76,7 +90,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               onChange={(e) => onEnginePathInputChange(e.target.value)}
             />
             <button onClick={onSaveEnginePath}>Set Path</button>
-          </div>
+          </div>}
         </>
       )}
 
@@ -86,19 +100,21 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         </p>
       )}
 
+      {isHedgeHog && <p className="muted">HedgeHog runs locally from the bundled WebAssembly files. Public build depth is limited to 2-ply.</p>}
+
       <div className="analyze-controls">
-        <label title="GNUbg counts plies from 0 (0-ply = static NN eval; 1-ply = 1-roll lookahead; 2-ply = 2-roll lookahead)">
-          Depth:
-          <select
-            value={lookaheadRolls}
-            onChange={(e) => onLookaheadChange(Number(e.target.value))}
-            disabled={isAnalyzing}
-          >
-            <option value={0}>GNUbg 0-ply (Static NN)</option>
-            <option value={1}>GNUbg 1-ply (1-roll lookahead)</option>
-            <option value={2}>GNUbg 2-ply (2-roll lookahead)</option>
-          </select>
-        </label>
+        {isHedgeHog ? (
+          <span className="muted">Depth ثابت: HedgeHog Fox · 2-ply</span>
+        ) : (
+          <label title="GNUbg: 0-ply = static NN; 1-ply and 2-ply add lookahead">
+            Depth:
+            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing}>
+              <option value={0}>0-ply (Static NN)</option>
+              <option value={1}>1-ply</option>
+              <option value={2}>2-ply</option>
+            </select>
+          </label>
+        )}
 
         {!isAnalyzing ? (
           <button
@@ -119,6 +135,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       {hintResult && (
         <div className="hint-results">
+          {(hintResult.engine_id === "heuristic-internal" ||
+            hintResult.moves[0]?.equity_kind === "Heuristic") && (
+            <p className="muted" role="status">
+              Heuristic fallback: move ordering only. Win probabilities and equity are unavailable
+              without a neural-network engine, so no numerical equity is displayed.
+            </p>
+          )}
           <div className="hint-stats-bar">
             <span>
               <strong>Depth:</strong> {hintResult.native_ply_label}
@@ -128,19 +151,21 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </span>
           </div>
 
-          {(() => {
-            const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
-            if (!active) return null;
-            return (
+          {hintResult.engine_id !== "heuristic-internal" &&
+            hintResult.moves[0]?.equity_kind !== "Heuristic" &&
+            (() => {
+              const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
+              if (!active) return null;
+              return (
               <div className="hh-prob-grid">
-                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}</strong></div>
-                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}</strong></div>
-                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}</strong></div>
-                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}</strong></div>
-                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}</strong></div>
+                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}%</strong></div>
+                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}%</strong></div>
+                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}%</strong></div>
               </div>
-            );
-          })()}
+              );
+            })()}
 
           <div className="hint-table-wrap">
             <table className="hint-table">
@@ -148,7 +173,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 <tr>
                   <th>#</th>
                   <th>Move</th>
-                  <th>{hintResult.moves[0]?.equity_kind === "Heuristic" ? "Score" : "Eq / Diff"}</th>
+                  <th>
+                    {hintResult.moves[0]?.equity_kind === "Heuristic"
+                      ? "Move Rank"
+                      : hintResult.moves[0]?.equity_kind === "MWC"
+                        ? "MWC / Diff"
+                        : `${hintResult.moves[0]?.equity_kind ?? "Equity"} / Diff`}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -162,9 +193,15 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                     <td>{m.rank}</td>
                     <td className="mono">{m.move_notation}</td>
                     <td className="mono">
-                      {idx === 0 || m.equity_diff == null
-                        ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                        : `(${m.equity_diff.toFixed(3)})`}
+                      {m.equity_kind === "Heuristic"
+                        ? "—"
+                        : m.equity_kind === "MWC"
+                          ? idx === 0 || m.equity_diff == null
+                            ? `${m.engine_equity.toFixed(2)}%`
+                            : `(-${m.equity_diff.toFixed(2)}%)`
+                          : idx === 0 || m.equity_diff == null
+                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
+                            : `(-${m.equity_diff.toFixed(3)})`}
                     </td>
                   </tr>
                 ))}

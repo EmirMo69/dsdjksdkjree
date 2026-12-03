@@ -350,3 +350,41 @@ impl MatchState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod forced_pass_tests {
+    use super::*;
+
+    #[test]
+    fn blocked_bar_entry_is_recorded_as_a_forced_pass_and_advances_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 3;
+
+        // White enters on points 24..19. Black blocks all six with made points.
+        for point in 1..=6 {
+            board.set_relative_at(Player::Black, point, 2);
+        }
+        assert!(board.is_valid());
+        state.board = board;
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+
+        let roll = DiceRoll::new(1, 2).unwrap();
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+
+        state.roll_dice(Some(roll)).expect("dice roll should resolve as a forced pass");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        let last = state.move_history.last().expect("forced pass should be recorded");
+        assert_eq!(last.action_type, "pass_no_legal_move");
+        assert_eq!(last.player, Player::White);
+        assert!(last.steps.is_empty());
+    }
+}

@@ -136,10 +136,12 @@ export interface RankedMoveEval {
   move_notation: string;
   steps?: CheckerStep[] | null;
   probabilities: ProbabilityVector;
-  equity_kind: string; // "Cubeful" | "Cubeless"
+  equity_kind: string; // "Cubeful" | "Cubeless" | "MWC" | "Heuristic"
   engine_equity: number;
   equity_diff: number | null;
   cubeless_equity: number;
+  mwc?: number | null;
+  cubeless_mwc?: number | null;
   depth_label: string;
 }
 
@@ -151,6 +153,23 @@ export interface HintAnalysisResult {
   elapsed_ms: number;
   moves: RankedMoveEval[];
   raw_output: string;
+}
+
+export interface MoveDecisionEvaluation {
+  match_id: string;
+  game_number: number;
+  turn_index: number;
+  player: Player;
+  engine_id: string;
+  depth_label: string;
+  played_move: string;
+  best_move: string;
+  played_equity: number;
+  best_equity: number;
+  equity_loss: number;
+  score_label: string;
+  error_class: string;
+  explanation_fa: string;
 }
 
 export interface MatchMwcInfo {

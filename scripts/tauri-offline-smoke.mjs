@@ -1,0 +1,112 @@
+import { chromium } from "playwright";
+
+const debugUrl = "http://127.0.0.1:9222";
+const deadline = Date.now() + 120_000;
+let version;
+while (Date.now() < deadline) {
+  try {
+    const response = await fetch(`${debugUrl}/json/version`);
+    if (response.ok) {
+      version = await response.json();
+      break;
+    }
+  } catch {
+    // WebView2 has not opened its remote-debugging endpoint yet.
+  }
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+if (!version) throw new Error("Installed Tauri WebView2 did not expose its debugging endpoint.");
+
+const browser = await chromium.connectOverCDP(debugUrl);
+try {
+  const pageDeadline = Date.now() + 30_000;
+  let page;
+  while (Date.now() < pageDeadline && !page) {
+    page = browser.contexts().flatMap((context) => context.pages()).find((candidate) =>
+      !candidate.url().startsWith("devtools://")
+    );
+    if (!page) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (!page) throw new Error("Could not find the installed Tauri application WebView.");
+
+  await page.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => {});
+  const result = await page.evaluate(async () => {
+    const assetPaths = [
+      "/hedgehog/ogx_worker.js",
+      "/hedgehog/ogx.js",
+      "/hedgehog/ogx.wasm",
+      "/hedgehog/fox_v1.0_2026-11-02_2.ogxf",
+    ];
+    const assets = {};
+    for (const path of assetPaths) {
+      const response = await fetch(path, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Packaged asset request failed: ${path} (${response.status})`);
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength < 1024) throw new Error(`Packaged asset is unexpectedly small: ${path}`);
+      assets[path] = bytes.byteLength;
+    }
+
+    const worker = new Worker("/hedgehog/ogx_worker.js", { type: "module", name: "offline-installed-hedgehog-smoke" });
+    const waitFor = (id, expectedType) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for HedgeHog ${expectedType} (${id})`)), 90_000);
+      const handler = (event) => {
+        const message = event.data;
+        if (message.type === "ready" && expectedType === "ready") {
+          clearTimeout(timer);
+          worker.removeEventListener("message", handler);
+          if (!message.success) reject(new Error(message.error || "HedgeHog WASM initialization failed."));
+          else resolve(message);
+        } else if (message.id === id && message.type === "result") {
+          clearTimeout(timer);
+          worker.removeEventListener("message", handler);
+          resolve(message.result);
+        } else if (message.id === id && message.type === "error") {
+          clearTimeout(timer);
+          worker.removeEventListener("message", handler);
+          reject(new Error(message.error || "HedgeHog worker request failed."));
+        }
+      };
+      worker.addEventListener("message", handler);
+    });
+
+    try {
+      await waitFor(0, "ready");
+      const modelResponse = await fetch("/hedgehog/fox_v1.0_2026-11-02_2.ogxf", { cache: "no-store" });
+      const modelData = await modelResponse.arrayBuffer();
+      const modelResultPromise = waitFor(1, "result");
+      worker.postMessage({ id: 1, action: "loadModel", params: { data: modelData } }, [modelData]);
+      const modelResult = await modelResultPromise;
+      if (!modelResult?.success) throw new Error(modelResult?.error || "HedgeHog model did not load.");
+
+      const openingOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1";
+      const moveResultPromise = waitFor(2, "result");
+      worker.postMessage({
+        id: 2,
+        action: "getMoves",
+        params: { ogid: openingOgid, d1: 6, d2: 2, ply: 2 },
+      });
+      const moveResult = await moveResultPromise;
+      if (!moveResult?.success || !Array.isArray(moveResult.moves) || moveResult.moves.length === 0) {
+        throw new Error(moveResult?.error || "Installed HedgeHog returned no move analysis.");
+      }
+      return {
+        success: true,
+        assets,
+        modelLoaded: true,
+        candidateCount: moveResult.moves.length,
+        bestMove: moveResult.moves[0].move_notation,
+        bestMwc: moveResult.moves[0].mwc,
+        appOrigin: location.origin,
+      };
+    } finally {
+      worker.terminate();
+    }
+  });
+
+  console.log(JSON.stringify({ offlineInstalledAppSmoke: result }, null, 2));
+  if (!result.success || !result.modelLoaded || result.candidateCount < 1) {
+    throw new Error("Installed Tauri offline engine smoke test did not complete successfully.");
+  }
+} finally {
+  await browser.close();
+}
