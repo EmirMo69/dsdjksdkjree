@@ -335,6 +335,7 @@ export function App() {
       const oldest = tutorCandidateCacheRef.current.keys().next().value;
       if (oldest === undefined) break;
       tutorCandidateCacheRef.current.delete(oldest);
+      tutorCandidateReadyRef.current.delete(oldest);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel, vsComputer]);
