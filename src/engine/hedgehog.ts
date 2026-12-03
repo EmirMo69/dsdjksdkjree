@@ -153,8 +153,6 @@ class HedgeHogClient {
 
   async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
     if (this.loadedModel === modelId) return;
-    const existing = this.modelPromises.get(modelId);
-    if (existing) return existing;
     const modelPromise = (async () => {
       await this.ensureWorker();
       const response = await fetch(MODEL_URLS[modelId], { credentials: "same-origin", cache: "force-cache" });
