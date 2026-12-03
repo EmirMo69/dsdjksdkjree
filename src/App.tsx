@@ -89,6 +89,7 @@ export function App() {
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(1000);
   const [rolloutJobId, setRolloutJobId] = useState<string | null>(null);
+  const [rolloutLastProfile, setRolloutLastProfile] = useState<RolloutProfile | null>(null);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -711,6 +712,7 @@ export function App() {
     try {
       const jobId = `${snapshot?.xgid ?? "position"}:${profile}:${profile === "Custom" ? rolloutTrials : "default"}`;
       setRolloutJobId(jobId);
+      setRolloutLastProfile(profile);
       const res = await invoke<RolloutResult>("run_position_rollout", {
         profile,
         jobId,
@@ -1343,6 +1345,7 @@ export function App() {
             rolloutTrials={rolloutTrials}
             onRolloutTrialsChange={setRolloutTrials}
             onResetRollout={handleResetRollout}
+            rolloutLastProfile={rolloutLastProfile}
           />
 
           <div className="panel">
