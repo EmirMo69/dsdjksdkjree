@@ -294,15 +294,23 @@ export function App() {
           setUndoTrigger((c) => c + 1);
         }
       } else if (e.key === "ArrowLeft") {
-        const histLen = snapshot.state.move_history.length;
-        if (histLen > 0) {
+        const visible = snapshot.state.move_history
+          .map((rec, index) => ({ rec, index }))
+          .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+          .map(({ index }) => index);
+        if (visible.length > 0) {
           e.preventDefault();
-          setReplayIndex((cur) => (cur === null ? histLen - 1 : Math.max(0, cur - 1)));
+          const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
+          setReplayIndex(visible[Math.max(0, current - 1)]);
         }
       } else if (e.key === "ArrowRight" && replayIndex !== null) {
-        const histLen = snapshot.state.move_history.length;
+        const visible = snapshot.state.move_history
+          .map((rec, index) => ({ rec, index }))
+          .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+          .map(({ index }) => index);
         e.preventDefault();
-        setReplayIndex((cur) => (cur === null || cur >= histLen - 1 ? null : cur + 1));
+        const current = visible.indexOf(replayIndex);
+        setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
       } else if (e.key === "Escape" && replayIndex !== null) {
         e.preventDefault();
         setReplayIndex(null);
@@ -311,7 +319,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer]);
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
 
   // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
   useEffect(() => {
@@ -1374,7 +1382,10 @@ export function App() {
                       <button
                         type="button"
                         className="btn-small"
-                        onClick={() => setReplayIndex(0)}
+                        onClick={() => {
+                          const first = state.move_history.findIndex((rec) => historyGameFilter === "all" || rec.game_number === historyGameFilter);
+                          setReplayIndex(first >= 0 ? first : null);
+                        }}
                         title="First move"
                       >
                         |&lt;
@@ -1382,11 +1393,13 @@ export function App() {
                       <button
                         type="button"
                         className="btn-small"
-                        onClick={() =>
-                          setReplayIndex((cur) =>
-                            cur === null ? state.move_history.length - 1 : Math.max(0, cur - 1)
-                          )
-                        }
+                        onClick={() => {
+                          const visible = state.move_history.map((rec, index) => ({ rec, index }))
+                            .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                            .map(({ index }) => index);
+                          const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
+                          if (visible.length) setReplayIndex(visible[Math.max(0, current - 1)]);
+                        }}
                         title="Previous move (Left Arrow)"
                       >
                         &lt;
@@ -1395,11 +1408,13 @@ export function App() {
                         type="button"
                         className="btn-small"
                         disabled={replayIndex === null}
-                        onClick={() =>
-                          setReplayIndex((cur) =>
-                            cur === null || cur >= state.move_history.length - 1 ? null : cur + 1
-                          )
-                        }
+                        onClick={() => {
+                          const visible = state.move_history.map((rec, index) => ({ rec, index }))
+                            .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                            .map(({ index }) => index);
+                          const current = visible.indexOf(replayIndex ?? -1);
+                          setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
+                        }}
                         title="Next move (Right Arrow)"
                       >
                         &gt;
