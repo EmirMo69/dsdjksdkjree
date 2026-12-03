@@ -876,30 +876,31 @@ export function App() {
           {replayIndex === null &&
             (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
             (!vsComputer || state.turn === "White") && (
-              <button
-                type="button"
-                className="tutor-pill"
-                aria-label="گزینه‌های بیشتر مسابقه"
-                aria-expanded={showResignMenu}
-                title="گزینه‌های بیشتر مسابقه"
-                onClick={() => setShowResignMenu((v) => !v)}
-              >
-                ⋯
-              </button>
+              <div className="resign-menu-wrap">
+                <button
+                  type="button"
+                  className="tutor-pill"
+                  aria-label="گزینه‌های بیشتر مسابقه"
+                  aria-expanded={showResignMenu}
+                  aria-controls="resign-options-menu"
+                  title="گزینه‌های بیشتر مسابقه"
+                  onClick={() => setShowResignMenu((v) => !v)}
+                >
+                  ⋯
+                </button>
+                {showResignMenu && (
+                  <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
+                    <strong>پیشنهاد تسلیم</strong>
+                    <span className="muted-inline">میزان باخت را انتخاب کنید</span>
+                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
+                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
+                    <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+                  </div>
+                )}
+              </div>
             )}
         </div>
       </header>
-
-      {showResignMenu && (
-        <div className="match-drawer" dir="rtl" role="group" aria-label="گزینه‌های مسابقه">
-          <strong>گزینه‌های مسابقه</strong>
-          <span className="muted-inline">پیشنهاد تسلیم:</span>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>تک‌امتیازی · ۱</button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون · ۲</button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون · ۳</button>
-          <button type="button" className="btn-small" onClick={() => setShowResignMenu(false)}>بستن</button>
-        </div>
-      )}
 
       {showSettings && (
         <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
