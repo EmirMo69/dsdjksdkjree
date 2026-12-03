@@ -87,11 +87,17 @@ jobs:
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
+      - name: Stage verified offline GNU Backgammon engine and license sources
+        shell: powershell
+        run: ./scripts/stage-gnubg.ps1
+
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
         working-directory: src-tauri
         shell: powershell
         run: |
           $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
+          $env:GNUBG_TEST_EXECUTABLE = "resources/gnubg/gnubg-cli.exe"
+          if (!(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "Staged GNUbg CLI is missing." }
           cargo test --verbose
 
       - name: Build Windows NSIS Installer & Verify Output
