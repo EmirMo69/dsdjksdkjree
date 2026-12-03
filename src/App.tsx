@@ -181,6 +181,9 @@ export function App() {
         const saved = window.localStorage?.getItem("bg_active_engine");
         if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
           setActiveEngine(saved);
+          if (saved !== "hedgehog") {
+            await invoke("set_active_engine_kind", { kind: saved });
+          }
         } else {
           const kind = await invoke<EngineKind>("get_active_engine_kind");
           setActiveEngine(kind);
@@ -258,6 +261,10 @@ export function App() {
       setResumePrompt(null);
     }
   };
+
+  useEffect(() => {
+    setSoundEnabled(soundOn);
+  }, [soundOn]);
 
   useEffect(() => {
     refresh();
