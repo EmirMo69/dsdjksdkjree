@@ -1543,6 +1543,7 @@ mod hedgehog_tutor_match_tests {
     fn match_position_and_candidates() -> (MatchState, Vec<CheckerStep>, Vec<HedgeHogTutorCandidate>) {
         let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
         state.score = [2, 1];
+        state.phase = TurnPhase::NeedRollOrDouble;
         state.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
         let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
         assert!(legal.len() > 1);
