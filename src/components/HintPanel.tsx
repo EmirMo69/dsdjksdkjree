@@ -1,8 +1,11 @@
 import React from "react";
 import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
+import { HedgeHogModelId } from "../engine/hedgehog";
 
 interface HintPanelProps {
   activeEngine: EngineKind;
+  hedgehogModel: HedgeHogModelId;
+  onHedgehogModelChange: (model: HedgeHogModelId) => void;
   onEngineChange: (engine: EngineKind) => void;
   uiMode: "simple" | "expert";
   engineInfo: EngineInfo | null;
@@ -27,6 +30,8 @@ interface HintPanelProps {
 
 export const HintPanel: React.FC<HintPanelProps> = ({
   activeEngine,
+  hedgehogModel,
+  onHedgehogModelChange,
   onEngineChange,
   uiMode,
   engineInfo,
@@ -69,6 +74,16 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         </select>
       </label>
 
+      {isHedgeHog && (
+        <label className="analysis-engine-select">
+          Local neural model
+          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing}>
+            <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
+            <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
+          </select>
+        </label>
+      )}
+
       {uiMode === "expert" && (
         <>
           <div className="engine-meta">
@@ -78,7 +93,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </div>
             <div>
               <strong>Version:</strong>{" "}
-              {isHedgeHog ? "Fox v1.0 · 2-ply max" : engineInfo?.capabilities.version ?? "Unavailable"}
+              {isHedgeHog ? (hedgehogModel === "aureus" ? "Aureus v0.12 · 2-ply max" : "Fox v1.0 · 2-ply max") : engineInfo?.capabilities.version ?? "Unavailable"}
             </div>
           </div>
 
@@ -104,7 +119,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       <div className="analyze-controls">
         {isHedgeHog ? (
-          <span className="muted">Depth ثابت: HedgeHog Fox · 2-ply</span>
+          <span className="muted">Depth ثابت: HedgeHog {hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply</span>
         ) : (
           <label title="GNUbg: 0-ply = static NN; 1-ply and 2-ply add lookahead">
             Depth:
