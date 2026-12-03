@@ -1038,18 +1038,25 @@ export function App() {
                 </select>
               </label>
             )}
-            <label className="settings-field">
-              <span>Default analysis depth</span>
-              <select value={lookaheadRolls} onChange={(e) => {
-                const next = Number(e.target.value);
-                setLookaheadRolls(next);
-                try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
-              }}>
-                <option value={0}>0-ply · سریع</option>
-                <option value={1}>1-ply · متعادل</option>
-                <option value={2}>2-ply · عمیق‌تر</option>
-              </select>
-            </label>
+            {activeEngine === "hedgehog" ? (
+              <div className="settings-field">
+                <span>Analysis depth</span>
+                <strong>2-ply · ثابت در نسخهٔ آفلاین</strong>
+              </div>
+            ) : (
+              <label className="settings-field">
+                <span>Default analysis depth</span>
+                <select value={lookaheadRolls} onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setLookaheadRolls(next);
+                  try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+                }}>
+                  <option value={0}>0-ply · سریع</option>
+                  <option value={1}>1-ply · متعادل</option>
+                  <option value={2}>2-ply · عمیق‌تر</option>
+                </select>
+              </label>
+            )}
             <label className="settings-toggle">
               <span>Sound effects</span>
               <input type="checkbox" checked={soundOn} onChange={(e) => {
