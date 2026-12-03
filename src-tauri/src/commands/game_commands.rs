@@ -1195,6 +1195,7 @@ mod hedgehog_move_resolution_tests {
                 resulting_ogid: encode_ogid(&after),
                 move_notation: format!("candidate-{index}"),
                 equity: if index == 0 { 0.0 } else { 0.12 },
+                mwc: None,
             }
         }).collect();
 
@@ -1206,17 +1207,6 @@ mod hedgehog_move_resolution_tests {
         assert!((result.equity_loss - 0.12).abs() < 1e-9);
         assert_eq!(result.error_class, "Blunder");
         assert!(!result.explanation_fa.trim().is_empty());
-    }
-
-    #[test]
-    fn tutor_rejects_match_play_until_mwc_conversion_is_supported() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
-        state.phase = TurnPhase::NeedMove;
-
-        let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
-            .expect_err("MatchPlay must not be graded with money-game equity thresholds");
-
-        assert!(error.to_lowercase().contains("match play"));
     }
 
     #[test]
@@ -1411,6 +1401,7 @@ mod hedgehog_move_resolution_tests {
             resulting_ogid: fields.join(":"),
             move_notation: "engine-best".into(),
             equity: 0.5,
+            mwc: None,
         }];
 
         let evaluation = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
