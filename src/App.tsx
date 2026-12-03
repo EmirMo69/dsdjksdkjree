@@ -1664,7 +1664,9 @@ export function App() {
                       return (
                         item.mode.toLowerCase().includes(q) ||
                         item.id.toLowerCase().includes(q) ||
-                        `${item.score_white}-${item.score_black}`.includes(q)
+                        `${item.score_white}-${item.score_black}`.includes(q) ||
+                        String(item.game_number).includes(q) ||
+                        item.updated_at.toLowerCase().includes(q)
                       );
                     })
                     .map((item) => (
