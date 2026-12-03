@@ -174,6 +174,7 @@ pub struct HedgeHogTutorCandidate {
     pub resulting_ogid: String,
     pub move_notation: String,
     pub equity: f64,
+    pub mwc: Option<f64>,
 }
 
 fn evaluate_hedgehog_move_decision_sync(
@@ -183,9 +184,6 @@ fn evaluate_hedgehog_move_decision_sync(
 ) -> Result<MoveDecisionEvaluation, String> {
     if position_before.phase != TurnPhase::NeedMove {
         return Err("Tutor evaluation requires the position immediately before a checker move.".into());
-    }
-    if position_before.mode == GameMode::MatchPlay {
-        return Err("HedgeHog Tutor grading for match play is not enabled yet; match-equity values need conversion before applying EMG error thresholds.".into());
     }
     let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
     let played_board = validate_and_apply_step_sequence(
@@ -204,8 +202,15 @@ fn evaluate_hedgehog_move_decision_sync(
         position_before.turn,
         dice,
     ).into_iter().map(|candidate| candidate.resulting_board).collect();
+    let is_match_play = position_before.mode == GameMode::MatchPlay;
     let evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = candidates.iter()
-        .filter(|candidate| candidate.equity.is_finite())
+        .filter(|candidate| {
+            if is_match_play {
+                candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc))
+            } else {
+                candidate.equity.is_finite()
+            }
+        })
         .filter_map(|candidate| {
             decode_ogid(&candidate.resulting_ogid)
                 .ok()
@@ -218,16 +223,34 @@ fn evaluate_hedgehog_move_decision_sync(
         .find(|(_, board)| *board == played_board)
         .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
     let (best, best_board) = evaluated.iter()
-        .max_by(|(a, _), (b, _)| a.equity.partial_cmp(&b.equity).unwrap_or(std::cmp::Ordering::Equal))
+        .max_by(|(a, _), (b, _)| {
+            let a_score = if is_match_play { a.mwc.unwrap_or(f64::NEG_INFINITY) } else { a.equity };
+            let b_score = if is_match_play { b.mwc.unwrap_or(f64::NEG_INFINITY) } else { b.equity };
+            a_score.partial_cmp(&b_score).unwrap_or(std::cmp::Ordering::Equal)
+        })
         .ok_or("HedgeHog returned no app-legal ranked moves.")?;
-    let equity_loss = (best.equity - played.equity).max(0.0);
-    let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
-    let explanation_fa = explain_move_difference_fa(
-        &played_board,
-        best_board,
-        position_before.turn,
-        equity_loss,
-    );
+    let (score_loss, score_label, error_class, explanation_fa) = if is_match_play {
+        let played_mwc = played.mwc.ok_or("HedgeHog did not return MWC for the played match move.")?;
+        let best_mwc = best.mwc.ok_or("HedgeHog did not return MWC for the best match move.")?;
+        let loss = (best_mwc - played_mwc).max(0.0);
+        let explanation = format!(
+            "در این مسابقه، شانس برد نهایی (MWC) حرکت شما {:.1}٪ و حرکت برتر {:.1}٪ است؛ اختلاف به سود حرکت برتر {:.1} واحد درصد است. این اختلاف مستقیماً با آستانه‌های خطای Equity بازی پولی طبقه‌بندی نشده است.",
+            played_mwc * 100.0,
+            best_mwc * 100.0,
+            loss * 100.0
+        );
+        (loss, "افت MWC".to_string(), "NotClassified".to_string(), explanation)
+    } else {
+        let loss = (best.equity - played.equity).max(0.0);
+        let class = format!("{:?}", classify_error(loss, ErrorThresholds::default()));
+        let explanation = explain_move_difference_fa(
+            &played_board,
+            best_board,
+            position_before.turn,
+            loss,
+        );
+        (loss, "افت Equity".to_string(), class, explanation)
+    };
     Ok(MoveDecisionEvaluation {
         match_id: position_before.id,
         game_number: position_before.game_number,
@@ -237,9 +260,10 @@ fn evaluate_hedgehog_move_decision_sync(
         depth_label: "2-ply".into(),
         played_move: played.move_notation.clone(),
         best_move: best.move_notation.clone(),
-        played_equity: played.equity,
-        best_equity: best.equity,
-        equity_loss,
+        played_equity: if is_match_play { played.mwc.unwrap_or_default() } else { played.equity },
+        best_equity: if is_match_play { best.mwc.unwrap_or_default() } else { best.equity },
+        equity_loss: score_loss,
+        score_label,
         error_class,
         explanation_fa,
     })
@@ -715,6 +739,7 @@ pub struct MoveDecisionEvaluation {
     pub played_equity: f64,
     pub best_equity: f64,
     pub equity_loss: f64,
+    pub score_label: String,
     pub error_class: String,
     pub explanation_fa: String,
 }
