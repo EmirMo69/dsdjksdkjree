@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, TurnPhase,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase,
 };
 use crate::engine::{
     BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -493,6 +493,34 @@ pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<Match
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn offer_resignation(
+    app: State<AppState>,
+    level: ResignationLevel,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.offer_resignation(level)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, false)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn respond_resignation(
+    app: State<AppState>,
+    accept: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_resignation(accept)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, false)?;
     Ok(snap)
 }
 
