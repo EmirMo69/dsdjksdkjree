@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const browser = await chromium.launch({ headless: true });
@@ -25,6 +26,9 @@ try {
   await page.goto(`${origin}/hedgehog-smoke.html`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__hedgehogSmokeResult !== undefined, null, { timeout: 180_000 });
   const result = await page.evaluate(() => window.__hedgehogSmokeResult);
+  if (result.engineFixture) {
+    await writeFile("hedgehog-smoke-fixture.json", JSON.stringify(result.engineFixture, null, 2));
+  }
   const requiredAssets = [
     "/hedgehog/ogx_worker.js",
     "/hedgehog/ogx.js",
