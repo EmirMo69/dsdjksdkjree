@@ -109,6 +109,34 @@ try {
         throw new Error(`Installed app resolved an unexpected GNUbg executable: ${gnubgInfo.executable_path}`);
       }
 
+      // Exercise the actual installed Rust command path with networking blocked.
+      await tauriInvoke("new_match", {
+        mode: "FreePlay",
+        targetScore: 0,
+        jacoby: false,
+        beaver: false,
+      });
+      let openingSnapshot = null;
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        openingSnapshot = await tauriInvoke("roll_opening_dice");
+        if (openingSnapshot?.state?.phase !== "OpeningRoll") break;
+      }
+      if (openingSnapshot?.state?.phase === "OpeningRoll") {
+        throw new Error("Could not resolve the opening roll for installed GNUbg analysis.");
+      }
+      await tauriInvoke("set_manual_dice", { d1: 6, d2: 2 });
+      await tauriInvoke("set_active_engine_kind", { kind: "gnubg" });
+      const gnubgAnalysis = await tauriInvoke("analyze_current_hint", { lookaheadRolls: 0 });
+      if (
+        !gnubgAnalysis?.moves?.length ||
+        !gnubgAnalysis.engine_id?.includes("gnubg") ||
+        !gnubgAnalysis.moves[0].steps
+      ) {
+        throw new Error(
+          `Installed app did not complete a real GNUbg analysis: ${JSON.stringify(gnubgAnalysis)}`
+        );
+      }
+
       // Verify the Persian learning guide is part of the installed frontend,
       // not merely present in the repository or a separate development page.
       const guideButton = [...document.querySelectorAll("button")]
@@ -153,6 +181,9 @@ try {
         gnubgReady: gnubgInfo.capabilities.is_ready,
         gnubgVersion: gnubgInfo.capabilities.version,
         gnubgExecutable: gnubgInfo.executable_path,
+        gnubgAnalysisEngine: gnubgAnalysis.engine_id,
+        gnubgBestMove: gnubgAnalysis.moves[0].move_notation,
+        gnubgCandidateCount: gnubgAnalysis.moves.length,
         persianGuideLoaded: true,
         verifiedGuideSections: requiredGuidePhrases,
         appOrigin: location.origin,
