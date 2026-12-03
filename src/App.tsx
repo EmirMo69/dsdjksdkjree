@@ -64,7 +64,6 @@ export function App() {
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const tutorCandidateCacheRef = useRef(new Map<string, ReturnType<typeof hedgeHog.getMoves>>());
-  const tutorCandidateReadyRef = useRef(new Map<string, Awaited<ReturnType<typeof hedgeHog.getMoves>>>());
   const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId, ply: number) =>
     [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId, ply].join(":");
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
@@ -321,21 +320,15 @@ export function App() {
     tutorCandidateCacheRef.current.set(key, request);
     // A prefetch can fail before the player finishes moving. Consume the
     // rejection here and let the normal evaluation path report the error.
-    void request.then((candidates) => {
-      if (tutorCandidateCacheRef.current.get(key) === request) {
-        tutorCandidateReadyRef.current.set(key, candidates);
-      }
-    }).catch(() => {
+    void request.catch(() => {
       if (tutorCandidateCacheRef.current.get(key) === request) {
         tutorCandidateCacheRef.current.delete(key);
-        tutorCandidateReadyRef.current.delete(key);
       }
     });
     while (tutorCandidateCacheRef.current.size > 6) {
       const oldest = tutorCandidateCacheRef.current.keys().next().value;
       if (oldest === undefined) break;
       tutorCandidateCacheRef.current.delete(oldest);
-      tutorCandidateReadyRef.current.delete(oldest);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel, vsComputer]);
@@ -743,7 +736,6 @@ export function App() {
           ? await prefetched
           : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
         tutorCandidateCacheRef.current.delete(cacheKey);
-        tutorCandidateReadyRef.current.delete(cacheKey);
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
