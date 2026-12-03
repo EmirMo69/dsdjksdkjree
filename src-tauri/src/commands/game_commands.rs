@@ -682,7 +682,9 @@ pub async fn analyze_game_summary(
                                     })
                                 });
                                 if let Some(played) = played_eval {
-                                    let loss = (best.engine_equity - played.engine_equity).max(0.0);
+                                    // Use cubeless EMG consistently: historical cube ownership/value
+                                    // is not yet captured in every legacy TurnRecord.
+                                    let loss = (best.cubeless_equity - played.cubeless_equity).max(0.0);
                                     analyses.push(TurnAnalysis {
                                         turn_index: rec.turn_index,
                                         player: rec.player,
@@ -690,8 +692,8 @@ pub async fn analyze_game_summary(
                                         is_forced: false,
                                         best_move: best.move_notation.clone(),
                                         played_move: played.move_notation.clone(),
-                                        best_equity: best.engine_equity,
-                                        played_equity: played.engine_equity,
+                                        best_equity: best.cubeless_equity,
+                                        played_equity: played.cubeless_equity,
                                         equity_loss_emg: loss,
                                         error_class: classify_error(loss, thresholds),
                                     });
