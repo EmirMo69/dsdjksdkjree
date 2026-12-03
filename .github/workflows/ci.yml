@@ -124,7 +124,28 @@ jobs:
           $offlineRule = "Backgammon Studio offline CI $PID"
           New-NetFirewallRule -DisplayName $offlineRule -Direction Outbound -Action Block -Profile Any | Out-Null
           try {
-            sudo --integrity Medium powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\windows-installed-app-smoke.ps1" -InstallerPath "$($installer.FullName)"
+            # WinGet installs gsudo, not a sudo.exe alias. The current PowerShell
+            # process may have a stale PATH, so resolve the installed executable.
+            $gsudo = Get-Command gsudo.exe -ErrorAction SilentlyContinue
+            if (!$gsudo) {
+              $gsudoCandidates = @(
+                "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe",
+                "$env:ProgramFiles\gsudo\Current\gsudo.exe",
+                "$env:ProgramFiles\gsudo\gsudo.exe"
+              )
+              foreach ($candidate in $gsudoCandidates) {
+                if (Test-Path $candidate) { $gsudo = Get-Item $candidate; break }
+              }
+            }
+            if (!$gsudo) {
+              $wingetPackage = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter "gerardog.gsudo*" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($wingetPackage) {
+                $gsudo = Get-ChildItem $wingetPackage.FullName -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              }
+            }
+            if (!$gsudo) { throw "gsudo.exe was installed by WinGet but could not be located." }
+
+            & $gsudo.FullName --integrity Medium powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\windows-installed-app-smoke.ps1" -InstallerPath "$($installer.FullName)"
             if ($LASTEXITCODE -ne 0) { throw "De-elevated installed-app offline smoke test failed with exit code $LASTEXITCODE." }
           } finally {
             Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue |
