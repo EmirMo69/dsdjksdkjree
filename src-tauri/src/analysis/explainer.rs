@@ -46,7 +46,14 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
             let dice = DiceRoll::new(d1, d2).expect("dice values are in 1..=6");
             let can_hit = generate_legal_moves(board, opp, dice)
                 .iter()
-                .any(|sequence| sequence.steps.iter().any(|step| step.hit));
+                .any(|sequence| {
+                    sequence.steps.iter().enumerate().any(|(index, step)| {
+                        step.hit
+                            && (index == 0
+                                || (index == 1
+                                    && sequence.steps.first().is_some_and(|first| first.from == 25)))
+                    })
+                });
             if can_hit {
                 hit_rolls += 1;
             }
