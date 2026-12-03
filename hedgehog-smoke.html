@@ -158,6 +158,16 @@
           worst: { move: opening53Worst.move_notation, mwc: opening53Worst.mwc },
           worstMoveLoss: opening53WorstLoss,
           formattedLoss: formattedOpening53Loss
+        },
+        engineFixture: {
+          opening62: {
+            d1: 6, d2: 2, played_move: "24/16",
+            candidates: opening62Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
+          },
+          opening53: {
+            d1: 5, d2: 3, played_move: opening53Worst.move_notation,
+            candidates: opening53Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
+          }
         }
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
