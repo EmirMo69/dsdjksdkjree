@@ -65,15 +65,32 @@ try {
   await page.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => {});
   console.log(`Installed Tauri WebView URL: ${page.url()}`);
   const result = await page.evaluate(async () => {
-    // Resolve every packaged asset against the installed Tauri document URL.
-    // Passing a root-relative string directly to fetch() can fail in WebView2
-    // when the custom-protocol document has no usable implicit base URL.
-    const appAssetUrl = (path) => new URL(path, window.location.href).href;
+    // Resolve assets against the actual installed document. Some WebView2 /
+    // Tauri combinations expose a transient or opaque document base; report
+    // the complete location state instead of hiding the cause in URL().
+    const appAssetUrl = (path) => {
+      const bases = [document.baseURI, window.location.href, window.location.origin];
+      for (const base of bases) {
+        try {
+          if (base && base !== "null") return new URL(path, base).href;
+        } catch {
+          // Try the next browser-provided base.
+        }
+      }
+      throw new Error(`Cannot resolve packaged asset ${path}; location=${JSON.stringify({
+        href: window.location.href,
+        baseURI: document.baseURI,
+        origin: window.location.origin,
+        protocol: window.location.protocol,
+        host: window.location.host,
+      })}`);
+    };
     const assetPaths = [
       "/hedgehog/ogx_worker.js",
       "/hedgehog/ogx.js",
       "/hedgehog/ogx.wasm",
       "/hedgehog/fox_v1.0_2026-11-02_2.ogxf",
+      "/hedgehog/aureus_v0.12_2026-09-26.ogxf",
     ];
     const assets = {};
     for (const path of assetPaths) {
@@ -109,23 +126,36 @@ try {
 
     try {
       await waitFor(0, "ready");
-      const modelResponse = await fetch(appAssetUrl("/hedgehog/fox_v1.0_2026-11-02_2.ogxf"), { cache: "no-store" });
-      const modelData = await modelResponse.arrayBuffer();
-      const modelResultPromise = waitFor(1, "result");
-      worker.postMessage({ id: 1, action: "loadModel", params: { data: modelData } }, [modelData]);
-      const modelResult = await modelResultPromise;
-      if (!modelResult?.success) throw new Error(modelResult?.error || "HedgeHog model did not load.");
-
       const openingOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1";
-      const moveResultPromise = waitFor(2, "result");
-      worker.postMessage({
-        id: 2,
-        action: "getMoves",
-        params: { ogid: openingOgid, d1: 6, d2: 2, ply: 2 },
-      });
-      const moveResult = await moveResultPromise;
-      if (!moveResult?.success || !Array.isArray(moveResult.moves) || moveResult.moves.length === 0) {
-        throw new Error(moveResult?.error || "Installed HedgeHog returned no move analysis.");
+      const modelFiles = [
+        { id: 1, name: "FOX", path: "/hedgehog/fox_v1.0_2026-11-02_2.ogxf" },
+        { id: 2, name: "Aureus", path: "/hedgehog/aureus_v0.12_2026-09-26.ogxf" },
+      ];
+      const modelResults = {};
+      let moveResult;
+      for (const model of modelFiles) {
+        const response = await fetch(appAssetUrl(model.path), { cache: "no-store" });
+        if (!response.ok) throw new Error(`Could not fetch bundled ${model.name} model: ${response.status}`);
+        const modelData = await response.arrayBuffer();
+        const loadPromise = waitFor(model.id, "result");
+        worker.postMessage({ id: model.id, action: "loadModel", params: { data: modelData } }, [modelData]);
+        const loaded = await loadPromise;
+        if (!loaded?.success) throw new Error(loaded?.error || `HedgeHog ${model.name} model did not load.`);
+        modelResults[model.name] = { loaded: true, bytes: response.headers.get("content-length") || modelData.byteLength };
+
+        const analysisId = model.id + 10;
+        const analysisPromise = waitFor(analysisId, "result");
+        worker.postMessage({
+          id: analysisId,
+          action: "getMoves",
+          params: { ogid: openingOgid, d1: 6, d2: 2, ply: 2 },
+        });
+        const analysis = await analysisPromise;
+        if (!analysis?.success || !Array.isArray(analysis.moves) || analysis.moves.length === 0) {
+          throw new Error(analysis?.error || `Installed HedgeHog ${model.name} returned no move analysis.`);
+        }
+        modelResults[model.name].candidateCount = analysis.moves.length;
+        if (model.name === "FOX") moveResult = analysis;
       }
 
       // Verify that the installed Tauri backend resolved the bundled GNUbg CLI.
@@ -207,6 +237,7 @@ try {
         success: true,
         assets,
         modelLoaded: true,
+        models: modelResults,
         candidateCount: moveResult.moves.length,
         bestMove: moveResult.moves[0].move_notation,
         bestMwc: moveResult.moves[0].mwc,
