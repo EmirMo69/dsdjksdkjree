@@ -63,9 +63,6 @@ export function App() {
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
-  const tutorCandidateCacheRef = useRef(new Map<string, ReturnType<typeof hedgeHog.getMoves>>());
-  const tutorCandidateCacheKey = (position: MatchState, ogid: string, modelId: HedgeHogModelId, ply: number) =>
-    [position.id, position.game_number, position.turn_index, position.turn, ogid, modelId, ply].join(":");
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -289,49 +286,9 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt]);
 
-  // Start the full move search as soon as the dice are rolled, while the player
-  // is still choosing checkers. This keeps the final move confirmation responsive.
-  useEffect(() => {
-    if (
-      !snapshot ||
-      resumePrompt !== null ||
-      replayIndex !== null ||
-      tutorMode === "hands_off" ||
-      activeEngine !== "hedgehog" ||
-      (vsComputer && snapshot.state.turn !== "White") ||
-      snapshot.state.phase !== "NeedMove" ||
-      !snapshot.state.dice ||
-      !snapshot.ogid
-    ) return;
-
-    const { dice } = snapshot.state;
-    const tutorPly = tutorMode === "hints" ? 1 : 2;
-    const key = tutorCandidateCacheKey(snapshot.state, snapshot.ogid, hedgehogModel, tutorPly);
-    if (tutorCandidateCacheRef.current.has(key)) return;
-
-    const request = hedgeHog.getMoves(
-      snapshot.ogid,
-      dice.d1,
-      dice.d2,
-      tutorPly,
-      undefined,
-      hedgehogModel,
-    );
-    tutorCandidateCacheRef.current.set(key, request);
-    // A prefetch can fail before the player finishes moving. Consume the
-    // rejection here and let the normal evaluation path report the error.
-    void request.catch(() => {
-      if (tutorCandidateCacheRef.current.get(key) === request) {
-        tutorCandidateCacheRef.current.delete(key);
-      }
-    });
-    while (tutorCandidateCacheRef.current.size > 6) {
-      const oldest = tutorCandidateCacheRef.current.keys().next().value;
-      if (oldest === undefined) break;
-      tutorCandidateCacheRef.current.delete(oldest);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel, vsComputer]);
+  // Deliberately do not run Tutor searches while the player is moving.
+  // Analysis starts only after the player submits a move, avoiding background
+  // engine load and keeping checker dragging/animation responsive.
 
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
@@ -730,12 +687,11 @@ export function App() {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
         const tutorPly = tutorMode === "hints" ? 1 : 2;
-        const cacheKey = tutorCandidateCacheKey(positionBefore, positionOgid, hedgehogModel, tutorPly);
-        const prefetched = tutorCandidateCacheRef.current.get(cacheKey);
-        const candidates = prefetched
-          ? await prefetched
-          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
-        tutorCandidateCacheRef.current.delete(cacheKey);
+        // Search only after submission, never in the background while the
+        // player is dragging or choosing checkers.
+        const candidates = await hedgeHog.getMoves(
+          positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel,
+        );
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
