@@ -37,6 +37,10 @@ try {
 
   await page.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => {});
   const result = await page.evaluate(async () => {
+    // Resolve every packaged asset against the installed Tauri document URL.
+    // Passing a root-relative string directly to fetch() can fail in WebView2
+    // when the custom-protocol document has no usable implicit base URL.
+    const appAssetUrl = (path) => new URL(path, window.location.href).href;
     const assetPaths = [
       "/hedgehog/ogx_worker.js",
       "/hedgehog/ogx.js",
@@ -45,14 +49,14 @@ try {
     ];
     const assets = {};
     for (const path of assetPaths) {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(appAssetUrl(path), { cache: "no-store" });
       if (!response.ok) throw new Error(`Packaged asset request failed: ${path} (${response.status})`);
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength < 1024) throw new Error(`Packaged asset is unexpectedly small: ${path}`);
       assets[path] = bytes.byteLength;
     }
 
-    const worker = new Worker("/hedgehog/ogx_worker.js", { type: "module", name: "offline-installed-hedgehog-smoke" });
+    const worker = new Worker(appAssetUrl("/hedgehog/ogx_worker.js"), { type: "module", name: "offline-installed-hedgehog-smoke" });
     const waitFor = (id, expectedType) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`Timed out waiting for HedgeHog ${expectedType} (${id})`)), 90_000);
       const handler = (event) => {
@@ -77,7 +81,7 @@ try {
 
     try {
       await waitFor(0, "ready");
-      const modelResponse = await fetch("/hedgehog/fox_v1.0_2026-11-02_2.ogxf", { cache: "no-store" });
+      const modelResponse = await fetch(appAssetUrl("/hedgehog/fox_v1.0_2026-11-02_2.ogxf"), { cache: "no-store" });
       const modelData = await modelResponse.arrayBuffer();
       const modelResultPromise = waitFor(1, "result");
       worker.postMessage({ id: 1, action: "loadModel", params: { data: modelData } }, [modelData]);
