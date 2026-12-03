@@ -1616,7 +1616,7 @@ mod hedgehog_tutor_match_tests {
         candidates[1].mwc = Some(f64::NAN);
         let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
             .expect_err("one invalid MWC candidate must invalidate the Match Play grade");
-        assert!(error.contains("without a valid match-winning chance"));
+        assert!(error.contains("valid 0–1 MWC value"));
     }
 
     #[test]
