@@ -41,7 +41,10 @@ export function App() {
     try { return window.localStorage?.getItem("bg_ui_mode") === "simple" ? "simple" : "expert"; }
     catch { return "expert"; }
   });
-  const [vsComputer, setVsComputer] = useState(true);
+  const [vsComputer, setVsComputer] = useState(() => {
+    try { return window.localStorage?.getItem("bg_vs_computer") !== "false"; }
+    catch { return true; }
+  });
   const [soundOn, setSoundOn] = useState(() => {
     try { return window.localStorage?.getItem("bg_sound_enabled") !== "false"; }
     catch { return true; }
@@ -237,6 +240,7 @@ export function App() {
       setRestoredPendingSteps(payload.pending_steps);
       setRestoredDiceSwapped(payload.dice_swapped);
       setVsComputer(payload.vs_computer);
+      try { window.localStorage?.setItem("bg_vs_computer", String(payload.vs_computer)); } catch { /* session choice still applies */ }
       setSnapshot(payload.snapshot);
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
@@ -932,6 +936,7 @@ export function App() {
             onClick={() => {
               const next = !vsComputer;
               setVsComputer(next);
+              try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
               syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
             }}
             title="Toggle Computer opponent for Black"
@@ -1068,7 +1073,12 @@ export function App() {
             </label>
             <label className="settings-toggle">
               <span>Play against computer</span>
-              <input type="checkbox" checked={vsComputer} onChange={(e) => { const next=e.target.checked; setVsComputer(next); syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next); }} />
+              <input type="checkbox" checked={vsComputer} onChange={(e) => {
+                const next = e.target.checked;
+                setVsComputer(next);
+                try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
+                syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+              }} />
             </label>
             <label className="settings-field">
               <span>Computer move speed</span>
