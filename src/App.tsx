@@ -88,6 +88,7 @@ export function App() {
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(1000);
+  const [rolloutJobId, setRolloutJobId] = useState<string | null>(null);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -692,6 +693,7 @@ export function App() {
     setIsRollingOut(true);
     try {
       const jobId = `${snapshot?.xgid ?? "position"}:${profile}:${profile === "Custom" ? rolloutTrials : "default"}`;
+      setRolloutJobId(jobId);
       const res = await invoke<RolloutResult>("run_position_rollout", {
         profile,
         jobId,
@@ -708,6 +710,17 @@ export function App() {
 
   const handleCancelRollout = async () => {
     await invoke("cancel_rollout");
+  };
+
+  const handleResetRollout = async () => {
+    if (!rolloutJobId) return;
+    try {
+      await invoke("reset_rollout_checkpoint", { jobId: rolloutJobId });
+      setRolloutResult(null);
+      setStatusMsg("Rollout checkpoint reset. The next run starts from zero.");
+    } catch (e) {
+      setAnalysisError(String(e));
+    }
   };
 
   const evaluateTutorDecision = async (
@@ -1312,6 +1325,7 @@ export function App() {
             onCancelRollout={handleCancelRollout}
             rolloutTrials={rolloutTrials}
             onRolloutTrialsChange={setRolloutTrials}
+            onResetRollout={handleResetRollout}
           />
 
           <div className="panel">
