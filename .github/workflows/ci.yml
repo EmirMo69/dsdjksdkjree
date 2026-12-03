@@ -162,6 +162,32 @@ jobs:
               Remove-NetFirewallRule -ErrorAction SilentlyContinue
           }
 
+      - name: Restore runner network after offline smoke and verify artifact endpoint
+        if: always()
+        shell: powershell
+        run: |
+          # The installed-app smoke deliberately blocks all outbound traffic.
+          # Remove any leftover rule even if the smoke script exits unexpectedly.
+          $rules = Get-NetFirewallRule -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
+          if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }
+          $remaining = Get-NetFirewallRule -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
+          if ($remaining) { throw "Offline smoke firewall rules remain enabled; refusing artifact upload." }
+
+          # Wait for the GitHub Actions artifact service DNS to recover before upload.
+          $resolved = $false
+          for ($attempt = 0; $attempt -lt 12; $attempt++) {
+            try {
+              Resolve-DnsName "pipelines.actions.githubusercontent.com" -ErrorAction Stop | Out-Null
+              $resolved = $true
+              break
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (!$resolved) { throw "GitHub Actions artifact service DNS is still unavailable after firewall cleanup." }
+
       - name: Upload Windows NSIS Installer Artifact
         uses: actions/upload-artifact@v4
         with:
