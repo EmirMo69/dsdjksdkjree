@@ -310,6 +310,9 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
 }
 .move-option { text-align: left; font-family: monospace; font-size: 12px; }
+.saved-match-row { display: flex; align-items: stretch; gap: 6px; }
+.saved-match-load { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; text-align: left; }
+.saved-match-row > .btn-danger { flex: 0 0 auto; align-self: center; }
 .xgid-box { display: block; font-size: 11px; background: #141210; padding: 6px; border-radius: 4px; word-break: break-all; margin-bottom: 6px; }
 .xgid-load { display: flex; gap: 4px; }
 .xgid-load input { flex: 1; }
