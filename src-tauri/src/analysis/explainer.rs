@@ -1,4 +1,4 @@
-use crate::core::{Board, Player};
+use crate::core::{generate_legal_moves, Board, DiceRoll, Player};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardFeatures {
@@ -13,7 +13,6 @@ pub struct BoardFeatures {
 pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
     let opp = player.opponent();
     let mut blots = 0u32;
-    let mut direct_hit_points = Vec::new();
     let mut home_points_made = 0u32;
     let mut anchors = 0u32;
     let mut longest_prime = 0u32;
@@ -23,7 +22,6 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
         let c = board.relative_at(player, pt);
         if c == 1 {
             blots += 1;
-            direct_hit_points.push(pt);
         }
         if c >= 2 {
             cur_prime += 1;
@@ -39,25 +37,17 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
         }
     }
 
-    // Count how many of the 36 opponent dice rolls directly hit at least one blot
+    // Count all 36 ordered dice outcomes using the authoritative legal-move
+    // generator. This includes bar entry followed by a hit with the second die,
+    // doubles, blocked points, and the maximum-dice rule.
     let mut hit_rolls = 0u32;
     for d1 in 1..=6u8 {
         for d2 in 1..=6u8 {
-            let mut hits = false;
-            for &blot_pt in &direct_hit_points {
-                // Convert player-relative blot_pt to opponent-relative point: opp_pt = 25 - blot_pt
-                let opp_blot = 25 - blot_pt;
-                for &die in &[d1, d2] {
-                    if board.bar[opp.index()] > 0 {
-                        if 25 - die == opp_blot {
-                            hits = true;
-                        }
-                    } else if opp_blot + die <= 24 && board.relative_at(opp, opp_blot + die) > 0 {
-                        hits = true;
-                    }
-                }
-            }
-            if hits {
+            let dice = DiceRoll::new(d1, d2).expect("dice values are in 1..=6");
+            let can_hit = generate_legal_moves(board, opp, dice)
+                .iter()
+                .any(|sequence| sequence.steps.iter().any(|step| step.hit));
+            if can_hit {
                 hit_rolls += 1;
             }
         }
