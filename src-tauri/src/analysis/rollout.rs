@@ -378,3 +378,19 @@ pub fn run_rollout_with_hook<F: FnMut(usize)>(
         checkpoint,
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_profile_respects_bounds_and_rejects_invalid_limits() {
+        let config = build_rollout_config(RolloutProfile::Custom, Some(250), Some(2500)).unwrap();
+        assert_eq!(config.min_trials, 250);
+        assert_eq!(config.max_trials, 2500);
+        assert!(build_rollout_config(RolloutProfile::Custom, Some(2500), Some(250)).is_err());
+        assert!(build_rollout_config(RolloutProfile::Custom, Some(100), Some(10_001)).is_err());
+        assert!(build_rollout_config(RolloutProfile::NativeFast, Some(100), None).is_err());
+    }
+}
