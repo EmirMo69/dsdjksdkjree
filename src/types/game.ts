@@ -75,6 +75,7 @@ export interface MatchState {
   turn_index: number;
   move_history: TurnRecord[];
   last_game_winner: [Player, string, number] | null;
+  resignation_offer: ResignationOffer | null;
 }
 
 export interface MatchSnapshot {
