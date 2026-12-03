@@ -28,9 +28,17 @@ try {
   const pageDeadline = Date.now() + 30_000;
   let page;
   while (Date.now() < pageDeadline && !page) {
-    page = browser.contexts().flatMap((context) => context.pages()).find((candidate) =>
-      !candidate.url().startsWith("devtools://")
-    );
+    page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => {
+      const url = candidate.url();
+      // WebView2 can expose an initial about:blank target before the
+      // Tauri custom-protocol document has committed. Never mistake that
+      // placeholder for the installed application page.
+      return url !== "about:blank" &&
+        !url.startsWith("devtools://") &&
+        (url.startsWith("http://tauri.localhost") ||
+          url.startsWith("https://tauri.localhost") ||
+          url.startsWith("tauri://localhost"));
+    });
     if (!page) await new Promise((resolve) => setTimeout(resolve, 250));
   }
   if (!page) {
@@ -55,6 +63,7 @@ try {
   }
 
   await page.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => {});
+  console.log(`Installed Tauri WebView URL: ${page.url()}`);
   const result = await page.evaluate(async () => {
     // Resolve every packaged asset against the installed Tauri document URL.
     // Passing a root-relative string directly to fetch() can fail in WebView2
