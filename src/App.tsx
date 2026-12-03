@@ -711,11 +711,18 @@ export function App() {
     // complete legal turn before apply_move can mutate the match state.
     if (tutorMode !== "hands_off" && positionBefore) {
       const evaluation = await evaluateTutorDecision(positionBefore, steps, positionOgid);
+      if (!evaluation && tutorMode === "tutor") {
+        setTutorWarning({
+          messageFa: "موتور نتوانست این حرکت را ارزیابی کند. برای جلوگیری از ثبت بدون بررسی، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
+          pendingSteps: steps,
+        });
+        return false;
+      }
       if (evaluation) {
         const classification = evaluation.error_class;
         const shouldWarn =
           tutorMode === "hints"
-            ? classification === "Mistake" || classification === "Blunder"
+            ? classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
             : classification === "Blunder";
         if (shouldWarn) {
           const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : "اشتباه (Mistake)";
@@ -1049,6 +1056,7 @@ export function App() {
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
+              setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
