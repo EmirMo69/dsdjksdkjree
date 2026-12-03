@@ -987,6 +987,8 @@ pub async fn run_position_rollout(
     app: State<'_, AppState>,
     profile: RolloutProfile,
     job_id: Option<String>,
+    min_trials: Option<usize>,
+    max_trials: Option<usize>,
 ) -> Result<RolloutResult, String> {
     app.rollout_cancel.store(false, Ordering::SeqCst);
     let (board, turn, xgid) = {
@@ -994,8 +996,17 @@ pub async fn run_position_rollout(
         (state.board.clone(), state.turn, encode_xgid(&state))
     };
 
-    let jid = job_id.unwrap_or_else(|| format!("rollout-{}", xgid));
-    let expected_config = RolloutConfig::from_profile(profile);
+    let mut expected_config = RolloutConfig::from_profile(profile);
+    if profile == RolloutProfile::Custom {
+        let min = min_trials.unwrap_or(100);
+        let max = max_trials.unwrap_or(1000);
+        if min < 2 || max < min || max > 10_000 {
+            return Err("Custom rollout trials must satisfy 2 <= minimum <= maximum <= 10000.".into());
+        }
+        expected_config.min_trials = min;
+        expected_config.max_trials = max;
+    }
+    let jid = job_id.unwrap_or_else(|| format!("rollout-{}-{:?}-{}-{}", xgid, profile, expected_config.min_trials, expected_config.max_trials));
     let existing_cp: Option<RolloutCheckpoint> = {
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         match db.load_rollout_checkpoint(&jid)? {
