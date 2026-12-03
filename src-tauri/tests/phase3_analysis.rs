@@ -137,7 +137,8 @@ fn test_explainer_exact_numeric_features_both_directions() {
     assert_eq!(f_w.direct_hit_shots, 11); // Exact 11/36 rolls have a 6!
     assert_eq!(f_w.pip_count, 8 + 14);
 
-    // 2. Black blot at White's 20-pt (Black's 5-pt), White on Bar -> White hits with die 5 (11/36)!
+    // 2. Black blot at White's 20-pt (Black's 5-pt). White can hit directly on 11/36 rolls with a 5,
+    // plus four additional ordered rolls by entering with one die and hitting with the other.
     let mut b2 = Board::empty();
     b2.bar[0] = 1;       // White on bar
     b2.points[0] = 14;
@@ -146,7 +147,7 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
     let f_b = extract_board_features(&b2, Player::Black);
     assert_eq!(f_b.blots, 1);
-    assert_eq!(f_b.direct_hit_shots, 11); // White on bar hits with a 5 (11/36)!
+    assert_eq!(f_b.direct_hit_shots, 15); // 11 direct-hit rolls + 4 entry-then-hit rolls.
 
     // 3. Prime length, Home board points, and Anchors
     let mut b3 = Board::empty();
