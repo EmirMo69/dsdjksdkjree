@@ -541,8 +541,8 @@ mod tests {
         let round_trip = decode_ogid(&encode_ogid(&decoded)).unwrap();
         assert_eq!(round_trip.turn, Player::White);
         assert_eq!(round_trip.board, decoded.board);
-        // IW is the untouched opening position: B is the canonical sentinel,
-        // meaning White is next to act.
-        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("B"));
+        // The decoder tolerates HedgeHog's stale B:IW metadata, but the
+        // encoder always emits the official canonical W:IW opening position.
+        assert_eq!(encode_ogid(&decoded).split(':').nth(4), Some("W"));
     }
 }
