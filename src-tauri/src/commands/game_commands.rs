@@ -647,9 +647,12 @@ pub async fn analyze_game_summary(
             .iter()
             .filter(|r| r.game_number == target_game)
         {
+            // New records carry the exact pre-action board (including custom/XGID
+            // starting positions). Older saved matches fall back to reconstruction.
+            let board_before = rec.board_before.clone().unwrap_or_else(|| prev_board.clone());
             if rec.action_type == "move" {
                 if let Some(dice) = rec.dice {
-                    let legal = generate_legal_moves(&prev_board, rec.player, dice);
+                    let legal = generate_legal_moves(&board_before, rec.player, dice);
                     let is_forced = legal.len() <= 1;
                     if !is_forced {
                         let mut eval_state = MatchState::new(
@@ -658,7 +661,7 @@ pub async fn analyze_game_summary(
                             state_snapshot.jacoby,
                             state_snapshot.beaver,
                         );
-                        eval_state.board = prev_board.clone();
+                        eval_state.board = board_before.clone();
                         eval_state.turn = rec.player;
                         eval_state.dice = Some(dice);
                         eval_state.phase = TurnPhase::NeedMove;
@@ -670,7 +673,7 @@ pub async fn analyze_game_summary(
                                 let played_eval = hint.moves.iter().find(|m| {
                                     m.steps.as_ref().is_some_and(|st| {
                                         validate_and_apply_step_sequence(
-                                            &prev_board,
+                                            &board_before,
                                             rec.player,
                                             dice,
                                             st,
