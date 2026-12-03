@@ -1,6 +1,10 @@
 import { chromium } from "playwright";
 
-const debugUrl = "http://127.0.0.1:9222";
+const debugPort = Number(process.env.TAURI_SMOKE_DEBUG_PORT ?? 9222);
+if (!Number.isInteger(debugPort) || debugPort < 1 || debugPort > 65535) {
+  throw new Error(`Invalid TAURI_SMOKE_DEBUG_PORT: ${process.env.TAURI_SMOKE_DEBUG_PORT}`);
+}
+const debugUrl = `http://127.0.0.1:${debugPort}`;
 const deadline = Date.now() + 120_000;
 let version;
 while (Date.now() < deadline) {
@@ -15,7 +19,9 @@ while (Date.now() < deadline) {
   }
   await new Promise((resolve) => setTimeout(resolve, 500));
 }
-if (!version) throw new Error("Installed Tauri WebView2 did not expose its debugging endpoint.");
+if (!version) {
+  throw new Error(`Installed Tauri WebView2 did not expose its debugging endpoint at ${debugUrl}. Set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS before launching the installed app and inspect the WebView2 process command line.`);
+}
 
 const browser = await chromium.connectOverCDP(debugUrl);
 try {
