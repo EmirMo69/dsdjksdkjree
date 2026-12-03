@@ -17,7 +17,7 @@ use commands::game_commands::{
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
     new_match, offer_double, persist_autosave_state, play_ai_turn, respond_double,
-    resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout, save_current_match, offer_resignation, respond_resignation,
+    resume_previous_game, roll_dice, roll_opening_dice, run_position_rollout, reset_rollout_checkpoint, save_current_match, offer_resignation, respond_resignation,
     set_active_engine_kind, set_engine_path, set_manual_dice, start_next_game, sync_ui_autosave,
     AppState,
 };
@@ -115,7 +115,8 @@ pub fn run() {
             get_current_mwc,
             explain_move_persian,
             run_position_rollout,
-            cancel_rollout
+            cancel_rollout,
+            reset_rollout_checkpoint
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
