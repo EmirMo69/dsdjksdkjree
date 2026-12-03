@@ -348,6 +348,8 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .hint-table th:nth-child(2), .hint-table td:nth-child(2) { text-align: left; }
 .mono { font-family: monospace; }
 .rollout-box { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.rollout-custom-control { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
+.rollout-custom-control input { width: 76px; min-width: 0; padding: 5px; }
 .rollout-actions { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .btn-small { padding: 3px 8px; font-size: 11px; }
 
