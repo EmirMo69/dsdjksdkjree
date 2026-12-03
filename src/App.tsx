@@ -802,7 +802,9 @@ export function App() {
               committed: true,
             });
           }
-          return runAction("apply_move", { steps });
+          const committed = await runAction("apply_move", { steps });
+          if (!committed) setTutorWarning(null);
+          return committed;
         }
 
         // Hints must never hold up a legal move. If the quick search is still
@@ -1119,7 +1121,7 @@ export function App() {
 
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
-              <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
+              <strong>{tutorWarning.committed && tutorMode === "hints" ? "هشدار حرکت:" : "هشدار Tutor:"}</strong> {tutorWarning.messageFa}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
                 {tutorWarning.committed ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
