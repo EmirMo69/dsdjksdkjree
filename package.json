@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/ensure-hedgehog-models.mjs",
+    "predev": "node scripts/ensure-hedgehog-models.mjs",
     "build": "tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",
