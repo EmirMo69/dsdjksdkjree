@@ -87,7 +87,12 @@ export function App() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
-  const [rolloutTrials, setRolloutTrials] = useState(1000);
+  const [rolloutTrials, setRolloutTrials] = useState(() => {
+    try {
+      const saved = Number(window.localStorage?.getItem("bg_rollout_trials") ?? "1000");
+      return Number.isInteger(saved) && saved >= 100 && saved <= 10_000 ? saved : 1000;
+    } catch { return 1000; }
+  });
   const [rolloutJobId, setRolloutJobId] = useState<string | null>(null);
   const [rolloutLastProfile, setRolloutLastProfile] = useState<RolloutProfile | null>(null);
   const [xgidInput, setXgidInput] = useState("");
@@ -1382,7 +1387,10 @@ export function App() {
             onRunRollout={handleRunRollout}
             onCancelRollout={handleCancelRollout}
             rolloutTrials={rolloutTrials}
-            onRolloutTrialsChange={setRolloutTrials}
+            onRolloutTrialsChange={(trials) => {
+              setRolloutTrials(trials);
+              try { window.localStorage?.setItem("bg_rollout_trials", String(trials)); } catch { /* session choice still applies */ }
+            }}
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
           />
