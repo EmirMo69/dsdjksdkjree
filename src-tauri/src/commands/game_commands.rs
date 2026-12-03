@@ -730,7 +730,7 @@ pub async fn analyze_move_decision(
 ) -> Result<MoveDecisionEvaluation, String> {
     let selected_engine = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
     if selected_engine == EngineKind::Heuristic {
-        return Err("Equity-based Tutor grading is unavailable while the Heuristic engine is selected. Select Auto or GNUbg for a real neural-network evaluation.".into());
+        return Err("Equity-based Tutor grading is unavailable while the Heuristic engine is selected. Select Auto or GNUbg for a real engine evaluation.".into());
     }
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
@@ -747,7 +747,7 @@ pub async fn analyze_move_decision(
         .ok_or("The submitted move is not a complete legal move for the saved position.")?;
 
         if !gnubg.info().capabilities.is_ready {
-            return Err("A GNU Backgammon neural-network engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
+            return Err("GNU Backgammon engine evaluation is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
         }
 
         let hint = gnubg.analyze_hint(&position_before, lookahead_rolls.min(4), 32)?;
