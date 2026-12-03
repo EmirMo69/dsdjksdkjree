@@ -58,7 +58,7 @@ const MODEL_URLS = {
 
 export type HedgeHogModelId = keyof typeof MODEL_URLS;
 
-class HedgeHogClient {
+export class HedgeHogClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private readyPromise: Promise<void> | null = null;
