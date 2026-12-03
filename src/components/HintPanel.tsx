@@ -70,7 +70,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           <option value="auto">Auto (GNUbg / Heuristic)</option>
           <option value="gnubg">GNU Backgammon</option>
           <option value="heuristic">Built-in Heuristic</option>
-          <option value="hedgehog">HedgeHog Fox (Local · 2-ply)</option>
+          <option value="hedgehog">HedgeHog Local (FOX / Aureus · 2-ply)</option>
         </select>
       </label>
 
