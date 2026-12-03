@@ -95,6 +95,30 @@ try {
       if (!moveResult?.success || !Array.isArray(moveResult.moves) || moveResult.moves.length === 0) {
         throw new Error(moveResult?.error || "Installed HedgeHog returned no move analysis.");
       }
+      // Verify the Persian learning guide is part of the installed frontend,
+      // not merely present in the repository or a separate development page.
+      const guideButton = [...document.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("راهنما و آموزش"));
+      if (!guideButton) throw new Error("Persian guide entry point is missing from the installed app.");
+      guideButton.click();
+      const guide = document.querySelector('[role="dialog"][aria-labelledby="guide-title"]');
+      if (!guide) throw new Error("Persian learning guide did not open in the installed app.");
+      const guideText = guide.textContent || "";
+      const requiredGuidePhrases = [
+        "راهنمای یادگیری تخته‌نرد",
+        "احتمال بردن کل مسابقه",
+        "۸٫۴۹ واحد درصد",
+        "برنامه نباید برای آن نمره یا درجه حدس بزند",
+        "راه‌اندازی GNU Backgammon در ویندوز",
+      ];
+      const missingGuidePhrases = requiredGuidePhrases.filter((phrase) => !guideText.includes(phrase));
+      if (missingGuidePhrases.length) {
+        throw new Error(`Installed Persian guide is incomplete; missing: ${missingGuidePhrases.join(", ")}`);
+      }
+      const closeGuide = guide.querySelector("button[aria-label='بستن راهنما']");
+      if (!closeGuide) throw new Error("Installed Persian guide has no accessible close control.");
+      closeGuide.click();
+
       return {
         success: true,
         assets,
@@ -102,6 +126,8 @@ try {
         candidateCount: moveResult.moves.length,
         bestMove: moveResult.moves[0].move_notation,
         bestMwc: moveResult.moves[0].mwc,
+        persianGuideLoaded: true,
+        verifiedGuideSections: requiredGuidePhrases,
         appOrigin: location.origin,
       };
     } finally {
