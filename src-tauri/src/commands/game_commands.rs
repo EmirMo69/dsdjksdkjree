@@ -1529,3 +1529,59 @@ mod hedgehog_move_resolution_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod hedgehog_tutor_match_tests {
+    use super::*;
+
+    fn match_position_and_candidates() -> (MatchState, Vec<CheckerStep>, Vec<HedgeHogTutorCandidate>) {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 1];
+        state.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
+        assert!(legal.len() > 1);
+
+        let played_steps = legal[0].steps.clone();
+        let candidates = legal.iter().enumerate().map(|(index, movement)| {
+            let mut after = state.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.dice = None;
+            after.phase = TurnPhase::NeedRollOrDouble;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: 0.0,
+                mwc: Some(if index == 0 { 0.61 } else { 0.70 + index as f64 / 100.0 }),
+            }
+        }).collect();
+        (state, played_steps, candidates)
+    }
+
+    #[test]
+    fn match_play_tutor_uses_mwc_and_does_not_apply_money_equity_thresholds() {
+        let (state, played_steps, candidates) = match_position_and_candidates();
+        let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect("valid HedgeHog MWC candidates should be graded in Match Play");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert_eq!(result.error_class, "NotClassified");
+        assert!((result.played_equity - 0.61).abs() < 1e-9);
+        assert!(result.best_equity > result.played_equity);
+        assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+        assert!(result.explanation_fa.contains("MWC"));
+        assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+    }
+
+    #[test]
+    fn match_play_tutor_rejects_missing_or_invalid_mwc_instead_of_falling_back_to_equity() {
+        let (state, played_steps, mut candidates) = match_position_and_candidates();
+        for candidate in &mut candidates {
+            candidate.mwc = None;
+        }
+        let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect_err("Match Play must not silently grade with money-game equity");
+        assert!(error.contains("did not return a legal evaluation"));
+    }
+}
