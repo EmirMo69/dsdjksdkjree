@@ -6,7 +6,7 @@ describe("GuideModal", () => {
   it("explains MWC in beginner-friendly language and preserves the percentage-point distinction", () => {
     render(<GuideModal onClose={vi.fn()} />);
 
-    expect(screen.getByText(/MWC شانس بردن کل مسابقه را نشان می‌دهد/)).toBeTruthy();
+    expect(screen.getByText(/احتمال بردن کل مسابقه با توجه به امتیاز فعلی/)).toBeTruthy();
     expect(screen.getByText(/مسابقهٔ یک‌امتیازی/)).toBeTruthy();
     expect(screen.getByText(/هر دو عدد MWC هستند/)).toBeTruthy();
     expect(screen.getByText(/مثال مقایسهٔ MWC با Equity نیست/)).toBeTruthy();
