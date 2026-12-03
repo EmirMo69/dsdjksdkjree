@@ -67,6 +67,8 @@ pub struct GameSummary {
     pub inaccuracies: usize,
     pub mistakes: usize,
     pub blunders: usize,
+    /// Per-decision evidence used to build the report; forced moves are excluded.
+    pub decisions: Vec<TurnAnalysis>,
     pub note: String,
 }
 
