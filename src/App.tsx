@@ -37,7 +37,10 @@ import {
 import "./styles/app.css";
 
 export function App() {
-  const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
+  const [uiMode, setUiMode] = useState<"simple" | "expert">(() => {
+    try { return window.localStorage?.getItem("bg_ui_mode") === "simple" ? "simple" : "expert"; }
+    catch { return "expert"; }
+  });
   const [vsComputer, setVsComputer] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
@@ -72,7 +75,12 @@ export function App() {
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [lookaheadRolls, setLookaheadRolls] = useState(0);
+  const [lookaheadRolls, setLookaheadRolls] = useState(() => {
+    try {
+      const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
+      return Number.isInteger(saved) && saved >= 0 && saved <= 2 ? saved : 0;
+    } catch { return 0; }
+  });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
@@ -841,7 +849,11 @@ export function App() {
           <button
             type="button"
             className="btn-small"
-            onClick={() => setUiMode(uiMode === "expert" ? "simple" : "expert")}
+            onClick={() => {
+              const next = uiMode === "expert" ? "simple" : "expert";
+              setUiMode(next);
+              try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+            }}
           >
             {uiMode === "expert" ? "Simple Mode" : "Expert Mode"}
           </button>
@@ -928,6 +940,29 @@ export function App() {
               <h2>Settings</h2>
               <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>Close</button>
             </div>
+            <label className="settings-field">
+              <span>Interface mode</span>
+              <select value={uiMode} onChange={(e) => {
+                const next = e.target.value as "simple" | "expert";
+                setUiMode(next);
+                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="simple">Simple — بازی و راهنمای ضروری</option>
+                <option value="expert">Expert — تحلیل و ابزارهای حرفه‌ای</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>Default analysis depth</span>
+              <select value={lookaheadRolls} onChange={(e) => {
+                const next = Number(e.target.value);
+                setLookaheadRolls(next);
+                try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+              }}>
+                <option value={0}>0-ply · سریع</option>
+                <option value={1}>1-ply · متعادل</option>
+                <option value={2}>2-ply · عمیق‌تر</option>
+              </select>
+            </label>
             <label className="settings-toggle">
               <span>Sound effects</span>
               <input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); setSoundEnabled(e.target.checked); }} />
