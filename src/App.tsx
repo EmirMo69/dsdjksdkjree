@@ -1512,14 +1512,34 @@ export function App() {
                       );
                     })
                     .map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        className="move-option"
-                        onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
-                      >
-                        {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
-                      </button>
+                      <div key={item.id} className="saved-match-row">
+                        <button
+                          type="button"
+                          className="move-option saved-match-load"
+                          onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
+                        >
+                          <strong>{item.mode} ({item.score_white}-{item.score_black})</strong>
+                          <span className="muted-inline">دست {item.game_number} · {new Date(item.updated_at).toLocaleString()}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-small btn-danger"
+                          aria-label="حذف مسابقه ذخیره‌شده"
+                          title="حذف مسابقه ذخیره‌شده"
+                          onClick={async () => {
+                            if (!window.confirm("این مسابقهٔ ذخیره‌شده حذف شود؟ این کار قابل بازگشت نیست.")) return;
+                            try {
+                              await invoke("delete_saved_match", { id: item.id });
+                              setSavedList((current) => current.filter((entry) => entry.id !== item.id));
+                              setStatusMsg("مسابقهٔ ذخیره‌شده حذف شد.");
+                            } catch (e) {
+                              setErrorMsg(String(e));
+                            }
+                          }}
+                        >
+                          حذف
+                        </button>
+                      </div>
                     ))}
                 </div>
               </div>
