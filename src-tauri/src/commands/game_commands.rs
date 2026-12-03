@@ -1183,6 +1183,10 @@ pub fn sync_ui_autosave(
 }
 
 
+#[cfg(test)]
+mod gnubg_tutor_mode_tests {
+    use super::*;
+
     #[test]
     fn gnubg_tutor_rejects_match_play_instead_of_using_money_equity_thresholds() {
         let error = validate_gnubg_tutor_mode(GameMode::MatchPlay)
@@ -1196,6 +1200,7 @@ pub fn sync_ui_autosave(
         assert!(validate_gnubg_tutor_mode(GameMode::MoneyGame).is_ok());
         assert!(validate_gnubg_tutor_mode(GameMode::FreePlay).is_ok());
     }
+}
 
 #[cfg(test)]
 mod hedgehog_move_resolution_tests {
