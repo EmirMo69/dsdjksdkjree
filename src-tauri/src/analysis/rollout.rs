@@ -23,6 +23,26 @@ pub struct RolloutConfig {
     pub seed: u64,
 }
 
+pub fn build_rollout_config(
+    profile: RolloutProfile,
+    min_trials: Option<usize>,
+    max_trials: Option<usize>,
+) -> Result<RolloutConfig, String> {
+    let mut config = RolloutConfig::from_profile(profile);
+    if profile == RolloutProfile::Custom {
+        let min = min_trials.unwrap_or(100);
+        let max = max_trials.unwrap_or(1000);
+        if min < 2 || max < min || max > 10_000 {
+            return Err("Custom rollout trials must satisfy 2 <= minimum <= maximum <= 10000.".into());
+        }
+        config.min_trials = min;
+        config.max_trials = max;
+    } else if min_trials.is_some() || max_trials.is_some() {
+        return Err("Custom trial bounds are only valid for the Custom rollout profile.".into());
+    }
+    Ok(config)
+}
+
 impl RolloutConfig {
     pub fn from_profile(profile: RolloutProfile) -> Self {
         match profile {
