@@ -470,7 +470,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt, tutorMode, activeEngine]);
+  }, [vsComputer, snapshot, resumePrompt, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
