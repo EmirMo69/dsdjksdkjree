@@ -8,9 +8,9 @@ describe("getTutorPolicyAction", () => {
   });
 
   it.each(["Inaccuracy", "Mistake", "Blunder"] as const)(
-    "commits in Hints while requesting a warning for %s",
+    "pauses before committing in Hints while requesting a warning for %s",
     (classification) => {
-      expect(getTutorPolicyAction("hints", classification)).toBe("commit_with_warning");
+      expect(getTutorPolicyAction("hints", classification)).toBe("pause_with_warning");
     },
   );
 
