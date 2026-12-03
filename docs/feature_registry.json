@@ -73,55 +73,6 @@
       "phase": 3
     },
     {
-      "id": "B1",
-      "name": "1-ply Analysis",
-      "reference": "XG2/HH",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B2",
-      "name": "2-ply Analysis",
-      "reference": "XG2/HH",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B3",
-      "name": "3-ply Analysis",
-      "reference": "XG2/HH",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B4",
-      "name": "4-ply Analysis",
-      "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B5",
-      "name": "5-ply+ Analysis",
-      "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B8",
-      "name": "Two-pass Analysis",
-      "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
-      "id": "B11",
-      "name": "Batch Analyze",
-      "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
-    },
-    {
       "id": "B12",
       "name": "Resignation Analysis",
       "reference": "XG2",
