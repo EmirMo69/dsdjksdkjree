@@ -47,6 +47,16 @@ export interface CubeState {
   offered_by: Player | null;
 }
 
+export interface CubeDecisionContext {
+  mode: GameMode;
+  target_score: number;
+  score: [number, number];
+  is_crawford: boolean;
+  jacoby: boolean;
+  beaver: boolean;
+  cube: CubeState;
+}
+
 export interface TurnRecord {
   game_number: number;
   turn_index: number;
@@ -56,6 +66,8 @@ export interface TurnRecord {
   steps: CheckerStep[];
   /** Exact board before the action; absent on legacy saved match records. */
   board_before?: Board | null;
+  /** Exact cube and match context before the action; absent on legacy saved records. */
+  cube_context_before?: CubeDecisionContext | null;
   board_after: Board;
 }
 
