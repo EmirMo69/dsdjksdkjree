@@ -1398,7 +1398,7 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
-              <strong>{vsComputer ? "Computer (Black)" : "Black"}</strong>
+              <strong>{vsComputer || autoPlay ? "Computer (Black)" : "Black"}</strong>
               {isAiThinking && <span className="muted-inline">Thinking...</span>}
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
