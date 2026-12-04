@@ -472,7 +472,11 @@ pub fn roll_dice(
 /// Rolls for Auto-play only if the exact position checked by the cube
 /// evaluator is still current. This closes the race between the async GNUbg
 /// check and the subsequent dice roll.
-fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+fn same_match_decision_position(
+    current: &MatchState,
+    expected: &MatchState,
+    phase: TurnPhase,
+) -> bool {
     current.id == expected.id
         && current.mode == expected.mode
         && current.target_score == expected.target_score
@@ -482,14 +486,18 @@ fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool
         && current.jacoby == expected.jacoby
         && current.beaver == expected.beaver
         && current.turn == expected.turn
-        && current.phase == TurnPhase::NeedRollOrDouble
-        && expected.phase == TurnPhase::NeedRollOrDouble
+        && current.phase == phase
+        && expected.phase == phase
         && current.dice == expected.dice
         && current.board == expected.board
         && current.cube == expected.cube
         && current.game_number == expected.game_number
         && current.turn_index == expected.turn_index
         && current.move_history.len() == expected.move_history.len()
+}
+
+fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
 }
 
 /// Atomic Auto-play roll: if any part of the pre-analysis position changed,
@@ -1624,13 +1632,10 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
 
     let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        let still_same_decision = guard.id == cube_state.id
-            && guard.turn_index == cube_state.turn_index
-            && guard.turn == cube_state.turn
-            && guard.phase == TurnPhase::NeedRollOrDouble
-            && guard.cube == cube_state.cube
-            && guard.can_double()
-            && can_auto_offer_cube(&guard);
+        let still_same_decision =
+            same_match_decision_position(&guard, &cube_state, TurnPhase::NeedRollOrDouble)
+                && guard.can_double()
+                && can_auto_offer_cube(&guard);
 
         if should_double && still_same_decision {
             guard.offer_double()?;
@@ -1683,12 +1688,11 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if guard.id != offered_state.id
-                || guard.turn_index != offered_state.turn_index
-                || guard.phase != TurnPhase::BeaverOffered
-                || guard.turn != offered_state.turn
-                || guard.cube != offered_state.cube
-            {
+            if !same_match_decision_position(
+                &guard,
+                &offered_state,
+                TurnPhase::BeaverOffered,
+            ) {
                 return Ok(build_snapshot(&guard));
             }
             guard.respond_beaver(take)?;
@@ -1729,12 +1733,11 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if guard.id != offered_state.id
-                || guard.turn_index != offered_state.turn_index
-                || guard.phase != TurnPhase::CubeOffered
-                || guard.turn != offered_state.turn
-                || guard.cube != offered_state.cube
-            {
+            if !same_match_decision_position(
+                &guard,
+                &offered_state,
+                TurnPhase::CubeOffered,
+            ) {
                 return Ok(build_snapshot(&guard));
             }
             guard.respond_double(take, false)?;
