@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { HintAnalysisResult } from "../types/game";
 import {
   appendTranscribeTurn,
   createTranscribeDocument,
@@ -29,6 +31,8 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
+  const [analyzingTurnId, setAnalyzingTurnId] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<{ turnId: string; result: HintAnalysisResult } | null>(null);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
@@ -90,6 +94,24 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { event.target.value = ""; }
+  };
+
+  const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number]) => {
+    setAnalyzingTurnId(turnId);
+    setError(null);
+    try {
+      const result = await invoke<HintAnalysisResult>("analyze_transcribe_position", {
+        ogid,
+        d1: dice[0],
+        d2: dice[1],
+        lookaheadRolls: 0,
+      });
+      setAnalysis({ turnId, result });
+    } catch (reason) {
+      setError(`تحلیل این موقعیت انجام نشد: ${String(reason)}`);
+    } finally {
+      setAnalyzingTurnId(null);
+    }
   };
 
   const removeActive = () => {
@@ -160,10 +182,22 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <strong>{index + 1}.</strong>
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
                       <button type="button" className="btn-small" onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش</button>
+                      <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                       <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                     </div>
                   ))}
                 </div>
+                {analysis && active.turns.some((turn) => turn.id === analysis.turnId) && (
+                  <div className="panel" style={{ padding: 12, marginTop: 12 }}>
+                    <strong>نتیجهٔ تحلیل موقعیت ثبت‌شده</strong>
+                    <p className="muted">موتور: {analysis.result.engine_id} · عمق: {analysis.result.native_ply_label} · زمان: {analysis.result.elapsed_ms} ms</p>
+                    <ol>
+                      {analysis.result.moves.slice(0, 5).map((candidate) => (
+                        <li key={candidate.rank}>{candidate.move_notation} — {candidate.equity_kind === "Heuristic" ? "رتبه‌بندی تقریبی" : candidate.engine_equity.toFixed(3)}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </>
             )}
           </div>
