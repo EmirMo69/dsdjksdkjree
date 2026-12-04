@@ -105,7 +105,7 @@ describe("practice session selection", () => {
     const selected = getPracticeSessionCards(cards, "all", size);
     expect(selected).toHaveLength(size);
     expect(selected[0].id).toBe("card-0");
-    expect(selected.at(-1)?.id).toBe(`card-${size - 1}`);
+    expect(selected[selected.length - 1]?.id).toBe(`card-${size - 1}`);
   });
 
   it("returns fewer cards when the selected category has fewer due cards", () => {
