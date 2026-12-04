@@ -768,7 +768,7 @@ pub async fn analyze_game_summary(
 
                 // GNUbg's standard cube hint does not model money-game beavers
                 // as a separate response line. Do not silently grade those records.
-                if ctx.beaver && ctx.cube.value <= 16 {
+                if ctx.mode == GameMode::MoneyGame && ctx.beaver && ctx.cube.value <= 16 {
                     // A legal beaver is an additional response at these cube
                     // values, so the standard three-line hint is incomplete.
                     skipped_beaver_analysis = true;
@@ -1263,6 +1263,13 @@ fn should_ai_take_cube(responder: Player, pip_white: u32, pip_black: u32) -> boo
     own_pips as i64 - opponent_pips as i64 <= 28
 }
 
+/// Returns whether the active auto-play side can ask GNUbg for a cube decision.
+fn can_auto_offer_cube(state: &MatchState) -> bool {
+    state.phase == TurnPhase::NeedRollOrDouble
+        && state.can_double()
+        && !(state.mode == GameMode::MoneyGame && state.beaver && state.cube.value <= 16)
+}
+
 /// Reads GNUbg's recommended action without confusing "No double" with "Double".
 fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
     proper_cube_action
@@ -1270,53 +1277,58 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
-/// Lets the computer consider a cube before it rolls. A failed or unavailable GNUbg
-/// hint is treated conservatively as "no double"; the normal AI turn then proceeds.
+/// Checks whether GNUbg recommends a cube double before the computer rolls.
 #[tauri::command]
-pub async fn maybe_ai_double(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnapshot>, String> {
     let cube_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase != TurnPhase::NeedRollOrDouble
-            || guard.turn != Player::Black
-            || !guard.can_double()
-            || (guard.beaver && guard.cube.value <= 16)
-        {
-            return Ok(build_snapshot(&guard));
+        if can_auto_offer_cube(&guard) {
+            Some(guard.clone())
+        } else {
+            None
         }
-        guard.clone()
+    };
+    let Some(cube_state) = cube_state else {
+        return Ok(None);
     };
 
     let gnubg = Arc::clone(&app.gnubg);
-    let cube_state_for_hint = cube_state.clone();
-    let cube_hint = tauri::async_runtime::spawn_blocking(move || {
-        gnubg.analyze_cube_hint(&cube_state_for_hint, 0).ok()
+    let hint_state = cube_state.clone();
+    let hint = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint(&hint_state, 0).ok()
     })
     .await
     .ok()
     .flatten();
 
-    let should_double = cube_hint.as_ref().is_some_and(|hint| {
-        should_ai_offer_double(hint.proper_cube_action.as_deref())
-    });
-    let snap = {
+    if !hint.as_ref().is_some_and(|result| {
+        should_ai_offer_double(result.proper_cube_action.as_deref())
+    }) {
+        return Ok(None);
+    }
+
+    let snapshot = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if should_double
-            && guard.id == cube_state.id
+        if guard.id == cube_state.id
             && guard.turn_index == cube_state.turn_index
-            && guard.turn == Player::Black
+            && guard.turn == cube_state.turn
             && guard.phase == TurnPhase::NeedRollOrDouble
             && guard.cube == cube_state.cube
             && guard.can_double()
-            && !(guard.beaver && guard.cube.value <= 16)
         {
             guard.offer_double()?;
+            Some(build_snapshot(&guard))
+        } else {
+            None
         }
-        build_snapshot(&guard)
     };
-    if should_double && snap.state.phase == TurnPhase::CubeOffered {
+
+    if let Some(snapshot) = snapshot {
         persist_autosave_state(&app, true)?;
+        Ok(Some(snapshot))
+    } else {
+        Ok(None)
     }
-    Ok(snap)
 }
 
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
@@ -2073,6 +2085,16 @@ mod hedgehog_tutor_match_tests {
 #[cfg(test)]
 mod ai_cube_response_tests {
     use super::*;
+
+    #[test]
+    fn auto_play_cube_offer_is_available_to_either_side() {
+        for player in [Player::White, Player::Black] {
+            let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+            state.turn = player;
+            state.phase = TurnPhase::NeedRollOrDouble;
+            assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
+        }
+    }
 
     #[test]
     fn cube_hint_recommendation_only_triggers_on_an_actual_double_action() {

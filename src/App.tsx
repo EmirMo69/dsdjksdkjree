@@ -7,6 +7,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -154,15 +155,18 @@ export function App() {
   const [hedgehogModel, setHedgehogModel] = useState<HedgeHogModelId>(() => {
     try { return window.localStorage?.getItem("bg_hedgehog_model") === "aureus" ? "aureus" : "fox"; } catch { return "fox"; }
   });
-  const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
+  const [aiStepDelayMs, setAiStepDelayMs] = useState(() => {
     try {
-      const saved = window.localStorage?.getItem("bg_ai_pace");
-      if (saved === "normal" || saved === "fast" || saved === "instant") return saved;
-    } catch {
-      // ignore
-    }
-    return "fast";
+      const saved = Number(window.localStorage?.getItem("bg_ai_step_delay_ms"));
+      if (Number.isFinite(saved) && saved >= 250 && saved <= 2500) return saved;
+      const legacy = window.localStorage?.getItem("bg_ai_pace");
+      if (legacy === "normal") return 1000;
+      if (legacy === "instant") return 250;
+    } catch { /* use the learning-friendly default */ }
+    return 1100;
   });
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">("one_game");
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
@@ -388,7 +392,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
+    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
     const { turn, phase, cube } = snapshot.state;
     const activeDecisionPlayer =
       phase === "CubeOffered" || phase === "BeaverOffered"
@@ -397,10 +401,10 @@ export function App() {
           ? turn === "White" ? "Black" : "White"
           : turn;
     if (
-      activeDecisionPlayer !== "Black" ||
-      phase === "OpeningRoll" ||
-      phase === "GameOver" ||
-      phase === "MatchOver"
+      (phase !== "GameOver" && phase !== "MatchOver" &&
+        activeDecisionPlayer !== "Black" &&
+        !(autoPlay && activeDecisionPlayer === "White")) ||
+      (phase === "OpeningRoll" && !autoPlay)
     ) {
       return;
     }
@@ -413,8 +417,34 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
+        const pace = getAutoPlayTiming(aiStepDelayMs);
+        if (phase === "MatchOver") {
+          setAutoPlay(false);
+          return;
+        }
+        if (phase === "GameOver") {
+          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScope)) {
+            setAutoPlay(false);
+            return;
+          }
+          await sleep(Math.max(500, pace.step));
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("start_next_game");
+          if (!cancelled) setSnapshot(nextSnap);
+          return;
+        }
+        if (phase === "OpeningRoll") {
+          await sleep(pace.roll);
+          if (cancelled) return;
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          if (!cancelled) {
+            handleRollResultFeedback(openingSnap);
+            setSnapshot(openingSnap);
+          }
+          return;
+        }
         if (phase === "ResignationOffered") {
-          await sleep(600);
+          await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
           if (!cancelled) {
@@ -431,7 +461,7 @@ export function App() {
           return;
         }
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
-          await sleep(600);
+          await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
           if (!cancelled) {
@@ -451,27 +481,21 @@ export function App() {
           return;
         }
 
-        const pace =
-          aiPace === "instant"
-            ? { roll: 40, think: 40, step: 60, end: 40 }
-            : aiPace === "normal"
-              ? { roll: 380, think: 450, step: 480, end: 280 }
-              : { roll: 180, think: 200, step: 260, end: 160 };
-
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const cubeSnap = await invoke<MatchSnapshot>("maybe_ai_double");
+
+          // Ask GNUbg about a double before the AI commits to rolling.
+          const cubeSnap = await invoke<MatchSnapshot | null>("check_ai_cube");
           if (cancelled) return;
-          if (cubeSnap.state.phase === "CubeOffered") {
+          if (cubeSnap) {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
+            setHintResult(null);
+            setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
             return;
           }
-          if (cubeSnap.state.phase !== "NeedRollOrDouble") {
-            setSnapshot(cubeSnap);
-            return;
-          }
+
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
             handleRollResultFeedback(rolledSnap);
@@ -564,7 +588,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, autoPlayScope, aiStepDelayMs, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
@@ -1027,6 +1051,15 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
+            aria-pressed={autoPlay}
+            onClick={() => setAutoPlay((running) => !running)}
+            title="Play both sides automatically"
+          >
+            {autoPlay ? "■ توقف Auto-play" : "▶ Auto-play"}
+          </button>
+          <button
+            type="button"
             className="tutor-pill"
             onClick={() => setShowSettings(true)}
             aria-label="Settings"
@@ -1150,9 +1183,26 @@ export function App() {
               }} />
             </label>
             <label className="settings-field">
-              <span>Computer move speed</span>
-              <select value={aiPace} onChange={(e) => { const next=e.target.value as "normal" | "fast" | "instant"; setAiPace(next); try { window.localStorage?.setItem("bg_ai_pace", next); } catch { /* ignore */ } }}>
-                <option value="fast">Fast</option><option value="normal">Normal</option><option value="instant">Instant</option>
+              <span>سرعت حرکت کامپیوتر: {aiStepDelayMs.toLocaleString("fa-IR")} میلی‌ثانیه برای هر مهره</span>
+              <input
+                type="range"
+                min={250}
+                max={2500}
+                step={100}
+                value={aiStepDelayMs}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setAiStepDelayMs(next);
+                  try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
+                }}
+              />
+              <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت</small>
+            </label>
+            <label className="settings-field">
+              <span>محدودهٔ Auto-play</span>
+              <select value={autoPlayScope} onChange={(e) => setAutoPlayScope(e.target.value as "one_game" | "whole_match")}>
+                <option value="one_game">فقط یک دست</option>
+                <option value="whole_match">تمام مسابقه</option>
               </select>
             </label>
           </section>
@@ -1319,7 +1369,7 @@ export function App() {
                 : state.cube
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.beaver && state.cube.value <= 16}
+            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
             pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
             pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
             legalMoves={replayIndex !== null ? [] : legal_moves}
@@ -1379,7 +1429,7 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "White" ? "turn-dot-active" : ""}`} />
-              <strong>White (You)</strong>
+              <strong>{autoPlay ? "Computer (White)" : "White (You)"}</strong>
               <span className="muted-inline">Off: {state.board.off[0]}</span>
             </div>
             <div className="player-meta">
