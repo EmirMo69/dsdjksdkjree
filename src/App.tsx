@@ -1539,9 +1539,11 @@ export function App() {
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
-            <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
-              {resignationControl}
-            </div>
+            {resignationControl && (
+              <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
+                {resignationControl}
+              </div>
+            )}
           </div>
 
           <div className="player-strip">
