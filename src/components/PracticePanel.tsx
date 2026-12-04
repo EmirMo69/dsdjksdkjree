@@ -76,21 +76,20 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
     setApplyingMove(true);
     setPracticeError(null);
     try {
-      const nextSnapshot = await invoke<MatchSnapshot>("apply_transcribe_move", {
-        positionBefore: practiceSnapshot.state,
-        steps,
-      });
-      // Compare resulting positions rather than notation or step order. Different
-      // legal sequences can reach the same final board, especially with doubles.
-      const bestPosition = practiceSnapshot.legal_moves.find((candidate) =>
-        candidate.steps.length === card.bestSteps!.length &&
-        candidate.steps.every((step, stepIndex) =>
-          step.from === card.bestSteps![stepIndex].from &&
-          step.to === card.bestSteps![stepIndex].to &&
-          step.hit === card.bestSteps![stepIndex].hit
-        )
-      )?.resulting_board;
-      const isBestMove = Boolean(bestPosition && sameBoard(bestPosition, nextSnapshot.state.board));
+      // Resolve both sequences independently against the same immutable starting
+      // position. This accepts equivalent legal step orders (notably doubles)
+      // while grading the resulting board, never the move notation.
+      const [nextSnapshot, bestSnapshot] = await Promise.all([
+        invoke<MatchSnapshot>("apply_transcribe_move", {
+          positionBefore: practiceSnapshot.state,
+          steps,
+        }),
+        invoke<MatchSnapshot>("apply_transcribe_move", {
+          positionBefore: card.positionState,
+          steps: card.bestSteps!,
+        }),
+      ]);
+      const isBestMove = sameBoard(bestSnapshot.state.board, nextSnapshot.state.board);
       setPracticeSnapshot(nextSnapshot);
       choose(isBestMove ? card.bestAction : card.playedAction);
       return true;
