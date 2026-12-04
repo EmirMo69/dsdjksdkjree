@@ -235,23 +235,91 @@ export function serializeStudy(study: StudyDocument): string {
 
 export function parseStudy(raw: string): StudyDocument {
   const value: unknown = JSON.parse(raw);
-  if (!value || typeof value !== "object") throw new Error("Invalid study document.");
-  const study = value as StudyDocument;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid study document.");
+  }
+
+  const study = value as Partial<StudyDocument>;
   if (
     study.version !== 1 ||
-    typeof study.id !== "string" ||
+    typeof study.id !== "string" || !study.id.trim() ||
     typeof study.name !== "string" ||
+    !Number.isFinite(study.createdAt) ||
+    !Number.isFinite(study.updatedAt) ||
     !Array.isArray(study.positions) ||
-    !study.nodes ||
-    typeof study.nodes !== "object"
-  ) throw new Error("Unsupported or malformed study document.");
-  for (const [id, node] of Object.entries(study.nodes)) {
-    if (!node || node.id !== id || typeof node.ogid !== "string") {
+    study.positions.length === 0 ||
+    !study.nodes || typeof study.nodes !== "object" || Array.isArray(study.nodes)
+  ) {
+    throw new Error("Unsupported or malformed study document.");
+  }
+
+  const positionIds = new Set<string>();
+  const rootIds = new Set<string>();
+  for (const position of study.positions) {
+    if (
+      !position || typeof position.id !== "string" || !position.id.trim() ||
+      typeof position.name !== "string" ||
+      typeof position.rootNodeId !== "string" || !position.rootNodeId.trim() ||
+      positionIds.has(position.id)
+    ) {
+      throw new Error("Study document contains a malformed or duplicate starting position.");
+    }
+    positionIds.add(position.id);
+    rootIds.add(position.rootNodeId);
+  }
+
+  const nodes = study.nodes as Record<string, StudyNode>;
+  for (const [id, node] of Object.entries(nodes)) {
+    if (
+      !node || typeof node !== "object" || Array.isArray(node) ||
+      node.id !== id ||
+      !["root", "move", "roll", "note"].includes(node.kind) ||
+      typeof node.positionId !== "string" || !positionIds.has(node.positionId) ||
+      typeof node.ogid !== "string" || !node.ogid.trim() ||
+      typeof node.notation !== "string" ||
+      typeof node.note !== "string" ||
+      !Number.isFinite(node.createdAt) ||
+      !(node.dice === null || (
+        Array.isArray(node.dice) && node.dice.length === 2 &&
+        node.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)
+      ))
+    ) {
       throw new Error("Study document contains a malformed node.");
     }
-    if (node.parentId !== null && !study.nodes[node.parentId]) {
-      throw new Error("Study document contains an orphaned node.");
+
+    if (node.parentId === null) {
+      if (node.kind !== "root" || !rootIds.has(id)) {
+        throw new Error("Study document contains an unexpected root node.");
+      }
+    } else {
+      const parent = nodes[node.parentId];
+      if (!parent || parent.positionId !== node.positionId || node.kind === "root") {
+        throw new Error("Study document contains an orphaned or cross-position node.");
+      }
     }
   }
-  return study;
+
+  for (const position of study.positions) {
+    const root = nodes[position.rootNodeId];
+    if (!root || root.parentId !== null || root.kind !== "root" || root.positionId !== position.id) {
+      throw new Error("Study document contains a missing or invalid starting position root.");
+    }
+  }
+
+  // Every node must be reachable from exactly one declared root. This rejects
+  // cycles and disconnected subtrees before an imported study reaches the UI.
+  const visited = new Set<string>();
+  const visit = (nodeId: string): void => {
+    if (visited.has(nodeId)) throw new Error("Study document contains a cycle or duplicate child reference.");
+    visited.add(nodeId);
+    for (const child of Object.values(nodes)) {
+      if (child.parentId === nodeId) visit(child.id);
+    }
+  };
+  for (const rootId of rootIds) visit(rootId);
+  if (visited.size !== Object.keys(nodes).length) {
+    throw new Error("Study document contains unreachable nodes or a cycle.");
+  }
+
+  return study as StudyDocument;
 }
