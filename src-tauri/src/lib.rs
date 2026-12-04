@@ -11,7 +11,7 @@ use tauri::Manager;
 use tauri::path::BaseDirectory;
 
 use commands::game_commands::{
-    analyze_current_hint, analyze_transcribe_position, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
+    analyze_current_hint, analyze_transcribe_position, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
     check_ai_cube, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
     get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot,
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
@@ -113,6 +113,7 @@ pub fn run() {
             set_active_engine_kind,
             analyze_current_hint,
             analyze_transcribe_position,
+            validate_transcribe_move,
             analyze_move_decision,
             cancel_engine_analysis,
             get_current_mwc,
