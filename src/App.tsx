@@ -1324,8 +1324,18 @@ export function App() {
               (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
-            score={state.score}
-            targetScore={state.target_score}
+            // The score is constant throughout a game; use that game's historical
+            // pre-action score when replaying instead of the current match total.
+            score={
+              replayIndex !== null
+                ? state.move_history[replayIndex]?.cube_context_before?.score ?? state.score
+                : state.score
+            }
+            targetScore={
+              replayIndex !== null
+                ? state.move_history[replayIndex]?.cube_context_before?.target_score ?? state.target_score
+                : state.target_score
+            }
             vsComputer={vsComputer}
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
