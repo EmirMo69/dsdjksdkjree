@@ -66,6 +66,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     setAnalysis(null);
     setAnalyzingTurnId(null);
     setBoardSnapshot(null);
+    setIsLoadingBoard(false);
     setIsReplayReadOnly(false);
     setName("");
     setError(null);
@@ -126,6 +127,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
       setAnalysis(null);
       setAnalyzingTurnId(null);
       setBoardSnapshot(null);
+      setIsLoadingBoard(false);
       setIsReplayReadOnly(false);
       setError(null);
     } catch (reason) { setError(String(reason)); }
@@ -288,6 +290,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     setAnalysis(null);
     setAnalyzingTurnId(null);
     setBoardSnapshot(null);
+    setIsLoadingBoard(false);
   };
 
   return (
