@@ -45,7 +45,6 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
         aria-label={`Left die value ${leftVal}`}><DieFace value={leftVal} /></button>
       <button type="button" className={dieClass(rightState, 1)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
-        onContextMenu={handleDieContextMenu}
         title={canConfirm ? "Click dice to confirm move" : "Right die — Click or Space to swap"}
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>
