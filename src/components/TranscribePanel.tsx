@@ -46,6 +46,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     const doc = createTranscribeDocument(name);
     setDocuments((all) => [...all, doc]);
     setActiveId(doc.id);
+    setBoardSnapshot(null);
     setName("");
     setError(null);
   };
@@ -95,6 +96,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         ? all.map((doc) => doc.id === imported.id ? imported : doc)
         : [...all, imported]);
       setActiveId(imported.id);
+      setBoardSnapshot(null);
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { event.target.value = ""; }
@@ -193,6 +195,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     if (!active || !window.confirm("این ثبت بازی حذف شود؟")) return;
     setDocuments((all) => all.filter((doc) => doc.id !== active.id));
     setActiveId(null);
+    setBoardSnapshot(null);
   };
 
   return (
