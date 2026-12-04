@@ -959,6 +959,18 @@ export function App() {
       .map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`)
       .join(" ");
 
+  const formatHistoryAction = (action: string) => ({
+    no_double: "No double",
+    double_offer: "Double offered",
+    double_take: "Take",
+    double_pass: "Pass",
+    beaver: "Beaver",
+    pass_no_legal_move: "Forced pass",
+    resignation_offer: "Resignation offered",
+    resignation_accept: "Resignation accepted",
+    resignation_reject: "Resignation declined",
+  } as Record<string, string>)[action] ?? action.replaceAll("_", " ");
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1475,7 +1487,7 @@ export function App() {
                 className={`tab-btn ${sidebarTab === "moves" ? "tab-active" : ""}`}
                 onClick={() => setSidebarTab("moves")}
               >
-                Moves ({state.move_history.length})
+                History ({state.move_history.length})
               </button>
               <button
                 type="button"
@@ -1586,7 +1598,7 @@ export function App() {
                         >
                           <span className="muted-inline">G{rec.game_number} · {rec.turn_index}.</span>
                           <span className="mono">
-                            {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
+                            {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : formatHistoryAction(rec.action_type)}
                           </span>
                           <span className="mono">
                             {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
