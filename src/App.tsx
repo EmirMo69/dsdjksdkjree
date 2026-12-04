@@ -456,6 +456,13 @@ export function App() {
       return;
     }
 
+    // A live HedgeHog turn must not wait behind an optional user analysis.
+    // Terminating the current worker cancels its active WASM search; the AI
+    // request below starts a fresh worker and keeps gameplay responsive.
+    if (phase === "NeedMove" && activeDecisionPlayer === "Black" && activeEngine === "hedgehog") {
+      hedgeHog.interrupt();
+    }
+
     let cancelled = false;
     const myRunId = ++aiRunIdRef.current;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -925,7 +932,8 @@ export function App() {
       setHintResult(res);
       setSelectedHintIdx(0);
     } catch (e) {
-      setAnalysisError(String(e));
+      // A live AI turn intentionally interrupts optional HedgeHog analysis.
+      if (!aiRunningRef.current) setAnalysisError(String(e));
     } finally {
       setIsAnalyzing(false);
     }
