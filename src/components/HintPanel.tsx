@@ -88,7 +88,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       {isHedgeHog && (
         <label className="analysis-engine-select">
           Local neural model
-          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing}>
+          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing || engineBusy}>
             <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
             <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
           </select>
@@ -134,7 +134,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         ) : (
           <label title="GNUbg: 0-ply = static NN; 1-ply and 2-ply add lookahead">
             Depth:
-            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing}>
+            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing || engineBusy}>
               <option value={0}>0-ply (Static NN)</option>
               <option value={1}>1-ply</option>
               <option value={2}>2-ply</option>
