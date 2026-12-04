@@ -928,6 +928,14 @@ Proper cube action: No double, take (24.2%)";
             .analyze_no_double_equity(&beaver_response, 0)
             .expect("GNUbg should evaluate the original doubler's equity against a pending Beaver");
         assert!(beaver_equity.is_finite());
+
+        let (combined_cube, combined_beaver_equity) = adapter
+            .analyze_cube_hint_with_beaver(&beaver_response, 0)
+            .expect("GNUbg should return ordinary cube and nested Beaver equities in one CLI session");
+        assert!(combined_cube.no_double_equity.is_finite());
+        assert!(combined_cube.double_pass_equity.is_finite());
+        assert!(combined_cube.double_take_equity.is_finite());
+        assert!(combined_beaver_equity.is_finite());
     }
 
     #[test]
