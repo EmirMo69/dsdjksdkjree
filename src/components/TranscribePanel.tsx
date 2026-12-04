@@ -254,7 +254,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <div className="study-toolbar">
                     <button type="button" className="btn-primary" disabled={isLoadingBoard || !positionBefore.trim()} onClick={() => void loadTranscribeBoard()}>{isLoadingBoard ? "در حال بارگذاری…" : boardSnapshot?.state.phase === "NeedMove" ? "بارگذاری دوبارهٔ موقعیت" : "ثبت تاس و نمایش تخته"}</button>
                   </div>
-                  {boardSnapshot?.state.phase === "NeedMove" && (
+                  {boardSnapshot && (
                     <div className="transcribe-board-wrap">
                       <BoardComponent
                         matchId={boardSnapshot.state.id}
@@ -268,7 +268,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                         pipWhite={boardSnapshot.pip_white}
                         pipBlack={boardSnapshot.pip_black}
                         legalMoves={boardSnapshot.legal_moves}
-                        interactiveTurn={true}
+                        interactiveTurn={boardSnapshot.state.phase === "NeedMove"}
                         score={boardSnapshot.state.score}
                         targetScore={boardSnapshot.state.target_score}
                         vsComputer={false}
