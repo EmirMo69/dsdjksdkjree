@@ -20,7 +20,7 @@ fn bar_position(player: Player) -> Board {
 fn bearoff_position(player: Player) -> Board {
     let mut board = Board::empty();
     board.off[player.index()] = 12;
-    board.off[player.opponent().index()] = 15;
+    board.set_relative_at(player, 24, -15);
     for point in [1, 3, 6] {
         board.set_relative_at(player, point, 1);
     }

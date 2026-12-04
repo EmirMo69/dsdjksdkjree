@@ -87,41 +87,6 @@ def board_key(board: dict[str, Any]) -> tuple:
     return tuple(board["points"]), tuple(board["bar"]), tuple(board["off"])
 
 
-def enumerate_order(board, player, dice_order):
-    outcomes = []
-
-    def visit(current, index, used_die):
-        if index >= len(dice_order) or current["off"][0] == 15 or current["off"][1] == 15:
-            outcomes.append((current, used_die))
-            return
-        die = dice_order[index]
-        sources = [25] if current["bar"][0 if player == "White" else 1] else range(24, 0, -1)
-        moved = False
-        for source in sources:
-            nxt = apply_step(current, player, source, die)
-            if nxt is not None:
-                moved = True
-                visit(nxt, index + 1, die if used_die is None else used_die)
-        if not moved:
-            outcomes.append((current, used_die))
-
-    visit(clone(board), 0, None)
-    return outcomes
-
-
-def reference_boards(board, player, d1, d2):
-    if d1 == d2:
-        raw = enumerate_order(board, player, [d1] * 4)
-    else:
-        raw = enumerate_order(board, player, [d1, d2]) + enumerate_order(board, player, [d2, d1])
-    max_steps = max((0 if used is None else 1) for _, used in raw)
-    # The fixture positions are designed so that a turn's result is checked
-    # against the full maximum-dice rule below; derive actual step count via
-    # the number of checkers transferred from their starting locations.
-    # Enumerator returns an explicit count in the detailed form below.
-    return raw
-
-
 def enumerate_order_detailed(board, player, dice_order):
     results = []
 
