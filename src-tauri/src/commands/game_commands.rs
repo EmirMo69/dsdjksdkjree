@@ -2789,3 +2789,34 @@ mod ai_cube_response_tests {
         assert!(match_hint.double_pass_equity.is_finite());
     }
 }
+
+
+#[cfg(test)]
+mod transcribe_command_tests {
+    use super::*;
+
+    #[test]
+    fn transcribe_roll_and_move_operate_on_isolated_position_snapshots() {
+        let mut starting = MatchState::new(GameMode::FreePlay, 0, false, false);
+        starting.phase = TurnPhase::NeedRollOrDouble;
+        let ogid = encode_ogid(&starting);
+
+        let rolled = get_transcribe_snapshot(ogid, 6, 1).expect("transcribe roll should load");
+        assert_eq!(rolled.state.phase, TurnPhase::NeedMove);
+        assert!(rolled.state.dice.is_some());
+        assert!(!rolled.legal_moves.is_empty());
+
+        let original_snapshot = rolled.state.clone();
+        let steps = rolled.legal_moves[0].steps.clone();
+        let after = apply_transcribe_move(original_snapshot.clone(), steps)
+            .expect("legal transcribed move should apply");
+
+        assert_eq!(original_snapshot.turn, Player::White);
+        assert_eq!(original_snapshot.phase, TurnPhase::NeedMove);
+        assert_eq!(after.state.turn, Player::Black);
+        assert_eq!(after.state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(after.state.dice.is_none());
+        assert_eq!(starting.phase, TurnPhase::NeedRollOrDouble);
+        assert!(starting.dice.is_none());
+    }
+}
