@@ -111,6 +111,29 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
+  it("swaps dice order with Space when the board is focused", () => {
+    const { onPendingStateChange } = renderBoard();
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
+
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    fireEvent.keyDown(board, { code: "Space" });
+
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
+  it("does not swap dice with Space after a complete move is selected", () => {
+    const steps: CheckerStep[] = [{ from: 24, to: 21, die: 3, hit: false }];
+    const { onPendingStateChange } = renderBoard({
+      legalMoves: [makeSeq(steps)],
+      dice: { d1: 3, d2: 1 },
+    });
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
   it("shows separate take and drop actions for a pending Beaver offer", () => {
     const { onRespondBeaver } = renderBoard({ phase: "BeaverOffered" });
 
