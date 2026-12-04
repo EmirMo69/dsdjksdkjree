@@ -390,13 +390,13 @@ fn test_opening_roll_off_rules_ties_modes_and_autosave_resume() {
     assert_eq!(m1.turn, Player::Black);
     assert_eq!(m1.phase, TurnPhase::NeedRollOrDouble);
 
-    // 2) White rolls 2, Black rolls 6 -> Black starts with 6-2
+    // 2) White rolls 2, Black rolls 6 -> Black starts with the higher die first (6-2)
     let mut m2 = MatchState::new(GameMode::FreePlay, 0, false, false);
     let (w2, b2, resolved2) = m2.roll_opening_dice(Some((2, 6))).unwrap();
     assert_eq!((w2, b2, resolved2), (2, 6, true));
     assert_eq!(m2.turn, Player::Black);
     assert_eq!(m2.phase, TurnPhase::NeedMove);
-    assert_eq!(m2.dice, Some(DiceRoll::new(2, 6).unwrap()));
+    assert_eq!(m2.dice, Some(DiceRoll::new(6, 2).unwrap()));
 
     // 3) Equal dice & repeated ties -> stays in OpeningRoll, stores tied dice, neither player starts prematurely
     let mut m3 = MatchState::new(GameMode::MatchPlay, 5, false, false);
