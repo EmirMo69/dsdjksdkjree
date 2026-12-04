@@ -41,7 +41,7 @@ impl Default for CubeState {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CubeDecisionContext {
     pub mode: GameMode,
     pub target_score: u32,
@@ -52,7 +52,7 @@ pub struct CubeDecisionContext {
     pub cube: CubeState,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnRecord {
     pub game_number: u32,
     pub turn_index: u32,
