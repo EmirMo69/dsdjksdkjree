@@ -991,7 +991,7 @@ export function App() {
       return result;
     } catch (e) {
       if (runId === tutorRunIdRef.current) {
-        setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
+        setAnalysisError(`${tutorMode === "tutor" ? "ارزیابی پیش از ثبت حرکت انجام نشد" : "تحلیل حرکت ثبت‌شده انجام نشد"}: ${String(e)}`);
       }
       return null;
     } finally {
@@ -1095,7 +1095,8 @@ export function App() {
         title="پیشنهاد تسلیم (R)"
         onClick={() => setShowResignMenu((v) => !v)}
       >
-        <span aria-hidden="true">🏳️</span>
+        <span aria-hidden="true">⚑</span>
+        <span>تسلیم</span>
         <kbd>R</kbd>
       </button>
       {showResignMenu && (
@@ -1205,6 +1206,7 @@ export function App() {
           >
             ⚙ Settings
           </button>
+          {resignationControl}
           <button type="button" onClick={handleSave}>
             Save
           </button>
@@ -1560,11 +1562,6 @@ export function App() {
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
-            {resignationControl && (
-              <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
-                {resignationControl}
-              </div>
-            )}
           </div>
 
           <div className="player-strip">
@@ -1636,7 +1633,7 @@ export function App() {
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
+                {isTutorAnalyzing ? (tutorMode === "tutor" ? "در حال بررسی حرکت پیش از ثبت…" : "در حال تحلیل حرکت ثبت‌شده…") : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
               </div>
             )}
           </section>
