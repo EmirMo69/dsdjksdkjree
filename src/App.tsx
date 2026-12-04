@@ -1067,14 +1067,15 @@ export function App() {
     <div className="resign-menu-wrap" ref={resignMenuRef}>
       <button
         type="button"
-        className="tutor-pill resign-trigger"
+        className="resign-trigger"
         aria-label="پیشنهاد تسلیم (R)"
         aria-expanded={showResignMenu}
         aria-controls="resign-options-menu"
         title="پیشنهاد تسلیم (R)"
         onClick={() => setShowResignMenu((v) => !v)}
       >
-        🏳️ تسلیم
+        <span aria-hidden="true">🏳️</span>
+        <kbd>R</kbd>
       </button>
       {showResignMenu && (
         <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
@@ -1430,10 +1431,6 @@ export function App() {
             </div>
           </div>
 
-          <div className="board-utility-row" aria-label="اقدام‌های بازی">
-            {resignationControl}
-          </div>
-
           {state.phase === "ResignationOffered" && state.resignation_offer && (
             <div className="alert alert-warn" dir="rtl" role="alert">
               <strong>پیشنهاد تسلیم</strong>
@@ -1477,6 +1474,7 @@ export function App() {
             </div>
           )}
 
+          <div className="board-play-area">
           <Board
             matchId={state.id}
             board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
@@ -1541,6 +1539,10 @@ export function App() {
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
+            <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
+              {resignationControl}
+            </div>
+          </div>
 
           <div className="player-strip">
             <div className="player-id">
