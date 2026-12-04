@@ -113,8 +113,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .board-side-toolbar .resign-menu {
   top: 0;
-  inset-inline-end: auto;
-  inset-inline-start: calc(100% + 8px);
+  inset-inline-start: auto;
+  inset-inline-end: calc(100% + 8px);
 }
 @media (max-width: 700px) {
   .board-play-area {
