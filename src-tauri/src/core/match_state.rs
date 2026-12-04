@@ -976,3 +976,56 @@ mod history_compatibility_tests {
         assert!(restored.cube_context_before.is_none());
     }
 }
+
+
+#[cfg(test)]
+mod crawford_tests {
+    use super::*;
+
+    #[test]
+    fn crawford_game_starts_when_either_player_is_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert!(state.is_crawford);
+        assert!(!state.crawford_used);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert!(state.offer_double().is_err());
+    }
+
+    #[test]
+    fn crawford_is_played_once_then_cube_becomes_available_again() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        assert!(state.is_crawford);
+
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        assert!(!state.is_crawford);
+        assert!(state.crawford_used);
+        assert!(state.offer_double().is_ok());
+    }
+
+    #[test]
+    fn crawford_is_not_reactivated_after_it_has_been_used() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        state.score = [4, 3];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        assert!(!state.is_crawford);
+        assert!(state.crawford_used);
+    }
+}
