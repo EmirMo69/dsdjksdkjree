@@ -322,8 +322,14 @@ export function App() {
   // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+        target?.isContentEditable || target?.closest("[contenteditable='true']")
+      ) return;
+      // Do not steal browser shortcuts such as Ctrl+R / Cmd+R.
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
@@ -1069,6 +1075,7 @@ export function App() {
         type="button"
         className="resign-trigger"
         aria-label="پیشنهاد تسلیم (R)"
+        aria-keyshortcuts="R"
         aria-expanded={showResignMenu}
         aria-controls="resign-options-menu"
         title="پیشنهاد تسلیم (R)"
