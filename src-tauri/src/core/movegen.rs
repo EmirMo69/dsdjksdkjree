@@ -270,7 +270,10 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 15;
+        board.off[Player::Black.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 1);
+        assert!(board.is_valid());
+        assert!(!board.is_game_over());
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
         assert!(!legal.is_empty());
@@ -282,9 +285,15 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 12;
-        board.set_relative_at(Player::Black, 1, 2); // Blocks White's 24-point entry (die 1).
-        board.set_relative_at(Player::Black, 2, 1); // Blocks White's 23-point entry (die 2).
+        board.off[Player::Black.index()] = 11;
+        // White-relative points 24 and 23 are the two bar-entry destinations.
+        board.set_relative_at(Player::White, 24, -2);
+        board.set_relative_at(Player::White, 23, -2);
+        assert!(board.is_valid());
+        assert_eq!(board.relative_at(Player::White, 24), -2);
+        assert_eq!(board.relative_at(Player::White, 23), -2);
+        assert!(try_apply_step(&board, Player::White, 25, 1).is_none());
+        assert!(try_apply_step(&board, Player::White, 25, 2).is_none());
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
         assert_eq!(legal.len(), 1);
