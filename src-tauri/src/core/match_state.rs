@@ -706,6 +706,19 @@ mod resignation_tests {
     }
 
     #[test]
+    fn declined_whole_match_resignation_resumes_the_current_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [3, 4];
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        assert_eq!(state.score, [3, 4]);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
     fn whole_match_resignation_is_rejected_outside_match_play() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
