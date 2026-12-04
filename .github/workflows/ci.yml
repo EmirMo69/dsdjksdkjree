@@ -101,6 +101,11 @@ jobs:
         shell: powershell
         run: ./scripts/stage-gnubg.ps1
 
+      - name: Setup Python for independent move-generation oracle
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
         working-directory: src-tauri
         shell: powershell
@@ -109,6 +114,9 @@ jobs:
           $env:GNUBG_TEST_EXECUTABLE = "resources/gnubg/gnubg-cli.exe"
           if (!(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "Staged GNUbg CLI is missing." }
           cargo test --verbose
+          if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
+          python ../scripts/verify_movegen.py
+          if ($LASTEXITCODE -ne 0) { throw "Independent 36-roll move-generation oracle failed." }
 
       # Packaging is opt-in and reserved for an explicitly requested release check.
       - name: Build Windows NSIS Installer & Verify Output

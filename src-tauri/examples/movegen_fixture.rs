@@ -1,0 +1,65 @@
+use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
+use serde_json::{json, Value};
+
+fn standard() -> Board {
+    Board::standard()
+}
+
+fn bar_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.bar[player.index()] = 1;
+    board.off[player.index()] = 14;
+    board.off[player.opponent().index()] = 9;
+    for point in [24, 23, 18] {
+        board.set_relative_at(player, point, -2);
+    }
+    assert!(board.is_valid());
+    board
+}
+
+fn bearoff_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 12;
+    board.off[player.opponent().index()] = 15;
+    for point in [1, 3, 6] {
+        board.set_relative_at(player, point, 1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
+fn main() {
+    let positions = vec![
+        ("standard-white", standard(), Player::White),
+        ("standard-black", standard(), Player::Black),
+        ("bar-white", bar_position(Player::White), Player::White),
+        ("bar-black", bar_position(Player::Black), Player::Black),
+        ("bearoff-white", bearoff_position(Player::White), Player::White),
+        ("bearoff-black", bearoff_position(Player::Black), Player::Black),
+    ];
+
+    let mut results = Vec::new();
+    for (name, board, player) in &positions {
+        for d1 in 1..=6 {
+            for d2 in 1..=6 {
+                let dice = DiceRoll::new(d1, d2).expect("valid fixture dice");
+                let boards: Vec<Value> = generate_legal_moves(board, *player, dice)
+                    .into_iter()
+                    .map(|sequence| serde_json::to_value(sequence.resulting_board).expect("serialize board"))
+                    .collect();
+                results.push(json!({
+                    "position": name,
+                    "player": if *player == Player::White { "White" } else { "Black" },
+                    "dice": [d1, d2],
+                    "boards": boards,
+                }));
+            }
+        }
+    }
+
+    println!("{}", json!({ "positions": positions.iter().map(|(name, board, player)| json!({
+        "name": name,
+        "player": if *player == Player::White { "White" } else { "Black" },
+        "board": board,
+    })).collect::<Vec<_>>(), "results": results }));
+}
