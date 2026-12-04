@@ -142,6 +142,17 @@ def main():
         position = position_by_name[result["position"]]
         expected = reference_boards(position["board"], result["player"], *result["dice"])
         actual = {board_key(item) for item in result["boards"]}
+
+        # Ensure the contact fixtures exercise hits and blocked points rather
+        # than merely comparing two generators on an unchallenging position.
+        if result["position"].startswith("contact-blot-") and result["dice"] == [6, 1]:
+            opponent_bar = 1 if result["player"] == "White" else 0
+            if not any(board[1][opponent_bar] > 0 for board in expected):
+                raise AssertionError(f"Hit fixture did not produce a hit: {result['position']}")
+        if result["position"].startswith("contact-block-") and result["dice"] == [6, 1]:
+            opponent_bar = 1 if result["player"] == "White" else 0
+            if any(board[1][opponent_bar] > 0 for board in expected):
+                raise AssertionError(f"Blocked-point fixture unexpectedly allowed a hit: {result['position']}")
         if expected != actual:
             print(f"Mismatch: {result['position']} {result['player']} dice={result['dice']}")
             print(f"  Rust only: {len(actual - expected)}")
