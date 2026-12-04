@@ -469,6 +469,48 @@ pub fn roll_dice(
     Ok(snap)
 }
 
+/// Rolls for Auto-play only if the exact position checked by the cube
+/// evaluator is still current. This closes the race between the async GNUbg
+/// check and the subsequent dice roll.
+fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    current.id == expected.id
+        && current.mode == expected.mode
+        && current.target_score == expected.target_score
+        && current.score == expected.score
+        && current.is_crawford == expected.is_crawford
+        && current.crawford_used == expected.crawford_used
+        && current.jacoby == expected.jacoby
+        && current.beaver == expected.beaver
+        && current.turn == expected.turn
+        && current.phase == TurnPhase::NeedRollOrDouble
+        && expected.phase == TurnPhase::NeedRollOrDouble
+        && current.dice == expected.dice
+        && current.board == expected.board
+        && current.cube == expected.cube
+        && current.game_number == expected.game_number
+        && current.turn_index == expected.turn_index
+        && current.move_history.len() == expected.move_history.len()
+}
+
+/// Atomic Auto-play roll: if any part of the pre-analysis position changed,
+/// return the fresh snapshot without rolling. Manual roll_dice remains unchanged.
+#[tauri::command]
+pub fn roll_ai_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_roll_position_matches(&guard, &expected_state) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.roll_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
 #[tauri::command]
 pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
@@ -2346,6 +2388,26 @@ mod hedgehog_tutor_match_tests {
 #[cfg(test)]
 mod ai_cube_response_tests {
     use super::*;
+
+    #[test]
+    fn ai_roll_rejects_stale_cube_checked_position_without_mutating_current_state() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        expected.phase = TurnPhase::NeedRollOrDouble;
+        let mut current = expected.clone();
+        assert!(ai_roll_position_matches(&current, &expected));
+
+        current.cube.value = 2;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.board.points[0] = 1;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.turn_index += 1;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.phase = TurnPhase::CubeOffered;
+        assert!(!ai_roll_position_matches(&current, &expected));
+    }
 
     #[test]
     fn auto_play_cube_offer_is_available_to_either_side() {
