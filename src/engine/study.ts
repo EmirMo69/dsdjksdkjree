@@ -306,15 +306,21 @@ export function parseStudy(raw: string): StudyDocument {
     }
   }
 
-  // Every node must be reachable from exactly one declared root. This rejects
-  // cycles and disconnected subtrees before an imported study reaches the UI.
+  // Build child adjacency once so importing a large study stays linear.
+  // Every node must be reachable from exactly one declared root.
+  const childrenByParent = new Map<string, string[]>();
+  for (const node of Object.values(nodes)) {
+    if (node.parentId !== null) {
+      const siblings = childrenByParent.get(node.parentId) ?? [];
+      siblings.push(node.id);
+      childrenByParent.set(node.parentId, siblings);
+    }
+  }
   const visited = new Set<string>();
   const visit = (nodeId: string): void => {
     if (visited.has(nodeId)) throw new Error("Study document contains a cycle or duplicate child reference.");
     visited.add(nodeId);
-    for (const child of Object.values(nodes)) {
-      if (child.parentId === nodeId) visit(child.id);
-    }
+    for (const childId of childrenByParent.get(nodeId) ?? []) visit(childId);
   };
   for (const rootId of rootIds) visit(rootId);
   if (visited.size !== Object.keys(nodes).length) {
