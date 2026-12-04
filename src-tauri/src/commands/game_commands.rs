@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    classify_error, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -652,7 +652,7 @@ pub async fn analyze_game_summary(
         let mut missing_cube_context = false;
         let mut missing_cubeful_equity = false;
         let mut cubeless_checker_fallbacks = 0usize;
-        let mut skipped_beaver_analysis = false;
+        let mut beaver_analysis_failures = 0usize;
         let mut cube_analysis_failures = 0usize;
         let mut prev_board = Board::standard();
         let thresholds = ErrorThresholds::default();
@@ -753,9 +753,109 @@ pub async fn analyze_game_summary(
                 rec.action_type.as_str(),
                 "beaver" | "beaver_offer" | "beaver_take" | "beaver_pass"
             ) {
-                // GNUbg's current cube-hint interface does not expose a distinct
-                // beaver response equity, so never disguise it as an ordinary take/pass.
-                skipped_beaver_analysis = true;
+                let Some(ctx) = context else {
+                    missing_cube_context = true;
+                    prev_board = rec.board_after.clone();
+                    continue;
+                };
+
+                if rec.action_type == "beaver" || rec.action_type == "beaver_offer" {
+                    // The offer record stores the context immediately before
+                    // the original double was accepted as a Beaver. Rebuild
+                    // both the ordinary take/pass alternatives and the
+                    // four-times cube response that the original doubler faces.
+                    let original_doubler = ctx.cube.offered_by.unwrap_or(rec.player.opponent());
+                    let mut initial_position =
+                        MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                    initial_position.board = board_before.clone();
+                    initial_position.turn = original_doubler;
+                    initial_position.dice = None;
+                    initial_position.phase = TurnPhase::NeedRollOrDouble;
+                    initial_position.score = ctx.score;
+                    initial_position.is_crawford = ctx.is_crawford;
+                    initial_position.cube = ctx.cube.clone();
+
+                    let mut beaver_position = initial_position.clone();
+                    beaver_position.cube.value = ctx.cube.value.saturating_mul(4);
+                    beaver_position.cube.owner = Some(rec.player);
+                    beaver_position.cube.offered_by = None;
+                    beaver_position.turn = original_doubler;
+
+                    let initial_hint = gnubg.analyze_cube_hint(&initial_position, 0);
+                    let beaver_hint = gnubg.analyze_cube_hint(&beaver_position, 0);
+                    match (initial_hint, beaver_hint) {
+                        (Ok(initial), Ok(beaver)) => {
+                            let drop_equity = -(ctx.cube.value.saturating_mul(2) as f64);
+                            if let Some(comparison) = compare_beaver_offer_decision(
+                                &rec.action_type,
+                                initial.double_pass_equity,
+                                initial.double_take_equity,
+                                beaver.no_double_equity,
+                                drop_equity,
+                            ) {
+                                analyses.push(TurnAnalysis {
+                                    turn_index: rec.turn_index,
+                                    player: rec.player,
+                                    is_cube_decision: true,
+                                    is_forced: false,
+                                    best_move: comparison.best_action,
+                                    played_move: comparison.played_action,
+                                    best_equity: comparison.best_equity,
+                                    played_equity: comparison.played_equity,
+                                    equity_loss_emg: comparison.equity_loss_emg,
+                                    error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                                });
+                            } else {
+                                beaver_analysis_failures += 1;
+                            }
+                        }
+                        _ => beaver_analysis_failures += 1,
+                    }
+                } else {
+                    // The response record carries the exact pending Beaver
+                    // cube context: the original doubler is on roll, the
+                    // beaverer owns the four-times cube, and dropping loses
+                    // half of its displayed value.
+                    let beaverer = ctx.cube.offered_by.unwrap_or(rec.player.opponent());
+                    let original_doubler = beaverer.opponent();
+                    let mut response_position =
+                        MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                    response_position.board = board_before.clone();
+                    response_position.turn = original_doubler;
+                    response_position.dice = None;
+                    response_position.phase = TurnPhase::NeedRollOrDouble;
+                    response_position.score = ctx.score;
+                    response_position.is_crawford = ctx.is_crawford;
+                    response_position.cube = ctx.cube.clone();
+                    response_position.cube.offered_by = None;
+
+                    match gnubg.analyze_cube_hint(&response_position, 0) {
+                        Ok(hint) => {
+                            let drop_equity = -((ctx.cube.value / 2) as f64);
+                            if let Some(comparison) = compare_beaver_response(
+                                &rec.action_type,
+                                hint.no_double_equity,
+                                drop_equity,
+                            ) {
+                                analyses.push(TurnAnalysis {
+                                    turn_index: rec.turn_index,
+                                    player: rec.player,
+                                    is_cube_decision: true,
+                                    is_forced: false,
+                                    best_move: comparison.best_action,
+                                    played_move: comparison.played_action,
+                                    best_equity: comparison.best_equity,
+                                    played_equity: comparison.played_equity,
+                                    equity_loss_emg: comparison.equity_loss_emg,
+                                    error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                                });
+                            } else {
+                                beaver_analysis_failures += 1;
+                            }
+                        }
+                        Err(_) => beaver_analysis_failures += 1,
+                    }
+                }
             } else if matches!(
                 rec.action_type.as_str(),
                 "no_double" | "double_offer" | "double_take" | "double_pass"
@@ -830,8 +930,8 @@ pub async fn analyze_game_summary(
         if cubeless_checker_fallbacks > 0 {
             summary.note.push_str(&format!(" {} checker decision(s) were graded with cubeless equity because historical cubeful context or EMG was unavailable; these scores do not include doubling-cube effects.", cubeless_checker_fallbacks));
         }
-        if skipped_beaver_analysis {
-            summary.note.push_str(" Beaver-enabled cube decisions were omitted because the current GNUbg cube parser does not yet expose a separate beaver equity.");
+        if beaver_analysis_failures > 0 {
+            summary.note.push_str(&format!(" GNUbg Beaver-specific cubeful analysis could not be completed for {} recorded decision(s); those decisions were omitted rather than approximated as ordinary take/pass decisions.", beaver_analysis_failures));
         }
         if cube_analysis_failures > 0 {
             summary.note.push_str(&format!(" GNUbg cube analysis failed for {} recorded decision(s); those decisions were omitted.", cube_analysis_failures));
