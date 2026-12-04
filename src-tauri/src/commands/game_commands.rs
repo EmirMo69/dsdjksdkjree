@@ -2515,9 +2515,18 @@ mod ai_cube_response_tests {
     }
 
     #[test]
+    fn auto_play_can_evaluate_cube_offers_when_beaver_is_enabled() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(can_auto_offer_cube(&state));
+        state.cube.value = 64;
+        assert!(!can_auto_offer_cube(&state));
+    }
+
+    #[test]
     fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
         // Original doubler prefers no-double (+0.10) to the opponent's
-        // best response after a double (-0.20), so it must not double.
+        // best response after a double (-0.10), so it must not double.
         assert_eq!(
             should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, -0.10, -2.0),
             Some(false)
