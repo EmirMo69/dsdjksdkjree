@@ -17,6 +17,7 @@ pub enum TurnPhase {
     OpeningRoll,
     NeedRollOrDouble,
     CubeOffered,
+    BeaverOffered,
     ResignationOffered,
     NeedMove,
     GameOver,
@@ -208,19 +209,22 @@ impl MatchState {
         }
 
         if is_beaver {
-            if !self.beaver || self.cube.value >= 32 {
+            // A beaver is a redouble to four times the original cube value.
+            // The original doubler must still be allowed to take or drop it.
+            if !self.beaver || self.cube.value > 16 {
                 return Err("Beaver is not allowed here.".into());
             }
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
-            self.cube.offered_by = None;
-            self.phase = TurnPhase::NeedRollOrDouble;
+            self.cube.offered_by = Some(responder);
+            self.phase = TurnPhase::BeaverOffered;
+            self.turn = offerer;
             self.turn_index += 1;
             self.move_history.push(TurnRecord {
                 game_number: self.game_number,
                 turn_index: self.turn_index,
                 player: responder,
-                action_type: "beaver".into(),
+                action_type: "beaver_offer".into(),
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -247,6 +251,39 @@ impl MatchState {
             cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
+        Ok(())
+    }
+
+    pub fn respond_beaver(&mut self, take: bool) -> Result<(), String> {
+        if self.phase != TurnPhase::BeaverOffered {
+            return Err("No beaver offer is currently pending.".into());
+        }
+        let cube_context_before = self.cube_decision_context();
+        let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        let responder = beaverer.opponent();
+
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: responder,
+            action_type: if take { "beaver_take" } else { "beaver_pass" }.into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before),
+            board_after: self.board.clone(),
+        });
+
+        if take {
+            self.cube.offered_by = None;
+            self.phase = TurnPhase::NeedRollOrDouble;
+            self.turn = responder;
+        } else {
+            // Dropping a beaver loses the value of the original double (half
+            // of the four-times cube now shown in the pending beaver offer).
+            self.award_game(beaverer, GameOutcomeType::Normal, self.cube.value / 2);
+        }
         Ok(())
     }
 
@@ -512,6 +549,62 @@ impl MatchState {
         self.last_game_winner = None;
         self.resignation_offer = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod beaver_tests {
+    use super::*;
+
+    fn beaver_offer() -> MatchState {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        state
+    }
+
+    #[test]
+    fn beaver_requires_a_second_decision_from_the_original_doubler() {
+        let state = beaver_offer();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_offer");
+    }
+
+    #[test]
+    fn accepting_a_beaver_keeps_the_four_cube_and_returns_the_turn_to_the_original_doubler() {
+        let mut state = beaver_offer();
+        state.respond_beaver(true).unwrap();
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_take");
+    }
+
+    #[test]
+    fn dropping_a_beaver_awards_only_the_pre_beaver_double_value() {
+        let mut state = beaver_offer();
+        state.respond_beaver(false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.score[1], 2);
+        assert_eq!(state.last_game_winner.unwrap().0, Player::Black);
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
+    }
+
+    #[test]
+    fn beaver_cannot_increase_the_cube_above_sixty_four() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 32;
+        state.offer_double().unwrap();
+        assert!(state.respond_double(true, true).is_err());
     }
 }
 
