@@ -41,11 +41,11 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
     <div className="board-dice-group">
       <button type="button" className={dieClass(leftState, 0)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
-        title={canConfirm ? "Click dice to confirm move" : "Left die (priority) — Click to swap dice order"}
+        title={canConfirm ? "Click dice to confirm move" : "Left die (priority) — Click or press Space on board to swap"}
         aria-label={`Left die value ${leftVal}`}><DieFace value={leftVal} /></button>
       <button type="button" className={dieClass(rightState, 1)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
-        title={canConfirm ? "Click dice to confirm move" : "Right die — Click to swap dice order"}
+        title={canConfirm ? "Click dice to confirm move" : "Right die — Click or press Space on board to swap"}
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>
   </div>;
