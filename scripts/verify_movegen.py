@@ -154,6 +154,15 @@ def main():
             opponent_bar = 1 if result["player"] == "White" else 0
             if any(board[1][opponent_bar] > 0 for board in expected):
                 raise AssertionError(f"Blocked-point fixture unexpectedly allowed a hit: {result['position']}")
+        if result["position"].startswith("bar-blot-") and result["dice"] == [1, 6]:
+            opponent_bar = 1 if result["player"] == "White" else 0
+            if not any(board[1][opponent_bar] > 0 for board in expected):
+                raise AssertionError(f"Bar-entry blot was not hit: {result['position']}")
+        if result["position"].startswith("bar-blocked-") and result["dice"] == [1, 2]:
+            if any(board_key(board) != board_key(position["board"]) for board in result["boards"]):
+                raise AssertionError(f"Blocked bar entries should force a pass: {result['position']}")
+            if any(board_key(board) != board_key(position["board"]) for board in expected):
+                raise AssertionError(f"Oracle allowed a move with both bar entries blocked: {result['position']}")
         if expected != actual:
             print(f"Mismatch: {result['position']} {result['player']} dice={result['dice']}")
             print(f"  Rust only: {len(actual - expected)}")
@@ -180,7 +189,8 @@ def main():
             )
 
     print(f"Independent move-generation oracle passed: {checked} position/side/roll cases; "
-          f"contact hit coverage verified at 17/36 for blots and 0/36 for blocked points.")
+          f"contact hit coverage verified at 17/36 for blots and 0/36 for blocked points; "
+          f"bar-entry hits and forced passes verified.")
     return 0
 
 
