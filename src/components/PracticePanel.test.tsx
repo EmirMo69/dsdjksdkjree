@@ -98,7 +98,7 @@ describe("PracticePanel interactive checker practice", () => {
     render(<PracticePanel cards={[card]} onAnswer={onAnswer} onReplayPosition={vi.fn()} onClose={vi.fn()} />);
 
     const action = await screen.findByTestId("practice-board-action");
-    expect(screen.getByTestId("static-practice-board")).toBeFalsy();
+    expect(screen.queryByTestId("static-practice-board")).toBeNull();
     expect(action).toBeTruthy();
 
     fireEvent.click(action);
@@ -113,7 +113,7 @@ describe("PracticePanel interactive checker practice", () => {
     expect(invokeMock.mock.calls[1][1].positionBefore).toEqual(card.positionState);
     expect(invokeMock.mock.calls[2][1].steps).toEqual(card.bestSteps);
     expect(screen.getByText("انتخاب درست بود")).toBeTruthy();
-    expect(screen.getByText("کم‌دقت", { exact: false }) || screen.getByText("اشتباه فاحش")).toBeTruthy();
+    expect(screen.getByText("اشتباه فاحش")).toBeTruthy();
   });
 
   it("falls back to answer choices if an old position cannot be loaded", async () => {
