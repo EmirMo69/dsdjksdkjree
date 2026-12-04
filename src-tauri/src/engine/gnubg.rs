@@ -759,6 +759,18 @@ Proper cube action: No double, take (24.2%)";
             analysis.moves.iter().all(|movement| movement.steps.is_some()),
             "GNUbg candidates must resolve to legal board moves"
         );
+
+        let mut cube_state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        cube_state.phase = TurnPhase::NeedRollOrDouble;
+        cube_state.dice = None;
+        let cube_analysis = adapter
+            .analyze_cube_hint(&cube_state, 0)
+            .expect("bundled GNUbg CLI should return native cube-decision equities");
+        assert!(cube_analysis.no_double_equity.is_finite());
+        assert!(cube_analysis.double_pass_equity.is_finite());
+        assert!(cube_analysis.double_take_equity.is_finite());
+        assert!(cube_analysis.raw_output.contains("No double"));
+        assert!(cube_analysis.raw_output.contains("Double, take"));
     }
 
     #[test]
