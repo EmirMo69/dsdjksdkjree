@@ -2483,5 +2483,17 @@ mod ai_cube_response_tests {
             .expect("GNUbg should analyze a reconstructed match-play cube response");
         assert!(match_hint.double_take_equity.is_finite());
         assert!(match_hint.double_pass_equity.is_finite());
+
+        let mut beaver_state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        beaver_state.turn = Player::White;
+        beaver_state.phase = TurnPhase::NeedRollOrDouble;
+        beaver_state.offer_double().unwrap();
+        beaver_state.respond_double(true, true).unwrap();
+        let beaver_position = beaver_response_analysis_position(&beaver_state)
+            .expect("a legal pending Beaver should reconstruct the original doubler position");
+        let beaver_equity = adapter
+            .analyze_no_double_equity(&beaver_position, 0)
+            .expect("GNUbg should analyze the four-times cube after a Beaver");
+        assert!(beaver_equity.is_finite());
     }
 }
