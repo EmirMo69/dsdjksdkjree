@@ -4,6 +4,7 @@ import {
   countDuePracticeCards,
   createPracticeCard,
   getPracticeQueue,
+  getPracticeSessionCards,
   mergePracticeCards,
   loadPracticeCards,
   savePracticeCards,
@@ -81,5 +82,35 @@ describe("practice persistence", () => {
     expect(loadPracticeCards(storage)).toEqual([source]);
     raw = "{broken";
     expect(loadPracticeCards(storage)).toEqual([]);
+  });
+});
+
+describe("practice session selection", () => {
+  const cards = Array.from({ length: 60 }, (_, index) => ({
+    ...card(1_000),
+    id: `card-${index}`,
+    kind: index % 3 === 0 ? "cube" as const : "checker" as const,
+  }));
+
+  it("filters by decision type before applying the selected session size", () => {
+    const checkerCards = getPracticeSessionCards(cards, "checker", 5);
+    expect(checkerCards).toHaveLength(5);
+    expect(checkerCards.every((item) => item.kind === "checker")).toBe(true);
+    expect(checkerCards.map((item) => item.id)).toEqual([
+      "card-1", "card-2", "card-4", "card-5", "card-7",
+    ]);
+  });
+
+  it.each([5, 10, 25, 50] as const)("supports a %i-card session without exceeding the cap", (size) => {
+    const selected = getPracticeSessionCards(cards, "all", size);
+    expect(selected).toHaveLength(size);
+    expect(selected[0].id).toBe("card-0");
+    expect(selected.at(-1)?.id).toBe(`card-${size - 1}`);
+  });
+
+  it("returns fewer cards when the selected category has fewer due cards", () => {
+    const selected = getPracticeSessionCards(cards.slice(0, 4), "cube", 50);
+    expect(selected).toHaveLength(2);
+    expect(selected.every((item) => item.kind === "cube")).toBe(true);
   });
 });
