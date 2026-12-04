@@ -1277,6 +1277,28 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
+/// Reconstructs the legal no-dice position from immediately before a pending double.
+fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
+    if state.phase != TurnPhase::CubeOffered || state.dice.is_some() {
+        return None;
+    }
+    let offerer = state.cube.offered_by?;
+    let mut position = state.clone();
+    position.phase = TurnPhase::NeedRollOrDouble;
+    position.turn = offerer;
+    position.cube.offered_by = None;
+    Some(position)
+}
+
+/// GNUbg cube equities are from the doubler's perspective; the responder takes
+/// when taking leaves the doubler with no better equity than passing.
+fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Option<bool> {
+    if !double_take.is_finite() || !double_pass.is_finite() {
+        return None;
+    }
+    Some(double_take <= double_pass)
+}
+
 /// Checks whether GNUbg recommends a cube double before the computer rolls.
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
@@ -1331,9 +1353,60 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let pending_cube_offer = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (guard.phase == TurnPhase::CubeOffered).then(|| guard.clone())
+    };
+
+    if let Some(offered_state) = pending_cube_offer {
+        let analysis_state = cube_offer_analysis_position(&offered_state)
+            .ok_or("Could not reconstruct the position before the cube offer.")?;
+        let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
+        let responder = offerer.opponent();
+        let gnubg = Arc::clone(&app.gnubg);
+        let hint_state = analysis_state;
+        let hint = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+        })
+        .await
+        .ok()
+        .flatten();
+
+        let pip_white = offered_state.board.pip_count(Player::White);
+        let pip_black = offered_state.board.pip_count(Player::Black);
+        let take = hint
+            .as_ref()
+            .and_then(|result| should_ai_take_cube_from_equities(
+                result.double_take_equity,
+                result.double_pass_equity,
+            ))
+            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
+
+        let snapshot = {
+            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if guard.id != offered_state.id
+                || guard.turn_index != offered_state.turn_index
+                || guard.phase != TurnPhase::CubeOffered
+                || guard.turn != offered_state.turn
+                || guard.cube != offered_state.cube
+            {
+                return Ok(build_snapshot(&guard));
+            }
+            guard.respond_double(take, false)?;
+            build_snapshot(&guard)
+        };
+        persist_autosave_state(&app, true)?;
+        return Ok(snapshot);
+    }
+
     let state_for_ai = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.phase == TurnPhase::GameOver {
+            return Ok(build_snapshot(&guard));
+        }
+        // A cube offer may have arrived after the initial snapshot. Let the
+        // refreshed UI invoke this command again for the current offer.
+        if guard.phase == TurnPhase::CubeOffered {
             return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::BeaverOffered {
@@ -1342,17 +1415,6 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             let responder = guard.cube.offered_by.ok_or("Missing beaver offerer.")?.opponent();
             let take = should_ai_take_cube(responder, pip_w, pip_b);
             guard.respond_beaver(take)?;
-            let snap = build_snapshot(&guard);
-            drop(guard);
-            persist_autosave_state(&app, true)?;
-            return Ok(snap);
-        }
-        if guard.phase == TurnPhase::CubeOffered {
-            let pip_w = guard.board.pip_count(Player::White);
-            let pip_b = guard.board.pip_count(Player::Black);
-            let responder = guard.cube.offered_by.ok_or("Missing cube offerer.")?.opponent();
-            let take = should_ai_take_cube(responder, pip_w, pip_b);
-            guard.respond_double(take, false)?;
             let snap = build_snapshot(&guard);
             drop(guard);
             persist_autosave_state(&app, true)?;
