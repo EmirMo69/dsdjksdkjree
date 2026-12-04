@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   addStudyPosition,
   appendStudyNode,
+  createStudy,
+  deleteStudyPosition,
   deleteStudyBranch,
   getStudyChildren,
   getStudyPath,
@@ -90,7 +92,6 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
 
   const createFromCurrent = () => {
     if (!currentOgid) return;
-    const { createStudy } = requireStudyFunctions();
     const study = createStudy(studyName, currentOgid);
     setStudies((current) => [...current, study]);
     setSelectedStudyId(study.id);
@@ -129,7 +130,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
 
   const addRootPosition = () => {
     if (!selectedStudy || !currentOgid) return;
-    const next = addStudyPosition(selectedStudy, nodeLabel.trim() || undefined as unknown as string, currentOgid);
+    const next = addStudyPosition(selectedStudy, nodeLabel.trim() || `Position ${selectedStudy.positions.length + 1}`, currentOgid);
     updateStudy(next);
     setSelectedNodeId(next.positions[next.positions.length - 1].rootNodeId);
     setNodeLabel("");
@@ -139,7 +140,6 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     if (!selectedStudy || !selectedNode || selectedNode.parentId !== null || selectedStudy.positions.length <= 1) return;
     const position = selectedStudy.positions.find((item) => item.rootNodeId === selectedNode.id);
     if (!position || !window.confirm("این موقعیت آغازین و تمام شاخه‌های آن حذف شود؟")) return;
-    const { deleteStudyPosition } = requireStudyFunctions();
     const next = deleteStudyPosition(selectedStudy, position.id);
     updateStudy(next);
     setSelectedNodeId(next.positions[0].rootNodeId);
@@ -238,33 +238,3 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   );
 };
 
-function requireStudyFunctions() {
-  return {
-    createStudy: (name: string, ogid: string) => {
-      const now = Date.now();
-      let hash = 2166136261;
-      for (let i = 0; i < ogid.length; i++) {
-        hash ^= ogid.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-      }
-      const id = `study-${now.toString(36)}-${(hash >>> 0).toString(36)}`;
-      const positionId = `${id}:position:1`;
-      const rootNodeId = `${id}:node:1`;
-      const root: StudyNode = {
-        id: rootNodeId, parentId: null, kind: "root", positionId, ogid,
-        notation: "Starting position", dice: null, note: "", createdAt: now,
-      };
-      return {
-        version: 1 as const, id, name: name.trim() || "مطالعهٔ جدید",
-        createdAt: now, updatedAt: now,
-        positions: [{ id: positionId, name: "Position 1", rootNodeId }],
-        nodes: { [rootNodeId]: root },
-      };
-    },
-    deleteStudyPosition: (study: StudyDocument, positionId: string) => {
-      if (study.positions.length <= 1) throw new Error("A study must keep one root.");
-      const nodes = Object.fromEntries(Object.entries(study.nodes).filter(([, node]) => node.positionId !== positionId));
-      return { ...study, updatedAt: Date.now(), positions: study.positions.filter((position) => position.id !== positionId), nodes };
-    },
-  };
-}
