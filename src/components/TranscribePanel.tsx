@@ -1,0 +1,166 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  appendTranscribeTurn,
+  createTranscribeDocument,
+  loadTranscribeDocuments,
+  parseTranscribeDocument,
+  removeLastTranscribeTurn,
+  saveTranscribeDocuments,
+  TranscribeDocument,
+} from "../engine/transcribe";
+
+interface TranscribePanelProps {
+  currentOgid: string | null;
+  currentPlayer: "White" | "Black";
+  onClose: () => void;
+}
+
+export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, currentPlayer, onClose }) => {
+  const [documents, setDocuments] = useState<TranscribeDocument[]>(() => loadTranscribeDocuments(window.localStorage));
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [player, setPlayer] = useState<"White" | "Black">(currentPlayer);
+  const [die1, setDie1] = useState("6");
+  const [die2, setDie2] = useState("1");
+  const [positionBefore, setPositionBefore] = useState(currentOgid ?? "");
+  const [move, setMove] = useState("");
+  const [positionAfter, setPositionAfter] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const active = documents.find((doc) => doc.id === activeId) ?? null;
+
+  useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
+  const updateActive = (next: TranscribeDocument) => setDocuments((all) => all.map((doc) => doc.id === next.id ? next : doc));
+
+  const create = () => {
+    const doc = createTranscribeDocument(name);
+    setDocuments((all) => [...all, doc]);
+    setActiveId(doc.id);
+    setName("");
+    setError(null);
+  };
+
+  const addTurn = () => {
+    if (!active) return;
+    try {
+      const next = appendTranscribeTurn(active, {
+        player,
+        dice: [Number(die1), Number(die2)],
+        positionBefore,
+        move,
+        positionAfter,
+        note,
+      });
+      updateActive(next);
+      setPositionBefore(positionAfter.trim() || positionBefore);
+      setPositionAfter("");
+      setMove("");
+      setNote("");
+      setPlayer(player === "White" ? "Black" : "White");
+      setError(null);
+    } catch (reason) { setError(String(reason)); }
+  };
+
+  const exportActive = () => {
+    if (!active) return;
+    const blob = new Blob([JSON.stringify(active, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${active.name.replace(/[^\\w\\u0600-\\u06FF-]+/g, "-")}.transcribe.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = parseTranscribeDocument(await file.text());
+      setDocuments((all) => all.some((doc) => doc.id === imported.id)
+        ? all.map((doc) => doc.id === imported.id ? imported : doc)
+        : [...all, imported]);
+      setActiveId(imported.id);
+      setError(null);
+    } catch (reason) { setError(String(reason)); }
+    finally { event.target.value = ""; }
+  };
+
+  const removeActive = () => {
+    if (!active || !window.confirm("این ثبت بازی حذف شود؟")) return;
+    setDocuments((all) => all.filter((doc) => doc.id !== active.id));
+    setActiveId(null);
+  };
+
+  return (
+    <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Transcribe" dir="rtl"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="settings-modal panel" style={{ width: "min(1100px, 96vw)", maxHeight: "92vh", overflow: "auto" }}>
+        <div className="settings-modal-header">
+          <div><h2>Transcribe · ثبت و بازبینی بازی</h2><p className="muted">ثبت مستقل تاس‌ها و حرکات بازی واقعی؛ بدون تغییر وضعیت یا تاس‌های مسابقهٔ جاری</p></div>
+          <button type="button" onClick={onClose}>بستن</button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.8fr) minmax(0, 2fr)", gap: 16, padding: 16 }}>
+          <aside className="panel" style={{ padding: 12 }}>
+            <strong>بازی‌های ثبت‌شده</strong>
+            <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="نام بازی" aria-label="نام بازی" />
+              <button type="button" className="btn-primary" onClick={create}>جدید</button>
+            </div>
+            <label className="btn-small study-import-label" style={{ display: "inline-flex", marginTop: 10 }}>
+              ورود فایل
+              <input type="file" accept=".json,.transcribe.json,application/json" onChange={importFile} />
+            </label>
+            <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
+              {documents.map((doc) => (
+                <button key={doc.id} type="button" className={activeId === doc.id ? "study-list-item study-list-item-active" : "study-list-item"} onClick={() => setActiveId(doc.id)}>
+                  <span>{doc.name}</span><small>{doc.turns.length} نوبت</small>
+                </button>
+              ))}
+              {!documents.length && <p className="muted">هنوز بازی‌ای ثبت نشده است.</p>}
+            </div>
+          </aside>
+          <div style={{ minWidth: 0 }}>
+            {!active ? <p className="muted">یک ثبت جدید بسازید یا فایل قبلی را وارد کنید.</p> : (
+              <>
+                <div className="study-toolbar">
+                  <strong>{active.name} · {active.turns.length} نوبت</strong>
+                  <button type="button" className="btn-small" onClick={exportActive}>خروجی JSON</button>
+                  <button type="button" className="btn-small btn-danger" onClick={removeActive}>حذف بازی</button>
+                </div>
+                <div className="panel" style={{ padding: 12, marginTop: 12 }}>
+                  <strong>ثبت نوبت جدید</strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginTop: 10 }}>
+                    <label className="settings-field"><span>بازیکن</span><select value={player} onChange={(e) => setPlayer(e.target.value as "White" | "Black")}><option value="White">سفید</option><option value="Black">مشکی</option></select></label>
+                    <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                    <label className="settings-field"><span>تاس دوم</span><select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                  </div>
+                  <label className="settings-field"><span>موقعیت قبل از حرکت (OGID)</span><input value={positionBefore} onChange={(e) => setPositionBefore(e.target.value)} placeholder="OGID موقعیت قبل از حرکت" /></label>
+                  <label className="settings-field"><span>حرکت ثبت‌شده (Notation)</span><input value={move} onChange={(e) => setMove(e.target.value)} placeholder="مثلاً 24/18 13/12" /></label>
+                  <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => setPositionAfter(e.target.value)} placeholder="OGID موقعیت بعد از حرکت" /></label>
+                  <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
+                  {error && <div className="alert alert-error">{error}</div>}
+                  <div className="study-toolbar">
+                    <button type="button" className="btn-primary" onClick={addTurn}>ثبت نوبت</button>
+                    <button type="button" className="btn-small" disabled={!active.turns.length} onClick={() => updateActive(removeLastTranscribeTurn(active))}>برگشت یک نوبت</button>
+                    <button type="button" className="btn-small" onClick={() => { setPositionBefore(currentOgid ?? positionBefore); setPlayer(currentPlayer); }}>گرفتن موقعیت فعلی تخته</button>
+                  </div>
+                  <p className="muted">تاس‌های این فرم فقط دادهٔ ثبت بازی هستند و هیچ فرمانی برای دست‌کاری تاس‌های بازی زنده اجرا نمی‌کنند.</p>
+                </div>
+                <div className="study-tree" style={{ marginTop: 12 }}>
+                  {active.turns.map((turn, index) => (
+                    <div key={turn.id} className="study-tree-node" style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 10, alignItems: "center" }}>
+                      <strong>{index + 1}.</strong>
+                      <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
+                      <button type="button" className="btn-small" onClick={() => { setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش در فرم</button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
