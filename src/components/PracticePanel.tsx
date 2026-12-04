@@ -37,6 +37,24 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
     });
   }, [card]);
 
+  if (index >= cards.length) {
+    return (
+      <div className="settings-backdrop" role="dialog" aria-modal="true" dir="rtl">
+        <section className="settings-modal panel study-practice-modal">
+          <div className="settings-modal-header">
+            <h2>نتیجهٔ تمرین</h2>
+            <button type="button" className="btn-small" onClick={onClose}>بستن</button>
+          </div>
+          <div className="practice-score">
+            <strong>{results.filter(Boolean).length} از {results.length}</strong>
+            <span>پاسخ درست</span>
+          </div>
+          <p>پاسخ‌های اشتباه برای مرور فردا به صف تمرین بازمی‌گردند.</p>
+          <button type="button" className="btn-primary" onClick={onClose}>تمام</button>
+        </section>
+      </div>
+    );
+  }
   if (!card) {
     return (
       <div className="settings-backdrop" role="dialog" aria-modal="true" dir="rtl">
@@ -52,7 +70,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
   }
 
   const phase: TurnPhase = card.kind === "checker" ? "NeedMove" : "NeedRollOrDouble";
-  const score = card.cubeContext?.score ?? [0, 0];
+  const score: [number, number] = card.cubeContext?.score ?? [0, 0];
   const targetScore = card.cubeContext?.target_score ?? 0;
 
   const choose = (selected: string) => {
