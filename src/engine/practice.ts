@@ -122,6 +122,21 @@ export function getPracticeQueue(
     .slice(0, Math.max(0, limit));
 }
 
+
+export type PracticeSessionKindFilter = "all" | PracticeDecisionKind;
+export type PracticeSessionSize = 5 | 10 | 25 | 50;
+
+/** Applies the selected practice category before enforcing the session cap. */
+export function getPracticeSessionCards(
+  cards: PracticeCard[],
+  kindFilter: PracticeSessionKindFilter = "all",
+  sessionSize: PracticeSessionSize = 10,
+): PracticeCard[] {
+  return cards
+    .filter((card) => kindFilter === "all" || card.kind === kindFilter)
+    .slice(0, sessionSize);
+}
+
 export function countDuePracticeCards(cards: PracticeCard[], now = Date.now()): number {
   return cards.filter((card) => !card.mastered && card.dueAt <= now).length;
 }
