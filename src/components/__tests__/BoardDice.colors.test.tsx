@@ -10,10 +10,8 @@ const baseProps = {
   diceOrder: [3, 5] as [number, number],
   dieStates: [0, 0] as [number, number],
   canSwap: true,
-  canEdit: false,
   canConfirm: false,
   onSwapDice: () => {},
-  onChangeDice: () => {},
   onConfirmMove: () => {},
 };
 
@@ -34,6 +32,13 @@ describe("player-specific dice colors and placement", () => {
     expect(screen.getByLabelText("Left die value 3").classList.contains("die-btn-black")).toBe(true);
     expect(screen.getByLabelText("Right die value 5").classList.contains("die-btn-black")).toBe(true);
     expect(screen.getByLabelText("Left die value 3").classList.contains("die-btn-white")).toBe(false);
+  });
+
+
+  it("never exposes manual dice editing controls on the live board", () => {
+    render(<BoardDice {...baseProps} turn="White" />);
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(screen.queryByLabelText(/change die|edit die|manual dice/i)).toBeNull();
   });
 
   it("keeps opening-roll dice split between Black left and White right", () => {
