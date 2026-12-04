@@ -1605,11 +1605,16 @@ export function App() {
               // If the player starts a new move while a previous Hints grade
               // is still running, cancel that background task so the next AI
               // turn cannot sit behind a stale evaluation in the serial worker.
-              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length)) {
+              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length, pendingHint !== null)) {
                 tutorRunIdRef.current += 1;
-                if (activeEngine === "hedgehog") hedgeHog.dispose();
-                else invoke("cancel_engine_analysis").catch(() => {});
-                setIsTutorAnalyzing(false);
+                // A queued Hints grade has not acquired the engine yet; discard it
+                // without interrupting the computer's active search.
+                if (isTutorAnalyzing) {
+                  if (activeEngine === "hedgehog") hedgeHog.dispose();
+                  else invoke("cancel_engine_analysis").catch(() => {});
+                  setIsTutorAnalyzing(false);
+                }
+                if (pendingHint) setPendingHint(null);
               }
               setTutorWarning(null);
               setRestoredPendingSteps(steps);
