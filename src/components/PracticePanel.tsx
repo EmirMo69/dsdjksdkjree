@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Board } from "./Board";
+import { getPracticeSessionCards } from "../engine/practice";
 import type { PracticeAnswer, PracticeCard } from "../engine/practice";
 import type { CubeState, TurnPhase } from "../types/game";
 
@@ -31,7 +32,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
   const [sessionSize, setSessionSize] = useState<5 | 10 | 25 | 50>(10);
   const [kindFilter, setKindFilter] = useState<"all" | "checker" | "cube">("all");
   const sessionCards = useMemo(
-    () => cards.filter((item) => kindFilter === "all" || item.kind === kindFilter).slice(0, sessionSize),
+    () => getPracticeSessionCards(cards, kindFilter, sessionSize),
     [cards, kindFilter, sessionSize],
   );
   const card = sessionCards[index];
