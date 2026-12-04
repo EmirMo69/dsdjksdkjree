@@ -1130,6 +1130,42 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
     Ok(app.gnubg.info())
 }
 
+/// Analyze a transcribed position without replacing or mutating the live match.
+#[tauri::command]
+pub async fn analyze_transcribe_position(
+    app: State<'_, AppState>,
+    ogid: String,
+    d1: u8,
+    d2: u8,
+    lookahead_rolls: u8,
+) -> Result<HintAnalysisResult, String> {
+    if lookahead_rolls > 2 {
+        return Err("Transcribe analysis depth must be between 0 and 2 ply.".into());
+    }
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    let engine_kind = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    app.gnubg.prepare_analysis()?;
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine_kind == EngineKind::Gnubg {
+            if !gnubg.info().capabilities.is_ready {
+                return Err("GNU Backgammon was selected, but the engine is not ready.".into());
+            }
+            return gnubg.analyze_hint(&position, lookahead_rolls, 12)
+                .map_err(|error| format!("Transcribe analysis failed: {error}"));
+        }
+        if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
+            if let Ok(result) = gnubg.analyze_hint(&position, lookahead_rolls, 12) {
+                return Ok(result);
+            }
+        }
+        HeuristicEngine::new().analyze_hint(&position, lookahead_rolls, 12)
+    })
+    .await
+    .map_err(|error| format!("Transcribe analysis worker failed: {error}"))?
+}
+
 #[tauri::command]
 pub async fn analyze_current_hint(
     app: State<'_, AppState>,
