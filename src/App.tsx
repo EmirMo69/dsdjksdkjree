@@ -1481,7 +1481,7 @@ export function App() {
             </div>
           )}
 
-          <div className="board-play-area">
+          <div className={resignationControl ? "board-play-area board-play-area-with-toolbar" : "board-play-area"}>
           <Board
             matchId={state.id}
             board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
