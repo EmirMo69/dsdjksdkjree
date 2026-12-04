@@ -342,7 +342,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (replayIndex !== null) return;
+        if (e.repeat || replayIndex !== null) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
