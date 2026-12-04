@@ -661,3 +661,6 @@ body, button, select, input, textarea {
   .transcribe-layout { grid-template-columns: minmax(0, 1fr); padding: 10px; }
   .transcribe-turn-actions { grid-column: 1 / -1; }
 }
+
+.transcribe-board-wrap { width: 100%; max-width: 760px; margin: 12px auto; }
+.transcribe-board-wrap .board-container { max-width: 100%; }
