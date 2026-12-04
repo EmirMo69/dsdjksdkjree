@@ -5,6 +5,8 @@ import {
   createPracticeCard,
   getPracticeQueue,
   mergePracticeCards,
+  loadPracticeCards,
+  savePracticeCards,
 } from "../practice";
 
 const day = 24 * 60 * 60 * 1000;
@@ -21,6 +23,9 @@ function card(now = 1_000_000) {
     playedAction: "24/23 13/7",
     equityLoss: 0.12,
     errorClass: "Blunder",
+    board: { points: Array(24).fill(0), bar: [0, 0], off: [0, 0] },
+    dice: { d1: 6, d2: 1 },
+    cubeContext: null,
     now,
   });
 }
@@ -61,5 +66,20 @@ describe("practice cards", () => {
     const mastered = { ...card(1_000), id: "mastered", mastered: true };
     expect(getPracticeQueue([due, later, mastered], 2_000, 10).map((item) => item.id)).toEqual([due.id]);
     expect(countDuePracticeCards([due, later, mastered], 2_000)).toBe(1);
+  });
+});
+
+describe("practice persistence", () => {
+  it("round-trips cards locally and ignores corrupt storage", () => {
+    let raw: string | null = null;
+    const storage = {
+      getItem: () => raw,
+      setItem: (_key: string, value: string) => { raw = value; },
+    };
+    const source = card();
+    savePracticeCards(storage, [source]);
+    expect(loadPracticeCards(storage)).toEqual([source]);
+    raw = "{broken";
+    expect(loadPracticeCards(storage)).toEqual([]);
   });
 });
