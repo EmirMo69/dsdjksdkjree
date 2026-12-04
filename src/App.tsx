@@ -75,14 +75,6 @@ export function App() {
   const tutorCandidateCacheRef = useRef<{ key: string; promise: ReturnType<typeof hedgeHog.getMoves> } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
-  useEffect(() => {
-    const phase = snapshot?.state.phase;
-    const turn = snapshot?.state.turn;
-    const canOffer = replayIndex === null &&
-      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-      (!vsComputer || turn === "White");
-    if (!canOffer) setShowResignMenu(false);
-  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
@@ -137,6 +129,14 @@ export function App() {
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  useEffect(() => {
+    const phase = snapshot?.state.phase;
+    const turn = snapshot?.state.turn;
+    const canOffer = replayIndex === null &&
+      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
+      (!vsComputer || turn === "White");
+    if (!canOffer) setShowResignMenu(false);
+  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
