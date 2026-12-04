@@ -533,6 +533,7 @@ mod tests {
             dice: None,
             steps: vec![],
             board_before: None,
+            cube_context_before: None,
             board_after: state.board.clone(),
         });
 
