@@ -669,3 +669,37 @@ body, button, select, input, textarea {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+
+
+/* Resignation belongs with the main game actions, not in a narrow strip beside the board. */
+.resign-trigger-topbar {
+  display: inline-flex;
+  flex-direction: row;
+  grid-template-rows: none;
+  place-items: center;
+  width: auto;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 5px 10px;
+  gap: 7px;
+  border-radius: 7px;
+  border-color: #76533c;
+  background: #30241d;
+  color: #f0d7c5;
+}
+.resign-trigger-topbar:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: #493426;
+}
+.resign-trigger-topbar > span { font-size: 13px; line-height: 1; }
+.resign-trigger-topbar .resign-label { font-size: 12px; font-weight: 700; }
+.resign-trigger-topbar kbd {
+  padding: 1px 4px;
+  border: 1px solid #6b5545;
+  border-radius: 4px;
+  background: #211a16;
+  color: #c9b8aa;
+  font-size: 9px;
+  line-height: 1.2;
+}
