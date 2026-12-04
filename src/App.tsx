@@ -486,13 +486,25 @@ export function App() {
           if (cancelled) return;
 
           // Ask GNUbg about a double before the AI commits to rolling.
-          const cubeSnap = await invoke<MatchSnapshot | null>("check_ai_cube");
+          const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
           if (cancelled) return;
-          if (cubeSnap) {
+          if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
             setHintResult(null);
             setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
+            return;
+          }
+          // If the position changed while GNUbg was evaluating, use the returned
+          // snapshot and do not roll against a stale decision.
+          if (
+            cubeSnap.state.id !== snapshot.state.id ||
+            cubeSnap.state.turn_index !== snapshot.state.turn_index ||
+            cubeSnap.state.turn !== turn ||
+            cubeSnap.state.phase !== "NeedRollOrDouble" ||
+            cubeSnap.ogid !== snapshot.ogid
+          ) {
+            setSnapshot(cubeSnap);
             return;
           }
 
