@@ -282,7 +282,8 @@ impl MatchState {
         } else {
             // Dropping a beaver loses the value of the original double (half
             // of the four-times cube now shown in the pending beaver offer).
-            self.award_game(beaverer, GameOutcomeType::Normal, self.cube.value / 2);
+            let drop_points = self.cube.value / 2;
+            self.award_game(beaverer, GameOutcomeType::Normal, drop_points);
         }
         Ok(())
     }
@@ -594,7 +595,7 @@ mod beaver_tests {
         state.respond_beaver(false).unwrap();
         assert_eq!(state.phase, TurnPhase::GameOver);
         assert_eq!(state.score[1], 2);
-        assert_eq!(state.last_game_winner.unwrap().0, Player::Black);
+        assert_eq!(state.last_game_winner.as_ref().unwrap().0, Player::Black);
         assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
     }
 
