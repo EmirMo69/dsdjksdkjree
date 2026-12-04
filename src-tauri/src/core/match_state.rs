@@ -600,6 +600,25 @@ mod beaver_tests {
     }
 
     #[test]
+    fn pending_beaver_offer_survives_saved_match_json_round_trip() {
+        let state = beaver_offer();
+        let json = serde_json::to_string(&state).expect("serialize pending beaver state");
+        let restored: MatchState =
+            serde_json::from_str(&json).expect("restore pending beaver state");
+        assert_eq!(restored.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.turn, Player::White);
+        assert_eq!(restored.cube, state.cube);
+        assert_eq!(restored.move_history.last().unwrap().action_type, "beaver_offer");
+        assert!(restored.respond_beaver(true).is_ok());
+    }
+
+    #[test]
+    fn beaver_is_disabled_outside_money_game_even_if_requested() {
+        let state = MatchState::new(GameMode::MatchPlay, 7, false, true);
+        assert!(!state.beaver);
+    }
+
+    #[test]
     fn beaver_cannot_increase_the_cube_above_sixty_four() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
