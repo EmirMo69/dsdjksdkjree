@@ -358,6 +358,60 @@ impl GnuBgAdapter {
         Ok(analysis)
     }
 
+    /// Requests only the current position's no-double equity. This is used
+    /// for nested Beaver responses where the original doubler does not own
+    /// the cube and GNUbg may omit the ordinary Double, pass/take lines.
+    pub fn analyze_no_double_equity(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<f64, String> {
+        if state.dice.is_some() {
+            return Err("Cube analysis requires a position without rolled dice.".into());
+        }
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             hint",
+            plies = plies,
+            xgid = xgid,
+        );
+        let (raw_output, _) = self.run_cli_session(&script)?;
+        Self::parse_no_double_equity(&raw_output)
+    }
+
+    /// Extracts GNUbg's current-position equity without requiring unavailable
+    /// double/pass/take alternatives. The result is from the player-on-roll view.
+    pub fn parse_no_double_equity(raw: &str) -> Result<f64, String> {
+        for line in raw.lines() {
+            let lower = line.to_ascii_lowercase();
+            if ["proper cube action:", "correct cube action:", "best cube action:"]
+                .iter()
+                .any(|label| lower.contains(label))
+            {
+                continue;
+            }
+            if let Some(index) = lower.find("no double") {
+                let rest = line[index + "no double".len()..]
+                    .trim_start_matches(|ch: char| ch.is_whitespace() || ch == ':');
+                if let Some(value) = rest.split_whitespace().find_map(|token| {
+                    let number = token.trim_matches(|ch: char| {
+                        !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                    });
+                    number.parse::<f64>().ok()
+                }) {
+                    if value.is_finite() {
+                        return Ok(value);
+                    }
+                }
+            }
+        }
+        Err(format!("GNU Backgammon cube hint is missing a valid No double equity. Raw output:\n{raw}"))
+    }
+
     /// Parses GNU Backgammon's native cube hint output. Equity values are from
     /// the player-on-roll perspective; the caller must invert comparisons for a taker.
     pub fn parse_cube_hint_output(raw: &str) -> Result<CubeHintAnalysis, String> {
@@ -707,6 +761,13 @@ Proper cube action: No double, take (24.2%)";
         assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
         assert!((parsed.double_take_equity + 0.157).abs() < 0.0001);
         assert_eq!(parsed.proper_cube_action.as_deref(), Some("No double, take (24.2%)"));
+    }
+
+    #[test]
+    fn no_double_parser_accepts_a_single_equity_for_owned_cube_positions() {
+        let raw = "Cubeful equities:\n1. No double : -1.375\nProper cube action: No double";
+        assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 1.375).abs() < 1e-9);
+        assert!(GnuBgAdapter::parse_no_double_equity("Proper cube action: No double").is_err());
     }
 
     #[test]
