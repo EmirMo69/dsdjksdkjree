@@ -116,6 +116,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const loadTranscribeBoard = async () => {
     setIsLoadingBoard(true);
     setIsReplayReadOnly(false);
+    setBoardSnapshot(null);
     setError(null);
     try {
       const loaded = await invoke<MatchSnapshot>("get_transcribe_snapshot", {
@@ -139,6 +140,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   ) => {
     setIsLoadingBoard(true);
     setIsReplayReadOnly(readOnly);
+    setBoardSnapshot(null);
     setError(null);
     setPlayer(turn.player);
     setDie1(String(turn.dice[0]));
