@@ -452,6 +452,25 @@ mod tests {
     }
 
     #[test]
+    fn pending_beaver_offer_survives_autosave_and_is_resumable() {
+        let db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert!(is_unfinished_resumable(&state, &[]));
+        db.save_autosave(&state, &[], false, true).unwrap();
+
+        let restored = db.load_autosave().unwrap().unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.state.cube.value, 4);
+        assert_eq!(restored.state.cube.offered_by, Some(crate::core::Player::Black));
+        assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
+    }
+
+    #[test]
     fn rollout_checkpoint_can_be_reset_for_a_fresh_run() {
         let db = Database::open_in_memory().unwrap();
         db.save_rollout_checkpoint("job-1", "XGID=test", "{\"completed_trials\":42}").unwrap();
