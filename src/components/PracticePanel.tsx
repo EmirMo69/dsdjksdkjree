@@ -165,9 +165,9 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
         </div>
 
         <div className="practice-board">
-          {hasInteractivePosition ? (
-            loadingPosition ? <p>در حال آماده‌سازی موقعیت مستقل تمرین…</p> :
-            practiceSnapshot ? (
+          {hasInteractivePosition && loadingPosition && !practiceSnapshot ? (
+            <p>در حال آماده‌سازی موقعیت مستقل تمرین…</p>
+          ) : hasInteractivePosition && practiceSnapshot ? (
               <Board
                 matchId={`practice-${card.id}`}
                 board={practiceSnapshot.state.board}
@@ -191,7 +191,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
                 onRespondDouble={() => {}}
                 onRespondBeaver={() => {}}
               />
-            ) : null
           ) : (
             <Board
               matchId={card.sourceMatchId}
@@ -223,8 +222,8 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
         <h3 className="practice-prompt">
           {card.kind === "checker" ? "حرکت درست را مستقیماً روی تخته انجام بده." : "کدام تصمیم دربارهٔ مکعب درست‌تر است؟"}
         </h3>
-        {hasInteractivePosition ? (
-          loadingPosition ? null : practiceSnapshot && !answer ? (
+        {hasInteractivePosition && (loadingPosition || practiceSnapshot) ? (
+          practiceSnapshot && !answer ? (
             <p className="practice-instruction">مهره‌ها را جابه‌جا کن و حرکت کامل را ثبت کن؛ این تخته از بازی اصلی مستقل است.</p>
           ) : null
         ) : (
