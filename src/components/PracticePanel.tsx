@@ -121,7 +121,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             targetScore={targetScore}
             vsComputer={false}
             onPlayMove={() => false}
-            onChangeDice={() => {}}
             onRollDice={() => {}}
             onOfferDouble={() => {}}
             onRespondDouble={() => {}}
