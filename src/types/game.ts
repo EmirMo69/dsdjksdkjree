@@ -6,6 +6,7 @@ export type TurnPhase =
   | "OpeningRoll"
   | "NeedRollOrDouble"
   | "CubeOffered"
+  | "BeaverOffered"
   | "ResignationOffered"
   | "NeedMove"
   | "GameOver"
