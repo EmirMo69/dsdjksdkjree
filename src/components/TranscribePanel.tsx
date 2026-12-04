@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { HintAnalysisResult } from "../types/game";
+import { Board as BoardComponent } from "./Board";
+import { CheckerStep, HintAnalysisResult, MatchSnapshot } from "../types/game";
 import {
   appendTranscribeTurn,
   createTranscribeDocument,
@@ -34,6 +35,8 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [analyzingTurnId, setAnalyzingTurnId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<{ turnId: string; result: HintAnalysisResult } | null>(null);
   const [isValidatingMove, setIsValidatingMove] = useState(false);
+  const [boardSnapshot, setBoardSnapshot] = useState<MatchSnapshot | null>(null);
+  const [isLoadingBoard, setIsLoadingBoard] = useState(false);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
@@ -95,6 +98,59 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { event.target.value = ""; }
+  };
+
+  const loadTranscribeBoard = async () => {
+    setIsLoadingBoard(true);
+    setError(null);
+    try {
+      const loaded = await invoke<MatchSnapshot>("get_transcribe_snapshot", {
+        ogid: positionBefore,
+        d1: Number(die1),
+        d2: Number(die2),
+      });
+      setBoardSnapshot(loaded);
+      setPositionBefore(loaded.ogid);
+      setPlayer(loaded.state.turn);
+    } catch (reason) {
+      setError(`بارگذاری موقعیت برای ثبت بازی انجام نشد: ${String(reason)}`);
+    } finally {
+      setIsLoadingBoard(false);
+    }
+  };
+
+  const handleTranscribeBoardMove = async (steps: CheckerStep[]): Promise<boolean> => {
+    if (!active || !boardSnapshot?.state.dice) return false;
+    const before = boardSnapshot;
+    const dice = before.state.dice;
+    const notation = steps.length
+      ? steps.map((step) => `${step.from === 25 ? "bar" : step.from}/${step.to === 0 ? "off" : step.to}${step.hit ? "*" : ""}`).join(" ")
+      : "Pass";
+    try {
+      const after = await invoke<MatchSnapshot>("apply_transcribe_move", {
+        positionBefore: before.state,
+        steps,
+      });
+      const next = appendTranscribeTurn(active, {
+        player: before.state.turn,
+        dice: [dice.d1, dice.d2],
+        positionBefore: before.ogid,
+        move: notation,
+        positionAfter: after.ogid,
+        note: "",
+      });
+      updateActive(next);
+      setBoardSnapshot(after);
+      setPositionBefore(after.ogid);
+      setPositionAfter("");
+      setMove("");
+      setPlayer(after.state.turn);
+      setError(null);
+      return true;
+    } catch (reason) {
+      setError(`ثبت حرکت روی تخته انجام نشد: ${String(reason)}`);
+      return false;
+    }
   };
 
   const validateMove = async () => {
@@ -176,7 +232,50 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <button type="button" className="btn-small btn-danger" onClick={removeActive}>حذف بازی</button>
                 </div>
                 <div className="panel" style={{ padding: 12, marginTop: 12 }}>
-                  <strong>ثبت نوبت جدید</strong>
+                  <strong>ثبت بازی روی تخته</strong>
+                  <p className="muted">موقعیت و تاس واقعی را وارد کنید؛ سپس حرکت را مستقیماً روی تخته انجام دهید. این تخته از بازی زنده جداست.</p>
+                  <div className="study-toolbar">
+                    <button type="button" className="btn-primary" disabled={isLoadingBoard || !positionBefore.trim()} onClick={() => void loadTranscribeBoard()}>{isLoadingBoard ? "در حال بارگذاری…" : boardSnapshot?.state.phase === "NeedMove" ? "بارگذاری دوبارهٔ موقعیت" : "ثبت تاس و نمایش تخته"}</button>
+                  </div>
+                  {boardSnapshot?.state.phase === "NeedMove" && (
+                    <div className="transcribe-board-wrap">
+                      <BoardComponent
+                        matchId={boardSnapshot.state.id}
+                        board={boardSnapshot.state.board}
+                        turn={boardSnapshot.state.turn}
+                        phase={boardSnapshot.state.phase}
+                        dice={boardSnapshot.state.dice}
+                        cube={boardSnapshot.state.cube}
+                        canDouble={false}
+                        beaverAllowed={false}
+                        pipWhite={boardSnapshot.pip_white}
+                        pipBlack={boardSnapshot.pip_black}
+                        legalMoves={boardSnapshot.legal_moves}
+                        interactiveTurn={true}
+                        score={boardSnapshot.state.score}
+                        targetScore={boardSnapshot.state.target_score}
+                        vsComputer={false}
+                        onPlayMove={handleTranscribeBoardMove}
+                        onRollDice={() => {}}
+                        onOfferDouble={() => {}}
+                        onRespondDouble={() => {}}
+                        onRespondBeaver={() => {}}
+                      />
+                    </div>
+                  )}
+                  {boardSnapshot && boardSnapshot.state.phase === "NeedRollOrDouble" && (
+                    <div className="alert alert-warn" style={{ marginTop: 10 }}>
+                      حرکت قبلی ثبت شد. تاس‌های نوبت بعد را وارد کنید تا تخته برای بازیکن بعدی آماده شود.
+                      <div className="study-toolbar" style={{ marginTop: 8 }}>
+                        <label>تاس اول <select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                        <label>تاس دوم <select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                        <button type="button" className="btn-primary" disabled={isLoadingBoard} onClick={() => void loadTranscribeBoard()}>ثبت تاس نوبت بعد</button>
+                      </div>
+                    </div>
+                  )}
+                  {boardSnapshot && boardSnapshot.state.phase === "GameOver" && <div className="alert alert-warn">این بازی به پایان رسید. برای ثبت بازی بعدی، موقعیت آغازین جدید را بارگذاری کنید.</div>}
+                  <div className="divider" />
+                  <strong>ثبت دستی نوبت (در صورت نیاز)</strong>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginTop: 10 }}>
                     <label className="settings-field"><span>بازیکن</span><select value={player} onChange={(e) => setPlayer(e.target.value as "White" | "Black")}><option value="White">سفید</option><option value="Black">مشکی</option></select></label>
                     <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
