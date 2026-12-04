@@ -83,6 +83,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const onRollDice = vi.fn();
   const onOfferDouble = vi.fn();
   const onRespondDouble = vi.fn();
+  const onRespondBeaver = vi.fn();
   const onChangeDice = vi.fn();
 
   const props: React.ComponentProps<typeof Board> = {
@@ -103,14 +104,25 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     onRollDice,
     onOfferDouble,
     onRespondDouble,
+    onRespondBeaver,
     ...overrides,
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble };
+  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
+  it("shows separate take and drop actions for a pending Beaver offer", () => {
+    const { onRespondBeaver } = renderBoard({ phase: "BeaverOffered" });
+
+    fireEvent.click(screen.getByText("Take Beaver"));
+    expect(onRespondBeaver).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByText("Drop Beaver"));
+    expect(onRespondBeaver).toHaveBeenCalledWith(false);
+  });
+
   it("shows Roll Opening and hides Double during OpeningRoll, and shows split dice + Tie banner on equal dice", () => {
     const { onRollDice, rerender } = renderBoard({
       phase: "OpeningRoll",
@@ -141,6 +153,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         onRollDice={onRollDice}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
+        onRespondBeaver={vi.fn()}
       />
     );
 
