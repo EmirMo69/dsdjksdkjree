@@ -1299,6 +1299,30 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Reconstructs the position after a Beaver has been offered, from the
+/// original doubler's perspective. The beaverer owns the four-times cube;
+/// the original doubler is now on roll and must choose take or drop.
+fn beaver_response_analysis_position(state: &MatchState) -> Option<MatchState> {
+    if state.phase != TurnPhase::BeaverOffered || state.dice.is_some() {
+        return None;
+    }
+    let beaverer = state.cube.offered_by?;
+    let mut position = state.clone();
+    position.phase = TurnPhase::NeedRollOrDouble;
+    position.turn = beaverer.opponent();
+    position.cube.offered_by = None;
+    Some(position)
+}
+
+/// Compare continuing at the Beaver value with dropping the Beaver.
+/// GNUbg's no-double equity is from the original doubler's perspective.
+fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Option<bool> {
+    if !take_equity.is_finite() || !drop_equity.is_finite() {
+        return None;
+    }
+    Some(take_equity >= drop_equity)
+}
+
 /// Checks whether GNUbg recommends a cube double before the computer rolls.
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
@@ -1353,6 +1377,54 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    // A Beaver is a separate cube decision by the original doubler. Analyze
+    // the actual four-times cube position before responding; do not silently
+    // substitute the pip-count heuristic for this high-impact decision.
+    let pending_beaver_offer = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (guard.phase == TurnPhase::BeaverOffered).then(|| guard.clone())
+    };
+
+    if let Some(offered_state) = pending_beaver_offer {
+        let analysis_state = beaver_response_analysis_position(&offered_state)
+            .ok_or("Could not reconstruct the position after the Beaver offer.")?;
+        let gnubg = Arc::clone(&app.gnubg);
+        let hint_state = analysis_state;
+        let take_equity = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_cube_hint(&hint_state, 0).ok().map(|hint| hint.no_double_equity)
+        })
+        .await
+        .ok()
+        .flatten();
+        let drop_equity = -((offered_state.cube.value / 2) as f64);
+        let take = take_equity
+            .and_then(|equity| should_ai_take_beaver_from_equity(equity, drop_equity))
+            .unwrap_or_else(|| {
+                let pip_white = offered_state.board.pip_count(Player::White);
+                let pip_black = offered_state.board.pip_count(Player::Black);
+                let responder = offered_state.cube.offered_by
+                    .map(Player::opponent)
+                    .unwrap_or(offered_state.turn);
+                should_ai_take_cube(responder, pip_white, pip_black)
+            });
+
+        let snapshot = {
+            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if guard.id != offered_state.id
+                || guard.turn_index != offered_state.turn_index
+                || guard.phase != TurnPhase::BeaverOffered
+                || guard.turn != offered_state.turn
+                || guard.cube != offered_state.cube
+            {
+                return Ok(build_snapshot(&guard));
+            }
+            guard.respond_beaver(take)?;
+            build_snapshot(&guard)
+        };
+        persist_autosave_state(&app, true)?;
+        return Ok(snapshot);
+    }
+
     let pending_cube_offer = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         (guard.phase == TurnPhase::CubeOffered).then(|| guard.clone())
@@ -1409,16 +1481,11 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         if guard.phase == TurnPhase::CubeOffered {
             return Ok(build_snapshot(&guard));
         }
+        // If a Beaver appeared after the initial snapshot, let the UI
+        // schedule a fresh decision pass rather than answering it with a
+        // stale checker-turn calculation.
         if guard.phase == TurnPhase::BeaverOffered {
-            let pip_w = guard.board.pip_count(Player::White);
-            let pip_b = guard.board.pip_count(Player::Black);
-            let responder = guard.cube.offered_by.ok_or("Missing beaver offerer.")?.opponent();
-            let take = should_ai_take_cube(responder, pip_w, pip_b);
-            guard.respond_beaver(take)?;
-            let snap = build_snapshot(&guard);
-            drop(guard);
-            persist_autosave_state(&app, true)?;
-            return Ok(snap);
+            return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::NeedRollOrDouble {
             guard.roll_dice(None)?;
@@ -2185,6 +2252,32 @@ mod ai_cube_response_tests {
         assert_eq!(should_ai_take_cube_from_equities(0.20, 0.20), Some(true));
         assert_eq!(should_ai_take_cube_from_equities(f64::NAN, 1.0), None);
         assert_eq!(should_ai_take_cube_from_equities(0.2, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn beaver_equity_compares_four_cube_continuation_with_original_cube_drop() {
+        assert_eq!(should_ai_take_beaver_from_equity(-1.5, -2.0), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(-2.4, -2.0), Some(false));
+        assert_eq!(should_ai_take_beaver_from_equity(-2.0, -2.0), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -2.0), None);
+    }
+
+    #[test]
+    fn beaver_response_reconstruction_uses_original_doubler_and_four_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        let analysis = beaver_response_analysis_position(&state)
+            .expect("pending Beaver should be reconstructed");
+        assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(analysis.turn, Player::White);
+        assert_eq!(analysis.cube.value, 4);
+        assert_eq!(analysis.cube.owner, Some(Player::Black));
+        assert_eq!(analysis.cube.offered_by, None);
+        assert!(analysis.dice.is_none());
     }
 
     #[test]
