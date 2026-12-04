@@ -800,8 +800,6 @@ export function App() {
       const cubeContext = record.cube_context_before ?? null;
       const positionKey = JSON.stringify({
         board: record.board_before,
-        bestSteps: decision.best_steps ?? undefined,
-        explanationFa: decision.explanation_fa ?? undefined,
         dice: record.dice,
         cube: cubeContext,
         player: record.player,
@@ -818,6 +816,8 @@ export function App() {
         equityLoss: decision.equity_loss_emg,
         errorClass: decision.error_class as "Inaccuracy" | "Mistake" | "Blunder",
         board: record.board_before,
+        bestSteps: decision.best_steps ?? undefined,
+        explanationFa: decision.explanation_fa ?? undefined,
         dice: record.dice,
         cubeContext,
         alternatives: [
