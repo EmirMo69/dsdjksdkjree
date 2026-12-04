@@ -14,7 +14,7 @@ use crate::core::{
     MatchState, MoveSequence, Player, ResignationLevel, TurnPhase,
 };
 use crate::engine::{
-    BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
+    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
 };
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
@@ -1128,6 +1128,24 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
     app.gnubg
         .set_path(if trimmed.is_empty() { None } else { Some(trimmed) })?;
     Ok(app.gnubg.info())
+}
+
+/// Validate a manually transcribed checker move against the official legal-move generator.
+/// The position is decoded and mutated only as a local snapshot; the active match is untouched.
+#[tauri::command]
+pub fn validate_transcribe_move(
+    ogid: String,
+    d1: u8,
+    d2: u8,
+    notation: String,
+) -> Result<String, String> {
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    let dice = position.dice.ok_or("Transcribe position has no active dice.")?;
+    let steps = resolve_gnubg_notation_steps(&position.board, position.turn, dice, &notation)
+        .ok_or("حرکت ثبت‌شده با این موقعیت و تاس‌ها مطابقت ندارد یا حرکت کامل و قانونی نیست.")?;
+    position.apply_move(steps)?;
+    Ok(encode_ogid(&position))
 }
 
 /// Analyze a transcribed position without replacing or mutating the live match.
