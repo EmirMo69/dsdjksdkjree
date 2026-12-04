@@ -695,6 +695,27 @@ mod cube_decision_context_tests {
     }
 
     #[test]
+    fn cube_decision_context_survives_saved_match_json_round_trip() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 9, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [6, 4];
+        state.turn = Player::White;
+        state.cube.value = 2;
+        state.cube.owner = Some(Player::White);
+        state.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).unwrap();
+
+        let json = serde_json::to_string(&state).unwrap();
+        let restored: MatchState = serde_json::from_str(&json).unwrap();
+        let context = restored.move_history[0].cube_context_before.as_ref().unwrap();
+        assert_eq!(context.mode, GameMode::MatchPlay);
+        assert_eq!(context.target_score, 9);
+        assert_eq!(context.score, [6, 4]);
+        assert_eq!(context.cube.value, 2);
+        assert_eq!(context.cube.owner, Some(Player::White));
+        assert_eq!(context.is_crawford, false);
+    }
+
+    #[test]
     fn beaver_record_keeps_cube_value_before_beaver_redoubles() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
