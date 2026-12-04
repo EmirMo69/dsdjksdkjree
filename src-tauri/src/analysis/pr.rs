@@ -229,6 +229,15 @@ mod tests {
         assert_eq!(missed_double.best_action, "Double");
         assert!((missed_double.equity_loss_emg - 0.15).abs() < 0.0001);
 
+        let correct_double = compare_cube_decision("double_offer", 0.05, 1.0, 0.20).unwrap();
+        assert_eq!(correct_double.best_action, "Double");
+        assert_eq!(correct_double.played_action, "Double");
+        assert!((correct_double.equity_loss_emg - 0.0).abs() < 0.0001);
+
+        let wrong_double = compare_cube_decision("double_offer", 0.20, 1.0, 0.10).unwrap();
+        assert_eq!(wrong_double.best_action, "No double");
+        assert!((wrong_double.equity_loss_emg - 0.10).abs() < 0.0001);
+
         let wrong_take = compare_cube_decision("double_take", 0.0, 1.0, 1.10).unwrap();
         assert_eq!(wrong_take.best_action, "Pass");
         assert_eq!(wrong_take.played_action, "Take");
