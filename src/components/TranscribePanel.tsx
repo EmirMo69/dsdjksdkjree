@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   appendTranscribeTurn,
   createTranscribeDocument,
@@ -6,6 +6,7 @@ import {
   parseTranscribeDocument,
   removeLastTranscribeTurn,
   saveTranscribeDocuments,
+  updateTranscribeTurn,
   TranscribeDocument,
 } from "../engine/transcribe";
 
@@ -27,6 +28,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [positionAfter, setPositionAfter] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
@@ -43,20 +45,24 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const addTurn = () => {
     if (!active) return;
     try {
-      const next = appendTranscribeTurn(active, {
+      const input = {
         player,
-        dice: [Number(die1), Number(die2)],
+        dice: [Number(die1), Number(die2)] as [number, number],
         positionBefore,
         move,
         positionAfter,
         note,
-      });
+      };
+      const next = editingTurnId
+        ? updateTranscribeTurn(active, editingTurnId, input)
+        : appendTranscribeTurn(active, input);
       updateActive(next);
       setPositionBefore(positionAfter.trim() || positionBefore);
       setPositionAfter("");
       setMove("");
       setNote("");
-      setPlayer(player === "White" ? "Black" : "White");
+      setEditingTurnId(null);
+      if (!editingTurnId) setPlayer(player === "White" ? "Black" : "White");
       setError(null);
     } catch (reason) { setError(String(reason)); }
   };
@@ -141,7 +147,8 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
                   {error && <div className="alert alert-error">{error}</div>}
                   <div className="study-toolbar">
-                    <button type="button" className="btn-primary" onClick={addTurn}>ثبت نوبت</button>
+                    <button type="button" className="btn-primary" onClick={addTurn}>{editingTurnId ? "ذخیرهٔ ویرایش" : "ثبت نوبت"}</button>
+                    {editingTurnId && <button type="button" className="btn-small" onClick={() => setEditingTurnId(null)}>لغو ویرایش</button>}
                     <button type="button" className="btn-small" disabled={!active.turns.length} onClick={() => updateActive(removeLastTranscribeTurn(active))}>برگشت یک نوبت</button>
                     <button type="button" className="btn-small" onClick={() => { setPositionBefore(currentOgid ?? positionBefore); setPlayer(currentPlayer); }}>گرفتن موقعیت فعلی تخته</button>
                   </div>
@@ -152,7 +159,8 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                     <div key={turn.id} className="study-tree-node" style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 10, alignItems: "center" }}>
                       <strong>{index + 1}.</strong>
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
-                      <button type="button" className="btn-small" onClick={() => { setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش در فرم</button>
+                      <button type="button" className="btn-small" onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش</button>
+                      <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                     </div>
                   ))}
                 </div>
