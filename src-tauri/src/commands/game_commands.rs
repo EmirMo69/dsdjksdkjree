@@ -2574,7 +2574,7 @@ mod ai_cube_response_tests {
     #[test]
     fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
         // Original doubler prefers no-double (+0.10) to the opponent's
-        // best response after a double (-0.10), so it must not double.
+        // best response after a double (-0.40 in original-cube units), so it must not double.
         assert_eq!(
             should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, -0.10, -2.0),
             Some(false)
@@ -2625,10 +2625,10 @@ mod ai_cube_response_tests {
 
     #[test]
     fn beaver_equity_compares_four_cube_continuation_with_original_cube_drop() {
-        assert_eq!(should_ai_take_beaver_from_equity(-1.5, -2.0), Some(true));
-        assert_eq!(should_ai_take_beaver_from_equity(-2.4, -2.0), Some(false));
-        assert_eq!(should_ai_take_beaver_from_equity(-2.0, -2.0), Some(true));
-        assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -2.0), None);
+        assert_eq!(should_ai_take_beaver_from_equity(-0.4, -0.5), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(-0.6, -0.5), Some(false));
+        assert_eq!(should_ai_take_beaver_from_equity(-0.5, -0.5), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -0.5), None);
     }
 
     #[test]
