@@ -1514,7 +1514,9 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
 }
 
 /// Chooses whether the original doubler should offer when the responder may
-/// Beaver. All equities are from the original doubler's perspective.
+/// Beaver. The ordinary cube equities and drop value use the original-cube
+/// scale; GNUbg's nested Beaver take equity is normalized to the 4x cube and
+/// is multiplied by four before comparison.
 fn should_ai_offer_double_with_beaver(
     no_double_equity: f64,
     double_pass_equity: f64,
