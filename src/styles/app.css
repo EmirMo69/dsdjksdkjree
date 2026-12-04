@@ -565,6 +565,31 @@ body, button, select, input, textarea {
 .practice-feedback { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 5px; font-size: 13px; }
 .practice-feedback-correct { border-color: #4b9b70; }
 .practice-feedback-wrong { border-color: #b45309; }
+.practice-error-label {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #2a231e;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.practice-error-inaccuracy { border-color: #a87932; color: #f3c878; }
+.practice-error-mistake { border-color: #c16b32; color: #ffc08b; }
+.practice-error-blunder { border-color: #b94a4a; color: #ffaaaa; }
+.practice-explanation { margin: 2px 0; line-height: 1.8; }
+.practice-technical-details {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+.practice-technical-details summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.practice-technical-details > div { overflow-wrap: anywhere; }
 .practice-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
 .practice-score { display: grid; place-items: center; gap: 4px; padding: 20px; }
 .practice-score strong { font-size: 32px; color: var(--accent); }

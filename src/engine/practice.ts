@@ -3,6 +3,14 @@ import type { Board, CheckerStep, CubeDecisionContext, DiceRoll, MatchState } fr
 export type PracticeDecisionKind = "checker" | "cube";
 export type PracticeErrorClass = "Inaccuracy" | "Mistake" | "Blunder";
 
+export function getPracticeErrorLabel(errorClass: PracticeErrorClass): string {
+  switch (errorClass) {
+    case "Inaccuracy": return "کم‌دقت";
+    case "Mistake": return "اشتباه";
+    case "Blunder": return "اشتباه فاحش";
+  }
+}
+
 export interface PracticeCard {
   id: string;
   positionKey: string;

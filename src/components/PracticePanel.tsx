@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./Board";
-import type { PracticeAnswer, PracticeCard } from "../engine/practice";
+import { getPracticeErrorLabel, type PracticeAnswer, type PracticeCard } from "../engine/practice";
 import type { CheckerStep, CubeState, MatchSnapshot, TurnPhase } from "../types/game";
 
 interface PracticePanelProps {
@@ -245,13 +245,27 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
         )}
 
         {answer && (
-          <div className={answer.correct ? "practice-feedback practice-feedback-correct" : "practice-feedback practice-feedback-wrong"}>
-            <strong>{answer.correct ? "درست بود" : "این انتخاب بهترین پاسخ نبود"}</strong>
-            <div>حرکت برتر: {card.bestAction}</div>
-            <div>انتخاب ثبت‌شده در بازی: {card.playedAction}</div>
-            <div>هزینهٔ تصمیم در تحلیل: {card.equityLoss.toFixed(3)} · {card.errorClass}</div>
-            {card.explanationFa && <p>{card.explanationFa}</p>}
-            {card.kind === "checker" && card.bestSteps?.length ? <div>حرکت برتر در توضیح تحلیل مشخص شده است.</div> : null}
+          <div
+            className={answer.correct ? "practice-feedback practice-feedback-correct" : "practice-feedback practice-feedback-wrong"}
+            role="status"
+            aria-live="polite"
+          >
+            <strong>{answer.correct ? "انتخاب درست بود" : "این حرکت بهترین انتخاب نبود"}</strong>
+            <span className={`practice-error-label practice-error-${card.errorClass.toLowerCase()}`}>
+              {getPracticeErrorLabel(card.errorClass)}
+            </span>
+            <p className="practice-explanation">
+              {card.explanationFa || `این تصمیم در تحلیل موتور در دستهٔ «${getPracticeErrorLabel(card.errorClass)}» قرار گرفته است. حرکت برتر را با انتخاب ثبت‌شده مقایسه کن.`}
+            </p>
+            <div><strong>حرکت برتر:</strong> <bdi dir="ltr">{card.bestAction}</bdi></div>
+            {card.kind === "checker" && card.bestSteps?.length ? (
+              <div>مسیر حرکت برتر روی تختهٔ تمرین قابل مشاهده است.</div>
+            ) : null}
+            <details className="practice-technical-details">
+              <summary>جزئیات فنی تحلیل</summary>
+              <div><strong>انتخاب ثبت‌شده در بازی:</strong> <bdi dir="ltr">{card.playedAction}</bdi></div>
+              <div><strong>افت Equity:</strong> <bdi dir="ltr">{card.equityLoss.toFixed(3)}</bdi></div>
+            </details>
             <div>{answer.masteredNow ? "این کارت به مرحلهٔ تسلط رسید." : `مرور بعدی: ${new Date(answer.nextDueAt).toLocaleDateString("fa-IR")}`}</div>
             <button type="button" className="btn-small" onClick={() => onReplayPosition(card)}>
               نمایش موقعیت در صفحهٔ بازی

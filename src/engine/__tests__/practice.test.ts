@@ -4,6 +4,7 @@ import {
   countDuePracticeCards,
   createPracticeCard,
   getPracticeQueue,
+  getPracticeErrorLabel,
   mergePracticeCards,
   loadPracticeCards,
   savePracticeCards,
@@ -81,5 +82,13 @@ describe("practice persistence", () => {
     expect(loadPracticeCards(storage)).toEqual([source]);
     raw = "{broken";
     expect(loadPracticeCards(storage)).toEqual([]);
+  });
+});
+
+describe("Persian practice feedback", () => {
+  it("translates engine error classes into clear beginner-facing labels", () => {
+    expect(getPracticeErrorLabel("Inaccuracy")).toBe("کم‌دقت");
+    expect(getPracticeErrorLabel("Mistake")).toBe("اشتباه");
+    expect(getPracticeErrorLabel("Blunder")).toBe("اشتباه فاحش");
   });
 });
