@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -743,7 +743,7 @@ pub async fn analyze_game_summary(
                             eval_state.is_crawford = state_snapshot.is_crawford;
                         }
 
-                        if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 20) {
+                        if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 32) {
                             if let Some(best) = hint.moves.first() {
                                 let played_eval = hint.moves.iter().find(|m| {
                                     m.steps.as_ref().is_some_and(|st| {
@@ -768,12 +768,29 @@ pub async fn analyze_game_summary(
                                             cubeless_checker_fallbacks += 1;
                                             (best.cubeless_equity, played.cubeless_equity)
                                         };
+                                        // XG2 excludes a checker decision when every
+                                        // legal alternative is within 0.001 equity.
+                                        // Only apply this when GNUbg returned the full
+                                        // legal candidate set; otherwise keep it counted.
+                                        let xg2_obvious = hint.moves.len() >= legal.len()
+                                            && hint.moves.last().and_then(|worst| {
+                                                let worst_equity = if use_cubeful
+                                                    && worst.equity_kind == "Cubeful"
+                                                {
+                                                    worst.engine_equity
+                                                } else if !use_cubeful {
+                                                    worst.cubeless_equity
+                                                } else {
+                                                    return None;
+                                                };
+                                                is_xg2_obvious_checker_move(best_equity, worst_equity)
+                                            }).unwrap_or(false);
                                         let loss = (best_equity - played_equity).max(0.0);
                                         analyses.push(TurnAnalysis {
                                             turn_index: rec.turn_index,
                                             player: rec.player,
                                             is_cube_decision: false,
-                                            is_forced: false,
+                                            is_forced: xg2_obvious,
                                             best_move: best.move_notation.clone(),
                                             played_move: played.move_notation.clone(),
                                             best_equity,
@@ -929,7 +946,7 @@ pub async fn analyze_game_summary(
                         let beaver_enabled = ctx.mode == GameMode::MoneyGame
                             && ctx.beaver
                             && ctx.cube.value <= 16;
-                        let comparison = if beaver_enabled {
+                        let (comparison, count_decision) = if beaver_enabled {
                             // For a pending double response, rec.player is the
                             // responder; for no-double/double-offer it is the
                             // original doubler. Model the Beaver as a nested
@@ -949,22 +966,49 @@ pub async fn analyze_game_summary(
                             beaver_position.turn = offerer;
 
                             match gnubg.analyze_no_double_equity(&beaver_position, 0) {
-                                Ok(beaver_equity) => compare_beaver_enabled_cube_decision(
+                                Ok(beaver_equity) => {
+                                    let beaver_drop_equity =
+                                        -(ctx.cube.value.saturating_mul(2) as f64);
+                                    let beaver_doubler_equity =
+                                        beaver_equity.max(beaver_drop_equity);
+                                    let best_double_response = cube.double_pass_equity
+                                        .min(cube.double_take_equity)
+                                        .min(beaver_doubler_equity);
+                                    let count_decision = rec.action_type != "no_double"
+                                        || is_xg2_counted_no_double(
+                                            cube.no_double_equity,
+                                            best_double_response,
+                                        ).unwrap_or(true);
+                                    (
+                                        compare_beaver_enabled_cube_decision(
+                                            &rec.action_type,
+                                            cube.no_double_equity,
+                                            cube.double_pass_equity,
+                                            cube.double_take_equity,
+                                            beaver_equity,
+                                            beaver_drop_equity,
+                                        ),
+                                        count_decision,
+                                    )
+                                }
+                                Err(_) => (None, true),
+                            }
+                        } else {
+                            let best_double_response =
+                                cube.double_pass_equity.min(cube.double_take_equity);
+                            let count_decision = rec.action_type != "no_double"
+                                || is_xg2_counted_no_double(
+                                    cube.no_double_equity,
+                                    best_double_response,
+                                ).unwrap_or(true);
+                            (
+                                compare_cube_decision(
                                     &rec.action_type,
                                     cube.no_double_equity,
                                     cube.double_pass_equity,
                                     cube.double_take_equity,
-                                    beaver_equity,
-                                    -(ctx.cube.value.saturating_mul(2) as f64),
                                 ),
-                                Err(_) => None
-                            }
-                        } else {
-                            compare_cube_decision(
-                                &rec.action_type,
-                                cube.no_double_equity,
-                                cube.double_pass_equity,
-                                cube.double_take_equity,
+                                count_decision,
                             )
                         };
 
@@ -973,7 +1017,7 @@ pub async fn analyze_game_summary(
                                 turn_index: rec.turn_index,
                                 player: rec.player,
                                 is_cube_decision: true,
-                                is_forced: false,
+                                is_forced: !count_decision,
                                 best_move: comparison.best_action,
                                 played_move: comparison.played_action,
                                 best_equity: comparison.best_equity,
@@ -995,7 +1039,7 @@ pub async fn analyze_game_summary(
         }
 
         let mut summary = compute_game_summary(&analyses);
-        summary.note = "Provisional GNU Backgammon cubeful decision report. Match Play decisions are graded only when historical cube/match context and GNUbg cubeful EMG are available. XG2 reference calibration is still pending.".into();
+        summary.note = "GNU Backgammon 0-ply analysis with XG2-style PR decision counting: checker choices within 0.001 equity are excluded, and obvious No-double choices at least 0.200 EMG better than the best double response are excluded. This matches XG2's documented counting thresholds, but GNUbg evaluations and analysis depth are not numerically identical to XG2.".into();
         if missing_legacy_board {
             summary.note.push_str(" Some legacy turns lack an exact pre-action board and may be reconstructed incompletely.");
         }
