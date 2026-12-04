@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Board;
 use super::dice::DiceRoll;
-use super::match_state::{CubeDecisionContext, GameMode, MatchState, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, TurnPhase, TurnRecord};
 use super::movegen::CheckerStep;
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -36,6 +36,8 @@ pub struct OgxmMatch {
     pub game_number: u32,
     pub turn_index: u32,
     pub current_ogid: String,
+    #[serde(default)]
+    pub current_phase: Option<TurnPhase>,
     pub moves: Vec<OgxmTurn>,
 }
 
@@ -54,6 +56,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         game_number: state.game_number,
         turn_index: state.turn_index,
         current_ogid: encode_ogid(state),
+        current_phase: Some(state.phase),
         moves: state
             .move_history
             .iter()
@@ -92,6 +95,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.beaver = doc.beaver;
     state.game_number = doc.game_number;
     state.turn_index = doc.turn_index;
+    state.phase = doc.current_phase.unwrap_or(state.phase);
     state.move_history = doc
         .moves
         .into_iter()
@@ -141,6 +145,22 @@ mod pre_action_board_ogxm_tests {
     }
 
     #[test]
+    fn ogxm_round_trip_preserves_pending_beaver_phase() {
+        let mut state = sample_match();
+        state.phase = TurnPhase::BeaverOffered;
+        state.turn = Player::White;
+        state.cube.value = 4;
+        state.cube.owner = Some(Player::Black);
+        state.cube.offered_by = Some(Player::Black);
+
+        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        assert_eq!(decoded.phase, TurnPhase::BeaverOffered);
+        assert_eq!(decoded.turn, Player::White);
+        assert_eq!(decoded.cube.value, 4);
+        assert_eq!(decoded.cube.offered_by, Some(Player::Black));
+    }
+
+    #[test]
     fn ogxm_round_trip_preserves_historical_cube_context() {
         let decoded = decode_ogxm(&encode_ogxm(&sample_match()).unwrap()).unwrap();
         let context = decoded.move_history[0].cube_context_before.as_ref().unwrap();
@@ -160,6 +180,7 @@ mod pre_action_board_ogxm_tests {
             .as_object_mut()
             .unwrap()
             .remove("cube_context_before");
+        value.as_object_mut().unwrap().remove("current_phase");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
     }
