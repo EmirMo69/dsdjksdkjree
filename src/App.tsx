@@ -941,7 +941,7 @@ export function App() {
     (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
     (!vsComputer || state.turn === "White");
   const resignationControl = canOfferResignation ? (
-    <div className={`resign-menu-wrap ${state.turn === "White" ? "resign-menu-up" : ""}`} ref={resignMenuRef}>
+    <div className="resign-menu-wrap" ref={resignMenuRef}>
       <button
         type="button"
         className="tutor-pill resign-trigger"
