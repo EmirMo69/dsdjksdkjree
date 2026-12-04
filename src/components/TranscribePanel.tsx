@@ -237,6 +237,13 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                 <div className="panel" style={{ padding: 12, marginTop: 12 }}>
                   <strong>ثبت بازی روی تخته</strong>
                   <p className="muted">موقعیت و تاس واقعی را وارد کنید؛ سپس حرکت را مستقیماً روی تخته انجام دهید. این تخته از بازی زنده جداست.</p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginTop: 10 }}>
+                    <label className="settings-field"><span>بازیکن</span><select value={player} onChange={(e) => setPlayer(e.target.value as "White" | "Black")}><option value="White">سفید</option><option value="Black">مشکی</option></select></label>
+                    <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                    <label className="settings-field"><span>تاس دوم</span><select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                  </div>
+                  <label className="settings-field"><span>موقعیت (OGID)</span><input value={positionBefore} onChange={(e) => setPositionBefore(e.target.value)} placeholder="OGID موقعیت آغازین یا نوبت فعلی" /></label>
+
                   <div className="study-toolbar">
                     <button type="button" className="btn-primary" disabled={isLoadingBoard || !positionBefore.trim()} onClick={() => void loadTranscribeBoard()}>{isLoadingBoard ? "در حال بارگذاری…" : boardSnapshot?.state.phase === "NeedMove" ? "بارگذاری دوبارهٔ موقعیت" : "ثبت تاس و نمایش تخته"}</button>
                   </div>
@@ -269,22 +276,12 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   {boardSnapshot && boardSnapshot.state.phase === "NeedRollOrDouble" && (
                     <div className="alert alert-warn" style={{ marginTop: 10 }}>
                       حرکت قبلی ثبت شد. تاس‌های نوبت بعد را وارد کنید تا تخته برای بازیکن بعدی آماده شود.
-                      <div className="study-toolbar" style={{ marginTop: 8 }}>
-                        <label>تاس اول <select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
-                        <label>تاس دوم <select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
-                        <button type="button" className="btn-primary" disabled={isLoadingBoard} onClick={() => void loadTranscribeBoard()}>ثبت تاس نوبت بعد</button>
-                      </div>
+                      <p className="muted">تاس‌های نوبت بعد را در فیلدهای بالا وارد و «ثبت تاس و نمایش تخته» را انتخاب کنید.</p>
                     </div>
                   )}
                   {boardSnapshot && boardSnapshot.state.phase === "GameOver" && <div className="alert alert-warn">این بازی به پایان رسید. برای ثبت بازی بعدی، موقعیت آغازین جدید را بارگذاری کنید.</div>}
                   <div className="divider" />
                   <strong>ثبت دستی نوبت (در صورت نیاز)</strong>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginTop: 10 }}>
-                    <label className="settings-field"><span>بازیکن</span><select value={player} onChange={(e) => setPlayer(e.target.value as "White" | "Black")}><option value="White">سفید</option><option value="Black">مشکی</option></select></label>
-                    <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
-                    <label className="settings-field"><span>تاس دوم</span><select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
-                  </div>
-                  <label className="settings-field"><span>موقعیت قبل از حرکت (OGID)</span><input value={positionBefore} onChange={(e) => setPositionBefore(e.target.value)} placeholder="OGID موقعیت قبل از حرکت" /></label>
                   <label className="settings-field"><span>حرکت ثبت‌شده (Notation)</span><input value={move} onChange={(e) => setMove(e.target.value)} placeholder="مثلاً 24/18 13/12" /></label>
                   <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => setPositionAfter(e.target.value)} placeholder="OGID موقعیت بعد از حرکت" /></label>
                   <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
