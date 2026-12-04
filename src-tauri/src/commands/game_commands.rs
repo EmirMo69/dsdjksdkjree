@@ -786,15 +786,15 @@ pub async fn analyze_game_summary(
                     beaver_position.turn = original_doubler;
 
                     let initial_hint = gnubg.analyze_cube_hint(&initial_position, 0);
-                    let beaver_hint = gnubg.analyze_cube_hint(&beaver_position, 0);
+                    let beaver_hint = gnubg.analyze_no_double_equity(&beaver_position, 0);
                     match (initial_hint, beaver_hint) {
-                        (Ok(initial), Ok(beaver)) => {
+                        (Ok(initial), Ok(beaver_equity)) => {
                             let drop_equity = -(ctx.cube.value.saturating_mul(2) as f64);
                             if let Some(comparison) = compare_beaver_offer_decision(
                                 &rec.action_type,
                                 initial.double_pass_equity,
                                 initial.double_take_equity,
-                                beaver.no_double_equity,
+                                beaver_equity,
                                 drop_equity,
                             ) {
                                 analyses.push(TurnAnalysis {
@@ -833,12 +833,12 @@ pub async fn analyze_game_summary(
                     response_position.cube = ctx.cube.clone();
                     response_position.cube.offered_by = None;
 
-                    match gnubg.analyze_cube_hint(&response_position, 0) {
-                        Ok(hint) => {
+                    match gnubg.analyze_no_double_equity(&response_position, 0) {
+                        Ok(take_equity) => {
                             let drop_equity = -((ctx.cube.value / 2) as f64);
                             if let Some(comparison) = compare_beaver_response(
                                 &rec.action_type,
-                                hint.no_double_equity,
+                                take_equity,
                                 drop_equity,
                             ) {
                                 analyses.push(TurnAnalysis {
@@ -906,13 +906,13 @@ pub async fn analyze_game_summary(
                             beaver_position.cube.offered_by = None;
                             beaver_position.turn = offerer;
 
-                            match gnubg.analyze_cube_hint(&beaver_position, 0) {
-                                Ok(beaver) => compare_beaver_enabled_cube_decision(
+                            match gnubg.analyze_no_double_equity(&beaver_position, 0) {
+                                Ok(beaver_equity) => compare_beaver_enabled_cube_decision(
                                     &rec.action_type,
                                     cube.no_double_equity,
                                     cube.double_pass_equity,
                                     cube.double_take_equity,
-                                    beaver.no_double_equity,
+                                    beaver_equity,
                                     -(ctx.cube.value.saturating_mul(2) as f64),
                                 ),
                                 Err(_) => {
@@ -1530,7 +1530,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let gnubg = Arc::clone(&app.gnubg);
         let hint_state = analysis_state;
         let take_equity = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_cube_hint(&hint_state, 0).ok().map(|hint| hint.no_double_equity)
+            gnubg.analyze_no_double_equity(&hint_state, 0).ok()
         })
         .await
         .ok()
