@@ -83,6 +83,7 @@ interface BoardProps {
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
+  onRespondBeaver: (take: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -187,6 +188,7 @@ export const Board: React.FC<BoardProps> = ({
   onRollDice,
   onOfferDouble,
   onRespondDouble,
+  onRespondBeaver,
   onStartNextGame,
   onNewMatch,
 }) => {
@@ -797,6 +799,25 @@ export const Board: React.FC<BoardProps> = ({
                 Beaver
               </button>
             )}
+          </div>
+        )}
+
+        {phase === "BeaverOffered" && interactiveTurn && (
+          <div className="board-center-btn center-right cube-response-group">
+            <button
+              type="button"
+              className="btn-board-action btn-board-primary"
+              onClick={() => onRespondBeaver(true)}
+            >
+              Take Beaver
+            </button>
+            <button
+              type="button"
+              className="btn-board-action btn-board-danger"
+              onClick={() => onRespondBeaver(false)}
+            >
+              Drop Beaver
+            </button>
           </div>
         )}
 
