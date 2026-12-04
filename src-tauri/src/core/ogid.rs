@@ -74,7 +74,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // OGID cube field 3 is [owner][log2(value)][action], not the
     // identity of the player who offered the cube.
     let cube_action = match (effective_phase, state.cube.offered_by, cube_just_taken) {
-        (TurnPhase::CubeOffered, Some(_), _) => 'O',
+        (TurnPhase::CubeOffered | TurnPhase::BeaverOffered, Some(_), _) => 'O',
         (TurnPhase::GameOver | TurnPhase::MatchOver, Some(_), _) => 'P',
         (_, _, true) => 'T',
         _ => 'N',
@@ -90,7 +90,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // pending, that is the offerer; after a pass, it is the responder. The
     // MatchState keeps turn on the offerer until the response is processed.
     let last_mover = match (effective_phase, state.cube.offered_by) {
-        (TurnPhase::CubeOffered, Some(player)) => player,
+        (TurnPhase::CubeOffered | TurnPhase::BeaverOffered, Some(player)) => player,
         // Passing a cube offer is the responder's final action.
         (TurnPhase::GameOver | TurnPhase::MatchOver, Some(player)) => player.opponent(),
         // IW is the untouched opening position. HedgeHog's published canonical
@@ -117,7 +117,9 @@ pub fn encode_ogid(state: &MatchState) -> String {
         // must not be used as the successor of a checker move.
         TurnPhase::NeedRollOrDouble if cube_just_taken => "A",
         TurnPhase::NeedRollOrDouble => "C",
-        TurnPhase::CubeOffered => "D",
+        // OGID has no distinct Beaver state; encode a pending Beaver as a
+        // generic cube offer while preserving cube value, owner and offerer.
+        TurnPhase::CubeOffered | TurnPhase::BeaverOffered => "D",
         // The first play after the opening roll-off is IB; later checker turns
         // use R. A forced opening pass is recorded and therefore not IB.
         TurnPhase::NeedMove if state.turn_index == 0 && !has_current_game_action => "IB",
@@ -516,6 +518,27 @@ mod tests {
         let decoded_match_drop = decode_ogid(&encoded_match_drop).unwrap();
         assert_eq!(decoded_match_drop.phase, TurnPhase::MatchOver);
         assert_eq!(decoded_match_drop.cube.offered_by, Some(Player::White));
+    }
+
+    #[test]
+    fn encodes_a_pending_beaver_as_a_generic_ogid_cube_offer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.turn = Player::White;
+        state.phase = TurnPhase::BeaverOffered;
+        state.cube.value = 4;
+        state.cube.owner = Some(Player::Black);
+        state.cube.offered_by = Some(Player::Black);
+
+        let encoded = encode_ogid(&state);
+        assert_eq!(encoded.split(':').nth(2), Some("B2O"));
+        assert_eq!(encoded.split(':').nth(4), Some("B"));
+        assert_eq!(encoded.split(':').nth(5), Some("D"));
+
+        // OGID does not distinguish an ordinary double from a Beaver.
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.phase, TurnPhase::CubeOffered);
+        assert_eq!(decoded.turn, Player::White);
+        assert_eq!(decoded.cube.offered_by, Some(Player::Black));
     }
 
     #[test]
