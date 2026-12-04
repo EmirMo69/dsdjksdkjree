@@ -2175,7 +2175,7 @@ mod ai_cube_response_tests {
     fn pip_fallback_accepts_when_responder_is_ahead_or_within_twenty_eight_pips() {
         assert!(should_ai_take_cube(Player::White, 140, 180));
         assert!(should_ai_take_cube(Player::Black, 150, 178));
-        assert!(!should_ai_take_cube(Player::Black, 179, 150));
+        assert!(!should_ai_take_cube(Player::Black, 150, 179));
     }
 
     #[test]
