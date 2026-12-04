@@ -270,7 +270,6 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.set_relative_at(Player::White, 6, 1);
         board.off[Player::Black.index()] = 15;
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
@@ -283,7 +282,7 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 13;
+        board.off[Player::Black.index()] = 12;
         board.set_relative_at(Player::Black, 1, 2); // Blocks White's 24-point entry (die 1).
         board.set_relative_at(Player::Black, 2, 1); // Blocks White's 23-point entry (die 2).
 
@@ -308,7 +307,7 @@ mod rule_regression_tests {
     #[test]
     fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
         let mut board = Board::empty();
-        board.off[Player::White.index()] = 13;
+        board.off[Player::White.index()] = 12;
         board.set_relative_at(Player::White, 4, 1);
         board.set_relative_at(Player::White, 6, 1);
         board.set_relative_at(Player::White, 1, 1);
