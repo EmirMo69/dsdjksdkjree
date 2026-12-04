@@ -18,5 +18,8 @@ describe("Hints and AI scheduling", () => {
     expect(shouldCancelHintsForUserMove("tutor", true, 1)).toBe(false);
     expect(shouldCancelHintsForUserMove("hands_off", true, 1)).toBe(false);
     expect(shouldCancelHintsForUserMove("hints", false, 1)).toBe(false);
+    expect(shouldCancelHintsForUserMove("hints", false, 1, true)).toBe(true);
+    expect(shouldCancelHintsForUserMove("hints", false, 0, true)).toBe(false);
+    expect(shouldCancelHintsForUserMove("tutor", false, 1, true)).toBe(false);
   });
 });
