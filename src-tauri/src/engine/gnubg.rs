@@ -371,10 +371,14 @@ impl GnuBgAdapter {
         if state.mode != crate::core::GameMode::MoneyGame
             || !state.beaver
             || state.cube.value > 16
+            || state.cube.owner == Some(state.turn.opponent())
             || state.phase != crate::core::TurnPhase::NeedRollOrDouble
             || state.dice.is_some()
         {
-            return Err("A Beaver-enabled money-game cube decision is required.".into());
+            return Err(
+                "A Beaver-enabled money-game cube decision with the cube available to the player on roll is required."
+                    .into(),
+            );
         }
 
         let mut beaver_state = state.clone();
@@ -952,13 +956,31 @@ Proper cube action: No double, take (24.2%)";
             .expect("GNUbg should evaluate the original doubler's equity against a pending Beaver");
         assert!(beaver_equity.is_finite());
 
+        // Combined analysis starts from the original pre-double position.
+        // The adapter constructs the nested four-times cube position itself.
+        let mut pre_beaver_cube = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        pre_beaver_cube.phase = TurnPhase::NeedRollOrDouble;
+        pre_beaver_cube.turn = Player::White;
         let (combined_cube, combined_beaver_equity) = adapter
-            .analyze_cube_hint_with_beaver(&beaver_response, 0)
+            .analyze_cube_hint_with_beaver(&pre_beaver_cube, 0)
             .expect("GNUbg should return ordinary cube and nested Beaver equities in one CLI session");
         assert!(combined_cube.no_double_equity.is_finite());
         assert!(combined_cube.double_pass_equity.is_finite());
         assert!(combined_cube.double_take_equity.is_finite());
         assert!(combined_beaver_equity.is_finite());
+    }
+
+    #[test]
+    fn combined_beaver_analysis_rejects_a_cube_owned_by_the_opponent() {
+        let adapter = GnuBgAdapter::new(None);
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.cube.value = 4;
+        state.cube.owner = Some(Player::Black);
+
+        let error = adapter.analyze_cube_hint_with_beaver(&state, 0).unwrap_err();
+        assert!(error.contains("cube available to the player on roll"));
     }
 
     #[test]
