@@ -129,12 +129,8 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
-  it("does not swap dice with Space after a complete move is selected", () => {
-    const steps: CheckerStep[] = [{ from: 24, to: 21, die: 3, hit: false }];
-    const { onPendingStateChange } = renderBoard({
-      legalMoves: [makeSeq(steps)],
-      dice: { d1: 3, d2: 1 },
-    });
+  it("does not swap dice with Space when the board is noninteractive", () => {
+    const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
     const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
     fireEvent.keyDown(board, { code: "Space" });
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
