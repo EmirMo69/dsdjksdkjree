@@ -710,18 +710,43 @@ mod resignation_tests {
 
     #[test]
     fn whole_match_resignation_ends_the_match_and_awards_only_the_points_needed() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, true, false);
         state.score = [4, 2];
         state.turn = Player::White;
-        state.phase = TurnPhase::NeedRollOrDouble;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 5).unwrap());
+        state.cube.value = 4;
 
         state.offer_resignation(ResignationLevel::Match).unwrap();
         state.respond_resignation(true).unwrap();
 
+        // Match resignation ends the match at the exact target score. It is
+        // independent of the current game cube and the Jacoby rule.
         assert_eq!(state.score[Player::Black.index()], 5);
         assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 3)));
         assert_eq!(state.phase, TurnPhase::MatchOver);
+        assert!(state.dice.is_none());
         assert!(state.resignation_offer.is_none());
+        assert_eq!(state.move_history.last().unwrap().action_type, "match_resignation_accept");
+    }
+
+    #[test]
+    fn declined_match_resignation_from_mid_turn_restores_dice_and_game_phase() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [2, 4];
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(2, 6).unwrap());
+
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        assert_eq!(state.score, [2, 4]);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(2, 6).unwrap()));
+        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.move_history.last().unwrap().action_type, "match_resignation_reject");
     }
 
     #[test]
