@@ -31,7 +31,7 @@ fn bearoff_position(player: Player) -> Board {
 fn contact_position(player: Player, target_count: i8) -> Board {
     let mut board = Board::empty();
     board.off[player.index()] = 14;
-    board.off[player.opponent().index()] = 14;
+    board.off[player.opponent().index()] = 15 - target_count as u8;
     board.set_relative_at(player, 13, 1);
     board.set_relative_at(player, 7, -target_count);
     assert!(board.is_valid());
