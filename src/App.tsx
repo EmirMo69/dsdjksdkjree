@@ -73,6 +73,7 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
+  const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -487,7 +488,7 @@ export function App() {
         if (phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
+          const nextSnap = await invoke<MatchSnapshot>("decide_ai_resignation");
           if (!cancelled) {
             setSnapshot(nextSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
@@ -525,6 +526,24 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
+
+          // XG2-style resignation check: a quick static pre-check runs on
+          // the AI turn only; a 2-ply confirmation is required before offering.
+          const resignationKey = `${snapshot.state.id}:${snapshot.state.game_number}:${snapshot.state.turn_index}`;
+          if (aiResignationCheckRef.current !== resignationKey) {
+            aiResignationCheckRef.current = resignationKey;
+            try {
+              const resignationSnap = await invoke<MatchSnapshot | null>("maybe_offer_ai_resignation");
+              if (cancelled) return;
+              if (resignationSnap) {
+                setSnapshot(resignationSnap);
+                setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
+                return;
+              }
+            } catch {
+              // Resignation is optional; a failed check must never block the AI turn.
+            }
+          }
 
           // Ask GNUbg about a double before the AI commits to rolling.
           const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
@@ -1131,10 +1150,19 @@ export function App() {
       {showResignMenu && (
         <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
           <strong>پیشنهاد تسلیم</strong>
-          <span className="muted-inline">میزان باخت را انتخاب کنید</span>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+          <span className="muted-inline">نوع تسلیم را انتخاب کنید؛ امتیاز نهایی با ارزش مکعب محاسبه می‌شود.</span>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>تسلیم معمولی <span>۱× ارزش مکعب</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>تسلیم گامون <span>۲× ارزش مکعب</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>تسلیم بک‌گامون <span>۳× ارزش مکعب</span></button>
+          {state.mode === "MatchPlay" && (
+            <button type="button" onClick={() => {
+              if (!window.confirm("با این کار کل مسابقه را واگذار می‌کنید و رقابت فوراً پایان می‌یابد. مطمئن هستید؟")) return;
+              setShowResignMenu(false);
+              void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد.");
+            }}>
+              انصراف از کل مسابقه <span>پایان مسابقه</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1164,6 +1192,8 @@ export function App() {
     resignation_offer: "Resignation offered",
     resignation_accept: "Resignation accepted",
     resignation_reject: "Resignation declined",
+    match_resignation_accept: "Match resignation accepted",
+    match_resignation_reject: "Match resignation declined",
   } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
 
   return (
@@ -1488,7 +1518,7 @@ export function App() {
               <strong>پیشنهاد تسلیم</strong>
               <p>
                 {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
-                {state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
+                {state.resignation_offer.level === "Match" ? " انصراف از کل مسابقه" : state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
                 {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
               </p>
               {!(vsComputer && state.resignation_offer.offered_by === "White") && (
