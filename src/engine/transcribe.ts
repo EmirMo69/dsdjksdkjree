@@ -110,3 +110,22 @@ export function saveTranscribeDocuments(
 ): void {
   storage.setItem(key, JSON.stringify(documents));
 }
+
+export function updateTranscribeTurn(
+  document: TranscribeDocument,
+  turnId: string,
+  input: Omit<TranscribeTurn, "id" | "createdAt">,
+  now = Date.now(),
+): TranscribeDocument {
+  const existing = document.turns.find((turn) => turn.id === turnId);
+  if (!existing) throw new Error("نوبت موردنظر برای ویرایش پیدا نشد.");
+  // Reuse the same input validation as a newly appended turn.
+  const validated = appendTranscribeTurn({ ...document, turns: [] }, input, now).turns[0];
+  return {
+    ...document,
+    updatedAt: now,
+    turns: document.turns.map((turn) => turn.id === turnId
+      ? { ...validated, id: turn.id, createdAt: turn.createdAt }
+      : turn),
+  };
+}
