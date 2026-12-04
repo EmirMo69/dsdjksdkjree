@@ -167,11 +167,12 @@ def main():
             contact_hit_rolls[key] = contact_hit_rolls.get(key, 0) + int(can_hit)
         checked += 1
 
-    # A single checker on point 13 can hit the blot on point 7 exactly when
-    # a six is rolled: 11 of the 36 ordered outcomes. Two checkers on point 7
-    # block that landing point, so none of the 36 outcomes can hit it.
+    # A single checker on point 13 can hit the blot on point 7 with any roll
+    # containing a six (11 outcomes), any ordered roll totaling six (5), or
+    # double twos (one outcome, using three of the four dice): 17/36 total.
+    # Two checkers on point 7 block that landing point for every roll.
     for (position_name, player), hit_rolls in contact_hit_rolls.items():
-        expected_hits = 11 if position_name.startswith("contact-blot-") else 0
+        expected_hits = 17 if position_name.startswith("contact-blot-") else 0
         if hit_rolls != expected_hits:
             raise AssertionError(
                 f"Unexpected contact hit coverage for {position_name}/{player}: "
@@ -179,7 +180,7 @@ def main():
             )
 
     print(f"Independent move-generation oracle passed: {checked} position/side/roll cases; "
-          f"contact hit coverage verified at 11/36 for blots and 0/36 for blocked points.")
+          f"contact hit coverage verified at 17/36 for blots and 0/36 for blocked points.")
     return 0
 
 
