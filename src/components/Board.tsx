@@ -11,6 +11,7 @@ import {
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
+import { shouldMeasureBestMoveArrows } from "../utils/boardPerformance";
 
 interface FlyingItem {
   batchId: number;
@@ -477,7 +478,15 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    // Do not force synchronous layout while a player is assembling a move.
+    // The arrows describe the untouched position and become stale as soon as
+    // pending steps exist, so hide them until the move is undone or committed.
+    if (!shouldMeasureBestMoveArrows(Boolean(bestArrowSteps?.length), canInteract, activePendingSteps.length)) {
+      setArrowLayout(null);
+      return;
+    }
+
     const frame = boardFrameRef.current;
     if (!frame || !bestArrowSteps || bestArrowSteps.length === 0) {
       setArrowLayout(null);
@@ -551,7 +560,7 @@ export const Board: React.FC<BoardProps> = ({
     });
 
     setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [bestArrowSteps, previewBoard, turn]);
+  }, [bestArrowSteps, previewBoard, turn, canInteract, activePendingSteps.length]);
 
   const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;
