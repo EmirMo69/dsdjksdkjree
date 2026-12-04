@@ -16,4 +16,4 @@ pub use movegen::{
 pub use ogid::{decode_ogid, encode_ogid};
 pub use ogxm::{decode_ogxm, encode_ogxm};
 pub use xgid::{decode_xgid, encode_xgid};
-pub use resignation_policy::{choose_xg2_resignation_level, should_accept_xg2_resignation};
+pub use resignation_policy::{choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation};
