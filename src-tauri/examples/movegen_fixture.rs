@@ -28,6 +28,16 @@ fn bearoff_position(player: Player) -> Board {
     board
 }
 
+fn contact_position(player: Player, target_count: i8) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 14;
+    board.off[player.opponent().index()] = 14;
+    board.set_relative_at(player, 13, 1);
+    board.set_relative_at(player, 7, -target_count);
+    assert!(board.is_valid());
+    board
+}
+
 fn main() {
     let positions = vec![
         ("standard-white", standard(), Player::White),
@@ -36,6 +46,10 @@ fn main() {
         ("bar-black", bar_position(Player::Black), Player::Black),
         ("bearoff-white", bearoff_position(Player::White), Player::White),
         ("bearoff-black", bearoff_position(Player::Black), Player::Black),
+        ("contact-blot-white", contact_position(Player::White, 1), Player::White),
+        ("contact-blot-black", contact_position(Player::Black, 1), Player::Black),
+        ("contact-block-white", contact_position(Player::White, 2), Player::White),
+        ("contact-block-black", contact_position(Player::Black, 2), Player::Black),
     ];
 
     let mut results = Vec::new();

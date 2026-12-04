@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent reference oracle for all 36 ordered dice rolls on curated positions.
+"""Independent reference oracle for all 36 ordered dice rolls on curated positions, including hits and blocks.
 
 The Rust example emits the production move generator's resulting boards. This
 module independently enumerates legal checker steps and compares final boards,
@@ -148,7 +148,7 @@ def main():
             print(f"  Oracle only: {len(expected - actual)}")
             return 1
         checked += 1
-    print(f"Independent move-generation oracle passed: {checked} position/side/roll cases ({checked * 1} ordered roll cases).")
+    print(f"Independent move-generation oracle passed: {checked} position/side/roll cases across standard, bar, bear-off, hit, and blocked-contact fixtures.")
     return 0
 
 
