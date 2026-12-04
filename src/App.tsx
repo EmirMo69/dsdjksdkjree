@@ -380,6 +380,8 @@ export function App() {
         if (visible.length > 0) {
           e.preventDefault();
           const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
+          setReplayBefore(false);
+          setReplayBestSteps(null);
           setReplayIndex(visible[Math.max(0, current - 1)]);
         }
       } else if (e.key === "ArrowRight" && replayIndex !== null) {
@@ -389,9 +391,13 @@ export function App() {
           .map(({ index }) => index);
         e.preventDefault();
         const current = visible.indexOf(replayIndex);
+        setReplayBefore(false);
+        setReplayBestSteps(null);
         setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
       } else if (e.key === "Escape" && replayIndex !== null) {
         e.preventDefault();
+        setReplayBefore(false);
+        setReplayBestSteps(null);
         setReplayIndex(null);
       }
     };
@@ -1934,6 +1940,8 @@ export function App() {
                   <span>نمایش حرکت‌های</span>
                   <select value={historyGameFilter} onChange={(e) => {
                     setHistoryGameFilter(e.target.value === "all" ? "all" : Number(e.target.value));
+                    setReplayBefore(false);
+                    setReplayBestSteps(null);
                     setReplayIndex(null);
                     setGameSummary(null);
                     setGameSummaryGame(null);
