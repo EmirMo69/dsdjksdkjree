@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./Board";
 import type { PracticeAnswer, PracticeCard } from "../engine/practice";
-import type { CubeState, TurnPhase } from "../types/game";
+import type { CheckerStep, CubeState, MatchSnapshot, TurnPhase } from "../types/game";
 
 interface PracticePanelProps {
   cards: PracticeCard[];
@@ -25,18 +26,82 @@ function getCube(card: PracticeCard): CubeState {
   return card.cubeContext?.cube ?? { value: 1, owner: null, offered_by: null };
 }
 
+function sameBoard(a: MatchSnapshot["state"]["board"], b: MatchSnapshot["state"]["board"]): boolean {
+  return a.points.length === b.points.length &&
+    a.points.every((value, index) => value === b.points[index]) &&
+    a.bar[0] === b.bar[0] && a.bar[1] === b.bar[1] &&
+    a.off[0] === b.off[0] && a.off[1] === b.off[1];
+}
+
 export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, onReplayPosition, onClose }) => {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<PracticeAnswer | null>(null);
   const [results, setResults] = useState<boolean[]>([]);
+  const [practiceSnapshot, setPracticeSnapshot] = useState<MatchSnapshot | null>(null);
+  const [loadingPosition, setLoadingPosition] = useState(false);
+  const [practiceError, setPracticeError] = useState<string | null>(null);
+  const [applyingMove, setApplyingMove] = useState(false);
   const card = cards[index];
+
   const options = useMemo(() => {
     if (!card) return [];
-    return [...new Set([card.bestAction, card.playedAction])].sort((a, b) => {
-      const hash = (value: string) => value.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-      return hash(a) - hash(b);
-    });
+    return [...new Set([card.bestAction, card.playedAction])];
   }, [card]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPracticeSnapshot(null);
+    setPracticeError(null);
+    if (!card || card.kind !== "checker" || !card.positionState || !card.bestSteps?.length) {
+      setLoadingPosition(false);
+      return () => { cancelled = true; };
+    }
+    setLoadingPosition(true);
+    invoke<MatchSnapshot>("get_practice_snapshot", { position: card.positionState })
+      .then((snapshot) => { if (!cancelled) setPracticeSnapshot(snapshot); })
+      .catch((error) => { if (!cancelled) setPracticeError(String(error)); })
+      .finally(() => { if (!cancelled) setLoadingPosition(false); });
+    return () => { cancelled = true; };
+  }, [card?.id]);
+
+  const choose = (selected: string) => {
+    if (answer || !card) return;
+    const result = onAnswer(card, selected);
+    setAnswer(result);
+    setResults((current) => [...current, result.correct]);
+  };
+
+  const applyPracticeMove = async (steps: CheckerStep[]): Promise<boolean> => {
+    if (!card?.positionState || !practiceSnapshot || answer || applyingMove) return false;
+    setApplyingMove(true);
+    setPracticeError(null);
+    try {
+      const nextSnapshot = await invoke<MatchSnapshot>("apply_transcribe_move", {
+        positionBefore: practiceSnapshot.state,
+        steps,
+      });
+      // Compare resulting positions rather than notation or step order. Different
+      // legal sequences can reach the same final board, especially with doubles.
+      const isBestMove = practiceSnapshot.legal_moves.some((candidate) =>
+        sameBoard(candidate.resulting_board, nextSnapshot.state.board)
+      );
+      setPracticeSnapshot(nextSnapshot);
+      choose(isBestMove ? card.bestAction : card.playedAction);
+      return true;
+    } catch (error) {
+      setPracticeError(String(error));
+      return false;
+    } finally {
+      setApplyingMove(false);
+    }
+  };
+
+  const next = () => {
+    setAnswer(null);
+    setPracticeSnapshot(null);
+    setPracticeError(null);
+    setIndex((current) => current + 1);
+  };
 
   if (index >= cards.length) {
     return (
@@ -50,12 +115,13 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             <strong>{results.filter(Boolean).length} از {results.length}</strong>
             <span>پاسخ درست</span>
           </div>
-          <p>پاسخ‌های اشتباه برای مرور فردا به صف تمرین بازمی‌گردند.</p>
+          <p>پاسخ‌های اشتباه برای مرور بعدی در صف تمرین باقی می‌مانند.</p>
           <button type="button" className="btn-primary" onClick={onClose}>تمام</button>
         </section>
       </div>
     );
   }
+
   if (!card) {
     return (
       <div className="settings-backdrop" role="dialog" aria-modal="true" dir="rtl">
@@ -73,18 +139,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
   const phase: TurnPhase = card.kind === "checker" ? "NeedMove" : "NeedRollOrDouble";
   const score: [number, number] = card.cubeContext?.score ?? [0, 0];
   const targetScore = card.cubeContext?.target_score ?? 0;
-
-  const choose = (selected: string) => {
-    if (answer) return;
-    const result = onAnswer(card, selected);
-    setAnswer(result);
-    setResults((current) => [...current, result.correct]);
-  };
-
-  const next = () => {
-    setAnswer(null);
-    setIndex((current) => current + 1);
-  };
+  const hasInteractivePosition = card.kind === "checker" && Boolean(card.positionState && card.bestSteps?.length);
 
   return (
     <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Practice session" dir="rtl">
@@ -105,47 +160,83 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
         </div>
 
         <div className="practice-board">
-          <Board
-            matchId={card.sourceMatchId}
-            board={card.board}
-            turn={card.player}
-            phase={phase}
-            dice={card.dice}
-            cube={getCube(card)}
-            canDouble={false}
-            beaverAllowed={false}
-            pipWhite={pipCount(card.board, "White")}
-            pipBlack={pipCount(card.board, "Black")}
-            legalMoves={[]}
-            bestArrowSteps={answer && card.kind === "checker" ? card.bestSteps ?? null : null}
-            interactiveTurn={false}
-            score={score}
-            targetScore={targetScore}
-            vsComputer={false}
-            onPlayMove={() => false}
-            onRollDice={() => {}}
-            onOfferDouble={() => {}}
-            onRespondDouble={() => {}}
-            onRespondBeaver={() => {}}
-          />
+          {hasInteractivePosition ? (
+            loadingPosition ? <p>در حال آماده‌سازی موقعیت مستقل تمرین…</p> :
+            practiceSnapshot ? (
+              <Board
+                matchId={`practice-${card.id}`}
+                board={practiceSnapshot.state.board}
+                turn={practiceSnapshot.state.turn}
+                phase={practiceSnapshot.state.phase}
+                dice={practiceSnapshot.state.dice}
+                cube={practiceSnapshot.state.cube}
+                canDouble={false}
+                beaverAllowed={false}
+                pipWhite={practiceSnapshot.pip_white}
+                pipBlack={practiceSnapshot.pip_black}
+                legalMoves={practiceSnapshot.legal_moves}
+                bestArrowSteps={null}
+                interactiveTurn={!answer && !applyingMove && practiceSnapshot.state.phase === "NeedMove"}
+                score={practiceSnapshot.state.score}
+                targetScore={practiceSnapshot.state.target_score}
+                vsComputer={false}
+                onPlayMove={applyPracticeMove}
+                onRollDice={() => {}}
+                onOfferDouble={() => {}}
+                onRespondDouble={() => {}}
+                onRespondBeaver={() => {}}
+              />
+            ) : null
+          ) : (
+            <Board
+              matchId={card.sourceMatchId}
+              board={card.board}
+              turn={card.player}
+              phase={phase}
+              dice={card.dice}
+              cube={getCube(card)}
+              canDouble={false}
+              beaverAllowed={false}
+              pipWhite={pipCount(card.board, "White")}
+              pipBlack={pipCount(card.board, "Black")}
+              legalMoves={[]}
+              bestArrowSteps={answer && card.kind === "checker" ? card.bestSteps ?? null : null}
+              interactiveTurn={false}
+              score={score}
+              targetScore={targetScore}
+              vsComputer={false}
+              onPlayMove={() => false}
+              onRollDice={() => {}}
+              onOfferDouble={() => {}}
+              onRespondDouble={() => {}}
+              onRespondBeaver={() => {}}
+            />
+          )}
         </div>
 
+        {practiceError && <p className="alert alert-warn" role="alert">{practiceError}</p>}
         <h3 className="practice-prompt">
-          {card.kind === "checker" ? "در این موقعیت کدام حرکت را انتخاب می‌کنی؟" : "کدام تصمیم دربارهٔ مکعب درست‌تر است؟"}
+          {card.kind === "checker" ? "حرکت درست را مستقیماً روی تخته انجام بده." : "کدام تصمیم دربارهٔ مکعب درست‌تر است؟"}
         </h3>
-        <div className="practice-options">
-          {options.map((option, optionIndex) => (
-            <button
-              type="button"
-              key={option}
-              disabled={Boolean(answer)}
-              className={answer && option === card.bestAction ? "practice-option practice-option-correct" : "practice-option"}
-              onClick={() => choose(option)}
-            >
-              <span>{optionIndex + 1}</span>{option}
-            </button>
-          ))}
-        </div>
+        {hasInteractivePosition ? (
+          loadingPosition ? null : practiceSnapshot && !answer ? (
+            <p className="practice-instruction">مهره‌ها را جابه‌جا کن و حرکت کامل را ثبت کن؛ این تخته از بازی اصلی مستقل است.</p>
+          ) : null
+        ) : (
+          <div className="practice-options">
+            {options.map((option, optionIndex) => (
+              <button
+                type="button"
+                key={option}
+                disabled={Boolean(answer)}
+                className={answer && option === card.bestAction ? "practice-option practice-option-correct" : "practice-option"}
+                onClick={() => choose(option)}
+              >
+                <span>{optionIndex + 1}</span>{option}
+              </button>
+            ))}
+          </div>
+        )}
 
         {answer && (
           <div className={answer.correct ? "practice-feedback practice-feedback-correct" : "practice-feedback practice-feedback-wrong"}>
@@ -154,10 +245,10 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             <div>انتخاب ثبت‌شده در بازی: {card.playedAction}</div>
             <div>هزینهٔ تصمیم در تحلیل: {card.equityLoss.toFixed(3)} · {card.errorClass}</div>
             {card.explanationFa && <p>{card.explanationFa}</p>}
-            {card.kind === "checker" && card.bestSteps?.length ? <div>حرکت برتر روی تخته نمایش داده شده است.</div> : null}
+            {card.kind === "checker" && card.bestSteps?.length ? <div>حرکت برتر در توضیح تحلیل مشخص شده است.</div> : null}
             <div>{answer.masteredNow ? "این کارت به مرحلهٔ تسلط رسید." : `مرور بعدی: ${new Date(answer.nextDueAt).toLocaleDateString("fa-IR")}`}</div>
             <button type="button" className="btn-small" onClick={() => onReplayPosition(card)}>
-              بازپخش از همین موقعیت در صفحهٔ بازی
+              نمایش موقعیت در صفحهٔ بازی
             </button>
           </div>
         )}
@@ -169,7 +260,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
               {index + 1 === cards.length ? "دیدن نتیجه" : "سؤال بعدی"}
             </button>
           )}
-          {index >= cards.length && <button type="button" onClick={onClose}>بستن</button>}
         </div>
       </section>
     </div>
