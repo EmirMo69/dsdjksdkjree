@@ -391,7 +391,7 @@ export function App() {
     if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
     const { turn, phase, cube } = snapshot.state;
     const activeDecisionPlayer =
-      phase === "CubeOffered"
+      phase === "CubeOffered" || phase === "BeaverOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
         : phase === "ResignationOffered"
           ? turn === "White" ? "Black" : "White"
@@ -430,7 +430,7 @@ export function App() {
           }
           return;
         }
-        if (phase === "CubeOffered") {
+        if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(600);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
@@ -965,7 +965,7 @@ export function App() {
     </div>
   ) : null;
   const activeDecisionPlayer =
-    state.phase === "CubeOffered"
+    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
       ? state.cube.offered_by === "White"
         ? "Black"
         : "White"
@@ -1329,7 +1329,7 @@ export function App() {
                 : state.cube
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.beaver && state.cube.value < 32}
+            beaverAllowed={state.beaver && state.cube.value <= 16}
             pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
             pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
             legalMoves={replayIndex !== null ? [] : legal_moves}
@@ -1367,6 +1367,7 @@ export function App() {
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
             }
+            onRespondBeaver={(take) => runAction("respond_beaver", { take })}
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
