@@ -6,7 +6,7 @@
  * and reads the model shipped with the application.
  */
 
-import { SerialTaskQueue } from "./serialTaskQueue";
+import { EngineTaskPriority, SerialTaskQueue } from "./serialTaskQueue";
 
 export interface HedgeHogEval {
   win: number;
@@ -188,14 +188,14 @@ export class HedgeHogClient {
     });
   }
 
-  private enqueueModelTask<T>(modelId: HedgeHogModelId, task: () => Promise<T>): Promise<T> {
+  private enqueueModelTask<T>(modelId: HedgeHogModelId, task: () => Promise<T>, priority: EngineTaskPriority = "normal"): Promise<T> {
     const generation = this.lifecycleGeneration;
     return this.engineQueue.run(async () => {
       this.assertGeneration(generation);
       await this.ensureModelLoaded(modelId, generation);
       this.assertGeneration(generation);
       return task();
-    });
+    }, priority);
   }
 
   private async ensureModelLoaded(modelId: HedgeHogModelId, generation: number): Promise<void> {
@@ -234,7 +234,7 @@ export class HedgeHogClient {
     });
   }
 
-  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogMove[]> {
+  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox", priority: EngineTaskPriority = "normal"): Promise<HedgeHogMove[]> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
@@ -251,7 +251,7 @@ export class HedgeHogClient {
         throw new Error(result.error || "HedgeHog returned no legal moves.");
       }
       return result.moves;
-    });
+    }, priority);
   }
 
   dispose() {
