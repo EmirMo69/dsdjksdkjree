@@ -1270,58 +1270,59 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
+/// Lets the computer consider a cube before it rolls. A failed or unavailable GNUbg
+/// hint is treated conservatively as "no double"; the normal AI turn then proceeds.
+#[tauri::command]
+pub async fn maybe_ai_double(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let cube_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::NeedRollOrDouble
+            || guard.turn != Player::Black
+            || !guard.can_double()
+            || (guard.beaver && guard.cube.value <= 16)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.clone()
+    };
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let cube_state_for_hint = cube_state.clone();
+    let cube_hint = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint(&cube_state_for_hint, 0).ok()
+    })
+    .await
+    .ok()
+    .flatten();
+
+    let should_double = cube_hint.as_ref().is_some_and(|hint| {
+        should_ai_offer_double(hint.proper_cube_action.as_deref())
+    });
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if should_double
+            && guard.id == cube_state.id
+            && guard.turn_index == cube_state.turn_index
+            && guard.turn == Player::Black
+            && guard.phase == TurnPhase::NeedRollOrDouble
+            && guard.cube == cube_state.cube
+            && guard.can_double()
+            && !(guard.beaver && guard.cube.value <= 16)
+        {
+            guard.offer_double()?;
+        }
+        build_snapshot(&guard)
+    };
+    if should_double && snap.state.phase == TurnPhase::CubeOffered {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snap)
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
-    // Ask GNUbg for a native cube recommendation before the AI rolls. If the
-    // standard hint cannot model an available beaver, stay conservative and do not double.
-    let cube_probe = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase == TurnPhase::NeedRollOrDouble
-            && guard.turn == Player::Black
-            && guard.can_double()
-            && !(guard.beaver && guard.cube.value <= 16)
-        {
-            Some(guard.clone())
-        } else {
-            None
-        }
-    };
-    if let Some(cube_state) = cube_probe {
-        let gnubg_for_cube = Arc::clone(&app.gnubg);
-        let cube_state_for_hint = cube_state.clone();
-        let cube_hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg_for_cube.analyze_cube_hint(&cube_state_for_hint, 0).ok()
-        })
-        .await
-        .ok()
-        .flatten();
-        if cube_hint.as_ref().is_some_and(|hint| {
-            should_ai_offer_double(hint.proper_cube_action.as_deref())
-        }) {
-            let snap = {
-                let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-                if guard.id == cube_state.id
-                    && guard.turn_index == cube_state.turn_index
-                    && guard.turn == Player::Black
-                    && guard.phase == TurnPhase::NeedRollOrDouble
-                    && guard.cube == cube_state.cube
-                    && guard.can_double()
-                {
-                    guard.offer_double()?;
-                    Some(build_snapshot(&guard))
-                } else {
-                    None
-                }
-            };
-            if let Some(snap) = snap {
-                persist_autosave_state(&app, true)?;
-                return Ok(snap);
-            }
-        }
-    }
-
     let state_for_ai = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.phase == TurnPhase::GameOver {
