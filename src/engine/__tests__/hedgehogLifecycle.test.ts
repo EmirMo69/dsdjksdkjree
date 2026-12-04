@@ -47,3 +47,47 @@ describe("HedgeHogClient lifecycle", () => {
     expect(PendingWorker.instances).toHaveLength(1);
   });
 });
+
+
+class ThrowingRequestWorker {
+  static instances: ThrowingRequestWorker[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  terminated = false;
+
+  constructor() {
+    ThrowingRequestWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(): void {
+    throw new Error("DataCloneError");
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
+describe("HedgeHogClient worker request failures", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    ThrowingRequestWorker.instances = [];
+  });
+
+  it("rejects a failed postMessage and resets the broken worker instead of leaving a pending request", async () => {
+    vi.stubGlobal("Worker", ThrowingRequestWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogClient();
+
+    await expect(client.loadModel("fox")).rejects.toThrow("Could not send HedgeHog request (loadModel)");
+    expect(ThrowingRequestWorker.instances).toHaveLength(1);
+    expect(ThrowingRequestWorker.instances[0].terminated).toBe(true);
+
+    client.dispose();
+  });
+});
