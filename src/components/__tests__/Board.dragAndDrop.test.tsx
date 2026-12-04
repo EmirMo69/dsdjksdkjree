@@ -124,7 +124,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order");
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
 
     fireEvent.contextMenu(board);
     expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
@@ -138,7 +138,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order");
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.click(screen.getByTestId("point-5"));
