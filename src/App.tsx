@@ -300,6 +300,15 @@ export function App() {
           e.preventDefault();
           runAction("roll_dice", { d1: null, d2: null });
         }
+      } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
+        const { phase, turn } = snapshot.state;
+        if (
+          (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
+          (!vsComputer || turn === "White")
+        ) {
+          e.preventDefault();
+          setShowResignMenu((open) => !open);
+        }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
@@ -928,10 +937,10 @@ export function App() {
       <button
         type="button"
         className="tutor-pill resign-trigger"
-        aria-label="پیشنهاد تسلیم"
+        aria-label="پیشنهاد تسلیم (R)"
         aria-expanded={showResignMenu}
         aria-controls="resign-options-menu"
-        title="پیشنهاد تسلیم"
+        title="پیشنهاد تسلیم (R)"
         onClick={() => setShowResignMenu((v) => !v)}
       >
         🏳️ تسلیم
@@ -1402,7 +1411,7 @@ export function App() {
               {tutorMode === "hands_off"
                 ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
                 : tutorMode === "hints"
-                  ? "بدون متوقف کردن حرکت هشدار می‌دهد؛ اگر تحلیل آماده باشد پیش از ثبت نمایش داده می‌شود"
+                  ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
                   : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
             </p>
             {tutorFeedback ? (
@@ -1421,7 +1430,7 @@ export function App() {
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت کامل پیش از ثبت ارزیابی می‌شود."}
+                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
               </div>
             )}
           </section>
