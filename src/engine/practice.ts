@@ -1,4 +1,4 @@
-import type { Board, CubeDecisionContext, DiceRoll, Player } from "../types/game";
+import type { Board, CubeDecisionContext, DiceRoll } from "../types/game";
 
 export type PracticeDecisionKind = "checker" | "cube";
 export type PracticeErrorClass = "Inaccuracy" | "Mistake" | "Blunder";
