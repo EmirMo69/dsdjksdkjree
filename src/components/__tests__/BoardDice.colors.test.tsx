@@ -42,7 +42,11 @@ describe("player-specific dice colors and placement", () => {
   });
 
   it("keeps opening-roll dice split between Black left and White right", () => {
-    render(<BoardDice {...baseProps} turn="White" phase="OpeningRoll" />);
+    const { container } = render(<BoardDice {...baseProps} turn="White" phase="OpeningRoll" />);
+    const overlays = container.querySelectorAll(".board-dice-overlay");
+    expect(overlays).toHaveLength(2);
+    expect(overlays[0].classList.contains("dice-side-left")).toBe(true);
+    expect(overlays[1].classList.contains("dice-side-right")).toBe(true);
     expect(screen.getByLabelText("Black opening die 5").classList.contains("die-btn-black")).toBe(true);
     expect(screen.getByLabelText("White opening die 3").classList.contains("die-btn-white")).toBe(true);
   });
