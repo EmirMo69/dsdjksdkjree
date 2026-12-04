@@ -653,7 +653,7 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].id, prev.id);
     let loaded_prev = db.load_match(&prev.id).unwrap();
-    assert_eq!(loaded_prev.move_history.len(), 1);
+    assert_eq!(loaded_prev.move_history, prev.move_history);
     assert_eq!(loaded_prev.dice, Some(DiceRoll::new(5, 3).unwrap()));
 
     // 3. Restarting app (check_resumable_game) sees the new OpeningRoll autosave and does NOT restore old match
