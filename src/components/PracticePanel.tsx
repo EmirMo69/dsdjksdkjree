@@ -70,6 +70,20 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             <button type="button" className="btn-small" onClick={onClose}>بستن</button>
           </div>
           <p>برای این دسته سؤال سررسیدشده‌ای وجود ندارد. دستهٔ دیگری را انتخاب کن یا پس از تحلیل یک دست، سؤال تازه بساز.</p>
+          <div className="practice-session-controls">
+            <label><span>تعداد سؤال</span>
+              <select value={sessionSize} onChange={(event) => setSessionSize(Number(event.target.value) as 5 | 10 | 25 | 50)}>
+                <option value={5}>۵ سؤال</option><option value={10}>۱۰ سؤال</option>
+                <option value={25}>۲۵ سؤال</option><option value={50}>۵۰ سؤال</option>
+              </select>
+            </label>
+            <label><span>نوع تمرین</span>
+              <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as "all" | "checker" | "cube")}>
+                <option value="all">همهٔ اشتباهات</option><option value="checker">حرکت مهره</option>
+                <option value="cube">تصمیم مکعب</option>
+              </select>
+            </label>
+          </div>
         </section>
       </div>
     );
