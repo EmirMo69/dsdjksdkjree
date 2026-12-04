@@ -1,3 +1,5 @@
+import type { Board, CubeDecisionContext, DiceRoll, Player } from "../types/game";
+
 export type PracticeDecisionKind = "checker" | "cube";
 export type PracticeErrorClass = "Inaccuracy" | "Mistake" | "Blunder";
 
@@ -13,12 +15,21 @@ export interface PracticeCard {
   playedAction: string;
   equityLoss: number;
   errorClass: PracticeErrorClass;
+  board: Board;
+  dice: DiceRoll | null;
+  cubeContext: CubeDecisionContext | null;
   dueAt: number;
   box: number;
   attempts: number;
   correctAnswers: number;
+  alternatives?: PracticeAlternative[];
   lastAnsweredAt: number | null;
   mastered: boolean;
+}
+
+export interface PracticeAlternative {
+  action: string;
+  equityLoss: number;
 }
 
 export interface PracticeAnswer {
@@ -63,7 +74,9 @@ export function answerPracticeCard(
   now = Date.now(),
   threshold = PRACTICE_DEFAULT_THRESHOLD,
 ): PracticeAnswer {
-  const correct = selectedAction === card.bestAction;
+  const selected = card.alternatives?.find((option) => option.action === selectedAction);
+  const correct = selectedAction === card.bestAction ||
+    (selected !== undefined && Number.isFinite(selected.equityLoss) && selected.equityLoss <= threshold);
   const nextBox = correct ? Math.min(PRACTICE_INTERVAL_DAYS.length, card.box + 1) : 0;
   const masteredNow = correct && nextBox === PRACTICE_INTERVAL_DAYS.length;
   const intervalDays = correct ? PRACTICE_INTERVAL_DAYS[nextBox - 1] : PRACTICE_INTERVAL_DAYS[0];
@@ -104,4 +117,39 @@ export function getPracticeQueue(
 
 export function countDuePracticeCards(cards: PracticeCard[], now = Date.now()): number {
   return cards.filter((card) => !card.mastered && card.dueAt <= now).length;
+}
+
+export const PRACTICE_STORAGE_KEY = "bg_practice_cards_v1";
+
+export interface PracticeStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function loadPracticeCards(storage: PracticeStorage, key = PRACTICE_STORAGE_KEY): PracticeCard[] {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((card): card is PracticeCard =>
+      Boolean(card) &&
+      typeof card.id === "string" &&
+      typeof card.bestAction === "string" &&
+      typeof card.playedAction === "string" &&
+      typeof card.dueAt === "number" &&
+      typeof card.box === "number" &&
+      typeof card.mastered === "boolean"
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function savePracticeCards(
+  storage: PracticeStorage,
+  cards: PracticeCard[],
+  key = PRACTICE_STORAGE_KEY,
+): void {
+  storage.setItem(key, JSON.stringify(cards));
 }
