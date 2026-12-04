@@ -186,6 +186,10 @@ export function App() {
       return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
     } catch { return "one_game"; }
   });
+  const aiStepDelayRef = useRef(aiStepDelayMs);
+  const autoPlayScopeRef = useRef(autoPlayScope);
+  useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
@@ -439,13 +443,13 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
-        const pace = getAutoPlayTiming(aiStepDelayMs);
+        const pace = getAutoPlayTiming(aiStepDelayRef.current);
         if (phase === "MatchOver") {
           setAutoPlay(false);
           return;
         }
         if (phase === "GameOver") {
-          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScope)) {
+          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScopeRef.current)) {
             setAutoPlay(false);
             return;
           }
@@ -622,7 +626,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, autoPlayScope, aiStepDelayMs, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
