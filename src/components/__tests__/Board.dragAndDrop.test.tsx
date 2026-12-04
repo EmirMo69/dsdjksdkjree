@@ -149,6 +149,24 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(screen.queryByText("Undo")).toBeNull();
   });
 
+  it("preserves the selected die when right-click cancels a partial move", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
+
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first], true);
+
+    fireEvent.contextMenu(board);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], true);
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+  });
+
   it("does not swap dice with Space when the board is noninteractive", () => {
     const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
     const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order.");
