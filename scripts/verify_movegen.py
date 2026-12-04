@@ -138,6 +138,7 @@ def main():
     fixture = json.loads(proc.stdout)
     position_by_name = {item["name"]: item for item in fixture["positions"]}
     checked = 0
+    contact_hit_rolls = {}
     for result in fixture["results"]:
         position = position_by_name[result["position"]]
         expected = reference_boards(position["board"], result["player"], *result["dice"])
@@ -158,8 +159,27 @@ def main():
             print(f"  Rust only: {len(actual - expected)}")
             print(f"  Oracle only: {len(expected - actual)}")
             return 1
+
+        if result["position"].startswith(("contact-blot-", "contact-block-")):
+            opponent_bar = 1 if result["player"] == "White" else 0
+            can_hit = any(board[1][opponent_bar] > 0 for board in expected)
+            key = (result["position"], result["player"])
+            contact_hit_rolls[key] = contact_hit_rolls.get(key, 0) + int(can_hit)
         checked += 1
-    print(f"Independent move-generation oracle passed: {checked} position/side/roll cases across standard, bar, bear-off, hit, and blocked-contact fixtures.")
+
+    # A single checker on point 13 can hit the blot on point 7 exactly when
+    # a six is rolled: 11 of the 36 ordered outcomes. Two checkers on point 7
+    # block that landing point, so none of the 36 outcomes can hit it.
+    for (position_name, player), hit_rolls in contact_hit_rolls.items():
+        expected_hits = 11 if position_name.startswith("contact-blot-") else 0
+        if hit_rolls != expected_hits:
+            raise AssertionError(
+                f"Unexpected contact hit coverage for {position_name}/{player}: "
+                f"{hit_rolls}/36 rolls, expected {expected_hits}/36"
+            )
+
+    print(f"Independent move-generation oracle passed: {checked} position/side/roll cases; "
+          f"contact hit coverage verified at 11/36 for blots and 0/36 for blocked points.")
     return 0
 
 
