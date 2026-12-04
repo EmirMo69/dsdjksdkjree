@@ -2801,7 +2801,7 @@ mod transcribe_command_tests {
         starting.phase = TurnPhase::NeedRollOrDouble;
         let ogid = encode_ogid(&starting);
 
-        let rolled = get_transcribe_snapshot(ogid, 6, 1).expect("transcribe roll should load");
+        let rolled = get_transcribe_snapshot(ogid.clone(), 6, 1).expect("transcribe roll should load");
         assert_eq!(rolled.state.phase, TurnPhase::NeedMove);
         assert!(rolled.state.dice.is_some());
         assert!(!rolled.legal_moves.is_empty());
