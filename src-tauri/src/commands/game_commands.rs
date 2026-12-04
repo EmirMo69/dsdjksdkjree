@@ -2238,5 +2238,18 @@ mod ai_cube_response_tests {
             .expect("GNUbg should analyze the reconstructed pre-offer position");
         assert!(hint.double_take_equity.is_finite());
         assert!(hint.double_pass_equity.is_finite());
+
+        let mut match_state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        match_state.turn = Player::Black;
+        match_state.score = [3, 5];
+        match_state.phase = TurnPhase::NeedRollOrDouble;
+        match_state.offer_double().unwrap();
+        let match_position = cube_offer_analysis_position(&match_state)
+            .expect("a legal match-play offer should reconstruct its original position");
+        let match_hint = adapter
+            .analyze_cube_hint(&match_position, 0)
+            .expect("GNUbg should analyze a reconstructed match-play cube response");
+        assert!(match_hint.double_take_equity.is_finite());
+        assert!(match_hint.double_pass_equity.is_finite());
     }
 }
