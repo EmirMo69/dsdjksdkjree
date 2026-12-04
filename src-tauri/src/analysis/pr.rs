@@ -69,6 +69,7 @@ pub struct TurnAnalysis {
     pub turn_index: u32,
     pub player: Player,
     pub is_cube_decision: bool,
+    /// True for forced or XG2-obvious choices excluded from the PR denominator.
     pub is_forced: bool,
     pub best_move: String,
     pub played_move: String,
