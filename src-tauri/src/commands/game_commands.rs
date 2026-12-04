@@ -768,7 +768,7 @@ pub async fn analyze_game_summary(
 
                 // GNUbg's standard cube hint does not model money-game beavers
                 // as a separate response line. Do not silently grade those records.
-                if ctx.beaver && ctx.cube.value <= 16 {
+                if ctx.mode == GameMode::MoneyGame && ctx.beaver && ctx.cube.value <= 16 {
                     // A legal beaver is an additional response at these cube
                     // values, so the standard three-line hint is incomplete.
                     skipped_beaver_analysis = true;
@@ -1278,7 +1278,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnaps
         if guard.phase == TurnPhase::NeedRollOrDouble
             && guard.turn == Player::Black
             && guard.can_double()
-            && !(guard.beaver && guard.cube.value <= 16)
+            && !(guard.mode == GameMode::MoneyGame && guard.beaver && guard.cube.value <= 16)
         {
             Some(guard.clone())
         } else {
@@ -1339,7 +1339,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         if guard.phase == TurnPhase::NeedRollOrDouble
             && guard.turn == Player::Black
             && guard.can_double()
-            && !(guard.beaver && guard.cube.value <= 16)
+            && !(guard.mode == GameMode::MoneyGame && guard.beaver && guard.cube.value <= 16)
         {
             Some(guard.clone())
         } else {
