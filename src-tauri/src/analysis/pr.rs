@@ -127,6 +127,87 @@ pub fn compare_cube_decision(
     })
 }
 
+/// Grades the original doubler's response to a pending Beaver. Both
+/// equities are from the original doubler's perspective; dropping loses
+/// half of the displayed four-times cube.
+pub fn compare_beaver_response(
+    action: &str,
+    take_equity: f64,
+    drop_equity: f64,
+) -> Option<CubeDecisionComparison> {
+    if !take_equity.is_finite() || !drop_equity.is_finite() {
+        return None;
+    }
+    let take_is_best = take_equity >= drop_equity;
+    let best_equity = take_equity.max(drop_equity);
+    let (best_action, played_action, played_equity) = match action {
+        "beaver_take" => (
+            if take_is_best { "Take Beaver" } else { "Drop Beaver" },
+            "Take Beaver",
+            take_equity,
+        ),
+        "beaver_pass" => (
+            if take_is_best { "Take Beaver" } else { "Drop Beaver" },
+            "Drop Beaver",
+            drop_equity,
+        ),
+        _ => return None,
+    };
+    Some(CubeDecisionComparison {
+        best_action: best_action.into(),
+        played_action: played_action.into(),
+        best_equity,
+        played_equity,
+        equity_loss_emg: (best_equity - played_equity).max(0.0),
+    })
+}
+
+/// Grades the responder's choice to beaver rather than take or pass the
+/// original double. The three resulting equities are normalized to the
+/// original doubler's perspective, so the responder chooses the smallest.
+pub fn compare_beaver_offer_decision(
+    action: &str,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: f64,
+    beaver_drop_equity: f64,
+) -> Option<CubeDecisionComparison> {
+    if [
+        double_pass_equity,
+        double_take_equity,
+        beaver_take_equity,
+        beaver_drop_equity,
+    ]
+    .iter()
+    .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+    if action != "beaver_offer" && action != "beaver" {
+        return None;
+    }
+
+    let beaver_equity_for_doubler = beaver_take_equity.max(beaver_drop_equity);
+    let alternatives = [
+        ("Pass", double_pass_equity),
+        ("Take", double_take_equity),
+        ("Beaver", beaver_equity_for_doubler),
+    ];
+    let (best_action, best_doubler_equity) = alternatives
+        .iter()
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))?;
+    let responder_best_equity = -*best_doubler_equity;
+    let responder_played_equity = -beaver_equity_for_doubler;
+
+    Some(CubeDecisionComparison {
+        best_action: (*best_action).into(),
+        played_action: "Beaver".into(),
+        best_equity: responder_best_equity,
+        played_equity: responder_played_equity,
+        equity_loss_emg: (responder_best_equity - responder_played_equity).max(0.0),
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameSummary {
     pub total_decisions: usize,
@@ -253,6 +334,44 @@ mod tests {
     fn cube_decision_comparison_rejects_non_finite_equities_and_unknown_actions() {
         assert!(compare_cube_decision("double_take", f64::NAN, 1.0, 0.0).is_none());
         assert!(compare_cube_decision("beaver", 0.0, 1.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn beaver_response_compares_take_and_drop_at_the_four_cube_value() {
+        let good_take = compare_beaver_response("beaver_take", -1.5, -2.0).unwrap();
+        assert_eq!(good_take.best_action, "Take Beaver");
+        assert_eq!(good_take.played_action, "Take Beaver");
+        assert_eq!(good_take.equity_loss_emg, 0.0);
+
+        let bad_take = compare_beaver_response("beaver_take", -2.4, -2.0).unwrap();
+        assert_eq!(bad_take.best_action, "Drop Beaver");
+        assert!((bad_take.equity_loss_emg - 0.4).abs() < 1e-9);
+
+        let bad_drop = compare_beaver_response("beaver_pass", -1.5, -2.0).unwrap();
+        assert_eq!(bad_drop.best_action, "Take Beaver");
+        assert!((bad_drop.equity_loss_emg - 0.5).abs() < 1e-9);
+        assert!(compare_beaver_response("beaver_take", f64::NAN, -2.0).is_none());
+    }
+
+    #[test]
+    fn beaver_offer_is_compared_against_take_and_pass_from_responder_view() {
+        // Original doubler's outcomes: pass +1, take +0.2, and after a
+        // Beaver the doubler optimally chooses between -1.5 and -2.0.
+        let result = compare_beaver_offer_decision(
+            "beaver_offer", 1.0, 0.2, -1.5, -2.0
+        ).unwrap();
+        assert_eq!(result.best_action, "Beaver");
+        assert_eq!(result.played_action, "Beaver");
+        assert_eq!(result.equity_loss_emg, 0.0);
+
+        let suboptimal_beaver = compare_beaver_offer_decision(
+            "beaver_offer", -0.5, -0.2, 0.1, -2.0
+        ).unwrap();
+        assert_eq!(suboptimal_beaver.best_action, "Pass");
+        assert!(suboptimal_beaver.equity_loss_emg > 0.0);
+        assert!(compare_beaver_offer_decision(
+            "beaver_offer", f64::NAN, 0.0, 0.0, -2.0
+        ).is_none());
     }
 
     #[test]
