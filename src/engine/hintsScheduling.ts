@@ -12,6 +12,7 @@ export function shouldCancelHintsForUserMove(
   tutorMode: TutorModeForScheduling,
   isTutorAnalyzing: boolean,
   pendingStepCount: number,
+  hasPendingHint = false,
 ): boolean {
-  return tutorMode === "hints" && isTutorAnalyzing && pendingStepCount > 0;
+  return tutorMode === "hints" && (isTutorAnalyzing || hasPendingHint) && pendingStepCount > 0;
 }
