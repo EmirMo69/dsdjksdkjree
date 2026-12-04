@@ -156,6 +156,7 @@ export function App() {
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [replayBefore, setReplayBefore] = useState(false);
   useEffect(() => {
     const phase = snapshot?.state.phase;
     const turn = snapshot?.state.turn;
@@ -749,6 +750,7 @@ export function App() {
       }
       setSnapshot(snap);
       setReplayIndex(null);
+      setReplayBefore(false);
       setGameSummary(null);
       setGameSummaryGame(null);
       if (["new_match", "load_saved_match", "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd)) {
@@ -834,6 +836,29 @@ export function App() {
     if (queue.length === 0) {
       setStatusMsg("تمرین جدیدی برای این دست پیدا نشد؛ شاید همهٔ سؤال‌ها قبلاً تمرین شده یا موعد مرورشان نرسیده باشد.");
     }
+  };
+
+  const handleReplayPracticePosition = (card: PracticeCard) => {
+    if (card.sourceMatchId !== state.id) {
+      setErrorMsg("مسابقهٔ مبدأ این تمرین دیگر مسابقهٔ فعلی نیست؛ برای جلوگیری از نمایش موقعیت اشتباه، بازپخش انجام نشد.");
+      return;
+    }
+    const recordIndex = state.move_history.findIndex((record) =>
+      record.game_number === card.gameNumber &&
+      record.turn_index === card.turnIndex &&
+      record.board_before !== null &&
+      record.board_before !== undefined
+    );
+    if (recordIndex < 0) {
+      setErrorMsg("موقعیت پیش از حرکت در تاریخچه موجود نیست و امکان بازپخش دقیق آن وجود ندارد.");
+      return;
+    }
+    setHistoryGameFilter(card.gameNumber);
+    setSidebarTab("moves");
+    setReplayBefore(true);
+    setReplayIndex(recordIndex);
+    setPracticeSession([]);
+    setStatusMsg("موقعیت دقیق پیش از تصمیم انتخاب‌شده در تاریخچه نمایش داده شد؛ بازی اصلی تغییر نکرده است.");
   };
 
   const startDuePractice = () => {
@@ -1580,9 +1605,21 @@ export function App() {
           <div className="board-play-area">
           <Board
             matchId={state.id}
-            board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
+            board={
+              replayIndex !== null && state.move_history[replayIndex]
+                ? (replayBefore && state.move_history[replayIndex].board_before
+                    ? state.move_history[replayIndex].board_before
+                    : state.move_history[replayIndex].board_after)
+                : state.board
+            }
             turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
-            phase={replayIndex !== null ? "NeedMove" : state.phase}
+            phase={
+              replayIndex !== null
+                ? (replayBefore
+                    ? (state.move_history[replayIndex]?.dice ? "NeedMove" : "NeedRollOrDouble")
+                    : "NeedMove")
+                : state.phase
+            }
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
             cube={
               replayIndex !== null
@@ -1591,8 +1628,20 @@ export function App() {
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
-            pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
-            pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
+            pipWhite={
+              replayIndex !== null && state.move_history[replayIndex]
+                ? computePipCount(replayBefore && state.move_history[replayIndex].board_before
+                    ? state.move_history[replayIndex].board_before
+                    : state.move_history[replayIndex].board_after, "White")
+                : pip_white
+            }
+            pipBlack={
+              replayIndex !== null && state.move_history[replayIndex]
+                ? computePipCount(replayBefore && state.move_history[replayIndex].board_before
+                    ? state.move_history[replayIndex].board_before
+                    : state.move_history[replayIndex].board_after, "Black")
+                : pip_black
+            }
             legalMoves={replayIndex !== null ? [] : legal_moves}
             bestArrowSteps={
               replayIndex === null
@@ -1826,6 +1875,7 @@ export function App() {
                         className="btn-small"
                         onClick={() => {
                           const first = state.move_history.findIndex((rec) => historyGameFilter === "all" || rec.game_number === historyGameFilter);
+                          setReplayBefore(false);
                           setReplayIndex(first >= 0 ? first : null);
                         }}
                         title="First move"
@@ -1840,7 +1890,7 @@ export function App() {
                             .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
                             .map(({ index }) => index);
                           const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
-                          if (visible.length) setReplayIndex(visible[Math.max(0, current - 1)]);
+                          if (visible.length) { setReplayBefore(false); setReplayIndex(visible[Math.max(0, current - 1)]); }
                         }}
                         title="Previous move (Left Arrow)"
                       >
@@ -1855,6 +1905,7 @@ export function App() {
                             .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
                             .map(({ index }) => index);
                           const current = visible.indexOf(replayIndex ?? -1);
+                          setReplayBefore(false);
                           setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
                         }}
                         title="Next move (Right Arrow)"
@@ -1865,7 +1916,7 @@ export function App() {
                         type="button"
                         className="btn-small"
                         disabled={replayIndex === null}
-                        onClick={() => setReplayIndex(null)}
+                        onClick={() => { setReplayBefore(false); setReplayIndex(null); }}
                         title="Return to Live (Esc)"
                       >
                         Live
@@ -1900,7 +1951,7 @@ export function App() {
                           type="button"
                           key={idx}
                           className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
-                          onClick={() => setReplayIndex(idx)}
+                          onClick={() => { setReplayBefore(false); setReplayIndex(idx); }}
                         >
                           <span className="muted-inline">G{rec.game_number} · {rec.turn_index}.</span>
                           <span className="mono">
@@ -2121,6 +2172,7 @@ export function App() {
         <PracticePanel
           cards={practiceSession}
           onAnswer={handlePracticeAnswer}
+          onReplayPosition={handleReplayPracticePosition}
           onClose={() => setPracticeSession([])}
         />
       )}

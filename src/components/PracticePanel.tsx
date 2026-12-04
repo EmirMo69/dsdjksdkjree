@@ -6,6 +6,7 @@ import type { CubeState, TurnPhase } from "../types/game";
 interface PracticePanelProps {
   cards: PracticeCard[];
   onAnswer: (card: PracticeCard, selectedAction: string) => PracticeAnswer;
+  onReplayPosition: (card: PracticeCard) => void;
   onClose: () => void;
 }
 
@@ -24,7 +25,7 @@ function getCube(card: PracticeCard): CubeState {
   return card.cubeContext?.cube ?? { value: 1, owner: null, offered_by: null };
 }
 
-export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, onClose }) => {
+export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, onReplayPosition, onClose }) => {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<PracticeAnswer | null>(null);
   const [results, setResults] = useState<boolean[]>([]);
@@ -155,6 +156,9 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             {card.explanationFa && <p>{card.explanationFa}</p>}
             {card.kind === "checker" && card.bestSteps?.length ? <div>حرکت برتر روی تخته نمایش داده شده است.</div> : null}
             <div>{answer.masteredNow ? "این کارت به مرحلهٔ تسلط رسید." : `مرور بعدی: ${new Date(answer.nextDueAt).toLocaleDateString("fa-IR")}`}</div>
+            <button type="button" className="btn-small" onClick={() => onReplayPosition(card)}>
+              بازپخش از همین موقعیت در صفحهٔ بازی
+            </button>
           </div>
         )}
 
