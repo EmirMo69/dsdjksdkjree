@@ -2177,4 +2177,44 @@ mod ai_cube_response_tests {
         assert!(should_ai_take_cube(Player::Black, 150, 178));
         assert!(!should_ai_take_cube(Player::Black, 179, 150));
     }
+
+    #[test]
+    fn cubeful_equities_choose_take_from_the_responder_perspective() {
+        assert_eq!(should_ai_take_cube_from_equities(-0.15, 1.0), Some(true));
+        assert_eq!(should_ai_take_cube_from_equities(0.35, 0.20), Some(false));
+        assert_eq!(should_ai_take_cube_from_equities(0.20, 0.20), Some(true));
+        assert_eq!(should_ai_take_cube_from_equities(f64::NAN, 1.0), None);
+        assert_eq!(should_ai_take_cube_from_equities(0.2, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn pending_cube_offer_is_reconstructed_as_the_original_doubler_position() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [3, 5];
+        state.cube.value = 2;
+        state.cube.owner = Some(Player::Black);
+        state.offer_double().unwrap();
+
+        let analysis = cube_offer_analysis_position(&state).expect("pending offer should be analyzable");
+        assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(analysis.turn, Player::Black);
+        assert_eq!(analysis.cube.value, 2);
+        assert_eq!(analysis.cube.owner, Some(Player::Black));
+        assert_eq!(analysis.cube.offered_by, None);
+        assert_eq!(analysis.score, [3, 5]);
+        assert!(analysis.can_double());
+    }
+
+    #[test]
+    fn cube_offer_analysis_rejects_non_offer_phases_and_missing_offerers() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(cube_offer_analysis_position(&state).is_none());
+        state.phase = TurnPhase::CubeOffered;
+        assert!(cube_offer_analysis_position(&state).is_none());
+        state.cube.offered_by = Some(Player::White);
+        state.dice = Some(DiceRoll::new(2, 4).unwrap());
+        assert!(cube_offer_analysis_position(&state).is_none());
+    }
 }
