@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Board;
 use super::dice::DiceRoll;
-use super::match_state::{GameMode, MatchState, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, TurnRecord};
 use super::movegen::CheckerStep;
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -17,6 +17,8 @@ pub struct OgxmTurn {
     pub steps: Vec<CheckerStep>,
     #[serde(default)]
     pub board_before: Option<Board>,
+    #[serde(default)]
+    pub cube_context_before: Option<CubeDecisionContext>,
     pub board_after: Board,
 }
 
@@ -63,6 +65,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
                 dice: r.dice,
                 steps: r.steps.clone(),
                 board_before: r.board_before.clone(),
+                cube_context_before: r.cube_context_before.clone(),
                 board_after: r.board_after.clone(),
             })
             .collect(),
@@ -100,6 +103,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             dice: m.dice,
             steps: m.steps,
             board_before: m.board_before,
+            cube_context_before: m.cube_context_before,
             board_after: m.board_after,
         })
         .collect();
@@ -122,6 +126,7 @@ mod pre_action_board_ogxm_tests {
             dice: None,
             steps: vec![],
             board_before: Some(Board::standard()),
+            cube_context_before: Some(state.cube_decision_context()),
             board_after: Board::standard(),
         });
         state
@@ -135,6 +140,14 @@ mod pre_action_board_ogxm_tests {
     }
 
     #[test]
+    fn ogxm_round_trip_preserves_historical_cube_context() {
+        let decoded = decode_ogxm(&encode_ogxm(&sample_match()).unwrap()).unwrap();
+        let context = decoded.move_history[0].cube_context_before.as_ref().unwrap();
+        assert_eq!(context.cube.value, 1);
+        assert_eq!(context.mode, GameMode::FreePlay);
+    }
+
+    #[test]
     fn legacy_ogxm_without_pre_action_board_still_imports() {
         let encoded = encode_ogxm(&sample_match()).unwrap();
         let mut value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
@@ -142,6 +155,10 @@ mod pre_action_board_ogxm_tests {
             .as_object_mut()
             .unwrap()
             .remove("board_before");
+        value["moves"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("cube_context_before");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
     }
