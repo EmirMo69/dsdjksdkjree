@@ -635,3 +635,29 @@ body, button, select, input, textarea {
 
 .study-import-label { display: inline-flex; align-items: center; position: relative; overflow: hidden; cursor: pointer; }
 .study-import-label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+
+/* Transcribe workspace */
+.transcribe-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.8fr) minmax(0, 2fr);
+  gap: 16px;
+  padding: 16px;
+}
+.transcribe-turn-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.transcribe-turn-actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.transcribe-turn-row > span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .transcribe-layout { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .transcribe-turn-actions { grid-column: 1 / -1; }
+}
