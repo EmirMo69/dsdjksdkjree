@@ -28,7 +28,13 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<PracticeAnswer | null>(null);
   const [results, setResults] = useState<boolean[]>([]);
-  const card = cards[index];
+  const [sessionSize, setSessionSize] = useState<5 | 10 | 25 | 50>(10);
+  const [kindFilter, setKindFilter] = useState<"all" | "checker" | "cube">("all");
+  const sessionCards = useMemo(
+    () => cards.filter((item) => kindFilter === "all" || item.kind === kindFilter).slice(0, sessionSize),
+    [cards, kindFilter, sessionSize],
+  );
+  const card = sessionCards[index];
   const options = useMemo(() => {
     if (!card) return [];
     return [...new Set([card.bestAction, card.playedAction])].sort((a, b) => {
@@ -37,7 +43,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
     });
   }, [card]);
 
-  if (index >= cards.length) {
+  if (sessionCards.length > 0 && index >= sessionCards.length) {
     return (
       <div className="settings-backdrop" role="dialog" aria-modal="true" dir="rtl">
         <section className="settings-modal panel study-practice-modal">
@@ -55,7 +61,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
       </div>
     );
   }
-  if (!card) {
+  if (sessionCards.length === 0 || !card) {
     return (
       <div className="settings-backdrop" role="dialog" aria-modal="true" dir="rtl">
         <section className="settings-modal panel study-practice-modal">
@@ -63,7 +69,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             <h2>تمرین اشتباهات</h2>
             <button type="button" className="btn-small" onClick={onClose}>بستن</button>
           </div>
-          <p>برای این نشست، سؤال آماده‌ای وجود ندارد. ابتدا یک دست را تحلیل کن و سؤال‌های اشتباهاتش را بساز.</p>
+          <p>برای این دسته سؤال سررسیدشده‌ای وجود ندارد. دستهٔ دیگری را انتخاب کن یا پس از تحلیل یک دست، سؤال تازه بساز.</p>
         </section>
       </div>
     );
@@ -91,12 +97,35 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
         <div className="settings-modal-header">
           <div>
             <h2>تمرین اشتباهات</h2>
-            <small>سؤال {index + 1} از {cards.length} · {card.kind === "checker" ? "حرکت مهره" : "تصمیم مکعب"}</small>
+            <small>سؤال {index + 1} از {sessionCards.length} · {card.kind === "checker" ? "حرکت مهره" : "تصمیم مکعب"}</small>
           </div>
           <button type="button" className="btn-small" onClick={onClose}>پایان نشست</button>
         </div>
 
-        <div className="practice-progress"><span style={{ width: `${((index + 1) / cards.length) * 100}%` }} /></div>
+        <div className="practice-session-controls">
+          <label>
+            <span>تعداد سؤال</span>
+            <select value={sessionSize} onChange={(event) => {
+              setSessionSize(Number(event.target.value) as 5 | 10 | 25 | 50);
+              setIndex(0); setAnswer(null); setResults([]);
+            }}>
+              <option value={5}>۵ سؤال</option><option value={10}>۱۰ سؤال</option>
+              <option value={25}>۲۵ سؤال</option><option value={50}>۵۰ سؤال</option>
+            </select>
+          </label>
+          <label>
+            <span>نوع تمرین</span>
+            <select value={kindFilter} onChange={(event) => {
+              setKindFilter(event.target.value as "all" | "checker" | "cube");
+              setIndex(0); setAnswer(null); setResults([]);
+            }}>
+              <option value="all">همهٔ اشتباهات</option>
+              <option value="checker">حرکت مهره</option>
+              <option value="cube">تصمیم مکعب</option>
+            </select>
+          </label>
+        </div>
+        <div className="practice-progress"><span style={{ width: `${((index + 1) / sessionCards.length) * 100}%` }} /></div>
         <div className="practice-question-meta">
           <span>{card.player === "White" ? "نوبت سفید" : "نوبت سیاه"}</span>
           <span>دست {card.gameNumber} · نوبت {card.turnIndex}</span>
@@ -160,10 +189,10 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
           <span>پاسخ درست در این نشست: {results.filter(Boolean).length} / {results.length}</span>
           {answer && (
             <button type="button" className="btn-primary" onClick={next}>
-              {index + 1 === cards.length ? "دیدن نتیجه" : "سؤال بعدی"}
+              {index + 1 === sessionCards.length ? "دیدن نتیجه" : "سؤال بعدی"}
             </button>
           )}
-          {index >= cards.length && <button type="button" onClick={onClose}>بستن</button>}
+          {index >= sessionCards.length && <button type="button" onClick={onClose}>بستن</button>}
         </div>
       </section>
     </div>
