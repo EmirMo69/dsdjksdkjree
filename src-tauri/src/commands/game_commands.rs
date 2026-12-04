@@ -2217,4 +2217,26 @@ mod ai_cube_response_tests {
         state.dice = Some(DiceRoll::new(2, 4).unwrap());
         assert!(cube_offer_analysis_position(&state).is_none());
     }
+
+    #[test]
+    fn reconstructed_cube_offer_runs_through_real_gnubg_when_staged() {
+        let Some(executable) = std::env::var_os("GNUBG_TEST_EXECUTABLE") else {
+            return;
+        };
+        let adapter = GnuBgAdapter::new(Some(
+            std::path::PathBuf::from(executable).to_string_lossy().into_owned()
+        ));
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+
+        let analysis_state = cube_offer_analysis_position(&state)
+            .expect("a legal pending double should reconstruct its original position");
+        let hint = adapter
+            .analyze_cube_hint(&analysis_state, 0)
+            .expect("GNUbg should analyze the reconstructed pre-offer position");
+        assert!(hint.double_take_equity.is_finite());
+        assert!(hint.double_pass_equity.is_finite());
+    }
 }
