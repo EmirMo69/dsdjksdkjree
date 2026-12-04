@@ -1,3 +1,5 @@
+> **وضعیت بایگانی — 2026-12-04:** این سند صرفاً سابقهٔ طراحی نمونهٔ عصبی Phase 4 است. ماژول اجرایی `src-tauri/src/neural` و تست `phase4a_neural.rs` از شاخهٔ انتشار حذف شده‌اند؛ این سند مشخصات قابلیت فعال یا تعهد انتشار نیست.
+
 # سند طراحی Phase 4 (نسخه بازبینی‌شده — Revision 4.2)
 
 > **وضعیت:** Phase 4A (`BoardClassifier`, `FeatureEncoder fe-216-v1`, `.bgmodel` Loader و `NativeNnSkeleton` با قفل امنیتی `is_ready = false`) تکمیل و در کامیت `ce9c5d4` تأیید نهایی شده است. طراحی تفصیلی Phase 4B در [docs/phase4b_training_and_signing_design.md](docs/phase4b_training_and_signing_design.md) ثبت شده است.
