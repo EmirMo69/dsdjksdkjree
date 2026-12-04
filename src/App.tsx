@@ -6,6 +6,7 @@ import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
+import { getReplayCube } from "./engine/replayState";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -1303,7 +1304,7 @@ export function App() {
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
             cube={
               replayIndex !== null
-                ? state.move_history[replayIndex]?.cube_context_before?.cube ?? state.cube
+                ? getReplayCube(state.move_history[replayIndex], state.cube)
                 : state.cube
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
