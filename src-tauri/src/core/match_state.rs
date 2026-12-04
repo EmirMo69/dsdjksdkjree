@@ -603,7 +603,7 @@ mod beaver_tests {
     fn pending_beaver_offer_survives_saved_match_json_round_trip() {
         let state = beaver_offer();
         let json = serde_json::to_string(&state).expect("serialize pending beaver state");
-        let restored: MatchState =
+        let mut restored: MatchState =
             serde_json::from_str(&json).expect("restore pending beaver state");
         assert_eq!(restored.phase, TurnPhase::BeaverOffered);
         assert_eq!(restored.turn, Player::White);
