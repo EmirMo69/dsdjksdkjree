@@ -1292,8 +1292,8 @@ export function App() {
             phase={replayIndex !== null ? "NeedMove" : state.phase}
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
             cube={
-              replayIndex !== null && state.move_history[replayIndex]?.cube_context_before
-                ? state.move_history[replayIndex].cube_context_before.cube
+              replayIndex !== null
+                ? state.move_history[replayIndex]?.cube_context_before?.cube ?? state.cube
                 : state.cube
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
