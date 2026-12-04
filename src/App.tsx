@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { PracticePanel } from "./components/PracticePanel";
+import { StudyPanel } from "./components/StudyPanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
@@ -153,6 +154,7 @@ export function App() {
   const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
+  const [showStudy, setShowStudy] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
     try {
@@ -759,6 +761,12 @@ export function App() {
     }
   };
 
+  const startDuePractice = () => {
+    const queue = getPracticeQueue(practiceCards, Date.now(), 10);
+    setPracticeSession(queue);
+    if (queue.length === 0) setStatusMsg("امروز کارت تمرین سررسیدشده‌ای نداری.");
+  };
+
   const handlePracticeAnswer = (card: PracticeCard, selectedAction: string): PracticeAnswer => {
     const result = answerPracticeCard(card, selectedAction);
     setPracticeCards((current) => {
@@ -1147,6 +1155,10 @@ export function App() {
             title="Play both sides automatically"
           >
             {autoPlay ? "■ توقف Auto-play" : "▶ Auto-play"}
+          </button>
+          <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>Study</button>
+          <button type="button" className="tutor-pill" onClick={startDuePractice}>
+            Practice ({countDuePracticeCards(practiceCards)})
           </button>
           <button
             type="button"
@@ -1976,6 +1988,17 @@ export function App() {
           cards={practiceSession}
           onAnswer={handlePracticeAnswer}
           onClose={() => setPracticeSession([])}
+        />
+      )}
+      {showStudy && (
+        <StudyPanel
+          currentOgid={snapshot?.ogid ?? null}
+          currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
+          onLoadOgid={(value) => {
+            runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
+            setShowStudy(false);
+          }}
+          onClose={() => setShowStudy(false)}
         />
       )}
       {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
