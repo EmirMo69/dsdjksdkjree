@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation, choose_xg2_resignation_level,
 };
 use crate::engine::{
     resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -1751,6 +1751,98 @@ fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Opti
 }
 
 /// Checks whether GNUbg recommends a cube double before the computer rolls.
+/// Lets the computer offer an XG2-style resignation only after a conservative
+/// static pre-check and a confirming 2-ply evaluation. No live state is changed
+/// until the same AI turn is re-validated under the match lock.
+#[tauri::command]
+pub async fn maybe_offer_ai_resignation(
+    app: State<'_, AppState>,
+) -> Result<Option<MatchSnapshot>, String> {
+    let state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || guard.phase != TurnPhase::NeedRollOrDouble
+            || guard.resignation_offer.is_some()
+            || guard.move_history.iter().any(|record| {
+                record.game_number == guard.game_number
+                    && record.action_type == "resignation_reject"
+                    && record.player == Player::White
+            })
+            || !app.gnubg.info().capabilities.is_ready
+        {
+            return Ok(None);
+        }
+        guard.clone()
+    };
+
+    // A 0-ply pre-check keeps the common path inexpensive. Only a position
+    // that appears completely lost receives the more expensive 2-ply check.
+    if app.gnubg.prepare_analysis().is_err() {
+        return Ok(None);
+    }
+    let mut analysis_state = state.clone();
+    analysis_state.dice = None;
+    analysis_state.phase = TurnPhase::NeedRollOrDouble;
+    let gnubg = Arc::clone(&app.gnubg);
+    let quick = tauri::async_runtime::spawn_blocking({
+        let analysis_state = analysis_state.clone();
+        let gnubg = Arc::clone(&gnubg);
+        move || gnubg.analyze_resignation_probabilities(&analysis_state, 0)
+    })
+    .await
+    .map_err(|error| format!("AI resignation pre-check worker failed: {error}"))?;
+    let Ok(quick) = quick else { return Ok(None); };
+    if quick.p0_win > 0.0 {
+        return Ok(None);
+    }
+
+    if app.gnubg.prepare_analysis().is_err() {
+        return Ok(None);
+    }
+    let gnubg = Arc::clone(&app.gnubg);
+    let confirmed = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_resignation_probabilities(&analysis_state, 2)
+    })
+    .await
+    .map_err(|error| format!("AI resignation confirmation worker failed: {error}"))?;
+    let Ok(probabilities) = confirmed else { return Ok(None); };
+
+    let single_points = state.cube.value;
+    let gammon_is_meaningless = state.mode == GameMode::MatchPlay
+        && state.target_score > 0
+        && state.score[Player::White.index()].saturating_add(single_points)
+            >= state.target_score;
+    let Some(mut level) = choose_xg2_resignation_level(
+        probabilities.p0_win,
+        gammon_is_meaningless,
+        probabilities.p3_lose_gammon,
+    )? else {
+        return Ok(None);
+    };
+    if level == ResignationLevel::Gammon && state.board.off[Player::Black.index()] > 0 {
+        level = ResignationLevel::Single;
+    }
+
+    let snapshot = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let same_turn = guard.id == state.id
+            && guard.game_number == state.game_number
+            && guard.turn_index == state.turn_index
+            && guard.turn == Player::Black
+            && guard.phase == TurnPhase::NeedRollOrDouble
+            && encode_xgid(&guard) == encode_xgid(&state);
+        if !same_turn {
+            return Ok(None);
+        }
+        guard.offer_resignation(level)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, false)?;
+    Ok(Some(snapshot))
+}
+
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
     let cube_state = {
