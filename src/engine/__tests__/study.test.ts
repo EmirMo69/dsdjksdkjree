@@ -51,9 +51,11 @@ describe("offline study tree", () => {
     const sibling = appendStudyNode(noted, root, {
       kind: "move", positionId: study.positions[0].id, ogid: "sibling", notation: "13/7", dice: [6, 1], note: "",
     }, 500);
+    const siblingNode = getStudyChildren(sibling, root).find((node) => node.ogid === "sibling");
+    expect(siblingNode).toBeDefined();
     const deleted = deleteStudyBranch(sibling, firstNode.id, 600);
     expect(deleted.nodes[firstNode.id]).toBeUndefined();
-    expect(deleted.nodes[getStudyChildren(sibling, root)[0].id]).toBeDefined();
+    expect(siblingNode && deleted.nodes[siblingNode.id]).toBeDefined();
     expect(getStudyChildren(deleted, root)).toHaveLength(1);
   });
 

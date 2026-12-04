@@ -1031,15 +1031,17 @@ export function App() {
     return runAction("apply_move", { steps });
   };
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<boolean> => {
     try {
       const id = await invoke<string>("save_current_match");
       setStatusMsg(`Match saved (ID: ${id.slice(0, 8)}...)`);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
       setErrorMsg(null);
+      return true;
     } catch (e) {
       setErrorMsg(String(e));
+      return false;
     }
   };
 
@@ -1398,7 +1400,7 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
-              <strong>{vsComputer ? "Computer (Black)" : "Black"}</strong>
+              <strong>{vsComputer || autoPlay ? "Computer (Black)" : "Black"}</strong>
               {isAiThinking && <span className="muted-inline">Thinking...</span>}
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
@@ -1998,8 +2000,12 @@ export function App() {
           currentOgid={snapshot?.ogid ?? null}
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
           onLoadOgid={(value) => {
-            runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
-            setShowStudy(false);
+            void (async () => {
+              const saved = await handleSave();
+              if (!saved) return;
+              await runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
+              setShowStudy(false);
+            })();
           }}
           onClose={() => setShowStudy(false)}
         />

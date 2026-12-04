@@ -8,6 +8,7 @@ import {
   getStudyChildren,
   getStudyPath,
   loadStudies,
+  parseStudy,
   renameStudyPosition,
   saveStudies,
   StudyDocument,
@@ -75,6 +76,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [studyName, setStudyName] = useState("");
   const [nodeLabel, setNodeLabel] = useState("");
   const [nodeNote, setNodeNote] = useState("");
+  const [studyError, setStudyError] = useState<string | null>(null);
   const selectedStudy = studies.find((study) => study.id === selectedStudyId) ?? null;
   const selectedNode = selectedStudy && selectedNodeId ? selectedStudy.nodes[selectedNodeId] ?? null : null;
   const selectedPath = useMemo(
@@ -153,6 +155,31 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     setSelectedNodeId(next.positions[0].rootNodeId);
   };
 
+  const importStudyFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = parseStudy(await file.text());
+      setStudies((current) => current.some((study) => study.id === imported.id)
+        ? current.map((study) => study.id === imported.id ? imported : study)
+        : [...current, imported]);
+      setSelectedStudyId(imported.id);
+      setSelectedNodeId(imported.positions[0]?.rootNodeId ?? null);
+      setStudyError(null);
+    } catch (error) {
+      setStudyError(`فایل مطالعه معتبر نیست: ${String(error)}`);
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const deleteSelectedStudy = () => {
+    if (!selectedStudy || !window.confirm("تمام این مطالعه و شاخه‌های آن حذف شود؟")) return;
+    setStudies((current) => current.filter((study) => study.id !== selectedStudy.id));
+    setSelectedStudyId(null);
+    setSelectedNodeId(null);
+  };
+
   const exportStudy = () => {
     if (!selectedStudy) return;
     const blob = new Blob([JSON.stringify(selectedStudy, null, 2)], { type: "application/json" });
@@ -203,7 +230,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                 <div className="study-toolbar">
                   <button type="button" className="btn-small" disabled={!currentOgid} onClick={addRootPosition}>افزودن موقعیت آغازین</button>
                   <button type="button" className="btn-small" onClick={exportStudy}>خروجی JSON</button>
+                  <label className="btn-small study-import-label">
+                    ورود JSON
+                    <input type="file" accept=".json,application/json" onChange={importStudyFile} />
+                  </label>
+                  <button type="button" className="btn-small btn-danger" onClick={deleteSelectedStudy}>حذف مطالعه</button>
                 </div>
+                {studyError && <div className="alert alert-error">{studyError}</div>}
                 <div className="study-tree">
                   {selectedStudy.positions.map((position) => (
                     <div key={position.id} className="study-root-group">
