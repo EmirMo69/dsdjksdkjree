@@ -259,3 +259,63 @@ mod tests {
         assert_eq!(legal[0].resulting_board.off[Player::White.index()], 15);
     }
 }
+
+
+#[cfg(test)]
+mod rule_regression_tests {
+    use super::*;
+
+    #[test]
+    fn checker_on_bar_must_enter_before_any_other_checker_moves() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.set_relative_at(Player::White, 6, 1);
+        board.off[Player::Black.index()] = 15;
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.iter().all(|step| step.from == 25)));
+    }
+
+    #[test]
+    fn blocked_bar_entries_force_the_other_die_or_a_pass() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 13;
+        board.set_relative_at(Player::Black, 1, 2); // Blocks White's 24-point entry (die 1).
+        board.set_relative_at(Player::Black, 2, 1); // Blocks White's 23-point entry (die 2).
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+        assert_eq!(legal[0].resulting_board, board);
+    }
+
+    #[test]
+    fn a_checker_cannot_bear_off_while_another_remains_outside_home() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 13;
+        board.set_relative_at(Player::White, 4, 1);
+        board.set_relative_at(Player::White, 7, 1);
+        board.off[Player::Black.index()] = 15;
+
+        assert!(!board.can_bear_off(Player::White));
+        assert!(try_apply_step(&board, Player::White, 4, 4).is_none());
+    }
+
+    #[test]
+    fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 13;
+        board.set_relative_at(Player::White, 4, 1);
+        board.set_relative_at(Player::White, 6, 1);
+        board.set_relative_at(Player::White, 1, 1);
+        board.off[Player::Black.index()] = 15;
+
+        assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
+        assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
+        assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
+    }
+}
