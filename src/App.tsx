@@ -487,7 +487,7 @@ export function App() {
         if (phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
+          const nextSnap = await invoke<MatchSnapshot>("decide_ai_resignation");
           if (!cancelled) {
             setSnapshot(nextSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
