@@ -28,9 +28,15 @@ describe("getTutorPolicyAction", () => {
     expect(getTutorPolicyAction("tutor", "None")).toBe("commit");
   });
 
-  it("fails closed in Tutor when the evaluation is missing or unclassified", () => {
+  it("keeps Match Play Tutor usable with an explicit MWC warning instead of applying Equity grades", () => {
+    expect(getTutorPolicyAction("tutor", "NotClassified", "افت MWC")).toBe("commit_with_warning");
+    expect(getTutorPolicyAction("tutor", "Blunder", "افت MWC")).toBe("commit_with_warning");
+  });
+
+  it("still fails closed for unavailable evaluations and unclassified non-MWC scores", () => {
     expect(getTutorPolicyAction("tutor", null)).toBe("block_unclassified");
     expect(getTutorPolicyAction("tutor", "NotClassified")).toBe("block_unclassified");
+    expect(getTutorPolicyAction("tutor", "NotClassified", "افت Equity")).toBe("block_unclassified");
   });
 });
 

@@ -5,8 +5,12 @@ export type TutorPolicyAction = "commit" | "commit_with_warning" | "block_with_w
 export function getTutorPolicyAction(
   mode: TutorMode,
   classification: TutorClassification | null | undefined,
+  scoreLabel?: string | null,
 ): TutorPolicyAction {
   if (mode === "hands_off") return "commit";
+  // MWC is a valid Match Play metric, but its loss is not classified with
+  // money-game Equity thresholds. Keep Tutor active without inventing a grade.
+  if (mode === "tutor" && scoreLabel === "افت MWC") return "commit_with_warning";
   if (mode === "hints") {
     return classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
       ? "commit_with_warning"

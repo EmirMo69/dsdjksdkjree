@@ -1101,7 +1101,7 @@ export function App() {
       const evaluation = await evaluationPromise;
       // A mode change or a newer evaluation makes this result stale.
       if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
-      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class);
+      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class, evaluation?.score_label);
       if (policy === "block_unclassified") {
         setTutorWarning({
           messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
@@ -1120,6 +1120,17 @@ export function App() {
           committed: false,
         });
         return false;
+      }
+      if (policy === "commit_with_warning" && evaluation?.score_label === "افت MWC") {
+        const committed = await runAction("apply_move", { steps });
+        if (committed) {
+          setTutorWarning({
+            messageFa: `اختلاف MWC در Match Play. ${evaluation.explanation_fa} شدت این اختلاف با آستانه‌های Equity طبقه‌بندی نمی‌شود؛ حرکت قانونی شما ثبت شد.`,
+            pendingSteps: steps,
+            committed: true,
+          });
+        }
+        return committed;
       }
     }
 
