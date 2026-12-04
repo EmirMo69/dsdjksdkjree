@@ -85,6 +85,11 @@ export function App() {
     pendingSteps: CheckerStep[];
     committed: boolean;
   } | null>(null);
+  const [pendingHint, setPendingHint] = useState<{
+    positionBefore: MatchState;
+    steps: CheckerStep[];
+    positionOgid: string;
+  } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
@@ -661,6 +666,7 @@ export function App() {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
+        setPendingHint(null);
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -1011,23 +1017,9 @@ export function App() {
         // both checker movement and its commit animation free of engine load.
         const committed = await runAction("apply_move", { steps }, undefined, true);
         if (committed) {
-          const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
-          const evaluationRunId = tutorRunIdRef.current;
-          void evaluationPromise.then((evaluation) => {
-            if (
-              !evaluation ||
-              tutorRunIdRef.current !== evaluationRunId ||
-              tutorMode !== "hints" ||
-              getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
-            ) return;
-            const classification = evaluation.error_class;
-            const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
-            setTutorWarning({
-              messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
-              pendingSteps: steps,
-              committed: true,
-            });
-          });
+          // Queue the post-move grade. In a vs-computer game the AI gets
+          // exclusive use of the shared engine worker first.
+          setPendingHint({ positionBefore, steps, positionOgid });
         }
         return committed;
       }
@@ -1061,6 +1053,41 @@ export function App() {
 
     return runAction("apply_move", { steps });
   };
+
+  useEffect(() => {
+    if (!pendingHint) return;
+    if (tutorMode !== "hints") {
+      setPendingHint(null);
+      return;
+    }
+    // The AI effect is declared earlier in this component and marks its
+    // worker run synchronously. Wait until it has fully released the engine.
+    if (vsComputer && (aiRunningRef.current || isAiThinking)) return;
+
+    const queued = pendingHint;
+    setPendingHint(null);
+    const evaluationPromise = evaluateTutorDecision(
+      queued.positionBefore,
+      queued.steps,
+      queued.positionOgid,
+    );
+    const evaluationRunId = tutorRunIdRef.current;
+    void evaluationPromise.then((evaluation) => {
+      if (
+        !evaluation ||
+        tutorRunIdRef.current !== evaluationRunId ||
+        tutorMode !== "hints" ||
+        getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
+      ) return;
+      const classification = evaluation.error_class;
+      const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+      setTutorWarning({
+        messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+        pendingSteps: queued.steps,
+        committed: true,
+      });
+    });
+  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, activeEngine, hedgehogModel, lookaheadRolls]);
 
   const handleSave = async (): Promise<boolean> => {
     try {
