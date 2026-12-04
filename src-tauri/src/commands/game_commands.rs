@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation, choose_xg2_resignation_level,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation, choose_xg2_resignation_level, is_resignation_decline_action,
 };
 use crate::engine::{
     resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -1767,8 +1767,8 @@ pub async fn maybe_offer_ai_resignation(
             || guard.resignation_offer.is_some()
             || guard.move_history.iter().any(|record| {
                 record.game_number == guard.game_number
-                    && record.action_type == "resignation_reject"
                     && record.player == Player::White
+                    && is_resignation_decline_action(&record.action_type)
             })
             || !app.gnubg.info().capabilities.is_ready
         {
