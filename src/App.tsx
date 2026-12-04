@@ -4,6 +4,7 @@ import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
+import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
@@ -156,6 +157,7 @@ export function App() {
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [showStudy, setShowStudy] = useState(false);
+  const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
     try {
@@ -1193,6 +1195,7 @@ export function App() {
             {autoPlay ? "■ توقف Auto-play" : "▶ Auto-play"}
           </button>
           <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>Study</button>
+          <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>Transcribe</button>
           <button type="button" className="tutor-pill" onClick={startDuePractice}>
             Practice ({countDuePracticeCards(practiceCards)})
           </button>
@@ -2046,6 +2049,13 @@ export function App() {
             })();
           }}
           onClose={() => setShowStudy(false)}
+        />
+      )}
+      {showTranscribe && (
+        <TranscribePanel
+          currentOgid={snapshot?.ogid ?? null}
+          currentPlayer={snapshot?.state.turn ?? "White"}
+          onClose={() => setShowTranscribe(false)}
         />
       )}
       {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
