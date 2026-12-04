@@ -1572,6 +1572,15 @@ export function App() {
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
+              // If the player starts a new move while a previous Hints grade
+              // is still running, cancel that background task so the next AI
+              // turn cannot sit behind a stale evaluation in the serial worker.
+              if (steps.length > 0 && tutorMode === "hints" && isTutorAnalyzing) {
+                tutorRunIdRef.current += 1;
+                if (activeEngine === "hedgehog") hedgeHog.dispose();
+                else invoke("cancel_engine_analysis").catch(() => {});
+                setIsTutorAnalyzing(false);
+              }
               setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
