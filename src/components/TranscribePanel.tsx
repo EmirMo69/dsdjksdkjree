@@ -128,7 +128,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
           <div><h2>Transcribe · ثبت و بازبینی بازی</h2><p className="muted">ثبت مستقل تاس‌ها و حرکات بازی واقعی؛ بدون تغییر وضعیت یا تاس‌های مسابقهٔ جاری</p></div>
           <button type="button" onClick={onClose}>بستن</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.8fr) minmax(0, 2fr)", gap: 16, padding: 16 }}>
+        <div className="transcribe-layout">
           <aside className="panel" style={{ padding: 12 }}>
             <strong>بازی‌های ثبت‌شده</strong>
             <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
@@ -178,12 +178,14 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                 </div>
                 <div className="study-tree" style={{ marginTop: 12 }}>
                   {active.turns.map((turn, index) => (
-                    <div key={turn.id} className="study-tree-node" style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 10, alignItems: "center" }}>
+                    <div key={turn.id} className="study-tree-node transcribe-turn-row">
                       <strong>{index + 1}.</strong>
-                      <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
-                      <button type="button" className="btn-small" onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش</button>
-                      <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
-                      <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
+                      <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block", overflowWrap: "anywhere" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
+                      <div className="transcribe-turn-actions">
+                        <button type="button" className="btn-small" onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش</button>
+                        <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
+                        <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
+                      </div>
                     </div>
                   ))}
                 </div>
