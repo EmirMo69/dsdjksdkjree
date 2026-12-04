@@ -2508,6 +2508,37 @@ mod ai_cube_response_tests {
     }
 
     #[test]
+    fn async_cube_decision_rejects_changed_board_or_match_score() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        expected.phase = TurnPhase::BeaverOffered;
+        expected.turn = Player::White;
+        expected.cube.value = 4;
+        expected.cube.owner = Some(Player::Black);
+        expected.cube.offered_by = Some(Player::Black);
+        assert!(same_match_decision_position(
+            &expected,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+
+        changed = expected.clone();
+        changed.board.points[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+    }
+
+    #[test]
     fn auto_play_cube_offer_is_available_to_either_side() {
         for player in [Player::White, Player::Black] {
             let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
