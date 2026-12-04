@@ -391,7 +391,14 @@ impl MatchState {
         } else {
             Player::Black
         };
-        self.apply_rolled_dice(roll);
+        // Once the opening roll selects the first player, treat both dice as
+        // that player's roll and keep the higher die active on the left.
+        let move_roll = if d_white >= d_black {
+            roll
+        } else {
+            DiceRoll { d1: d_black, d2: d_white }
+        };
+        self.apply_rolled_dice(move_roll);
         Ok((d_white, d_black, true))
     }
 
@@ -924,6 +931,18 @@ mod cube_decision_context_tests {
 #[cfg(test)]
 mod history_compatibility_tests {
     use super::*;
+
+    #[test]
+    fn black_opening_winner_gets_the_higher_die_first_for_their_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let (white_die, black_die, resolved) = state
+            .roll_opening_dice(Some((2, 5)))
+            .expect("opening roll should resolve");
+        assert!(resolved);
+        assert_eq!((white_die, black_die), (2, 5));
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    }
 
     #[test]
     fn random_turn_rolls_keep_the_higher_die_first_for_xg2_default_selection() {
