@@ -80,7 +80,6 @@ interface BoardProps {
   undoTrigger?: number;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
-  onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
@@ -185,7 +184,6 @@ export const Board: React.FC<BoardProps> = ({
   undoTrigger = 0,
   onPlayMove,
   onPendingStateChange,
-  onChangeDice,
   onRollDice,
   onOfferDouble,
   onRespondDouble,
@@ -886,7 +884,6 @@ export const Board: React.FC<BoardProps> = ({
           diceOrder={diceOrder}
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
-          canEdit={canInteract && pendingSteps.length === 0}
           canConfirm={canInteract && matchedCompleteMove !== null}
           onSwapDice={() =>
             setSwapped((s) => {
@@ -895,7 +892,6 @@ export const Board: React.FC<BoardProps> = ({
               return next;
             })
           }
-          onChangeDice={onChangeDice}
           onConfirmMove={handleConfirmPendingMove}
         />
       </div>
