@@ -663,3 +663,43 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
     assert!(!rec.dice_swapped);
     assert!(!is_unfinished_resumable(&rec.state, &rec.pending_steps));
 }
+
+#[test]
+fn test_new_match_archives_distinct_autosave_and_current_unfinished_match() {
+    use backgammon_studio_lib::commands::game_commands::prepare_new_match_and_persist;
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    let mut db = Database::open_in_memory().unwrap();
+
+    let mut autosaved = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    autosaved.roll_opening_dice(Some((6, 2))).unwrap();
+    let autosaved_legal = generate_legal_moves(&autosaved.board, autosaved.turn, autosaved.dice.unwrap());
+    autosaved.apply_move(autosaved_legal[0].steps.clone()).unwrap();
+    autosaved.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
+    db.save_autosave(&autosaved, &[], false, true).unwrap();
+
+    let mut current = MatchState::new(GameMode::MoneyGame, 0, true, true);
+    current.roll_opening_dice(Some((4, 1))).unwrap();
+    let current_legal = generate_legal_moves(&current.board, current.turn, current.dice.unwrap());
+    current.apply_move(current_legal[0].steps.clone()).unwrap();
+    current.roll_dice(Some(DiceRoll::new(3, 2).unwrap())).unwrap();
+    assert!(is_unfinished_resumable(&current, &[]));
+
+    let next = prepare_new_match_and_persist(
+        &mut db,
+        &current,
+        &[],
+        true,
+        GameMode::MoneyGame,
+        0,
+        true,
+        true,
+    ).unwrap();
+
+    let saved = db.list_matches().unwrap();
+    let saved_ids: std::collections::HashSet<_> = saved.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(saved.len(), 2);
+    assert!(saved_ids.contains(autosaved.id.as_str()));
+    assert!(saved_ids.contains(current.id.as_str()));
+    assert_ne!(next.id, current.id);
+}
