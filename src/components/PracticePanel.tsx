@@ -220,7 +220,9 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
 
         {practiceError && <p className="alert alert-warn" role="alert">{practiceError}</p>}
         <h3 className="practice-prompt">
-          {card.kind === "checker" ? "حرکت درست را مستقیماً روی تخته انجام بده." : "کدام تصمیم دربارهٔ مکعب درست‌تر است؟"}
+          {hasInteractivePosition && (loadingPosition || practiceSnapshot)
+            ? "حرکت درست را مستقیماً روی تخته انجام بده."
+            : card.kind === "checker" ? "بهترین حرکت کدام است؟" : "کدام تصمیم دربارهٔ مکعب درست‌تر است؟"}
         </h3>
         {hasInteractivePosition && (loadingPosition || practiceSnapshot) ? (
           practiceSnapshot && !answer ? (
