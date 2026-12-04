@@ -786,7 +786,7 @@ export function App() {
     const merged = mergePracticeCards(practiceCards, incoming);
     setPracticeCards(merged);
     savePracticeCards(window.localStorage, merged);
-    const queue = getPracticeQueue(merged, Date.now(), 10);
+    const queue = getPracticeQueue(merged, Date.now(), 50);
     setPracticeSession(queue);
     if (queue.length === 0) {
       setStatusMsg("تمرین جدیدی برای این دست پیدا نشد؛ شاید همهٔ سؤال‌ها قبلاً تمرین شده یا موعد مرورشان نرسیده باشد.");
@@ -794,7 +794,7 @@ export function App() {
   };
 
   const startDuePractice = () => {
-    const queue = getPracticeQueue(practiceCards, Date.now(), 10);
+    const queue = getPracticeQueue(practiceCards, Date.now(), 50);
     setPracticeSession(queue);
     if (queue.length === 0) setStatusMsg("امروز کارت تمرین سررسیدشده‌ای نداری.");
   };
