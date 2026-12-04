@@ -400,10 +400,10 @@ export function App() {
           ? turn === "White" ? "Black" : "White"
           : turn;
     if (
-      (activeDecisionPlayer !== "Black" && !(autoPlay && activeDecisionPlayer === "White")) ||
-      (phase === "OpeningRoll" && !autoPlay) ||
-      (phase === "GameOver" && (!autoPlay || autoPlayScope !== "whole_match")) ||
-      phase === "MatchOver"
+      (phase !== "GameOver" && phase !== "MatchOver" &&
+        activeDecisionPlayer !== "Black" &&
+        !(autoPlay && activeDecisionPlayer === "White")) ||
+      (phase === "OpeningRoll" && !autoPlay)
     ) {
       return;
     }
@@ -421,6 +421,10 @@ export function App() {
           return;
         }
         if (phase === "GameOver") {
+          if (!autoPlay || autoPlayScope === "one_game") {
+            setAutoPlay(false);
+            return;
+          }
           await sleep(Math.max(500, aiStepDelayMs));
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("start_next_game");
