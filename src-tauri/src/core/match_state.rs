@@ -402,9 +402,10 @@ impl MatchState {
         Ok((d_white, d_black, true))
     }
 
-    /// Updates the active dice manually (e.g. when the user clicks a die on the board to adjust its face)
-    /// and recalculates legal moves immediately.
-    pub fn set_manual_dice(&mut self, d1: u8, d2: u8) -> Result<DiceRoll, String> {
+    /// Sets dice only on an isolated analysis/transcription position.
+    /// This method is crate-visible for Transcribe commands and is never exposed
+    /// as a command that can mutate the active live match.
+    pub(crate) fn set_manual_dice(&mut self, d1: u8, d2: u8) -> Result<DiceRoll, String> {
         if self.phase != TurnPhase::NeedMove && self.phase != TurnPhase::NeedRollOrDouble {
             return Err("Cannot manually set dice in current phase.".into());
         }
