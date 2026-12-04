@@ -56,7 +56,7 @@ pub struct TurnRecord {
     pub game_number: u32,
     pub turn_index: u32,
     pub player: Player,
-    pub action_type: String, // "move", "double_offer", "double_take", "double_pass", "beaver"
+    pub action_type: String, // "move", "no_double", cube responses, or resignation actions
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
@@ -250,6 +250,25 @@ impl MatchState {
         Ok(())
     }
 
+    fn record_no_double_decision(&mut self) {
+        if !self.can_double() {
+            return;
+        }
+        let cube_context_before = self.cube_decision_context();
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: self.turn,
+            action_type: "no_double".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before),
+            board_after: self.board.clone(),
+        });
+    }
+
     fn apply_rolled_dice(&mut self, roll: DiceRoll) -> DiceRoll {
         let cube_context_before = self.cube_decision_context();
         self.dice = Some(roll);
@@ -282,6 +301,7 @@ impl MatchState {
         if self.phase != TurnPhase::NeedRollOrDouble {
             return Err("Cannot roll dice in current phase.".into());
         }
+        self.record_no_double_decision();
         let roll = custom_dice.unwrap_or_else(DiceRoll::roll_random);
         Ok(self.apply_rolled_dice(roll))
     }
@@ -332,6 +352,9 @@ impl MatchState {
             return Err("Cannot manually set dice in current phase.".into());
         }
         let roll = DiceRoll::new(d1, d2)?;
+        if self.phase == TurnPhase::NeedRollOrDouble {
+            self.record_no_double_decision();
+        }
         Ok(self.apply_rolled_dice(roll))
     }
 
@@ -598,6 +621,31 @@ mod pre_action_board_tests {
         let record = state.move_history.last().unwrap();
         assert_eq!(record.board_before, Some(before));
         assert_eq!(record.board_after, state.board);
+    }
+}
+
+#[cfg(test)]
+mod no_double_history_tests {
+    use super::*;
+
+    #[test]
+    fn rolling_records_no_double_only_when_the_cube_was_available() {
+        let mut available = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        available.phase = TurnPhase::NeedRollOrDouble;
+        available.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let no_double = available.move_history.first().unwrap();
+        assert_eq!(no_double.action_type, "no_double");
+        assert_eq!(no_double.player, Player::White);
+        assert!(no_double.dice.is_none());
+        let context = no_double.cube_context_before.as_ref().unwrap();
+        assert_eq!(context.cube.value, 1);
+        assert_eq!(context.cube.offered_by, None);
+
+        let mut unavailable = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        unavailable.phase = TurnPhase::NeedRollOrDouble;
+        unavailable.cube.owner = Some(Player::Black);
+        unavailable.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        assert!(!unavailable.move_history.iter().any(|r| r.action_type == "no_double"));
     }
 }
 
