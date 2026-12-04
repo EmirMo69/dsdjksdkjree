@@ -2,12 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { PracticePanel } from "./components/PracticePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import {
+  answerPracticeCard,
+  createPracticeCard,
+  getPracticeQueue,
+  loadPracticeCards,
+  mergePracticeCards,
+  savePracticeCards,
+  PracticeAnswer,
+  PracticeCard,
+} from "./engine/practice";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -140,6 +151,8 @@ export function App() {
   }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
+  const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
+  const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
     try {
@@ -689,6 +702,71 @@ export function App() {
       };
       return false;
     }
+  };
+
+  const startPracticeFromSummary = () => {
+    if (!gameSummary || gameSummaryGame === null) return;
+    const records = state.move_history.filter((record) => record.game_number === gameSummaryGame);
+    const incoming: PracticeCard[] = [];
+    for (const decision of gameSummary.decisions) {
+      if (
+        decision.is_forced ||
+        decision.error_class === "None" ||
+        decision.equity_loss_emg < 0.02 ||
+        !decision.best_move ||
+        !decision.played_move ||
+        decision.best_move === decision.played_move
+      ) continue;
+      const record = records.find((item) => item.turn_index === decision.turn_index);
+      if (!record?.board_before) continue;
+      const kind = decision.is_cube_decision ? "cube" : "checker";
+      if (kind === "checker" && !record.dice) continue;
+      if (kind === "cube" && !record.cube_context_before) continue;
+      const cubeContext = record.cube_context_before ?? null;
+      const positionKey = JSON.stringify({
+        board: record.board_before,
+        dice: record.dice,
+        cube: cubeContext,
+        player: record.player,
+      });
+      incoming.push(createPracticeCard({
+        positionKey,
+        sourceMatchId: state.id,
+        gameNumber: gameSummaryGame,
+        turnIndex: decision.turn_index,
+        player: decision.player,
+        kind,
+        bestAction: decision.best_move,
+        playedAction: decision.played_move,
+        equityLoss: decision.equity_loss_emg,
+        errorClass: decision.error_class as "Inaccuracy" | "Mistake" | "Blunder",
+        board: record.board_before,
+        dice: record.dice,
+        cubeContext,
+        alternatives: [
+          { action: decision.best_move, equityLoss: 0 },
+          { action: decision.played_move, equityLoss: decision.equity_loss_emg },
+        ],
+      }));
+    }
+    const merged = mergePracticeCards(practiceCards, incoming);
+    setPracticeCards(merged);
+    savePracticeCards(window.localStorage, merged);
+    const queue = getPracticeQueue(merged, Date.now(), 10);
+    setPracticeSession(queue);
+    if (queue.length === 0) {
+      setStatusMsg("تمرین جدیدی برای این دست پیدا نشد؛ شاید همهٔ سؤال‌ها قبلاً تمرین شده یا موعد مرورشان نرسیده باشد.");
+    }
+  };
+
+  const handlePracticeAnswer = (card: PracticeCard, selectedAction: string): PracticeAnswer => {
+    const result = answerPracticeCard(card, selectedAction);
+    setPracticeCards((current) => {
+      const updated = current.map((item) => item.id === card.id ? result.card : item);
+      savePracticeCards(window.localStorage, updated);
+      return updated;
+    });
+    return result;
   };
 
   const handleSaveEnginePath = async () => {
@@ -1731,6 +1809,15 @@ export function App() {
                           Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
                         </div>
                         <div className="muted">{gameSummary.note}</div>
+                        {gameSummary.decisions.some((decision) =>
+                          !decision.is_forced &&
+                          decision.error_class !== "None" &&
+                          decision.equity_loss_emg >= 0.02
+                        ) && (
+                          <button type="button" className="btn-primary btn-small" style={{ marginTop: 8 }} onClick={startPracticeFromSummary}>
+                            تمرین اشتباهات این دست
+                          </button>
+                        )}
                         {gameSummary.decisions.length > 0 && (
                           <details className="tutor-feedback-details" style={{ marginTop: 8 }}>
                             <summary>جزئیات {gameSummary.decisions.length} تصمیم بررسی‌شده</summary>
@@ -1884,6 +1971,13 @@ export function App() {
           </div>
         </aside>
       </main>
+      {practiceSession.length > 0 && (
+        <PracticePanel
+          cards={practiceSession}
+          onAnswer={handlePracticeAnswer}
+          onClose={() => setPracticeSession([])}
+        />
+      )}
       {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
     </div>
   );
