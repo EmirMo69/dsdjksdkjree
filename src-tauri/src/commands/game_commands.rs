@@ -1279,19 +1279,17 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
 
 /// Checks whether GNUbg recommends a cube double before the computer rolls.
 #[tauri::command]
-pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnapshot>, String> {
+pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
     let cube_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if can_auto_offer_cube(&guard) {
             Some(guard.clone())
         } else {
-            None
+            return Ok(build_snapshot(&guard));
         }
     };
-    let Some(cube_state) = cube_state else {
-        return Ok(None);
-    };
 
+    let cube_state = cube_state.expect("eligible cube state was just cloned");
     let gnubg = Arc::clone(&app.gnubg);
     let hint_state = cube_state.clone();
     let hint = tauri::async_runtime::spawn_blocking(move || {
@@ -1301,34 +1299,32 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnaps
     .ok()
     .flatten();
 
-    if !hint.as_ref().is_some_and(|result| {
+    let should_double = hint.as_ref().is_some_and(|result| {
         should_ai_offer_double(result.proper_cube_action.as_deref())
-    }) {
-        return Ok(None);
-    }
+    });
 
-    let snapshot = {
+    let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.id == cube_state.id
+        let still_same_decision = guard.id == cube_state.id
             && guard.turn_index == cube_state.turn_index
             && guard.turn == cube_state.turn
             && guard.phase == TurnPhase::NeedRollOrDouble
             && guard.cube == cube_state.cube
             && guard.can_double()
-        {
+            && can_auto_offer_cube(&guard);
+
+        if should_double && still_same_decision {
             guard.offer_double()?;
-            Some(build_snapshot(&guard))
+            (build_snapshot(&guard), true)
         } else {
-            None
+            (build_snapshot(&guard), false)
         }
     };
 
-    if let Some(snapshot) = snapshot {
+    if offered {
         persist_autosave_state(&app, true)?;
-        Ok(Some(snapshot))
-    } else {
-        Ok(None)
     }
+    Ok(snapshot)
 }
 
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
