@@ -662,7 +662,7 @@ export const Board: React.FC<BoardProps> = ({
         className="board-frame"
         ref={boardFrameRef}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
