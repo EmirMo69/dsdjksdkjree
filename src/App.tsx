@@ -1135,6 +1135,11 @@ export function App() {
           <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
           <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
           <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+          {state.mode === "MatchPlay" && (
+            <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد."); }}>
+              انصراف از کل مسابقه <span>پایان مسابقه</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1488,7 +1493,7 @@ export function App() {
               <strong>پیشنهاد تسلیم</strong>
               <p>
                 {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
-                {state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
+                {state.resignation_offer.level === "Match" ? " انصراف از کل مسابقه" : state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
                 {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
               </p>
               {!(vsComputer && state.resignation_offer.offered_by === "White") && (
