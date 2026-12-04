@@ -659,3 +659,10 @@ body, button, select, input, textarea {
 
 .study-import-label { display: inline-flex; align-items: center; position: relative; overflow: hidden; cursor: pointer; }
 .study-import-label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+
+/* Practice session controls */
+.practice-session-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 14px; }
+.practice-session-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.practice-session-controls select { min-height: 34px; padding: 5px 28px 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel, #171310); color: var(--text); }
+@media (max-width: 560px) { .practice-session-controls { display: grid; grid-template-columns: 1fr 1fr; } .practice-session-controls label { align-items: stretch; flex-direction: column; } }
