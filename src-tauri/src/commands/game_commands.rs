@@ -751,7 +751,7 @@ pub async fn analyze_game_summary(
                 }
             } else if matches!(
                 rec.action_type.as_str(),
-                "beaver_offer" | "beaver_take" | "beaver_pass"
+                "beaver" | "beaver_offer" | "beaver_take" | "beaver_pass"
             ) {
                 // GNUbg's current cube-hint interface does not expose a distinct
                 // beaver response equity, so never disguise it as an ordinary take/pass.
