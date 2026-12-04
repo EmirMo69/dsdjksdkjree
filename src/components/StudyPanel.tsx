@@ -136,6 +136,14 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     setNodeLabel("");
   };
 
+  const renameRootPosition = () => {
+    if (!selectedStudy || !selectedNode || selectedNode.parentId !== null || !nodeLabel.trim()) return;
+    const position = selectedStudy.positions.find((item) => item.rootNodeId === selectedNode.id);
+    if (!position) return;
+    updateStudy(renameStudyPosition(selectedStudy, position.id, nodeLabel));
+    setNodeLabel("");
+  };
+
   const removeRootPosition = () => {
     if (!selectedStudy || !selectedNode || selectedNode.parentId !== null || selectedStudy.positions.length <= 1) return;
     const position = selectedStudy.positions.find((item) => item.rootNodeId === selectedNode.id);
@@ -160,7 +168,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Study" dir="rtl">
       <section className="settings-modal panel study-practice-modal study-modal">
         <div className="settings-modal-header">
-          <div><h2>Study · مطالعهٔ موقعیت</h2><small>ساخت درخت شاخه‌ها و نگهداری یادداشت‌ها به‌صورت آفلاین</small></div>
+          <div><h2>Study · مطالعهٔ موقعیت</h2><small>درخت شاخه‌ها و یادداشت‌ها به‌صورت آفلاین؛ برای ثبت شاخه، ابتدا موقعیت را روی تخته بررسی و سپس ثبت کن.</small></div>
           <button type="button" className="btn-small" onClick={onClose}>بستن</button>
         </div>
 
@@ -217,6 +225,9 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                       <textarea rows={2} value={nodeNote} onChange={(event) => setNodeNote(event.target.value)} />
                     </label>
                     <div className="study-toolbar">
+                      {selectedNode.parentId === null && (
+                        <button type="button" className="btn-small" disabled={!nodeLabel.trim()} onClick={renameRootPosition}>تغییر نام موقعیت</button>
+                      )}
                       <button type="button" className="btn-small" onClick={saveNote}>ذخیره یادداشت</button>
                       <button type="button" className="btn-small" disabled={!currentOgid} onClick={captureBranch}>ثبت موقعیت فعلی به‌عنوان شاخه</button>
                       <button type="button" className="btn-small" onClick={() => onLoadOgid(selectedNode.ogid)}>نمایش روی تخته</button>
