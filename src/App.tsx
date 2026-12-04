@@ -10,7 +10,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
-import { shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
@@ -1575,7 +1575,7 @@ export function App() {
               // If the player starts a new move while a previous Hints grade
               // is still running, cancel that background task so the next AI
               // turn cannot sit behind a stale evaluation in the serial worker.
-              if (steps.length > 0 && tutorMode === "hints" && isTutorAnalyzing) {
+              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length)) {
                 tutorRunIdRef.current += 1;
                 if (activeEngine === "hedgehog") hedgeHog.dispose();
                 else invoke("cancel_engine_analysis").catch(() => {});
