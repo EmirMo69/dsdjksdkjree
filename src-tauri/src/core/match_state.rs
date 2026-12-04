@@ -993,6 +993,7 @@ mod crawford_tests {
         assert!(state.is_crawford);
         assert!(!state.crawford_used);
         assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_double().is_err());
     }
 
@@ -1009,6 +1010,7 @@ mod crawford_tests {
 
         assert!(!state.is_crawford);
         assert!(state.crawford_used);
+        state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_double().is_ok());
     }
 
