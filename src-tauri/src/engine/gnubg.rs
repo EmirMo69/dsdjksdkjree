@@ -358,6 +358,73 @@ impl GnuBgAdapter {
         Ok(analysis)
     }
 
+    /// Evaluates an ordinary cube decision and its nested Beaver response
+    /// in one GNUbg process. This avoids launching the external engine twice
+    /// on the Auto-play path before the computer rolls.
+    pub fn analyze_cube_hint_with_beaver(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<(CubeHintAnalysis, f64), String> {
+        if state.mode != crate::core::GameMode::MoneyGame
+            || !state.beaver
+            || state.cube.value > 16
+            || state.phase != crate::core::TurnPhase::NeedRollOrDouble
+            || state.dice.is_some()
+        {
+            return Err("A Beaver-enabled money-game cube decision is required.".into());
+        }
+
+        let mut beaver_state = state.clone();
+        beaver_state.cube.value = state
+            .cube
+            .value
+            .checked_mul(4)
+            .ok_or("Beaver cube value overflowed.")?;
+        beaver_state.cube.owner = Some(state.turn.opponent());
+        beaver_state.cube.offered_by = None;
+        beaver_state.turn = state.turn;
+
+        let base_xgid = encode_xgid(state);
+        let beaver_xgid = encode_xgid(&beaver_state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {base_xgid}\n\
+             hint\n\
+             set xgid {beaver_xgid}\n\
+             hint",
+            plies = plies,
+            base_xgid = base_xgid,
+            beaver_xgid = beaver_xgid,
+        );
+
+        let version = self.detect_version().ok();
+        let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
+        let marker = "Cubeful equities:";
+        let second_hint = raw_output
+            .match_indices(marker)
+            .nth(1)
+            .map(|(index, _)| index)
+            .ok_or_else(|| {
+                format!(
+                    "GNU Backgammon did not return both cube and Beaver evaluations. Raw output:\n{}",
+                    raw_output
+                )
+            })?;
+
+        let first_output = &raw_output[..second_hint];
+        let beaver_output = &raw_output[second_hint..];
+        let mut cube = Self::parse_cube_hint_output(first_output)?;
+        let beaver_take_equity = Self::parse_no_double_equity(beaver_output)?;
+        cube.lookahead_rolls = plies;
+        cube.elapsed_ms = elapsed_ms;
+        cube.engine_version = version;
+        cube.raw_output = raw_output;
+        Ok((cube, beaver_take_equity))
+    }
+
     /// Requests only the current position's no-double equity. This is used
     /// for nested Beaver responses where the original doubler does not own
     /// the cube and GNUbg may omit the ordinary Double, pass/take lines.
@@ -861,6 +928,19 @@ Proper cube action: No double, take (24.2%)";
             .analyze_no_double_equity(&beaver_response, 0)
             .expect("GNUbg should evaluate the original doubler's equity against a pending Beaver");
         assert!(beaver_equity.is_finite());
+    }
+
+    #[test]
+    fn combined_cube_and_beaver_output_is_split_into_its_two_equity_sections() {
+        let raw = "Cubeful equities:\n1. No double +0.10\n2. Double, pass +1.00\n3. Double, take -0.20\nProper cube action: Double, take\nCubeful equities:\n1. No double -1.50\nProper cube action: No double";
+        let marker = "Cubeful equities:";
+        let second = raw.match_indices(marker).nth(1).unwrap().0;
+        let cube = GnuBgAdapter::parse_cube_hint_output(&raw[..second]).unwrap();
+        let beaver = GnuBgAdapter::parse_no_double_equity(&raw[second..]).unwrap();
+        assert!((cube.no_double_equity - 0.10).abs() < 1e-9);
+        assert!((cube.double_pass_equity - 1.0).abs() < 1e-9);
+        assert!((cube.double_take_equity + 0.20).abs() < 1e-9);
+        assert!((beaver + 1.50).abs() < 1e-9);
     }
 
     #[test]
