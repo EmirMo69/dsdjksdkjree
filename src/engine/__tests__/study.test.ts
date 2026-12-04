@@ -88,4 +88,44 @@ describe("offline study tree", () => {
     const invalid = { ...study, nodes: { ...study.nodes, orphan: { ...study.nodes[study.positions[0].rootNodeId], id: "orphan", parentId: "missing" } } };
     expect(() => parseStudy(JSON.stringify(invalid))).toThrow(/orphaned/i);
   });
+
+  it("rejects imported studies with missing or mismatched position roots", () => {
+    const study = createStudy("Study", "root", 100);
+    const missingRoot = structuredClone(study);
+    missingRoot.positions[0].rootNodeId = "missing";
+    expect(() => parseStudy(serializeStudy(missingRoot))).toThrow(/root/i);
+
+    const second = addStudyPosition(study, "Second", "second-root", 200);
+    const wrongRoot = structuredClone(second);
+    wrongRoot.positions[1].rootNodeId = study.positions[0].rootNodeId;
+    expect(() => parseStudy(serializeStudy(wrongRoot))).toThrow(/root/i);
+  });
+
+  it("rejects imported nodes attached to a different starting position", () => {
+    const study = createStudy("Study", "root", 100);
+    const childStudy = appendStudyNode(study, study.positions[0].rootNodeId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "child", notation: "24/18", dice: [6, 1], note: "",
+    }, 200);
+    const child = getStudyChildren(childStudy, study.positions[0].rootNodeId)[0];
+    const second = addStudyPosition(childStudy, "Second", "second-root", 300);
+    const invalid = structuredClone(second);
+    invalid.nodes[child.id].positionId = second.positions[1].id;
+    expect(() => parseStudy(serializeStudy(invalid))).toThrow(/cross-position/i);
+  });
+
+  it("rejects cyclic and unreachable imported branches", () => {
+    const study = createStudy("Study", "root", 100);
+    const rootId = study.positions[0].rootNodeId;
+    const first = appendStudyNode(study, rootId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "first", notation: "24/18", dice: [6, 1], note: "",
+    }, 200);
+    const firstNode = getStudyChildren(first, rootId)[0];
+    const second = appendStudyNode(first, firstNode.id, {
+      kind: "move", positionId: study.positions[0].id, ogid: "second", notation: "13/7", dice: [6, 1], note: "",
+    }, 300);
+    const secondNode = getStudyChildren(second, firstNode.id)[0];
+    const cyclic = structuredClone(second);
+    cyclic.nodes[firstNode.id].parentId = secondNode.id;
+    expect(() => parseStudy(serializeStudy(cyclic))).toThrow(/unreachable|cycle/i);
+  });
 });
