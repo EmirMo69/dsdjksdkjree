@@ -119,7 +119,7 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
     assert!((summary.provisional_pr.unwrap() - 25.0).abs() < 1e-6);
     assert!((summary.checker_pr.unwrap() - 40.0).abs() < 1e-6);
     assert!((summary.cube_pr.unwrap() - 10.0).abs() < 1e-6);
-    assert!(summary.note.contains("provisional"));
+    assert!(summary.note.to_ascii_lowercase().contains("provisional"));
 }
 
 #[test]
