@@ -200,6 +200,7 @@ impl MatchState {
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             self.award_game(offerer, GameOutcomeType::Normal, pts);
@@ -223,6 +224,7 @@ impl MatchState {
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             return Ok(());
@@ -242,6 +244,7 @@ impl MatchState {
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -263,6 +266,7 @@ impl MatchState {
                 dice: Some(roll),
                 steps: vec![],
                 board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             self.dice = None;
@@ -402,6 +406,7 @@ impl MatchState {
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -423,6 +428,7 @@ impl MatchState {
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         self.resignation_offer = None;
