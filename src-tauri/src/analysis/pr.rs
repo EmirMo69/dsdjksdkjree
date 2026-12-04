@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::core::Player;
+use crate::core::{CheckerStep, Player};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ErrorClass {
@@ -73,6 +73,8 @@ pub struct TurnAnalysis {
     /// True for forced or XG2-obvious choices excluded from the PR denominator.
     pub is_forced: bool,
     pub best_move: String,
+    pub best_steps: Option<Vec<CheckerStep>>,
+    pub explanation_fa: String,
     pub played_move: String,
     pub best_equity: f64,
     pub played_equity: f64,
@@ -525,6 +527,8 @@ mod tests {
             is_cube_decision: false,
             is_forced: false,
             best_move: "13/8 6/5".into(),
+            best_steps: None,
+            explanation_fa: "توضیح آزمایشی".into(),
             played_move: "13/9 6/5".into(),
             best_equity: 0.12,
             played_equity: 0.01,
@@ -537,6 +541,8 @@ mod tests {
             is_cube_decision: false,
             is_forced: true,
             best_move: "bar/22".into(),
+            best_steps: None,
+            explanation_fa: String::new(),
             played_move: "bar/22".into(),
             best_equity: 0.0,
             played_equity: 0.0,

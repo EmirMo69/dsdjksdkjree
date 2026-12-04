@@ -116,6 +116,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             pipWhite={pipCount(card.board, "White")}
             pipBlack={pipCount(card.board, "Black")}
             legalMoves={[]}
+            bestArrowSteps={answer && card.kind === "checker" ? card.bestSteps ?? null : null}
             interactiveTurn={false}
             score={score}
             targetScore={targetScore}
@@ -151,6 +152,8 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             <div>حرکت برتر: {card.bestAction}</div>
             <div>انتخاب ثبت‌شده در بازی: {card.playedAction}</div>
             <div>هزینهٔ تصمیم در تحلیل: {card.equityLoss.toFixed(3)} · {card.errorClass}</div>
+            {card.explanationFa && <p>{card.explanationFa}</p>}
+            {card.kind === "checker" && card.bestSteps?.length ? <div>حرکت برتر روی تخته نمایش داده شده است.</div> : null}
             <div>{answer.masteredNow ? "این کارت به مرحلهٔ تسلط رسید." : `مرور بعدی: ${new Date(answer.nextDueAt).toLocaleDateString("fa-IR")}`}</div>
           </div>
         )}

@@ -1,4 +1,4 @@
-import type { Board, CubeDecisionContext, DiceRoll } from "../types/game";
+import type { Board, CheckerStep, CubeDecisionContext, DiceRoll } from "../types/game";
 
 export type PracticeDecisionKind = "checker" | "cube";
 export type PracticeErrorClass = "Inaccuracy" | "Mistake" | "Blunder";
@@ -16,6 +16,8 @@ export interface PracticeCard {
   equityLoss: number;
   errorClass: PracticeErrorClass;
   board: Board;
+  bestSteps?: CheckerStep[];
+  explanationFa?: string;
   dice: DiceRoll | null;
   cubeContext: CubeDecisionContext | null;
   dueAt: number;

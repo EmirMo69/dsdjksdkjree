@@ -142,6 +142,8 @@ export interface GameSummary {
     is_cube_decision: boolean;
     is_forced: boolean;
     best_move: string;
+    best_steps?: CheckerStep[] | null;
+    explanation_fa?: string;
     played_move: string;
     best_equity: number;
     played_equity: number;
