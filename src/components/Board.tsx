@@ -482,8 +482,7 @@ export const Board: React.FC<BoardProps> = ({
     if (pendingSteps.length > 0) {
       playUndoSound();
       setPendingSteps([]);
-      setSwapped(false);
-      onPendingStateChange?.([], false);
+      onPendingStateChange?.([], swapped);
       return;
     }
     swapDiceOrder();
