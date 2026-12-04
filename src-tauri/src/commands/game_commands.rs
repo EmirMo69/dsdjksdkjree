@@ -582,15 +582,17 @@ pub async fn decide_ai_resignation(
         ResignationLevel::Single => 1,
         ResignationLevel::Gammon => 2,
         ResignationLevel::Backgammon => 3,
+        ResignationLevel::Match => 1,
     };
     if offered_state.jacoby && offered_state.cube.value == 1 {
         outcome_multiplier = 1;
     }
     let accepted_points = offered_state.cube.value.saturating_mul(outcome_multiplier);
-    let accept_would_win_match = offered_state.mode == GameMode::MatchPlay
-        && offered_state.target_score > 0
-        && offered_state.score[responder.index()].saturating_add(accepted_points)
-            >= offered_state.target_score;
+    let accept_would_win_match = offer.level == ResignationLevel::Match
+        || (offered_state.mode == GameMode::MatchPlay
+            && offered_state.target_score > 0
+            && offered_state.score[responder.index()].saturating_add(accepted_points)
+                >= offered_state.target_score);
 
     let responder_gammon_win_probability = if accept_would_win_match {
         0.0
