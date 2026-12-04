@@ -1,7 +1,7 @@
 export function shouldDeferHintsUntilAiIdle(
-  vsComputer: boolean,
   aiRunning: boolean,
   isAiThinking: boolean,
 ): boolean {
-  return vsComputer && (aiRunning || isAiThinking);
+  // A mode toggle must not release a worker that is already executing an AI task.
+  return aiRunning || isAiThinking;
 }
