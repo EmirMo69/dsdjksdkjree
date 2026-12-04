@@ -5,7 +5,6 @@ import {
   createStudy,
   deleteStudyPosition,
   deleteStudyBranch,
-  getStudyChildren,
   getStudyPath,
   loadStudies,
   parseStudy,
@@ -28,12 +27,14 @@ function TreeRows({
   nodeId,
   selectedNodeId,
   onSelect,
+  childrenByParent,
   depth = 0,
 }: {
   study: StudyDocument;
   nodeId: string;
   selectedNodeId: string;
   onSelect: (node: StudyNode) => void;
+  childrenByParent: Map<string, StudyNode[]>;
   depth?: number;
 }) {
   const node = study.nodes[nodeId];
@@ -50,13 +51,14 @@ function TreeRows({
         <span>{node.notation || "Position"}</span>
         {node.dice && <small>{node.dice[0]}–{node.dice[1]}</small>}
       </button>
-      {getStudyChildren(study, nodeId).map((child) => (
+      {(childrenByParent.get(nodeId) ?? []).map((child) => (
         <TreeRows
           key={child.id}
           study={study}
           nodeId={child.id}
           selectedNodeId={selectedNodeId}
           onSelect={onSelect}
+          childrenByParent={childrenByParent}
           depth={depth + 1}
         />
       ))}
@@ -83,6 +85,22 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     () => selectedStudy && selectedNode ? getStudyPath(selectedStudy, selectedNode.id) : [],
     [selectedStudy, selectedNode],
   );
+  // Build adjacency once per study update instead of scanning every node for
+  // every rendered tree row (which made large studies approach O(n²)).
+  const childrenByParent = useMemo(() => {
+    const children = new Map<string, StudyNode[]>();
+    if (!selectedStudy) return children;
+    for (const node of Object.values(selectedStudy.nodes)) {
+      if (node.parentId === null) continue;
+      const siblings = children.get(node.parentId) ?? [];
+      siblings.push(node);
+      children.set(node.parentId, siblings);
+    }
+    for (const siblings of children.values()) {
+      siblings.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    }
+    return children;
+  }, [selectedStudy]);
 
   useEffect(() => {
     saveStudies(window.localStorage, studies);
@@ -246,6 +264,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                         nodeId={position.rootNodeId}
                         selectedNodeId={selectedNodeId ?? ""}
                         onSelect={(node) => { setSelectedNodeId(node.id); setNodeNote(node.note); }}
+                        childrenByParent={childrenByParent}
                       />
                     </div>
                   ))}
