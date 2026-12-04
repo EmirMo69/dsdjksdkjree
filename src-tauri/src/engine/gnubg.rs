@@ -848,6 +848,19 @@ Proper cube action: No double, take (24.2%)";
             .expect("GNUbg should evaluate match-play cube decisions with the recorded score");
         assert!(match_cube.no_double_equity.is_finite());
         assert!(match_cube.raw_output.contains("Double, pass"));
+
+        // Beaver response: the original doubler is on roll, but the
+        // beaverer owns the four-times cube. GNUbg must still return the
+        // current no-double equity even though an ordinary double is barred.
+        let mut beaver_response = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        beaver_response.phase = TurnPhase::NeedRollOrDouble;
+        beaver_response.turn = Player::White;
+        beaver_response.cube.value = 4;
+        beaver_response.cube.owner = Some(Player::Black);
+        let beaver_equity = adapter
+            .analyze_no_double_equity(&beaver_response, 0)
+            .expect("GNUbg should evaluate the original doubler's equity against a pending Beaver");
+        assert!(beaver_equity.is_finite());
     }
 
     #[test]
