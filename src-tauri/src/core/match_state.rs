@@ -211,7 +211,7 @@ impl MatchState {
         if is_beaver {
             // A beaver is a redouble to four times the original cube value.
             // The original doubler must still be allowed to take or drop it.
-            if !self.beaver || self.cube.value > 16 {
+            if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16 {
                 return Err("Beaver is not allowed here.".into());
             }
             self.cube.value *= 4;
@@ -616,6 +616,17 @@ mod beaver_tests {
     fn beaver_is_disabled_outside_money_game_even_if_requested() {
         let state = MatchState::new(GameMode::MatchPlay, 7, false, true);
         assert!(!state.beaver);
+    }
+
+    #[test]
+    fn imported_match_play_state_cannot_enable_beaver_by_setting_flag() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.beaver = true; // Simulates a legacy or edited imported save.
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        assert!(state.respond_double(true, true).is_err());
+        assert_eq!(state.phase, TurnPhase::CubeOffered);
+        assert_eq!(state.cube.value, 1);
     }
 
     #[test]
