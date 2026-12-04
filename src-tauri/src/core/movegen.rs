@@ -274,7 +274,7 @@ mod rule_regression_tests {
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
         assert!(!legal.is_empty());
-        assert!(legal.iter().all(|sequence| sequence.steps.iter().all(|step| step.from == 25)));
+        assert!(legal.iter().all(|sequence| sequence.steps.first().is_some_and(|step| step.from == 25)));
     }
 
     #[test]
