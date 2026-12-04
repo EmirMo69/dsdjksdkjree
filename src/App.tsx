@@ -1136,7 +1136,11 @@ export function App() {
           <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
           <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
           {state.mode === "MatchPlay" && (
-            <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد."); }}>
+            <button type="button" onClick={() => {
+              if (!window.confirm("با این کار کل مسابقه را واگذار می‌کنید و رقابت فوراً پایان می‌یابد. مطمئن هستید؟")) return;
+              setShowResignMenu(false);
+              void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد.");
+            }}>
               انصراف از کل مسابقه <span>پایان مسابقه</span>
             </button>
           )}
