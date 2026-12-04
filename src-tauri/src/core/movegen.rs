@@ -285,10 +285,11 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 12;
-        // White's 1-point entry (die 1) is blocked; the 6-point entry is open.
+        board.off[Player::Black.index()] = 10;
+        // The 1-point entry is blocked; after entering on 19, the remaining 1 is blocked too.
         board.set_relative_at(Player::White, 24, -2);
         board.set_relative_at(Player::White, 19, -1);
+        board.set_relative_at(Player::White, 18, -2);
         assert!(board.is_valid());
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
@@ -305,10 +306,11 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 12;
-        // White's 6-point entry (die 6) is blocked; the 1-point entry is open.
+        board.off[Player::Black.index()] = 10;
+        // The 6-point entry is blocked; after entering on 24, the remaining 6 is blocked too.
         board.set_relative_at(Player::White, 19, -2);
         board.set_relative_at(Player::White, 24, -1);
+        board.set_relative_at(Player::White, 18, -2);
         assert!(board.is_valid());
 
         let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
