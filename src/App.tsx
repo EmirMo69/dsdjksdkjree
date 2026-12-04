@@ -838,15 +838,13 @@ export function App() {
     const positionOgid = snapshot?.ogid ?? "";
 
     if (tutorMode !== "hands_off" && positionBefore) {
-      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
-      const evaluationRunId = tutorRunIdRef.current;
-
       if (tutorMode === "hints") {
-        // Never await evaluation in Hints: even a prefetched candidate list
-        // still needs native classification. Commit first, then display the
-        // warning when the background result is ready.
+        // Commit first, then start the non-blocking evaluation. This keeps
+        // both checker movement and its commit animation free of engine load.
         const committed = await runAction("apply_move", { steps }, undefined, true);
         if (committed) {
+          const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
+          const evaluationRunId = tutorRunIdRef.current;
           void evaluationPromise.then((evaluation) => {
             if (
               !evaluation ||
@@ -866,6 +864,8 @@ export function App() {
         return committed;
       }
 
+      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
+      const evaluationRunId = tutorRunIdRef.current;
       const evaluation = await evaluationPromise;
       // A mode change or a newer evaluation makes this result stale.
       if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
