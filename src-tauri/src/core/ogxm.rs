@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Board;
 use super::dice::DiceRoll;
-use super::match_state::{CubeDecisionContext, GameMode, MatchState, TurnPhase, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationOffer, TurnPhase, TurnRecord};
 use super::movegen::CheckerStep;
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -38,6 +38,8 @@ pub struct OgxmMatch {
     pub current_ogid: String,
     #[serde(default)]
     pub current_phase: Option<TurnPhase>,
+    #[serde(default)]
+    pub resignation_offer: Option<ResignationOffer>,
     pub moves: Vec<OgxmTurn>,
 }
 
@@ -57,6 +59,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         turn_index: state.turn_index,
         current_ogid: encode_ogid(state),
         current_phase: Some(state.phase),
+        resignation_offer: state.resignation_offer,
         moves: state
             .move_history
             .iter()
@@ -96,6 +99,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.game_number = doc.game_number;
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
+    state.resignation_offer = doc.resignation_offer;
     state.move_history = doc
         .moves
         .into_iter()
@@ -145,6 +149,17 @@ mod pre_action_board_ogxm_tests {
     }
 
     #[test]
+    fn ogxm_round_trip_preserves_resignation_offer_metadata() {
+        let mut state = sample_match();
+        state.phase = TurnPhase::ResignationOffered;
+        state.offer_resignation(crate::core::match_state::ResignationLevel::Gammon).unwrap();
+
+        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        assert_eq!(decoded.phase, TurnPhase::ResignationOffered);
+        assert_eq!(decoded.resignation_offer.unwrap().level, crate::core::match_state::ResignationLevel::Gammon);
+    }
+
+    #[test]
     fn ogxm_round_trip_preserves_pending_beaver_phase() {
         let mut state = sample_match();
         state.phase = TurnPhase::BeaverOffered;
@@ -181,6 +196,7 @@ mod pre_action_board_ogxm_tests {
             .unwrap()
             .remove("cube_context_before");
         value.as_object_mut().unwrap().remove("current_phase");
+        value.as_object_mut().unwrap().remove("resignation_offer");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
     }
