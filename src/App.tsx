@@ -128,6 +128,7 @@ export function App() {
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showResignMenu, setShowResignMenu] = useState(false);
   const resignMenuRef = useRef<HTMLDivElement>(null);
+  const resignTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!showResignMenu) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
@@ -136,7 +137,11 @@ export function App() {
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowResignMenu(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setShowResignMenu(false);
+        resignTriggerRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
@@ -1139,6 +1144,7 @@ export function App() {
     <div className="resign-menu-wrap" ref={resignMenuRef}>
       <button
         type="button"
+        ref={resignTriggerRef}
         className="resign-trigger resign-trigger-topbar"
         aria-label="پیشنهاد تسلیم (R)"
         aria-keyshortcuts="R"
