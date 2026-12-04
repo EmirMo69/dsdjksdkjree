@@ -2808,8 +2808,19 @@ mod transcribe_command_tests {
 
         let original_snapshot = rolled.state.clone();
         let steps = rolled.legal_moves[0].steps.clone();
+        let notation = steps.iter().map(|step| {
+            format!(
+                "{}/{}{}",
+                if step.from == 25 { "bar".to_string() } else { step.from.to_string() },
+                if step.to == 0 { "off".to_string() } else { step.to.to_string() },
+                if step.hit { "*" } else { "" },
+            )
+        }).collect::<Vec<_>>().join(" ");
         let after = apply_transcribe_move(original_snapshot.clone(), steps)
             .expect("legal transcribed move should apply");
+        let validated_ogid = validate_transcribe_move(ogid, 6, 1, notation)
+            .expect("recorded notation should validate");
+        assert_eq!(validated_ogid, after.ogid);
 
         assert_eq!(original_snapshot.turn, Player::White);
         assert_eq!(original_snapshot.phase, TurnPhase::NeedMove);
