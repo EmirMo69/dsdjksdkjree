@@ -1656,8 +1656,9 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
     // A Beaver is a separate cube decision by the original doubler. Analyze
-    // the actual four-times cube position before responding; do not silently
-    // substitute the pip-count heuristic for this high-impact decision.
+    // the actual four-times cube position first. If GNUbg is unavailable,
+    // retain the explicit pip-count fallback so Auto-play can still finish;
+    // that fallback is heuristic, not an engine-grade cube evaluation.
     let pending_beaver_offer = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         (guard.phase == TurnPhase::BeaverOffered).then(|| guard.clone())
