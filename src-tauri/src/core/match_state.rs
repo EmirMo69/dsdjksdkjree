@@ -74,6 +74,7 @@ pub enum ResignationLevel {
     Single,
     Gammon,
     Backgammon,
+    Match,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -443,7 +444,14 @@ impl MatchState {
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
         }
-        if level != ResignationLevel::Single && self.board.off[loser.index()] != 0 {
+        if level == ResignationLevel::Match
+            && (self.mode != GameMode::MatchPlay || self.target_score == 0)
+        {
+            return Err("Whole-match resignation is available only in a match.".into());
+        }
+        if !matches!(level, ResignationLevel::Single | ResignationLevel::Match)
+            && self.board.off[loser.index()] != 0
+        {
             return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
         }
         if level == ResignationLevel::Backgammon {
@@ -495,16 +503,22 @@ impl MatchState {
         self.resignation_offer = None;
         if accept {
             self.dice = None;
-            let mut outcome = match offer.level {
-                ResignationLevel::Single => GameOutcomeType::Normal,
-                ResignationLevel::Gammon => GameOutcomeType::Gammon,
-                ResignationLevel::Backgammon => GameOutcomeType::Backgammon,
-            };
-            if self.jacoby && self.cube.value == 1 {
-                outcome = GameOutcomeType::Normal;
+            if offer.level == ResignationLevel::Match {
+                let points_to_finish_match = self.target_score.saturating_sub(self.score[responder.index()]);
+                self.award_game(responder, GameOutcomeType::Normal, points_to_finish_match);
+            } else {
+                let mut outcome = match offer.level {
+                    ResignationLevel::Single => GameOutcomeType::Normal,
+                    ResignationLevel::Gammon => GameOutcomeType::Gammon,
+                    ResignationLevel::Backgammon => GameOutcomeType::Backgammon,
+                    ResignationLevel::Match => unreachable!("match resignation handled above"),
+                };
+                if self.jacoby && self.cube.value == 1 {
+                    outcome = GameOutcomeType::Normal;
+                }
+                let points = self.cube.value * (outcome as u32);
+                self.award_game(responder, outcome, points);
             }
-            let points = self.cube.value * (outcome as u32);
-            self.award_game(responder, outcome, points);
         } else {
             self.phase = offer.resume_phase;
         }
