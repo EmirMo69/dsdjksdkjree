@@ -112,6 +112,19 @@ export function loadTranscribeDocuments(storage: TranscribeStorage, key = TRANSC
   }
 }
 
+/** Safely obtains browser storage as well as reading it; the localStorage
+ * property getter itself can throw in restricted browser contexts. */
+export function loadInitialTranscribeDocuments(
+  getStorage: () => TranscribeStorage,
+  key = TRANSCRIBE_STORAGE_KEY,
+): TranscribeDocument[] {
+  try {
+    return loadTranscribeDocuments(getStorage(), key);
+  } catch {
+    return [];
+  }
+}
+
 export function saveTranscribeDocuments(
   storage: TranscribeStorage,
   documents: TranscribeDocument[],
