@@ -83,13 +83,17 @@ export class HedgeHogClient {
   }
 
   private failWorker(worker: Worker, error: Error): void {
+    // A late event from a worker that has already been replaced must not
+    // reject requests belonging to the new worker instance.
+    if (this.worker !== worker) {
+      worker.terminate();
+      return;
+    }
     this.failAll(error);
     worker.terminate();
-    if (this.worker === worker) {
-      this.worker = null;
-      this.readyPromise = null;
-      this.loadedModel = null;
-    }
+    this.worker = null;
+    this.readyPromise = null;
+    this.loadedModel = null;
   }
 
   private assertGeneration(generation: number): void {
