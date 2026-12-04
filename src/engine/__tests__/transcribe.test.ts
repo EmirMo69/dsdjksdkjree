@@ -7,6 +7,7 @@ import {
   removeLastTranscribeTurn,
   updateTranscribeTurn,
   saveTranscribeDocuments,
+  normalizeTranscribeMoveNotation,
 } from "../transcribe";
 
 const input = {
@@ -19,6 +20,13 @@ const input = {
 };
 
 describe("transcribe records", () => {
+  it("normalizes move order when comparing recorded notation with engine candidates", () => {
+    expect(normalizeTranscribeMoveNotation("24/18 13/12"))
+      .toBe(normalizeTranscribeMoveNotation("13/12   24/18"));
+    expect(normalizeTranscribeMoveNotation("bar/24 8/5*"))
+      .not.toBe(normalizeTranscribeMoveNotation("bar/24 8/5"));
+  });
+
   it("records real dice and a move without changing a live game state", () => {
     const doc = appendTranscribeTurn(createTranscribeDocument("Match 1", 10), input, 20);
     expect(doc.turns).toHaveLength(1);
