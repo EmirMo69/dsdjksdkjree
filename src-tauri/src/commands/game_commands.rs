@@ -595,6 +595,7 @@ pub async fn decide_ai_resignation(
     let responder_gammon_win_probability = if accept_would_win_match {
         0.0
     } else if app.gnubg.info().capabilities.is_ready {
+        app.gnubg.prepare_analysis()?;
         let mut analysis_state = offered_state.clone();
         analysis_state.turn = offer.offered_by;
         analysis_state.phase = offer.resume_phase;
