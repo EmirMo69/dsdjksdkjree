@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    classify_error, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -870,16 +870,6 @@ pub async fn analyze_game_summary(
                     continue;
                 };
 
-                // GNUbg's standard cube hint does not model money-game beavers
-                // as a separate response line. Do not silently grade those records.
-                if ctx.mode == GameMode::MoneyGame && ctx.beaver && ctx.cube.value <= 16 {
-                    // A legal beaver is an additional response at these cube
-                    // values, so the standard three-line hint is incomplete.
-                    skipped_beaver_analysis = true;
-                    prev_board = rec.board_after.clone();
-                    continue;
-                }
-
                 let offerer = ctx.cube.offered_by.unwrap_or(rec.player);
                 let mut eval_state =
                     MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
@@ -890,15 +880,56 @@ pub async fn analyze_game_summary(
                 eval_state.score = ctx.score;
                 eval_state.is_crawford = ctx.is_crawford;
                 eval_state.cube = ctx.cube.clone();
+                eval_state.cube.offered_by = None;
 
                 match gnubg.analyze_cube_hint(&eval_state, 0) {
                     Ok(cube) => {
-                        if let Some(comparison) = compare_cube_decision(
-                            &rec.action_type,
-                            cube.no_double_equity,
-                            cube.double_pass_equity,
-                            cube.double_take_equity,
-                        ) {
+                        let beaver_enabled = ctx.mode == GameMode::MoneyGame
+                            && ctx.beaver
+                            && ctx.cube.value <= 16;
+                        let comparison = if beaver_enabled {
+                            // For a pending double response, rec.player is the
+                            // responder; for no-double/double-offer it is the
+                            // original doubler. Model the Beaver as a nested
+                            // four-times cube response, not as ordinary Take.
+                            let responder = if matches!(
+                                rec.action_type.as_str(),
+                                "double_take" | "double_pass"
+                            ) {
+                                rec.player
+                            } else {
+                                rec.player.opponent()
+                            };
+                            let mut beaver_position = eval_state.clone();
+                            beaver_position.cube.value = ctx.cube.value.saturating_mul(4);
+                            beaver_position.cube.owner = Some(responder);
+                            beaver_position.cube.offered_by = None;
+                            beaver_position.turn = offerer;
+
+                            match gnubg.analyze_cube_hint(&beaver_position, 0) {
+                                Ok(beaver) => compare_beaver_enabled_cube_decision(
+                                    &rec.action_type,
+                                    cube.no_double_equity,
+                                    cube.double_pass_equity,
+                                    cube.double_take_equity,
+                                    beaver.no_double_equity,
+                                    -(ctx.cube.value.saturating_mul(2) as f64),
+                                ),
+                                Err(_) => {
+                                    beaver_analysis_failures += 1;
+                                    None
+                                }
+                            }
+                        } else {
+                            compare_cube_decision(
+                                &rec.action_type,
+                                cube.no_double_equity,
+                                cube.double_pass_equity,
+                                cube.double_take_equity,
+                            )
+                        };
+
+                        if let Some(comparison) = comparison {
                             analyses.push(TurnAnalysis {
                                 turn_index: rec.turn_index,
                                 player: rec.player,
@@ -911,6 +942,10 @@ pub async fn analyze_game_summary(
                                 equity_loss_emg: comparison.equity_loss_emg,
                                 error_class: classify_error(comparison.equity_loss_emg, thresholds),
                             });
+                        } else if !beaver_enabled {
+                            cube_analysis_failures += 1;
+                        } else if beaver_analysis_failures == 0 {
+                            beaver_analysis_failures += 1;
                         }
                     }
                     Err(_) => cube_analysis_failures += 1,
