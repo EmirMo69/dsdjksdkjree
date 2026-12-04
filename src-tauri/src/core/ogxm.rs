@@ -151,7 +151,7 @@ mod pre_action_board_ogxm_tests {
     #[test]
     fn ogxm_round_trip_preserves_resignation_offer_metadata() {
         let mut state = sample_match();
-        state.phase = TurnPhase::ResignationOffered;
+        state.phase = TurnPhase::NeedMove;
         state.offer_resignation(crate::core::match_state::ResignationLevel::Gammon).unwrap();
 
         let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
