@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation,
 };
 use crate::engine::{
     BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -570,6 +570,89 @@ pub fn offer_resignation(
     };
     persist_autosave_state(&app, true)?;
     Ok(snap)
+}
+
+/// Applies the documented XG2 computer response policy to a pending
+/// resignation offer. If GNUbg is unavailable, the AI conservatively rejects
+/// a single resignation rather than pretending it can rule out a gammon win.
+#[tauri::command]
+pub async fn decide_ai_resignation(
+    app: State<'_, AppState>,
+) -> Result<MatchSnapshot, String> {
+    let offered_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::ResignationOffered {
+            return Err("No resignation offer is currently pending.".into());
+        }
+        guard.clone()
+    };
+    let offer = offered_state
+        .resignation_offer
+        .ok_or("Missing resignation offer details.")?;
+    let responder = offer.offered_by.opponent();
+
+    let mut outcome_multiplier = match offer.level {
+        ResignationLevel::Single => 1,
+        ResignationLevel::Gammon => 2,
+        ResignationLevel::Backgammon => 3,
+    };
+    if offered_state.jacoby && offered_state.cube.value == 1 {
+        outcome_multiplier = 1;
+    }
+    let accepted_points = offered_state.cube.value.saturating_mul(outcome_multiplier);
+    let accept_would_win_match = offered_state.mode == GameMode::MatchPlay
+        && offered_state.target_score > 0
+        && offered_state.score[responder.index()].saturating_add(accepted_points)
+            >= offered_state.target_score;
+
+    let responder_gammon_win_probability = if accept_would_win_match {
+        0.0
+    } else if app.gnubg.info().capabilities.is_ready {
+        let mut analysis_state = offered_state.clone();
+        analysis_state.turn = offer.offered_by;
+        analysis_state.phase = offer.resume_phase;
+        analysis_state.resignation_offer = None;
+        let gnubg = Arc::clone(&app.gnubg);
+        tauri::async_runtime::spawn_blocking(move || {
+            gnubg
+                .analyze_resignation_probabilities(&analysis_state, 2)
+                .map(|probabilities| probabilities.p3_lose_gammon)
+        })
+        .await
+        .map_err(|e| format!("AI resignation analysis worker failed: {e}"))?
+        // The static probabilities are from the offerer's perspective:
+        // their probability of losing a gammon is the responder's chance
+        // of winning one.
+        .unwrap_or(1.0)
+    } else {
+        1.0
+    };
+
+    let accept = should_accept_xg2_resignation(
+        offer.level,
+        accept_would_win_match,
+        responder_gammon_win_probability,
+    )?;
+
+    let snapshot = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let still_same_offer = guard.phase == TurnPhase::ResignationOffered
+            && guard.id == offered_state.id
+            && guard.game_number == offered_state.game_number
+            && guard.turn_index == offered_state.turn_index
+            && guard.resignation_offer.is_some_and(|current| {
+                current.offered_by == offer.offered_by
+                    && current.level == offer.level
+                    && current.resume_phase == offer.resume_phase
+            });
+        if !still_same_offer {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.respond_resignation(accept)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, false)?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
