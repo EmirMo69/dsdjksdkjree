@@ -121,7 +121,9 @@ describe("PracticePanel interactive checker practice", () => {
   it("falls back to answer choices if an old position cannot be loaded", async () => {
     const card = makeCard();
     invokeMock.mockRejectedValueOnce(new Error("legacy position unavailable"));
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn((currentCard: PracticeCard, selectedAction: string) =>
+      answerPracticeCard(currentCard, selectedAction, 1_798_800_000_000),
+    );
 
     render(<PracticePanel cards={[card]} onAnswer={onAnswer} onReplayPosition={vi.fn()} onClose={vi.fn()} />);
 
