@@ -122,6 +122,13 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
+  it("swaps dice order with right-click on either die", () => {
+    const { onPendingStateChange } = renderBoard();
+    fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
   it("does not swap dice with Space after a complete move is selected", () => {
     const steps: CheckerStep[] = [{ from: 24, to: 21, die: 3, hit: false }];
     const { onPendingStateChange } = renderBoard({
