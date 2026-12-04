@@ -1549,7 +1549,6 @@ export function App() {
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
             }}
-            onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() =>
               state.phase === "OpeningRoll"
                 ? runAction("roll_opening_dice")
