@@ -359,8 +359,10 @@ impl GnuBgAdapter {
     }
 
     /// Evaluates an ordinary cube decision and its nested Beaver response
-    /// in one GNUbg process. This avoids launching the external engine twice
-    /// on the Auto-play path before the computer rolls.
+    /// in one GNUbg process. The returned Beaver equity is normalized to the
+    /// four-times cube value; callers comparing it with the original cube
+    /// must multiply it by four. This avoids launching the engine twice on
+    /// the Auto-play path before the computer rolls.
     pub fn analyze_cube_hint_with_beaver(
         &self,
         state: &MatchState,
