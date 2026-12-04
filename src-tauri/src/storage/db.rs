@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn pending_beaver_offer_survives_autosave_and_is_resumable() {
-        let db = Database::open_in_memory().unwrap();
+        let mut db = Database::open_in_memory().unwrap();
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
