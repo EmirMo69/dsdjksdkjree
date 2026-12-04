@@ -1095,7 +1095,8 @@ export function App() {
         title="پیشنهاد تسلیم (R)"
         onClick={() => setShowResignMenu((v) => !v)}
       >
-        <span aria-hidden="true">🏳️</span>
+        <span aria-hidden="true">⚑</span>
+        <span>تسلیم</span>
         <kbd>R</kbd>
       </button>
       {showResignMenu && (
@@ -1205,6 +1206,7 @@ export function App() {
           >
             ⚙ Settings
           </button>
+          {resignationControl}
           <button type="button" onClick={handleSave}>
             Save
           </button>
@@ -1558,11 +1560,7 @@ export function App() {
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
             onStartNextGame={() => runAction("start_next_game")}
-            onNewMatch={() => setShowMatchMenu(true)}
-          />
-            {resignationControl && (
-              <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
-                {resignationControl}
+           resignationControl}
               </div>
             )}
           </div>
