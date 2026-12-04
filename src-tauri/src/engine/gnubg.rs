@@ -396,7 +396,7 @@ impl GnuBgAdapter {
              set xgid {base_xgid}\n\
              hint\n\
              set xgid {beaver_xgid}\n\
-             hint",
+             eval",
             plies = plies,
             base_xgid = base_xgid,
             beaver_xgid = beaver_xgid,
@@ -404,22 +404,18 @@ impl GnuBgAdapter {
 
         let version = self.detect_version().ok();
         let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
-        let marker = "Cubeful equities:";
-        let second_hint = raw_output
-            .match_indices(marker)
-            .nth(1)
-            .map(|(index, _)| index)
-            .ok_or_else(|| {
-                format!(
-                    "GNU Backgammon did not return both cube and Beaver evaluations. Raw output:\n{}",
-                    raw_output
-                )
-            })?;
-
-        let first_output = &raw_output[..second_hint];
-        let beaver_output = &raw_output[second_hint..];
-        let mut cube = Self::parse_cube_hint_output(first_output)?;
-        let beaver_take_equity = Self::parse_no_double_equity(beaver_output)?;
+        // The first command is a normal cube hint. In the Beaver response
+        // position the opponent owns the cube, so GNUbg omits cube-action
+        // rows; the second command is eval and its static row carries the
+        // required cubeful equity.
+        let static_eval = raw_output.find("static:").ok_or_else(|| {
+            format!(
+                "GNU Backgammon did not return the static Beaver evaluation. Raw output:\n{}",
+                raw_output
+            )
+        })?;
+        let mut cube = Self::parse_cube_hint_output(&raw_output)?;
+        let beaver_take_equity = Self::parse_no_double_equity(&raw_output[static_eval..])?;
         cube.lookahead_rolls = plies;
         cube.elapsed_ms = elapsed_ms;
         cube.engine_version = version;
