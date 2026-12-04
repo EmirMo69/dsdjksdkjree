@@ -31,6 +31,10 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   const [leftVal, rightVal] = diceOrder;
   const [leftState, rightState] = dieStates;
   const handleDieClick = () => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); };
+  const handleDieContextMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (canSwap) onSwapDice();
+  };
   const ownerDieClass = turn === "White" ? "die-btn-white" : "die-btn-black";
   const dieClass = (state: number, idx: 0 | 1) => [
     "die-btn", ownerDieClass,
@@ -41,11 +45,13 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
     <div className="board-dice-group">
       <button type="button" className={dieClass(leftState, 0)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
-        title={canConfirm ? "Click dice to confirm move" : "Left die (priority) — Click to swap dice order"}
+        onContextMenu={handleDieContextMenu}
+        title={canConfirm ? "Click dice to confirm move" : "Left die (priority) — Click, right-click or Space to swap"}
         aria-label={`Left die value ${leftVal}`}><DieFace value={leftVal} /></button>
       <button type="button" className={dieClass(rightState, 1)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
-        title={canConfirm ? "Click dice to confirm move" : "Right die — Click to swap dice order"}
+        onContextMenu={handleDieContextMenu}
+        title={canConfirm ? "Click dice to confirm move" : "Right die — Click, right-click or Space to swap"}
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>
   </div>;
