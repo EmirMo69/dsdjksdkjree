@@ -73,6 +73,7 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
+  const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -525,6 +526,24 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
+
+          // XG2-style resignation check: a quick static pre-check runs on
+          // the AI turn only; a 2-ply confirmation is required before offering.
+          const resignationKey = `${snapshot.state.id}:${snapshot.state.game_number}:${snapshot.state.turn_index}`;
+          if (aiResignationCheckRef.current !== resignationKey) {
+            aiResignationCheckRef.current = resignationKey;
+            try {
+              const resignationSnap = await invoke<MatchSnapshot | null>("maybe_offer_ai_resignation");
+              if (cancelled) return;
+              if (resignationSnap) {
+                setSnapshot(resignationSnap);
+                setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
+                return;
+              }
+            } catch {
+              // Resignation is optional; a failed check must never block the AI turn.
+            }
+          }
 
           // Ask GNUbg about a double before the AI commits to rolling.
           const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
