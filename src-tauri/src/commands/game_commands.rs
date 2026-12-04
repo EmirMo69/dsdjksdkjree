@@ -143,6 +143,24 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+/// Builds a legal-move snapshot for an isolated Tutor exercise.
+/// The supplied state is validated and never installed as the active match.
+#[tauri::command]
+pub fn get_practice_snapshot(position: MatchState) -> Result<MatchSnapshot, String> {
+    if position.phase != TurnPhase::NeedMove {
+        return Err("تمرین حرکت باید از موقعیت پیش از حرکت آغاز شود.".into());
+    }
+    let dice = position.dice.ok_or("تاس‌های موقعیت تمرین موجود نیستند.")?;
+    if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+        return Err("تاس‌های موقعیت تمرین معتبر نیستند.".into());
+    }
+    let snapshot = build_snapshot(&position);
+    if snapshot.legal_moves.is_empty() {
+        return Err("برای این موقعیت با تاس‌های ثبت‌شده حرکت قانونی‌ای پیدا نشد.".into());
+    }
+    Ok(snapshot)
+}
+
 /// Resolves a HedgeHog successor OGID to this application's canonical legal
 /// checker-step sequence. Comparing resulting boards avoids coordinate-system
 /// assumptions (bar entry, player-relative direction, and bearing off).
@@ -3010,6 +3028,26 @@ mod ai_cube_response_tests {
 #[cfg(test)]
 mod transcribe_command_tests {
     use super::*;
+
+    #[test]
+    fn practice_snapshot_builds_legal_moves_without_mutating_the_source_position() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll::new(6, 1).expect("valid dice"));
+        let original_board = position.board.clone();
+        let original_turn = position.turn;
+        let original_dice = position.dice;
+        let snapshot = get_practice_snapshot(position.clone()).expect("practice snapshot");
+        assert_eq!(snapshot.state.board, original_board);
+        assert_eq!(snapshot.state.turn, original_turn);
+        assert_eq!(snapshot.state.dice, original_dice);
+        assert!(!snapshot.legal_moves.is_empty());
+        assert_eq!(position.board, original_board, "source board must remain unchanged");
+        assert_eq!(position.dice, original_dice, "source dice must remain unchanged");
+
+        position.dice = None;
+        assert!(get_practice_snapshot(position).is_err());
+    }
 
     #[test]
     fn transcribe_roll_and_move_operate_on_isolated_position_snapshots() {

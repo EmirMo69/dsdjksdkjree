@@ -12,7 +12,7 @@ use tauri::path::BaseDirectory;
 use commands::game_commands::{
     analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
     check_ai_cube, maybe_offer_ai_resignation, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
-    get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot,
+    get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot, get_practice_snapshot,
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
     new_match, offer_double, persist_autosave_state, play_ai_turn, respond_double, respond_beaver,
@@ -76,6 +76,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_match_snapshot,
+            get_practice_snapshot,
             resolve_hedgehog_move,
             get_ogid_after_move,
             analyze_hedgehog_move_decision,

@@ -830,6 +830,25 @@ export function App() {
         explanationFa: decision.explanation_fa ?? undefined,
         dice: record.dice,
         cubeContext,
+        positionState: kind === "checker" && decision.best_steps?.length && cubeContext
+          ? {
+              ...state,
+              board: record.board_before,
+              turn: record.player,
+              phase: "NeedMove",
+              dice: record.dice,
+              cube: cubeContext.cube,
+              score: cubeContext.score,
+              mode: cubeContext.mode,
+              target_score: cubeContext.target_score,
+              is_crawford: cubeContext.is_crawford,
+              jacoby: cubeContext.jacoby,
+              beaver: cubeContext.beaver,
+              move_history: [],
+              last_game_winner: null,
+              resignation_offer: null,
+            }
+          : undefined,
         alternatives: [
           { action: decision.best_move, equityLoss: 0 },
           { action: decision.played_move, equityLoss: decision.equity_loss_emg },

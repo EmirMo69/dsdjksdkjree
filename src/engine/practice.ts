@@ -1,4 +1,4 @@
-import type { Board, CheckerStep, CubeDecisionContext, DiceRoll } from "../types/game";
+import type { Board, CheckerStep, CubeDecisionContext, DiceRoll, MatchState } from "../types/game";
 
 export type PracticeDecisionKind = "checker" | "cube";
 export type PracticeErrorClass = "Inaccuracy" | "Mistake" | "Blunder";
@@ -20,6 +20,8 @@ export interface PracticeCard {
   explanationFa?: string;
   dice: DiceRoll | null;
   cubeContext: CubeDecisionContext | null;
+  /** Isolated pre-move state for interactive checker practice; absent on legacy/cube cards. */
+  positionState?: MatchState;
   dueAt: number;
   box: number;
   attempts: number;
