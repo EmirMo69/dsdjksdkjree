@@ -51,9 +51,10 @@ pub fn is_xg2_counted_no_double(no_double_equity: f64, best_double_response: f64
     if !no_double_equity.is_finite() || !best_double_response.is_finite() {
         return None;
     }
+    let no_double_margin = no_double_equity - best_double_response;
     Some(
         no_double_equity > 0.0
-            && no_double_equity - best_double_response < XG2_OBVIOUS_NO_DOUBLE_MARGIN,
+            && no_double_margin < XG2_OBVIOUS_NO_DOUBLE_MARGIN - 1e-12,
     )
 }
 
@@ -480,7 +481,9 @@ mod tests {
         ).unwrap();
         assert_eq!(missed_beaver.best_action, "Beaver");
         assert_eq!(missed_beaver.played_action, "Take");
-        assert!((missed_beaver.equity_loss_emg - 0.3).abs() < 1e-9);
+        // Equities are converted to the responder's perspective: Beaver is
+        // +1.5 while taking the original double is -0.2, a 1.7 EMG gap.
+        assert!((missed_beaver.equity_loss_emg - 1.7).abs() < 1e-9);
 
         let best_no_double = compare_beaver_enabled_cube_decision(
             "double_offer", 0.2, 1.0, 0.1, 0.3, -2.0
