@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldDeferHintsUntilAiIdle } from "../hintsScheduling";
+import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "../hintsScheduling";
 
 describe("Hints and AI scheduling", () => {
   it("waits while any computer search or animation task is still active", () => {
@@ -10,5 +10,13 @@ describe("Hints and AI scheduling", () => {
 
   it("starts immediately when the engine worker is idle", () => {
     expect(shouldDeferHintsUntilAiIdle(false, false)).toBe(false);
+  });
+
+  it("preempts only an active Hints grade when a real checker step begins", () => {
+    expect(shouldCancelHintsForUserMove("hints", true, 1)).toBe(true);
+    expect(shouldCancelHintsForUserMove("hints", true, 0)).toBe(false);
+    expect(shouldCancelHintsForUserMove("tutor", true, 1)).toBe(false);
+    expect(shouldCancelHintsForUserMove("hands_off", true, 1)).toBe(false);
+    expect(shouldCancelHintsForUserMove("hints", false, 1)).toBe(false);
   });
 });
