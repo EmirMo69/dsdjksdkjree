@@ -596,7 +596,7 @@ export function App() {
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
-      } else if (cmd === "respond_double") {
+      } else if (cmd === "respond_double" || cmd === "respond_beaver") {
         if (args?.take) {
           playCubeTakeSound();
         } else {
@@ -985,6 +985,9 @@ export function App() {
     beaver_offer: "Beaver offered",
     beaver_take: "Beaver taken",
     beaver_pass: "Beaver dropped",
+    double_beaver_offer: "Beaver offered",
+    beaver_take_response: "Beaver accepted",
+    beaver_drop_response: "Beaver dropped",
     pass_no_legal_move: "Forced pass",
     resignation_offer: "Resignation offered",
     resignation_accept: "Resignation accepted",
