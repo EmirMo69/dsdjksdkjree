@@ -52,6 +52,81 @@ pub struct TurnAnalysis {
     pub error_class: ErrorClass,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct CubeDecisionComparison {
+    pub best_action: String,
+    pub played_action: String,
+    /// Equities are expressed from the perspective of the player who made the recorded decision.
+    pub best_equity: f64,
+    pub played_equity: f64,
+    pub equity_loss_emg: f64,
+}
+
+/// Compares a recorded cube action against GNUbg's cubeful equities.
+/// GNUbg reports all three values from the doubler's perspective; take/pass
+/// comparisons are inverted for the responding player.
+pub fn compare_cube_decision(
+    action: &str,
+    no_double: f64,
+    double_pass: f64,
+    double_take: f64,
+) -> Option<CubeDecisionComparison> {
+    if [no_double, double_pass, double_take].iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+
+    let best_response_for_doubler = double_take.min(double_pass);
+    let best_doubler_equity = no_double.max(best_response_for_doubler);
+    let best_doubler_action = if no_double >= best_response_for_doubler {
+        "No double"
+    } else {
+        "Double"
+    };
+
+    let (best_action, played_action, best_equity, played_equity) = match action {
+        "no_double" => (
+            best_doubler_action,
+            "No double",
+            best_doubler_equity,
+            no_double,
+        ),
+        "double_offer" => (
+            best_doubler_action,
+            "Double",
+            best_doubler_equity,
+            best_response_for_doubler,
+        ),
+        "double_take" => {
+            let best_is_take = double_take <= double_pass;
+            (
+                if best_is_take { "Take" } else { "Pass" },
+                "Take",
+                -best_response_for_doubler,
+                -double_take,
+            )
+        }
+        "double_pass" => {
+            let best_is_take = double_take <= double_pass;
+            (
+                if best_is_take { "Take" } else { "Pass" },
+                "Pass",
+                -best_response_for_doubler,
+                -double_pass,
+            )
+        }
+        _ => return None,
+    };
+
+    let equity_loss_emg = (best_equity - played_equity).max(0.0);
+    Some(CubeDecisionComparison {
+        best_action: best_action.into(),
+        played_action: played_action.into(),
+        best_equity,
+        played_equity,
+        equity_loss_emg,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameSummary {
     pub total_decisions: usize,
@@ -134,7 +209,7 @@ pub fn compute_game_summary(analyses: &[TurnAnalysis]) -> GameSummary {
         mistakes,
         blunders,
         decisions: analyses.iter().filter(|a| !a.is_forced).cloned().collect(),
-        note: "Cubeless checker-move-only provisional PR; cube decisions are not included. Backed by the active Engine Adapter and pending XG2 reference calibration."
+        note: "Provisional engine-backed decision report; XG2 reference calibration is pending."
             .into(),
     }
 }
@@ -143,6 +218,33 @@ pub fn compute_game_summary(analyses: &[TurnAnalysis]) -> GameSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cube_decision_comparison_scores_doubler_and_responder_perspectives() {
+        let no_double = compare_cube_decision("no_double", 0.20, 1.0, 0.10).unwrap();
+        assert_eq!(no_double.best_action, "No double");
+        assert!((no_double.equity_loss_emg - 0.0).abs() < 0.0001);
+
+        let missed_double = compare_cube_decision("no_double", 0.05, 1.0, 0.20).unwrap();
+        assert_eq!(missed_double.best_action, "Double");
+        assert!((missed_double.equity_loss_emg - 0.15).abs() < 0.0001);
+
+        let wrong_take = compare_cube_decision("double_take", 0.0, 1.0, 1.10).unwrap();
+        assert_eq!(wrong_take.best_action, "Pass");
+        assert_eq!(wrong_take.played_action, "Take");
+        assert!((wrong_take.equity_loss_emg - 0.10).abs() < 0.0001);
+
+        let wrong_pass = compare_cube_decision("double_pass", 0.0, 1.0, 0.70).unwrap();
+        assert_eq!(wrong_pass.best_action, "Take");
+        assert_eq!(wrong_pass.played_action, "Pass");
+        assert!((wrong_pass.equity_loss_emg - 0.30).abs() < 0.0001);
+    }
+
+    #[test]
+    fn cube_decision_comparison_rejects_non_finite_equities_and_unknown_actions() {
+        assert!(compare_cube_decision("double_take", f64::NAN, 1.0, 0.0).is_none());
+        assert!(compare_cube_decision("beaver", 0.0, 1.0, 0.0).is_none());
+    }
 
     #[test]
     fn summary_retains_non_forced_decision_evidence() {
