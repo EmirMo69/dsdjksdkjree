@@ -774,6 +774,10 @@ pub async fn analyze_game_summary(
                     initial_position.score = ctx.score;
                     initial_position.is_crawford = ctx.is_crawford;
                     initial_position.cube = ctx.cube.clone();
+                    // The stored context is captured while the original
+                    // double is pending; clear that transient offer marker
+                    // before asking GNUbg to evaluate the pre-offer position.
+                    initial_position.cube.offered_by = None;
 
                     let mut beaver_position = initial_position.clone();
                     beaver_position.cube.value = ctx.cube.value.saturating_mul(4);
