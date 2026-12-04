@@ -637,6 +637,7 @@ pub async fn analyze_game_summary(
         let mut missing_legacy_board = false;
         let mut missing_cube_context = false;
         let mut missing_cubeful_equity = false;
+        let mut cubeless_checker_fallbacks = 0usize;
         let mut skipped_beaver_analysis = false;
         let mut cube_analysis_failures = 0usize;
         let mut prev_board = Board::standard();
@@ -708,6 +709,7 @@ pub async fn analyze_game_summary(
                                         let (best_equity, played_equity) = if use_cubeful {
                                             (best.engine_equity, played.engine_equity)
                                         } else {
+                                            cubeless_checker_fallbacks += 1;
                                             (best.cubeless_equity, played.cubeless_equity)
                                         };
                                         let loss = (best_equity - played_equity).max(0.0);
@@ -801,6 +803,9 @@ pub async fn analyze_game_summary(
         }
         if missing_cubeful_equity {
             summary.note.push_str(" Some Match Play checker decisions were omitted because GNUbg did not return cubeful EMG for those records.");
+        }
+        if cubeless_checker_fallbacks > 0 {
+            summary.note.push_str(&format!(" {} checker decision(s) were graded with cubeless equity because historical cubeful context or EMG was unavailable; these scores do not include doubling-cube effects.", cubeless_checker_fallbacks));
         }
         if skipped_beaver_analysis {
             summary.note.push_str(" Beaver-enabled cube decisions were omitted because the current GNUbg cube parser does not yet expose a separate beaver equity.");
