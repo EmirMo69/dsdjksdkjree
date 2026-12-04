@@ -334,8 +334,8 @@ export function App() {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (
-        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
-        target?.isContentEditable || target?.closest("[contenteditable='true']")
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" ||
+        target?.closest("button") || target?.isContentEditable || target?.closest("[contenteditable='true']")
       ) return;
       // Do not steal browser shortcuts such as Ctrl+R / Cmd+R.
       if (e.altKey || e.ctrlKey || e.metaKey) return;
