@@ -157,6 +157,7 @@ export function App() {
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [replayBefore, setReplayBefore] = useState(false);
+  const [replayBestSteps, setReplayBestSteps] = useState<CheckerStep[] | null>(null);
   useEffect(() => {
     const phase = snapshot?.state.phase;
     const turn = snapshot?.state.turn;
@@ -751,6 +752,7 @@ export function App() {
       setSnapshot(snap);
       setReplayIndex(null);
       setReplayBefore(false);
+      setReplayBestSteps(null);
       setGameSummary(null);
       setGameSummaryGame(null);
       if (["new_match", "load_saved_match", "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd)) {
@@ -856,6 +858,7 @@ export function App() {
     setHistoryGameFilter(card.gameNumber);
     setSidebarTab("moves");
     setReplayBefore(true);
+    setReplayBestSteps(card.bestSteps ?? null);
     setReplayIndex(recordIndex);
     setPracticeSession([]);
     setStatusMsg("موقعیت دقیق پیش از تصمیم انتخاب‌شده در تاریخچه نمایش داده شد؛ بازی اصلی تغییر نکرده است.");
@@ -1644,9 +1647,9 @@ export function App() {
             }
             legalMoves={replayIndex !== null ? [] : legal_moves}
             bestArrowSteps={
-              replayIndex === null
-                ? (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
-                : null
+              replayIndex !== null
+                ? (replayBefore ? replayBestSteps : null)
+                : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
@@ -1876,6 +1879,7 @@ export function App() {
                         onClick={() => {
                           const first = state.move_history.findIndex((rec) => historyGameFilter === "all" || rec.game_number === historyGameFilter);
                           setReplayBefore(false);
+                          setReplayBestSteps(null);
                           setReplayIndex(first >= 0 ? first : null);
                         }}
                         title="First move"
@@ -1890,7 +1894,7 @@ export function App() {
                             .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
                             .map(({ index }) => index);
                           const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
-                          if (visible.length) { setReplayBefore(false); setReplayIndex(visible[Math.max(0, current - 1)]); }
+                          if (visible.length) { setReplayBefore(false); setReplayBestSteps(null); setReplayIndex(visible[Math.max(0, current - 1)]); }
                         }}
                         title="Previous move (Left Arrow)"
                       >
@@ -1906,6 +1910,7 @@ export function App() {
                             .map(({ index }) => index);
                           const current = visible.indexOf(replayIndex ?? -1);
                           setReplayBefore(false);
+                          setReplayBestSteps(null);
                           setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
                         }}
                         title="Next move (Right Arrow)"
@@ -1916,7 +1921,7 @@ export function App() {
                         type="button"
                         className="btn-small"
                         disabled={replayIndex === null}
-                        onClick={() => { setReplayBefore(false); setReplayIndex(null); }}
+                        onClick={() => { setReplayBefore(false); setReplayBestSteps(null); setReplayIndex(null); }}
                         title="Return to Live (Esc)"
                       >
                         Live
@@ -1951,7 +1956,7 @@ export function App() {
                           type="button"
                           key={idx}
                           className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
-                          onClick={() => { setReplayBefore(false); setReplayIndex(idx); }}
+                          onClick={() => { setReplayBefore(false); setReplayBestSteps(null); setReplayIndex(idx); }}
                         >
                           <span className="muted-inline">G{rec.game_number} · {rec.turn_index}.</span>
                           <span className="mono">
