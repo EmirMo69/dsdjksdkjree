@@ -969,7 +969,7 @@ export function App() {
     resignation_offer: "Resignation offered",
     resignation_accept: "Resignation accepted",
     resignation_reject: "Resignation declined",
-  } as Record<string, string>)[action] ?? action.replaceAll("_", " ");
+  } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
 
   return (
     <div className="app-shell">
