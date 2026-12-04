@@ -37,6 +37,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [isValidatingMove, setIsValidatingMove] = useState(false);
   const [boardSnapshot, setBoardSnapshot] = useState<MatchSnapshot | null>(null);
   const [isLoadingBoard, setIsLoadingBoard] = useState(false);
+  const [isReplayReadOnly, setIsReplayReadOnly] = useState(false);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
@@ -48,6 +49,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     setDocuments((all) => [...all, doc]);
     setActiveId(doc.id);
     setBoardSnapshot(null);
+    setIsReplayReadOnly(false);
     setName("");
     setError(null);
   };
@@ -98,6 +100,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         : [...all, imported]);
       setActiveId(imported.id);
       setBoardSnapshot(null);
+      setIsReplayReadOnly(false);
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { event.target.value = ""; }
@@ -105,6 +108,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const loadTranscribeBoard = async () => {
     setIsLoadingBoard(true);
+    setIsReplayReadOnly(false);
     setError(null);
     try {
       const loaded = await invoke<MatchSnapshot>("get_transcribe_snapshot", {
@@ -124,6 +128,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const showTurnOnBoard = async (turn: TranscribeDocument["turns"][number]) => {
     setIsLoadingBoard(true);
+    setIsReplayReadOnly(true);
     setError(null);
     setPlayer(turn.player);
     setDie1(String(turn.dice[0]));
@@ -248,7 +253,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
             </label>
             <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
               {documents.map((doc) => (
-                <button key={doc.id} type="button" className={activeId === doc.id ? "study-list-item study-list-item-active" : "study-list-item"} onClick={() => setActiveId(doc.id)}>
+                <button key={doc.id} type="button" className={activeId === doc.id ? "study-list-item study-list-item-active" : "study-list-item"} onClick={() => { setActiveId(doc.id); setBoardSnapshot(null); setIsReplayReadOnly(false); }}>
                   <span>{doc.name}</span><small>{doc.turns.length} نوبت</small>
                 </button>
               ))}
@@ -276,6 +281,9 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <div className="study-toolbar">
                     <button type="button" className="btn-primary" disabled={isLoadingBoard || !positionBefore.trim()} onClick={() => void loadTranscribeBoard()}>{isLoadingBoard ? "در حال بارگذاری…" : boardSnapshot?.state.phase === "NeedMove" ? "بارگذاری دوبارهٔ موقعیت" : "ثبت تاس و نمایش تخته"}</button>
                   </div>
+                  {boardSnapshot && isReplayReadOnly && (
+                    <p className="muted">بازپخش نوبت ثبت‌شده؛ این تخته فقط برای مشاهده است و تغییری در سند ثبت نمی‌کند.</p>
+                  )}
                   {boardSnapshot && (
                     <div className="transcribe-board-wrap">
                       <BoardComponent
@@ -290,7 +298,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                         pipWhite={boardSnapshot.pip_white}
                         pipBlack={boardSnapshot.pip_black}
                         legalMoves={boardSnapshot.legal_moves}
-                        interactiveTurn={boardSnapshot.state.phase === "NeedMove"}
+                        interactiveTurn={boardSnapshot.state.phase === "NeedMove" && !isReplayReadOnly}
                         score={boardSnapshot.state.score}
                         targetScore={boardSnapshot.state.target_score}
                         vsComputer={false}
