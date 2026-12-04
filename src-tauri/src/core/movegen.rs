@@ -285,7 +285,7 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 13;
+        board.off[Player::Black.index()] = 12;
         // White's 1-point entry (die 1) is blocked; the 6-point entry is open.
         board.set_relative_at(Player::White, 24, -2);
         board.set_relative_at(Player::White, 19, -1);
@@ -305,7 +305,7 @@ mod rule_regression_tests {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
         board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 13;
+        board.off[Player::Black.index()] = 12;
         // White's 6-point entry (die 6) is blocked; the 1-point entry is open.
         board.set_relative_at(Player::White, 19, -2);
         board.set_relative_at(Player::White, 24, -1);
