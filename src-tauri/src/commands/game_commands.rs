@@ -866,6 +866,30 @@ pub async fn analyze_game_summary(
                                                 is_xg2_obvious_checker_move(best_equity, worst_equity)
                                             }).unwrap_or(false);
                                         let loss = (best_equity - played_equity).max(0.0);
+                                        let best_board = best.steps.as_ref().and_then(|steps| {
+                                            validate_and_apply_step_sequence(
+                                                &board_before,
+                                                rec.player,
+                                                dice,
+                                                steps,
+                                            )
+                                        });
+                                        let explanation_fa = best_board
+                                            .as_ref()
+                                            .map(|board| {
+                                                explain_move_difference_fa(
+                                                    &rec.board_after,
+                                                    board,
+                                                    rec.player,
+                                                    loss,
+                                                )
+                                            })
+                                            .unwrap_or_else(|| {
+                                                format!(
+                                                    "حرکت برتر موتور «{}» است؛ اما بازسازی موقعیت نهایی آن برای توضیح تاکتیکی ممکن نشد.",
+                                                    best.move_notation
+                                                )
+                                            });
                                         analyses.push(TurnAnalysis {
                                             turn_index: rec.turn_index,
                                             player: rec.player,
@@ -873,12 +897,7 @@ pub async fn analyze_game_summary(
                                             is_forced: xg2_obvious,
                                             best_move: best.move_notation.clone(),
                                             best_steps: best.steps.clone(),
-                                            explanation_fa: explain_move_difference_fa(
-                                                &rec.board_after,
-                                                best_board,
-                                                rec.player,
-                                                loss,
-                                            ),
+                                            explanation_fa,
                                             played_move: played.move_notation.clone(),
                                             best_equity,
                                             played_equity,
