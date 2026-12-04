@@ -135,6 +135,21 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
 
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
+fn test_gnubg_static_probabilities_for_resignation_policy() {
+    let adapter = require_gnubg();
+    let mut position = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    position.phase = TurnPhase::NeedRollOrDouble;
+    position.turn = Player::Black;
+
+    let probabilities = adapter.analyze_resignation_probabilities(&position, 0)
+        .expect("GNUbg should return a static five-outcome probability vector");
+    assert!(probabilities.validate().is_ok());
+    assert!((0.0..=1.0).contains(&probabilities.p0_win));
+    assert!((0.0..=1.0).contains(&probabilities.p3_lose_gammon));
+}
+
+#[test]
+#[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_timeout_and_cancellation() {
     let adapter = Arc::new(require_gnubg());
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
