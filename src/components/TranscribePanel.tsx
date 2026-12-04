@@ -8,7 +8,7 @@ import {
   loadTranscribeDocuments,
   parseTranscribeDocument,
   removeLastTranscribeTurn,
-  saveTranscribeDocuments,
+  trySaveTranscribeDocuments,
   updateTranscribeTurn,
   normalizeTranscribeMoveNotation,
   TranscribeDocument,
@@ -44,13 +44,12 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => {
-    try {
-      saveTranscribeDocuments(window.localStorage, documents);
-    } catch {
-      // Storage can fail when the browser quota is exhausted or persistence is
-      // disabled. Keep the in-memory session usable and tell the user that the
-      // latest changes were not persisted instead of throwing from an effect.
+    const saved = trySaveTranscribeDocuments(window.localStorage, documents);
+    if (!saved) {
+      // Keep the in-memory session usable when browser storage is unavailable.
       setError("ذخیره‌سازی ثبت بازی انجام نشد؛ فضای ذخیره‌سازی مرورگر پر است یا در دسترس نیست. اطلاعات فعلی تا زمان بسته‌شدن پنجره در حافظه باقی می‌ماند.");
+    } else {
+      setError((current) => current?.startsWith("ذخیره‌سازی ثبت بازی انجام نشد؛") ? null : current);
     }
   }, [documents]);
   useEffect(() => () => {
