@@ -3,6 +3,7 @@ import {
   appendTranscribeTurn,
   createTranscribeDocument,
   loadTranscribeDocuments,
+  loadInitialTranscribeDocuments,
   parseTranscribeDocument,
   removeLastTranscribeTurn,
   updateTranscribeTurn,
@@ -83,6 +84,18 @@ describe("transcribe records", () => {
     const doc = createTranscribeDocument("Saved match", 70);
     expect(trySaveTranscribeDocuments(storage, [doc])).toBe(true);
     expect(written).toBe(JSON.stringify([doc]));
+  });
+
+  it("starts with an empty Transcribe list when accessing localStorage throws", () => {
+    expect(loadInitialTranscribeDocuments(() => {
+      throw new Error("SecurityError");
+    })).toEqual([]);
+  });
+
+  it("loads saved Transcribe documents when storage is available", () => {
+    const doc = createTranscribeDocument("Available storage", 80);
+    const storage = { getItem: () => JSON.stringify([doc]), setItem: () => undefined };
+    expect(loadInitialTranscribeDocuments(() => storage)).toEqual([doc]);
   });
 
   it("persists documents locally and ignores corrupt storage", () => {
