@@ -1594,36 +1594,31 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     let gnubg = Arc::clone(&app.gnubg);
     let analysis_state = cube_state.clone();
     let should_double = tauri::async_runtime::spawn_blocking(move || {
-        let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
         let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
             && analysis_state.beaver
             && analysis_state.cube.value <= 16;
-        if !beaver_enabled {
-            return Some(should_ai_offer_double(
+        if beaver_enabled {
+            // GNUbg's ordinary cube hint omits Beaver as a third response.
+            // Fetch both evaluations in one CLI session to keep Auto-play
+            // responsive while still modelling the nested four-times cube.
+            let (cube_hint, beaver_take_equity) = gnubg
+                .analyze_cube_hint_with_beaver(&analysis_state, 0)
+                .ok()?;
+            let beaver_drop_equity =
+                -(analysis_state.cube.value.saturating_mul(2) as f64);
+            should_ai_offer_double_with_beaver(
+                cube_hint.no_double_equity,
+                cube_hint.double_pass_equity,
+                cube_hint.double_take_equity,
+                beaver_take_equity,
+                beaver_drop_equity,
+            )
+        } else {
+            let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
+            Some(should_ai_offer_double(
                 cube_hint.proper_cube_action.as_deref(),
-            ));
+            ))
         }
-
-        // GNUbg's ordinary cube hint does not include Beaver as a third
-        // response. Evaluate the nested four-times cube explicitly so the
-        // computer does not double into an unmodelled response.
-        let mut beaver_position = analysis_state.clone();
-        beaver_position.cube.value = analysis_state.cube.value.saturating_mul(4);
-        beaver_position.cube.owner = Some(analysis_state.turn.opponent());
-        beaver_position.cube.offered_by = None;
-        beaver_position.turn = analysis_state.turn;
-        let beaver_take_equity = gnubg
-            .analyze_no_double_equity(&beaver_position, 0)
-            .ok()?;
-        let beaver_drop_equity =
-            -(analysis_state.cube.value.saturating_mul(2) as f64);
-        should_ai_offer_double_with_beaver(
-            cube_hint.no_double_equity,
-            cube_hint.double_pass_equity,
-            cube_hint.double_take_equity,
-            beaver_take_equity,
-            beaver_drop_equity,
-        )
     })
     .await
     .ok()
