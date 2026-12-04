@@ -10,7 +10,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, GameMode,
+    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation, choose_xg2_resignation_level, is_resignation_decline_action,
 };
 use crate::engine::{
