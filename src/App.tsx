@@ -1131,10 +1131,10 @@ export function App() {
       {showResignMenu && (
         <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
           <strong>پیشنهاد تسلیم</strong>
-          <span className="muted-inline">میزان باخت را انتخاب کنید</span>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+          <span className="muted-inline">نوع تسلیم را انتخاب کنید؛ امتیاز نهایی با ارزش مکعب محاسبه می‌شود.</span>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>تسلیم معمولی <span>۱× ارزش مکعب</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>تسلیم گامون <span>۲× ارزش مکعب</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>تسلیم بک‌گامون <span>۳× ارزش مکعب</span></button>
           {state.mode === "MatchPlay" && (
             <button type="button" onClick={() => {
               if (!window.confirm("با این کار کل مسابقه را واگذار می‌کنید و رقابت فوراً پایان می‌یابد. مطمئن هستید؟")) return;
