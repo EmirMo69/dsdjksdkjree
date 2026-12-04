@@ -38,6 +38,32 @@ pub fn classify_error(loss: f64, t: ErrorThresholds) -> ErrorClass {
     }
 }
 
+/// XG2 excludes a "No double" choice from the PR denominator when it is
+/// an obvious non-double: the no-double equity is not positive, or it is
+/// at least 0.200 EMG better than the best double response.
+pub const XG2_OBVIOUS_NO_DOUBLE_MARGIN: f64 = 0.200;
+
+/// XG2 does not count a checker choice when the best and worst legal moves
+/// differ by less than 0.001 equity.
+pub const XG2_EQUIVALENT_MOVE_MARGIN: f64 = 0.001;
+
+pub fn is_xg2_counted_no_double(no_double_equity: f64, best_double_response: f64) -> Option<bool> {
+    if !no_double_equity.is_finite() || !best_double_response.is_finite() {
+        return None;
+    }
+    Some(
+        no_double_equity > 0.0
+            && no_double_equity - best_double_response < XG2_OBVIOUS_NO_DOUBLE_MARGIN,
+    )
+}
+
+pub fn is_xg2_obvious_checker_move(best_equity: f64, worst_equity: f64) -> Option<bool> {
+    if !best_equity.is_finite() || !worst_equity.is_finite() {
+        return None;
+    }
+    Some((best_equity - worst_equity).abs() < XG2_EQUIVALENT_MOVE_MARGIN)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TurnAnalysis {
     pub turn_index: u32,
@@ -300,7 +326,7 @@ pub struct GameSummary {
     pub inaccuracies: usize,
     pub mistakes: usize,
     pub blunders: usize,
-    /// Per-decision evidence used to build the report; forced moves are excluded.
+    /// Per-decision evidence used to build the report; forced and XG2-obvious choices are excluded.
     pub decisions: Vec<TurnAnalysis>,
     pub note: String,
 }
@@ -376,6 +402,22 @@ pub fn compute_game_summary(analyses: &[TurnAnalysis]) -> GameSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xg2_pr_denominator_excludes_only_obvious_no_double_choices() {
+        assert_eq!(is_xg2_counted_no_double(0.10, -0.05), Some(true));
+        assert_eq!(is_xg2_counted_no_double(0.30, 0.10), Some(false));
+        assert_eq!(is_xg2_counted_no_double(-0.02, -0.10), Some(false));
+        assert_eq!(is_xg2_counted_no_double(0.20, 0.001), Some(false));
+        assert_eq!(is_xg2_counted_no_double(f64::NAN, 0.0), None);
+    }
+
+    #[test]
+    fn xg2_checker_decision_is_obvious_when_all_moves_are_equivalent() {
+        assert_eq!(is_xg2_obvious_checker_move(0.123, 0.1225), Some(true));
+        assert_eq!(is_xg2_obvious_checker_move(0.123, 0.121), Some(false));
+        assert_eq!(is_xg2_obvious_checker_move(f64::INFINITY, 0.0), None);
+    }
 
     #[test]
     fn cube_decision_comparison_scores_doubler_and_responder_perspectives() {
