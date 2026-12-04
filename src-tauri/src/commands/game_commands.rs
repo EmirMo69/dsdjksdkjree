@@ -625,11 +625,6 @@ pub async fn analyze_game_summary(
     let gnubg = Arc::clone(&app.gnubg);
 
     tauri::async_runtime::spawn_blocking(move || -> GameSummary {
-        if state_snapshot.mode == GameMode::MatchPlay {
-            let mut empty = compute_game_summary(&[]);
-            empty.note = "GNU Backgammon's current report adapter exposes money-game Equity only. Match Play PR is withheld until MET-aware MWC decision history is available; no money-game grade was applied.".into();
-            return empty;
-        }
         if !gnubg.info().capabilities.is_ready {
             let mut empty = compute_game_summary(&[]);
             empty.note =
@@ -639,9 +634,9 @@ pub async fn analyze_game_summary(
         }
 
         let mut analyses: Vec<TurnAnalysis> = Vec::new();
-        let has_legacy_records = state_snapshot.move_history.iter()
-            .filter(|record| record.game_number == target_game)
-            .any(|record| record.board_before.is_none());
+        let mut missing_legacy_board = false;
+        let mut missing_cube_context = false;
+        let mut skipped_beaver_analysis = false;
         let mut prev_board = Board::standard();
         let thresholds = ErrorThresholds::default();
 
@@ -650,26 +645,44 @@ pub async fn analyze_game_summary(
             .iter()
             .filter(|r| r.game_number == target_game)
         {
-            // New records carry the exact pre-action board (including custom/XGID
-            // starting positions). Older saved matches fall back to reconstruction.
-            let board_before = rec.board_before.clone().unwrap_or_else(|| prev_board.clone());
+            // New records carry exact pre-action board and cube/match state.
+            // Legacy records remain readable, but cannot be graded as cubeful
+            // when the historical match context is absent.
+            let board_before = match rec.board_before.clone() {
+                Some(board) => board,
+                None => {
+                    missing_legacy_board = true;
+                    prev_board.clone()
+                }
+            };
+            let context = rec.cube_context_before.as_ref();
+
             if rec.action_type == "move" {
                 if let Some(dice) = rec.dice {
                     let legal = generate_legal_moves(&board_before, rec.player, dice);
                     let is_forced = legal.len() <= 1;
                     if !is_forced {
-                        let mut eval_state = MatchState::new(
-                            state_snapshot.mode,
-                            state_snapshot.target_score,
-                            state_snapshot.jacoby,
-                            state_snapshot.beaver,
-                        );
+                        let context = context;
+                        let mode = context.map(|ctx| ctx.mode).unwrap_or(state_snapshot.mode);
+                        let target_score = context
+                            .map(|ctx| ctx.target_score)
+                            .unwrap_or(state_snapshot.target_score);
+                        let jacoby = context.map(|ctx| ctx.jacoby).unwrap_or(state_snapshot.jacoby);
+                        let beaver = context.map(|ctx| ctx.beaver).unwrap_or(state_snapshot.beaver);
+
+                        let mut eval_state = MatchState::new(mode, target_score, jacoby, beaver);
                         eval_state.board = board_before.clone();
                         eval_state.turn = rec.player;
                         eval_state.dice = Some(dice);
                         eval_state.phase = TurnPhase::NeedMove;
-                        eval_state.score = state_snapshot.score;
-                        eval_state.is_crawford = state_snapshot.is_crawford;
+                        if let Some(ctx) = context {
+                            eval_state.score = ctx.score;
+                            eval_state.is_crawford = ctx.is_crawford;
+                            eval_state.cube = ctx.cube.clone();
+                        } else {
+                            eval_state.score = state_snapshot.score;
+                            eval_state.is_crawford = state_snapshot.is_crawford;
+                        }
 
                         if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 20) {
                             if let Some(best) = hint.moves.first() {
@@ -685,33 +698,144 @@ pub async fn analyze_game_summary(
                                     })
                                 });
                                 if let Some(played) = played_eval {
-                                    // Use cubeless EMG consistently: historical cube ownership/value
-                                    // is not yet captured in every legacy TurnRecord.
-                                    let loss = (best.cubeless_equity - played.cubeless_equity).max(0.0);
-                                    analyses.push(TurnAnalysis {
-                                        turn_index: rec.turn_index,
-                                        player: rec.player,
-                                        is_cube_decision: false,
-                                        is_forced: false,
-                                        best_move: best.move_notation.clone(),
-                                        played_move: played.move_notation.clone(),
-                                        best_equity: best.cubeless_equity,
-                                        played_equity: played.cubeless_equity,
-                                        equity_loss_emg: loss,
-                                        error_class: classify_error(loss, thresholds),
-                                    });
+                                    let has_historical_context = context.is_some();
+                                    let use_cubeful = has_historical_context
+                                        && best.equity_kind == "Cubeful"
+                                        && played.equity_kind == "Cubeful";
+                                    if mode != GameMode::MatchPlay || use_cubeful {
+                                        let (best_equity, played_equity) = if use_cubeful {
+                                            (best.engine_equity, played.engine_equity)
+                                        } else {
+                                            (best.cubeless_equity, played.cubeless_equity)
+                                        };
+                                        let loss = (best_equity - played_equity).max(0.0);
+                                        analyses.push(TurnAnalysis {
+                                            turn_index: rec.turn_index,
+                                            player: rec.player,
+                                            is_cube_decision: false,
+                                            is_forced: false,
+                                            best_move: best.move_notation.clone(),
+                                            played_move: played.move_notation.clone(),
+                                            best_equity,
+                                            played_equity,
+                                            equity_loss_emg: loss,
+                                            error_class: classify_error(loss, thresholds),
+                                        });
+                                    } else {
+                                        missing_cube_context = true;
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            } else if matches!(
+                rec.action_type.as_str(),
+                "no_double" | "double_offer" | "double_take" | "double_pass"
+            ) {
+                let Some(ctx) = context else {
+                    missing_cube_context = true;
+                    prev_board = rec.board_after.clone();
+                    continue;
+                };
+
+                // GNUbg's standard cube hint does not model money-game beavers
+                // as a separate response line. Do not silently grade those records.
+                if ctx.beaver {
+                    skipped_beaver_analysis = true;
+                    prev_board = rec.board_after.clone();
+                    continue;
+                }
+
+                let offerer = ctx.cube.offered_by.unwrap_or(rec.player);
+                let mut eval_state =
+                    MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                eval_state.board = board_before.clone();
+                eval_state.turn = offerer;
+                eval_state.dice = None;
+                eval_state.phase = TurnPhase::NeedRollOrDouble;
+                eval_state.score = ctx.score;
+                eval_state.is_crawford = ctx.is_crawford;
+                eval_state.cube = ctx.cube.clone();
+
+                if let Ok(cube) = gnubg.analyze_cube_hint(&eval_state, 0) {
+                    let best_response_offer_equity =
+                        cube.double_take_equity.min(cube.double_pass_equity);
+                    let double_offer_equity = best_response_offer_equity;
+                    let best_doubler_equity =
+                        cube.no_double_equity.max(double_offer_equity);
+                    let best_doubler_action = if cube.no_double_equity >= double_offer_equity {
+                        "No double"
+                    } else {
+                        "Double"
+                    };
+
+                    let (best_move, played_move, best_equity, played_equity) =
+                        match rec.action_type.as_str() {
+                            "no_double" => (
+                                best_doubler_action.to_string(),
+                                "No double".to_string(),
+                                best_doubler_equity,
+                                cube.no_double_equity,
+                            ),
+                            "double_offer" => (
+                                best_doubler_action.to_string(),
+                                "Double".to_string(),
+                                best_doubler_equity,
+                                double_offer_equity,
+                            ),
+                            "double_take" => {
+                                let best_is_take =
+                                    cube.double_take_equity <= cube.double_pass_equity;
+                                (
+                                    if best_is_take { "Take" } else { "Pass" }.to_string(),
+                                    "Take".to_string(),
+                                    -best_response_offer_equity,
+                                    -cube.double_take_equity,
+                                )
+                            }
+                            "double_pass" => {
+                                let best_is_take =
+                                    cube.double_take_equity <= cube.double_pass_equity;
+                                (
+                                    if best_is_take { "Take" } else { "Pass" }.to_string(),
+                                    "Pass".to_string(),
+                                    -best_response_offer_equity,
+                                    -cube.double_pass_equity,
+                                )
+                            }
+                            _ => unreachable!(),
+                        };
+
+                    let loss = (best_equity - played_equity).max(0.0);
+                    analyses.push(TurnAnalysis {
+                        turn_index: rec.turn_index,
+                        player: rec.player,
+                        is_cube_decision: true,
+                        is_forced: false,
+                        best_move,
+                        played_move,
+                        best_equity,
+                        played_equity,
+                        equity_loss_emg: loss,
+                        error_class: classify_error(loss, thresholds),
+                    });
+                }
             }
+
             prev_board = rec.board_after.clone();
         }
 
         let mut summary = compute_game_summary(&analyses);
-        if has_legacy_records {
-            summary.note.push_str(" Older saved turns do not contain exact pre-action boards; custom-position histories from those versions may be reconstructed incompletely.");
+        summary.note = "Provisional GNU Backgammon cubeful decision report. Checker and cube decisions use the exact recorded pre-action cube/match context when available; Match Play equities are MET-aware EMG. XG2 reference calibration is still pending.".into();
+        if missing_legacy_board {
+            summary.note.push_str(" Some legacy turns lack an exact pre-action board and may be reconstructed incompletely.");
+        }
+        if missing_cube_context {
+            summary.note.push_str(" Legacy decisions without historical cube/match context were omitted rather than graded with the current score or cube.");
+        }
+        if skipped_beaver_analysis {
+            summary.note.push_str(" Beaver-enabled cube decisions were omitted because the current GNUbg cube parser does not yet expose a separate beaver equity.");
         }
         summary
     })
