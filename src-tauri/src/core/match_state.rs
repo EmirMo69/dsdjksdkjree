@@ -848,7 +848,7 @@ mod cube_decision_context_tests {
 
         let record = state.move_history.last().unwrap();
         let context = record.cube_context_before.as_ref().unwrap();
-        assert_eq!(record.action_type, "beaver");
+        assert_eq!(record.action_type, "beaver_offer");
         assert_eq!(context.cube.value, 1);
         assert_eq!(context.cube.offered_by, Some(Player::White));
         assert_eq!(state.cube.value, 4);
