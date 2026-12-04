@@ -1263,6 +1263,13 @@ fn should_ai_take_cube(responder: Player, pip_white: u32, pip_black: u32) -> boo
     own_pips as i64 - opponent_pips as i64 <= 28
 }
 
+/// Returns whether the active auto-play side can ask GNUbg for a cube decision.
+fn can_auto_offer_cube(state: &MatchState) -> bool {
+    state.phase == TurnPhase::NeedRollOrDouble
+        && state.can_double()
+        && !(state.mode == GameMode::MoneyGame && state.beaver && state.cube.value <= 16)
+}
+
 /// Reads GNUbg's recommended action without confusing "No double" with "Double".
 fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
     proper_cube_action
@@ -1275,11 +1282,7 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnapshot>, String> {
     let cube_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase == TurnPhase::NeedRollOrDouble
-            && guard.turn == Player::Black
-            && guard.can_double()
-            && !(guard.mode == GameMode::MoneyGame && guard.beaver && guard.cube.value <= 16)
-        {
+        if can_auto_offer_cube(&guard) {
             Some(guard.clone())
         } else {
             None
@@ -1308,7 +1311,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnaps
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.id == cube_state.id
             && guard.turn_index == cube_state.turn_index
-            && guard.turn == Player::Black
+            && guard.turn == cube_state.turn
             && guard.phase == TurnPhase::NeedRollOrDouble
             && guard.cube == cube_state.cube
             && guard.can_double()
@@ -2130,6 +2133,16 @@ mod hedgehog_tutor_match_tests {
 #[cfg(test)]
 mod ai_cube_response_tests {
     use super::*;
+
+    #[test]
+    fn auto_play_cube_offer_is_available_to_either_side() {
+        for player in [Player::White, Player::Black] {
+            let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+            state.turn = player;
+            state.phase = TurnPhase::NeedRollOrDouble;
+            assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
+        }
+    }
 
     #[test]
     fn cube_hint_recommendation_only_triggers_on_an_actual_double_action() {
