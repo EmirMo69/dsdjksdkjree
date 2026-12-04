@@ -35,6 +35,40 @@ function makeHintResult(): HintAnalysisResult {
 }
 
 describe("HedgeHog HintPanel", () => {
+
+  it("disables optional analysis and engine changes while the live engine is busy", () => {
+    render(
+      <HintPanel
+        activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
+        onEngineChange={vi.fn()}
+        uiMode="simple"
+        engineInfo={null}
+        enginePathInput=""
+        onEnginePathInputChange={vi.fn()}
+        onSaveEnginePath={vi.fn()}
+        hintResult={null}
+        isAnalyzing={false}
+        canAnalyze={true}
+        engineBusy={true}
+        lookaheadRolls={0}
+        onLookaheadChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onCancel={vi.fn()}
+        analysisError={null}
+        rolloutResult={null}
+        isRollingOut={false}
+        onRunRollout={vi.fn()}
+        onCancelRollout={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Analyze Move" })).toBeDisabled();
+    expect(screen.getByLabelText("Analysis engine")).toBeDisabled();
+    expect(screen.getByLabelText("Local neural model")).toBeDisabled();
+  });
+
   it("renders percentage chances and negative relative values for ranked moves", () => {
     render(
       <HintPanel
