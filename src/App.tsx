@@ -349,7 +349,7 @@ export function App() {
           runAction("roll_opening_dice");
         } else if (phase === "NeedRollOrDouble" && (!vsComputer || turn === "White")) {
           e.preventDefault();
-          runAction("roll_dice", { d1: null, d2: null });
+          runAction("roll_dice");
         }
       } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
         const { phase, turn } = snapshot.state;
@@ -1624,7 +1624,7 @@ export function App() {
             onRollDice={() =>
               state.phase === "OpeningRoll"
                 ? runAction("roll_opening_dice")
-                : runAction("roll_dice", { d1: null, d2: null })
+                : runAction("roll_dice")
             }
             onOfferDouble={() => runAction("offer_double")}
             onRespondDouble={(take, isBeaver) =>
