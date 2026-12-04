@@ -33,6 +33,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
   const [analyzingTurnId, setAnalyzingTurnId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<{ turnId: string; result: HintAnalysisResult } | null>(null);
+  const [isValidatingMove, setIsValidatingMove] = useState(false);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
@@ -94,6 +95,24 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { event.target.value = ""; }
+  };
+
+  const validateMove = async () => {
+    setIsValidatingMove(true);
+    setError(null);
+    try {
+      const nextOgid = await invoke<string>("validate_transcribe_move", {
+        ogid: positionBefore,
+        d1: Number(die1),
+        d2: Number(die2),
+        notation: move,
+      });
+      setPositionAfter(nextOgid);
+    } catch (reason) {
+      setError(`حرکت قابل ثبت نیست: ${String(reason)}`);
+    } finally {
+      setIsValidatingMove(false);
+    }
   };
 
   const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number]) => {
@@ -169,6 +188,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
                   {error && <div className="alert alert-error">{error}</div>}
                   <div className="study-toolbar">
+                    <button type="button" className="btn-small" disabled={isValidatingMove || !positionBefore.trim() || !move.trim()} onClick={() => void validateMove()}>{isValidatingMove ? "در حال بررسی…" : "بررسی حرکت و محاسبهٔ موقعیت بعدی"}</button>
                     <button type="button" className="btn-primary" onClick={addTurn}>{editingTurnId ? "ذخیرهٔ ویرایش" : "ثبت نوبت"}</button>
                     {editingTurnId && <button type="button" className="btn-small" onClick={() => setEditingTurnId(null)}>لغو ویرایش</button>}
                     <button type="button" className="btn-small" disabled={!active.turns.length} onClick={() => updateActive(removeLastTranscribeTurn(active))}>برگشت یک نوبت</button>
