@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addStudyPosition,
   appendStudyNode,
   createStudy,
+  deleteStudyPosition,
+  loadStudies,
+  saveStudies,
   deleteStudyBranch,
   getStudyChildren,
   getStudyPath,
@@ -51,6 +55,29 @@ describe("offline study tree", () => {
     expect(deleted.nodes[firstNode.id]).toBeUndefined();
     expect(deleted.nodes[getStudyChildren(sibling, root)[0].id]).toBeDefined();
     expect(getStudyChildren(deleted, root)).toHaveLength(1);
+  });
+
+  it("adds and removes named starting positions independently", () => {
+    const study = createStudy("Study", "root", 100);
+    const second = addStudyPosition(study, "Race", "race-ogid", 200);
+    expect(second.positions).toHaveLength(2);
+    expect(second.positions[1].name).toBe("Race");
+    const reduced = deleteStudyPosition(second, second.positions[1].id, 300);
+    expect(reduced.positions).toHaveLength(1);
+    expect(Object.values(reduced.nodes).some((node) => node.ogid === "race-ogid")).toBe(false);
+  });
+
+  it("persists a collection of studies locally and tolerates corrupt storage", () => {
+    let raw: string | null = null;
+    const storage = {
+      getItem: () => raw,
+      setItem: (_key: string, value: string) => { raw = value; },
+    };
+    const source = createStudy("Offline", "root", 100);
+    saveStudies(storage, [source]);
+    expect(loadStudies(storage)).toEqual([source]);
+    raw = "bad-json";
+    expect(loadStudies(storage)).toEqual([]);
   });
 
   it("round-trips JSON and rejects orphaned nodes", () => {
