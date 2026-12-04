@@ -63,6 +63,98 @@ function createStudyId(now: number, seed: string): string {
   return `study-${now.toString(36)}-${(hash >>> 0).toString(36)}`;
 }
 
+export function addStudyPosition(
+  study: StudyDocument,
+  name: string,
+  ogid: string,
+  now = Date.now(),
+): StudyDocument {
+  if (!ogid.trim()) throw new Error("A starting position needs a valid OGID.");
+  const number = study.positions.length + 1;
+  const positionId = `${study.id}:position:${number}:${now.toString(36)}`;
+  const rootNodeId = `${study.id}:root:${number}:${now.toString(36)}`;
+  const root: StudyNode = {
+    id: rootNodeId,
+    parentId: null,
+    kind: "root",
+    positionId,
+    ogid,
+    notation: "Starting position",
+    dice: null,
+    note: "",
+    createdAt: now,
+  };
+  return {
+    ...study,
+    updatedAt: now,
+    positions: [...study.positions, { id: positionId, name: name.trim() || `Position ${number}`, rootNodeId }],
+    nodes: { ...study.nodes, [rootNodeId]: root },
+  };
+}
+
+export function renameStudyPosition(
+  study: StudyDocument,
+  positionId: string,
+  name: string,
+  now = Date.now(),
+): StudyDocument {
+  if (!study.positions.some((position) => position.id === positionId)) {
+    throw new Error("Study position does not exist.");
+  }
+  return {
+    ...study,
+    updatedAt: now,
+    positions: study.positions.map((position) =>
+      position.id === positionId ? { ...position, name: name.trim() || position.name } : position
+    ),
+  };
+}
+
+export function deleteStudyPosition(
+  study: StudyDocument,
+  positionId: string,
+  now = Date.now(),
+): StudyDocument {
+  if (study.positions.length <= 1) throw new Error("A study must keep at least one starting position.");
+  if (!study.positions.some((position) => position.id === positionId)) return study;
+  const nodes = Object.fromEntries(
+    Object.entries(study.nodes).filter(([, node]) => node.positionId !== positionId)
+  );
+  return {
+    ...study,
+    updatedAt: now,
+    positions: study.positions.filter((position) => position.id !== positionId),
+    nodes,
+  };
+}
+
+export interface StudyStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export const STUDY_STORAGE_KEY = "bg_studies_v1";
+
+export function loadStudies(storage: StudyStorage, key = STUDY_STORAGE_KEY): StudyDocument[] {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => parseStudy(JSON.stringify(item)));
+  } catch {
+    return [];
+  }
+}
+
+export function saveStudies(
+  storage: StudyStorage,
+  studies: StudyDocument[],
+  key = STUDY_STORAGE_KEY,
+): void {
+  storage.setItem(key, JSON.stringify(studies));
+}
+
 export function appendStudyNode(
   study: StudyDocument,
   parentId: string,
