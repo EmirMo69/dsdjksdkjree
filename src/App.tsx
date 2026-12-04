@@ -103,6 +103,7 @@ export function App() {
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const analysisRunIdRef = useRef(0);
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -830,6 +831,7 @@ export function App() {
   };
 
   const handleAnalyze = async () => {
+    const runId = ++analysisRunIdRef.current;
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -895,18 +897,22 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
+      if (runId !== analysisRunIdRef.current) return;
       setHintResult(res);
       setSelectedHintIdx(0);
     } catch (e) {
-      setAnalysisError(String(e));
+      if (runId === analysisRunIdRef.current) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (runId === analysisRunIdRef.current) setIsAnalyzing(false);
     }
   };
 
   const handleCancelAnalysis = async () => {
+    analysisRunIdRef.current += 1;
+    setIsAnalyzing(false);
     try {
-      await invoke("cancel_engine_analysis");
+      if (activeEngine === "hedgehog") hedgeHog.dispose();
+      else await invoke("cancel_engine_analysis");
     } catch (e) {
       setAnalysisError(String(e));
     }
@@ -1580,6 +1586,12 @@ export function App() {
                 if (activeEngine === "hedgehog") hedgeHog.dispose();
                 else invoke("cancel_engine_analysis").catch(() => {});
                 setIsTutorAnalyzing(false);
+              }
+              if (steps.length > 0 && isAnalyzing) {
+                analysisRunIdRef.current += 1;
+                if (activeEngine === "hedgehog") hedgeHog.dispose();
+                else invoke("cancel_engine_analysis").catch(() => {});
+                setIsAnalyzing(false);
               }
               setTutorWarning(null);
               setRestoredPendingSteps(steps);
