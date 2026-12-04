@@ -8,6 +8,10 @@ pub const XG2_SINGLE_RESIGN_GAMMON_WIN_THRESHOLD: f64 = 0.001;
 /// and the chance to lose a gammon is at least 5%.
 pub const XG2_MEANINGLESS_GAMMON_LOSS_THRESHOLD: f64 = 0.05;
 
+pub fn is_resignation_decline_action(action_type: &str) -> bool {
+    matches!(action_type, "resignation_reject" | "match_resignation_reject")
+}
+
 fn valid_probability(value: f64) -> bool {
     value.is_finite() && (0.0..=1.0).contains(&value)
 }
@@ -53,6 +57,14 @@ pub fn choose_xg2_resignation_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_game_and_match_resignation_declines_suppress_repeat_offers() {
+        assert!(is_resignation_decline_action("resignation_reject"));
+        assert!(is_resignation_decline_action("match_resignation_reject"));
+        assert!(!is_resignation_decline_action("resignation_accept"));
+        assert!(!is_resignation_decline_action("double_reject"));
+    }
 
     #[test]
     fn single_resignation_is_rejected_at_point_one_percent_gammon_chance() {
