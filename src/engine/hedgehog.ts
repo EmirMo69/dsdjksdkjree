@@ -285,6 +285,11 @@ export class HedgeHogClient {
     }, priority);
   }
 
+  /** Cancel current and queued work so a live turn can take exclusive engine time. */
+  interrupt(): void {
+    this.dispose();
+  }
+
   dispose() {
     // Invalidate queued and in-flight work before tearing down the worker.
     // New calls after dispose() capture the new generation and may restart it.
