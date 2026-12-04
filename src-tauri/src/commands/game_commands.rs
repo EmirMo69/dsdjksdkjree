@@ -751,6 +751,13 @@ pub async fn analyze_game_summary(
                 }
             } else if matches!(
                 rec.action_type.as_str(),
+                "beaver_offer" | "beaver_take" | "beaver_pass"
+            ) {
+                // GNUbg's current cube-hint interface does not expose a distinct
+                // beaver response equity, so never disguise it as an ordinary take/pass.
+                skipped_beaver_analysis = true;
+            } else if matches!(
+                rec.action_type.as_str(),
                 "no_double" | "double_offer" | "double_take" | "double_pass"
             ) {
                 let Some(ctx) = context else {
@@ -761,7 +768,9 @@ pub async fn analyze_game_summary(
 
                 // GNUbg's standard cube hint does not model money-game beavers
                 // as a separate response line. Do not silently grade those records.
-                if ctx.beaver {
+                if ctx.beaver && ctx.cube.value <= 16 {
+                    // A legal beaver is an additional response at these cube
+                    // values, so the standard three-line hint is incomplete.
                     skipped_beaver_analysis = true;
                     prev_board = rec.board_after.clone();
                     continue;
