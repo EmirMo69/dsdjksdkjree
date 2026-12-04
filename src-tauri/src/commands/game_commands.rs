@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, compute_game_summary, explain_move_difference_fa,
+    classify_error, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -759,67 +759,25 @@ pub async fn analyze_game_summary(
                 eval_state.cube = ctx.cube.clone();
 
                 if let Ok(cube) = gnubg.analyze_cube_hint(&eval_state, 0) {
-                    let best_response_offer_equity =
-                        cube.double_take_equity.min(cube.double_pass_equity);
-                    let double_offer_equity = best_response_offer_equity;
-                    let best_doubler_equity =
-                        cube.no_double_equity.max(double_offer_equity);
-                    let best_doubler_action = if cube.no_double_equity >= double_offer_equity {
-                        "No double"
-                    } else {
-                        "Double"
-                    };
-
-                    let (best_move, played_move, best_equity, played_equity) =
-                        match rec.action_type.as_str() {
-                            "no_double" => (
-                                best_doubler_action.to_string(),
-                                "No double".to_string(),
-                                best_doubler_equity,
-                                cube.no_double_equity,
-                            ),
-                            "double_offer" => (
-                                best_doubler_action.to_string(),
-                                "Double".to_string(),
-                                best_doubler_equity,
-                                double_offer_equity,
-                            ),
-                            "double_take" => {
-                                let best_is_take =
-                                    cube.double_take_equity <= cube.double_pass_equity;
-                                (
-                                    if best_is_take { "Take" } else { "Pass" }.to_string(),
-                                    "Take".to_string(),
-                                    -best_response_offer_equity,
-                                    -cube.double_take_equity,
-                                )
-                            }
-                            "double_pass" => {
-                                let best_is_take =
-                                    cube.double_take_equity <= cube.double_pass_equity;
-                                (
-                                    if best_is_take { "Take" } else { "Pass" }.to_string(),
-                                    "Pass".to_string(),
-                                    -best_response_offer_equity,
-                                    -cube.double_pass_equity,
-                                )
-                            }
-                            _ => unreachable!(),
-                        };
-
-                    let loss = (best_equity - played_equity).max(0.0);
-                    analyses.push(TurnAnalysis {
-                        turn_index: rec.turn_index,
-                        player: rec.player,
-                        is_cube_decision: true,
-                        is_forced: false,
-                        best_move,
-                        played_move,
-                        best_equity,
-                        played_equity,
-                        equity_loss_emg: loss,
-                        error_class: classify_error(loss, thresholds),
-                    });
+                    if let Some(comparison) = compare_cube_decision(
+                        &rec.action_type,
+                        cube.no_double_equity,
+                        cube.double_pass_equity,
+                        cube.double_take_equity,
+                    ) {
+                        analyses.push(TurnAnalysis {
+                            turn_index: rec.turn_index,
+                            player: rec.player,
+                            is_cube_decision: true,
+                            is_forced: false,
+                            best_move: comparison.best_action,
+                            played_move: comparison.played_action,
+                            best_equity: comparison.best_equity,
+                            played_equity: comparison.played_equity,
+                            equity_loss_emg: comparison.equity_loss_emg,
+                            error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                        });
+                    }
                 }
             }
 
