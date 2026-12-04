@@ -636,6 +636,7 @@ pub async fn analyze_game_summary(
         let mut analyses: Vec<TurnAnalysis> = Vec::new();
         let mut missing_legacy_board = false;
         let mut missing_cube_context = false;
+        let mut missing_cubeful_equity = false;
         let mut skipped_beaver_analysis = false;
         let mut cube_analysis_failures = 0usize;
         let mut prev_board = Board::standard();
@@ -722,8 +723,10 @@ pub async fn analyze_game_summary(
                                             equity_loss_emg: loss,
                                             error_class: classify_error(loss, thresholds),
                                         });
-                                    } else {
+                                    } else if context.is_none() {
                                         missing_cube_context = true;
+                                    } else {
+                                        missing_cubeful_equity = true;
                                     }
                                 }
                             }
@@ -789,12 +792,15 @@ pub async fn analyze_game_summary(
         }
 
         let mut summary = compute_game_summary(&analyses);
-        summary.note = "Provisional GNU Backgammon cubeful decision report. Checker and cube decisions use the exact recorded pre-action cube/match context when available; Match Play equities are MET-aware EMG. XG2 reference calibration is still pending.".into();
+        summary.note = "Provisional GNU Backgammon cubeful decision report. Match Play decisions are graded only when historical cube/match context and GNUbg cubeful EMG are available. XG2 reference calibration is still pending.".into();
         if missing_legacy_board {
             summary.note.push_str(" Some legacy turns lack an exact pre-action board and may be reconstructed incompletely.");
         }
         if missing_cube_context {
             summary.note.push_str(" Legacy decisions without historical cube/match context were omitted rather than graded with the current score or cube.");
+        }
+        if missing_cubeful_equity {
+            summary.note.push_str(" Some Match Play checker decisions were omitted because GNUbg did not return cubeful EMG for those records.");
         }
         if skipped_beaver_analysis {
             summary.note.push_str(" Beaver-enabled cube decisions were omitted because the current GNUbg cube parser does not yet expose a separate beaver equity.");
