@@ -771,6 +771,15 @@ Proper cube action: No double, take (24.2%)";
         assert!(cube_analysis.double_take_equity.is_finite());
         assert!(cube_analysis.raw_output.contains("No double"));
         assert!(cube_analysis.raw_output.contains("Double, take"));
+
+        let mut match_state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        match_state.phase = TurnPhase::NeedRollOrDouble;
+        match_state.score = [3, 5];
+        let match_cube = adapter
+            .analyze_cube_hint(&match_state, 0)
+            .expect("GNUbg should evaluate match-play cube decisions with the recorded score");
+        assert!(match_cube.no_double_equity.is_finite());
+        assert!(match_cube.raw_output.contains("Double, pass"));
     }
 
     #[test]
