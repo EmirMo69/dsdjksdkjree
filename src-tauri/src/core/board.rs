@@ -167,3 +167,58 @@ impl Board {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standard_position_has_fifteen_checkers_and_equal_pip_counts() {
+        let board = Board::standard();
+        assert!(board.is_valid());
+        assert_eq!(board.total_checkers(Player::White), 15);
+        assert_eq!(board.total_checkers(Player::Black), 15);
+        assert_eq!(board.pip_count(Player::White), 167);
+        assert_eq!(board.pip_count(Player::Black), 167);
+    }
+
+    #[test]
+    fn normal_game_result_is_detected_when_loser_has_borne_off() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 15;
+        board.off[Player::Black.index()] = 1;
+        board.set_relative_at(Player::Black, 1, 14);
+        assert_eq!(board.outcome(), Some((Player::White, GameOutcomeType::Normal)));
+    }
+
+    #[test]
+    fn gammon_requires_loser_to_have_borne_off_no_checkers() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 15;
+        board.set_relative_at(Player::Black, 1, 15);
+        assert_eq!(board.outcome(), Some((Player::White, GameOutcomeType::Gammon)));
+    }
+
+    #[test]
+    fn backgammon_is_detected_for_bar_or_winner_home_checkers() {
+        let mut on_bar = Board::empty();
+        on_bar.off[Player::White.index()] = 15;
+        on_bar.bar[Player::Black.index()] = 1;
+        on_bar.set_relative_at(Player::Black, 1, 14);
+        assert_eq!(on_bar.outcome(), Some((Player::White, GameOutcomeType::Backgammon)));
+
+        let mut in_winner_home = Board::empty();
+        in_winner_home.off[Player::White.index()] = 15;
+        in_winner_home.set_relative_at(Player::Black, 19, 1);
+        in_winner_home.set_relative_at(Player::Black, 1, 14);
+        assert_eq!(in_winner_home.outcome(), Some((Player::White, GameOutcomeType::Backgammon)));
+    }
+
+    #[test]
+    fn unfinished_position_has_no_game_outcome() {
+        let board = Board::standard();
+        assert_eq!(board.outcome(), None);
+        assert!(!board.is_game_over());
+    }
+}
