@@ -57,6 +57,16 @@ describe("transcribe records", () => {
     expect(() => parseTranscribeDocument("{broken")).toThrow();
   });
 
+  it("keeps valid documents when one stored Transcribe record is corrupt", () => {
+    const valid = createTranscribeDocument("Valid match", 50);
+    const raw = JSON.stringify([
+      valid,
+      { version: 1, id: "broken", name: "Broken", createdAt: 1, updatedAt: 1, turns: [{ id: "bad" }] },
+    ]);
+    const storage = { getItem: () => raw, setItem: () => undefined };
+    expect(loadTranscribeDocuments(storage)).toEqual([valid]);
+  });
+
   it("persists documents locally and ignores corrupt storage", () => {
     let raw: string | null = null;
     const storage = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value; } };
