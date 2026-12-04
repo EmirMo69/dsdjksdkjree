@@ -61,7 +61,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         ? updateTranscribeTurn(active, editingTurnId, input)
         : appendTranscribeTurn(active, input);
       updateActive(next);
-      setPositionBefore(positionAfter.trim() || positionBefore);
+      setPositionBefore(positionAfter.trim());
       setPositionAfter("");
       setMove("");
       setNote("");
