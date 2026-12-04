@@ -43,7 +43,16 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const analysisIdRef = useRef(0);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
-  useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
+  useEffect(() => {
+    try {
+      saveTranscribeDocuments(window.localStorage, documents);
+    } catch {
+      // Storage can fail when the browser quota is exhausted or persistence is
+      // disabled. Keep the in-memory session usable and tell the user that the
+      // latest changes were not persisted instead of throwing from an effect.
+      setError("ذخیره‌سازی ثبت بازی انجام نشد؛ فضای ذخیره‌سازی مرورگر پر است یا در دسترس نیست. اطلاعات فعلی تا زمان بسته‌شدن پنجره در حافظه باقی می‌ماند.");
+    }
+  }, [documents]);
   useEffect(() => () => {
     boardLoadIdRef.current += 1;
     analysisIdRef.current += 1;
