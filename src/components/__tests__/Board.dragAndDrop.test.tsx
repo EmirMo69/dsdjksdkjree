@@ -113,7 +113,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("swaps dice order with Space when the board is focused", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
     fireEvent.keyDown(board, { code: "Space" });
@@ -127,7 +127,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       phase: "NeedRollOrDouble",
       dice: null,
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     fireEvent.keyDown(board, { code: "Space" });
     expect(onRollDice).toHaveBeenCalledTimes(1);
@@ -138,7 +138,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       phase: "OpeningRoll",
       dice: { d1: 2, d2: 2 },
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     fireEvent.keyDown(board, { code: "Space" });
     expect(onRollDice).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     fireEvent.contextMenu(board);
     expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
@@ -160,7 +160,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.click(screen.getByTestId("point-5"));
@@ -178,7 +178,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
 
     fireEvent.click(screen.getByLabelText("Left die value 3"));
     fireEvent.click(screen.getByTestId("point-7"));
@@ -191,7 +191,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("does not swap dice with Space when the board is noninteractive", () => {
     const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
-    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
     fireEvent.keyDown(board, { code: "Space" });
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
     expect(onPendingStateChange).not.toHaveBeenCalled();
