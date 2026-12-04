@@ -97,7 +97,16 @@ export function loadTranscribeDocuments(storage: TranscribeStorage, key = TRANSC
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => parseTranscribeDocument(JSON.stringify(item)));
+    // A single damaged imported/local record must not hide every other
+    // valid transcription stored beside it. Keep valid documents and skip
+    // only the record that fails schema validation.
+    return parsed.flatMap((item) => {
+      try {
+        return [parseTranscribeDocument(JSON.stringify(item))];
+      } catch {
+        return [];
+      }
+    });
   } catch {
     return [];
   }
