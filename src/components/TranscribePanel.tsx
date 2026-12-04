@@ -167,15 +167,21 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         positionBefore: before.state,
         steps,
       });
-      const next = appendTranscribeTurn(active, {
+      const recordedTurn = {
         player: before.state.turn,
-        dice: [dice.d1, dice.d2],
+        dice: [dice.d1, dice.d2] as [number, number],
         positionBefore: beforeOgid,
         move: notation,
         positionAfter: after.ogid ?? "",
-        note: "",
-      });
+        note: editingTurnId
+          ? active.turns.find((turn) => turn.id === editingTurnId)?.note ?? ""
+          : "",
+      };
+      const next = editingTurnId
+        ? updateTranscribeTurn(active, editingTurnId, recordedTurn)
+        : appendTranscribeTurn(active, recordedTurn);
       updateActive(next);
+      setEditingTurnId(null);
       setBoardSnapshot(after);
       setPositionBefore(after.ogid ?? "");
       setPositionAfter("");
