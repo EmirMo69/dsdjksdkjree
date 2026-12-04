@@ -85,6 +85,8 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
             played_equity: 0.0,
             equity_loss_emg: 0.0,
             error_class: ErrorClass::None,
+            best_steps: None,
+            explanation_fa: String::new(),
         },
         TurnAnalysis {
             turn_index: 2,
@@ -97,6 +99,8 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
             played_equity: 0.034,
             equity_loss_emg: 0.080,
             error_class: classify_error(0.080, t),
+            best_steps: None,
+            explanation_fa: String::new(),
         },
         TurnAnalysis {
             turn_index: 3,
@@ -109,6 +113,8 @@ fn test_pr_calculation_excludes_forced_and_separates_checker_cube() {
             played_equity: 0.280,
             equity_loss_emg: 0.020,
             error_class: classify_error(0.020, t),
+            best_steps: None,
+            explanation_fa: String::new(),
         },
     ];
 
