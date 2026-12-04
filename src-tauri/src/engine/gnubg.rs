@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::{encode_xgid, generate_legal_moves, Board, CheckerStep, DiceRoll, MatchState, Player};
 use super::contract::{
-    BackgammonEngine, EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector,
+    BackgammonEngine, CubeHintAnalysis, EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector,
     RankedMoveEval,
 };
 
@@ -328,6 +328,109 @@ impl GnuBgAdapter {
         })
     }
 
+    /// Requests GNU Backgammon's native cubeful cube-decision hint for a no-dice position.
+    /// The XGID carries the recorded cube owner/value, score, match length, and Crawford/Jacoby flags.
+    pub fn analyze_cube_hint(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<CubeHintAnalysis, String> {
+        if state.dice.is_some() {
+            return Err("Cube analysis requires a position without rolled dice.".into());
+        }
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let version = self.detect_version().ok();
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             hint",
+            plies = plies,
+            xgid = xgid,
+        );
+        let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
+        let mut analysis = Self::parse_cube_hint_output(&raw_output)?;
+        analysis.lookahead_rolls = plies;
+        analysis.elapsed_ms = elapsed_ms;
+        analysis.engine_version = version;
+        analysis.raw_output = raw_output;
+        Ok(analysis)
+    }
+
+    /// Parses GNU Backgammon's native cube hint output. Equity values are from
+    /// the player-on-roll perspective; the caller must invert comparisons for a taker.
+    pub fn parse_cube_hint_output(raw: &str) -> Result<CubeHintAnalysis, String> {
+        fn equity_after_label(line: &str, label: &str) -> Option<f64> {
+            let lower = line.to_ascii_lowercase();
+            let index = lower.find(&label.to_ascii_lowercase())?;
+            let rest = line[index + label.len()..]
+                .trim_start_matches(|ch: char| ch.is_whitespace() || ch == ':');
+            rest.split_whitespace().find_map(|token| {
+                let number = token.trim_matches(|ch: char| {
+                    !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                });
+                number.parse::<f64>().ok()
+            })
+        }
+
+        let mut no_double = None;
+        let mut double_pass = None;
+        let mut double_take = None;
+        let mut proper_action = None;
+
+        for line in raw.lines() {
+            if let Some(value) = equity_after_label(line, "No double") {
+                no_double = Some(value);
+            }
+            if let Some(value) = equity_after_label(line, "Double, pass") {
+                double_pass = Some(value);
+            }
+            if let Some(value) = equity_after_label(line, "Double, take") {
+                double_take = Some(value);
+            }
+
+            let lower = line.to_ascii_lowercase();
+            for label in ["proper cube action:", "correct cube action:", "best cube action:"] {
+                if let Some(index) = lower.find(label) {
+                    let action = line[index + label.len()..].trim();
+                    if !action.is_empty() {
+                        proper_action = Some(action.to_string());
+                    }
+                    break;
+                }
+            }
+        }
+
+        let no_double_equity = no_double.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the No double equity. Raw output:\n{raw}")
+        })?;
+        let double_pass_equity = double_pass.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the Double, pass equity. Raw output:\n{raw}")
+        })?;
+        let double_take_equity = double_take.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the Double, take equity. Raw output:\n{raw}")
+        })?;
+
+        if [no_double_equity, double_pass_equity, double_take_equity]
+            .iter()
+            .any(|value| !value.is_finite())
+        {
+            return Err("GNU Backgammon returned a non-finite cube equity.".into());
+        }
+
+        Ok(CubeHintAnalysis {
+            no_double_equity,
+            double_pass_equity,
+            double_take_equity,
+            proper_cube_action: proper_action,
+            lookahead_rolls: 0,
+            elapsed_ms: 0,
+            engine_version: None,
+            raw_output: String::new(),
+        })
+    }
+
     /// Parses real GNU Backgammon `hint` stdout lines into validated `RankedMoveEval` entries.
     /// Rejects incomplete or malformed probability lines rather than guessing.
     pub fn parse_hint_output(raw: &str) -> Result<Vec<RankedMoveEval>, String> {
@@ -583,6 +686,30 @@ impl BackgammonEngine for GnuBgAdapter {
 mod tests {
     use super::*;
     use crate::core::{DiceRoll, GameMode, TurnPhase};
+
+    #[test]
+    fn cube_hint_parser_reads_all_three_cubeful_equities_and_action() {
+        let raw = "Cubeless 2-ply equity: +0.089 (Money: +0.087)\n\
+Cubeful equities:\n\
+1. No double +0.123\n\
+2. Double, pass +1.000 (+0.877)\n\
+3. Double, take -0.157 (-0.280)\n\
+Proper cube action: No double, take (24.2%)";
+        let parsed = GnuBgAdapter::parse_cube_hint_output(raw).unwrap();
+        assert!((parsed.no_double_equity - 0.123).abs() < 0.0001);
+        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
+        assert!((parsed.double_take_equity + 0.157).abs() < 0.0001);
+        assert_eq!(parsed.proper_cube_action.as_deref(), Some("No double, take (24.2%)"));
+    }
+
+    #[test]
+    fn cube_hint_parser_rejects_incomplete_equity_output() {
+        let error = GnuBgAdapter::parse_cube_hint_output(
+            "Cubeful equities:\nNo double : +0.2\nDouble, pass : +1.0"
+        )
+        .unwrap_err();
+        assert!(error.contains("Double, take"));
+    }
 
     #[test]
     fn test_background_command_executes_with_piped_stdio_silently() {
