@@ -541,12 +541,26 @@ export function App() {
             return;
           }
 
-          const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
-          if (!cancelled) {
-            handleRollResultFeedback(rolledSnap);
+          // Revalidate and roll atomically in Rust. A cube offer, board
+          // edit, turn change, or score change after GNUbg analysis must not
+          // allow this stale Auto-play cycle to roll the new position.
+          const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
+            expectedState: snapshot.state,
+          });
+          if (cancelled) return;
+          const rollWasSkipped =
+            rolledSnap.state.id === snapshot.state.id &&
+            rolledSnap.state.turn_index === snapshot.state.turn_index &&
+            rolledSnap.state.phase === "NeedRollOrDouble" &&
+            rolledSnap.state.dice === null &&
+            rolledSnap.ogid === snapshot.ogid;
+          if (rollWasSkipped) {
             setSnapshot(rolledSnap);
-            setHintResult(null);
+            return;
           }
+          handleRollResultFeedback(rolledSnap);
+          setSnapshot(rolledSnap);
+          setHintResult(null);
           return;
         }
 
