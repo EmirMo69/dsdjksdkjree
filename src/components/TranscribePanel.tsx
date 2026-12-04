@@ -126,9 +126,12 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     }
   };
 
-  const showTurnOnBoard = async (turn: TranscribeDocument["turns"][number]) => {
+  const showTurnOnBoard = async (
+    turn: TranscribeDocument["turns"][number],
+    readOnly = true,
+  ) => {
     setIsLoadingBoard(true);
-    setIsReplayReadOnly(true);
+    setIsReplayReadOnly(readOnly);
     setError(null);
     setPlayer(turn.player);
     setDie1(String(turn.dice[0]));
@@ -345,7 +348,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block", overflowWrap: "anywhere" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
                       <div className="transcribe-turn-actions">
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => void showTurnOnBoard(turn)}>نمایش روی تخته</button>
-                        <button type="button" className="btn-small" onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); }}>ویرایش</button>
+                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
                         <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                         <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                       </div>
