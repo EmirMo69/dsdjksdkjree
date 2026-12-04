@@ -849,6 +849,8 @@ export function App() {
   };
 
   const handleAnalyze = async () => {
+    // Never let an optional manual search compete with the live computer turn.
+    if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || (vsComputer && snapshot?.state.turn === "Black")) return;
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -1744,7 +1746,8 @@ export function App() {
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
-            canAnalyze={state.phase === "NeedMove" && state.dice !== null}
+            canAnalyze={state.phase === "NeedMove" && state.dice !== null && (!vsComputer || state.turn === "White")}
+            engineBusy={isAiThinking || isTutorAnalyzing}
             lookaheadRolls={lookaheadRolls}
             onLookaheadChange={(next) => {
               setLookaheadRolls(next);
