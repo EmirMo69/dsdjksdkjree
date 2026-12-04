@@ -7,6 +7,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -421,7 +422,7 @@ export function App() {
           return;
         }
         if (phase === "GameOver") {
-          if (!autoPlay || autoPlayScope === "one_game") {
+          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScope)) {
             setAutoPlay(false);
             return;
           }
@@ -442,7 +443,7 @@ export function App() {
           return;
         }
         if (phase === "ResignationOffered") {
-          await sleep(Math.max(250, aiStepDelayMs * 0.6));
+          await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
           if (!cancelled) {
@@ -479,12 +480,7 @@ export function App() {
           return;
         }
 
-        const pace = {
-          roll: Math.max(150, Math.round(aiStepDelayMs * 0.65)),
-          think: Math.max(200, Math.round(aiStepDelayMs * 0.8)),
-          step: aiStepDelayMs,
-          end: Math.max(120, Math.round(aiStepDelayMs * 0.5)),
-        };
+        const pace = getAutoPlayTiming(aiStepDelayMs);
 
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
