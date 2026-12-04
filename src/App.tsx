@@ -72,7 +72,6 @@ export function App() {
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
-  const tutorCandidateCacheRef = useRef<{ key: string; promise: ReturnType<typeof hedgeHog.getMoves> } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
@@ -775,34 +774,9 @@ export function App() {
     }
   };
 
-  // Start the Tutor search as soon as the roll is known. The worker runs off the UI thread,
-  // so most of the search can overlap with the player's decision instead of delaying the commit.
-  useEffect(() => {
-    const state = snapshot?.state;
-    const dice = state?.dice;
-    if (
-      tutorMode !== "tutor" ||
-      activeEngine !== "hedgehog" ||
-      state?.phase !== "NeedMove" ||
-      !snapshot?.ogid ||
-      !dice
-    ) {
-      tutorCandidateCacheRef.current = null;
-      return;
-    }
+  // HedgeHog analysis starts only after the player submits a complete move.
+  // Keeping the worker idle while checkers are being moved avoids CPU contention on older machines.
 
-    const key = [snapshot.ogid, dice.d1, dice.d2, hedgehogModel].join(":");
-    if (tutorCandidateCacheRef.current?.key === key) return;
-
-    const entry = {
-      key,
-      promise: hedgeHog.getMoves(snapshot.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel),
-    };
-    tutorCandidateCacheRef.current = entry;
-    void entry.promise.catch(() => {
-      if (tutorCandidateCacheRef.current === entry) tutorCandidateCacheRef.current = null;
-    });
-  }, [snapshot?.ogid, snapshot?.state.phase, snapshot?.state.dice?.d1, snapshot?.state.dice?.d2, activeEngine, tutorMode, hedgehogModel]);
 
   const evaluateTutorDecision = async (
     positionBefore: MatchState,
@@ -818,15 +792,16 @@ export function App() {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
         const tutorPly = tutorMode === "hints" ? 1 : 2;
-        // Tutor reuses the 2-ply search prefetched after the roll; Hints keeps its lighter 1-ply search.
-        const cacheKey = [positionOgid, dice.d1, dice.d2, hedgehogModel].join(":");
-        const cached = tutorPly === 2 && tutorCandidateCacheRef.current?.key === cacheKey
-          ? tutorCandidateCacheRef.current
-          : null;
-        const candidates = cached
-          ? await cached.promise
-          : await hedgeHog.getMoves(positionOgid, dice.d1, dice.d2, tutorPly, undefined, hedgehogModel);
-        if (cached && tutorCandidateCacheRef.current === cached) tutorCandidateCacheRef.current = null;
+        // Start the engine search only after the complete move is submitted.
+        // This keeps checker movement and animation free of background CPU load.
+        const candidates = await hedgeHog.getMoves(
+          positionOgid,
+          dice.d1,
+          dice.d2,
+          tutorPly,
+          undefined,
+          hedgehogModel
+        );
         result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
           positionBefore,
           playedSteps: steps,
