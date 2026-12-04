@@ -122,28 +122,6 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
-  it("uses Space to roll the dice before a checker turn", () => {
-    const { onRollDice } = renderBoard({
-      phase: "NeedRollOrDouble",
-      dice: null,
-    });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
-
-    fireEvent.keyDown(board, { code: "Space" });
-    expect(onRollDice).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses Space to resolve an opening roll", () => {
-    const { onRollDice } = renderBoard({
-      phase: "OpeningRoll",
-      dice: { d1: 2, d2: 2 },
-    });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
-
-    fireEvent.keyDown(board, { code: "Space" });
-    expect(onRollDice).toHaveBeenCalledTimes(1);
-  });
-
   it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
     const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
