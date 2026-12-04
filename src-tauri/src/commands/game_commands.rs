@@ -1130,6 +1130,29 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
     Ok(app.gnubg.info())
 }
 
+/// Creates an isolated, manually rolled snapshot for the Transcribe workspace.
+#[tauri::command]
+pub fn get_transcribe_snapshot(
+    ogid: String,
+    d1: u8,
+    d2: u8,
+) -> Result<MatchSnapshot, String> {
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    Ok(build_snapshot(&position))
+}
+
+/// Applies a transcribed move to a local MatchState snapshot without touching AppState.
+#[tauri::command]
+pub fn apply_transcribe_move(
+    position_before: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let mut position = position_before;
+    position.apply_move(steps)?;
+    Ok(build_snapshot(&position))
+}
+
 /// Validate a manually transcribed checker move against the official legal-move generator.
 /// The position is decoded and mutated only as a local snapshot; the active match is untouched.
 #[tauri::command]
