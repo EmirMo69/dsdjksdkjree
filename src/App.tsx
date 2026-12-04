@@ -181,7 +181,11 @@ export function App() {
     return 1100;
   });
   const [autoPlay, setAutoPlay] = useState(false);
-  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">("one_game");
+  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
+    try {
+      return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
+    } catch { return "one_game"; }
+  });
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
@@ -1307,7 +1311,11 @@ export function App() {
             </label>
             <label className="settings-field">
               <span>محدودهٔ Auto-play</span>
-              <select value={autoPlayScope} onChange={(e) => setAutoPlayScope(e.target.value as "one_game" | "whole_match")}>
+              <select value={autoPlayScope} onChange={(e) => {
+                const next = e.target.value as "one_game" | "whole_match";
+                setAutoPlayScope(next);
+                try { window.localStorage?.setItem("bg_auto_play_scope", next); } catch { /* session choice still applies */ }
+              }}>
                 <option value="one_game">فقط یک دست</option>
                 <option value="whole_match">تمام مسابقه</option>
               </select>
