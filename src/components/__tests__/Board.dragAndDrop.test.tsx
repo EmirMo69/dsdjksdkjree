@@ -84,7 +84,6 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const onOfferDouble = vi.fn();
   const onRespondDouble = vi.fn();
   const onRespondBeaver = vi.fn();
-  const onChangeDice = vi.fn();
 
   const props: React.ComponentProps<typeof Board> = {
     board: standardBoard(),
@@ -100,7 +99,6 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     interactiveTurn: true,
     onPlayMove,
     onPendingStateChange,
-    onChangeDice,
     onRollDice,
     onOfferDouble,
     onRespondDouble,
@@ -149,7 +147,6 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         legalMoves={[]}
         interactiveTurn={true}
         onPlayMove={vi.fn()}
-        onChangeDice={vi.fn()}
         onRollDice={onRollDice}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
@@ -373,7 +370,6 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         undoTrigger={1}
         onPlayMove={vi.fn()}
         onPendingStateChange={onPendingStateChange}
-        onChangeDice={vi.fn()}
         onRollDice={vi.fn()}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
