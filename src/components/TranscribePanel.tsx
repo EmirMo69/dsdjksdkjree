@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board as BoardComponent } from "./Board";
 import { CheckerStep, HintAnalysisResult, MatchSnapshot } from "../types/game";
@@ -39,9 +39,15 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [boardSnapshot, setBoardSnapshot] = useState<MatchSnapshot | null>(null);
   const [isLoadingBoard, setIsLoadingBoard] = useState(false);
   const [isReplayReadOnly, setIsReplayReadOnly] = useState(false);
+  const boardLoadIdRef = useRef(0);
+  const analysisIdRef = useRef(0);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
+  useEffect(() => () => {
+    boardLoadIdRef.current += 1;
+    analysisIdRef.current += 1;
+  }, []);
   const updateActive = (next: TranscribeDocument) => setDocuments((all) => all.map((doc) => doc.id === next.id ? next : doc));
   const analyzedTurn = active && analysis ? active.turns.find((turn) => turn.id === analysis.turnId) ?? null : null;
   const playedCandidate = analysis
@@ -55,6 +61,10 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     const doc = createTranscribeDocument(name);
     setDocuments((all) => [...all, doc]);
     setActiveId(doc.id);
+    boardLoadIdRef.current += 1;
+    analysisIdRef.current += 1;
+    setAnalysis(null);
+    setAnalyzingTurnId(null);
     setBoardSnapshot(null);
     setIsReplayReadOnly(false);
     setName("");
@@ -107,6 +117,10 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         ? all.map((doc) => doc.id === imported.id ? imported : doc)
         : [...all, imported]);
       setActiveId(imported.id);
+      boardLoadIdRef.current += 1;
+      analysisIdRef.current += 1;
+      setAnalysis(null);
+      setAnalyzingTurnId(null);
       setBoardSnapshot(null);
       setIsReplayReadOnly(false);
       setError(null);
@@ -115,6 +129,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   };
 
   const loadTranscribeBoard = async () => {
+    const requestId = ++boardLoadIdRef.current;
     setIsLoadingBoard(true);
     setIsReplayReadOnly(false);
     setBoardSnapshot(null);
@@ -125,13 +140,16 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         d1: Number(die1),
         d2: Number(die2),
       });
+      if (requestId !== boardLoadIdRef.current) return;
       setBoardSnapshot(loaded);
       setPositionBefore(loaded.ogid ?? positionBefore);
       setPlayer(loaded.state.turn);
     } catch (reason) {
-      setError(`بارگذاری موقعیت برای ثبت بازی انجام نشد: ${String(reason)}`);
+      if (requestId === boardLoadIdRef.current) {
+        setError(`بارگذاری موقعیت برای ثبت بازی انجام نشد: ${String(reason)}`);
+      }
     } finally {
-      setIsLoadingBoard(false);
+      if (requestId === boardLoadIdRef.current) setIsLoadingBoard(false);
     }
   };
 
@@ -139,6 +157,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     turn: TranscribeDocument["turns"][number],
     readOnly = true,
   ) => {
+    const requestId = ++boardLoadIdRef.current;
     setIsLoadingBoard(true);
     setIsReplayReadOnly(readOnly);
     setBoardSnapshot(null);
@@ -153,12 +172,15 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         d1: turn.dice[0],
         d2: turn.dice[1],
       });
+      if (requestId !== boardLoadIdRef.current) return;
       setBoardSnapshot(loaded);
       setPlayer(loaded.state.turn);
     } catch (reason) {
-      setError(`نمایش نوبت روی تخته انجام نشد: ${String(reason)}`);
+      if (requestId === boardLoadIdRef.current) {
+        setError(`نمایش نوبت روی تخته انجام نشد: ${String(reason)}`);
+      }
     } finally {
-      setIsLoadingBoard(false);
+      if (requestId === boardLoadIdRef.current) setIsLoadingBoard(false);
     }
   };
 
@@ -228,6 +250,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   };
 
   const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number], playedMove: string) => {
+    const requestId = ++analysisIdRef.current;
     setAnalyzingTurnId(turnId);
     setError(null);
     try {
@@ -237,11 +260,13 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         d2: dice[1],
         lookaheadRolls: 0,
       });
-      setAnalysis({ turnId, playedMove, result });
+      if (requestId === analysisIdRef.current) setAnalysis({ turnId, playedMove, result });
     } catch (reason) {
-      setError(`تحلیل این موقعیت انجام نشد: ${String(reason)}`);
+      if (requestId === analysisIdRef.current) {
+        setError(`تحلیل این موقعیت انجام نشد: ${String(reason)}`);
+      }
     } finally {
-      setAnalyzingTurnId(null);
+      if (requestId === analysisIdRef.current) setAnalyzingTurnId(null);
     }
   };
 
@@ -249,6 +274,10 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     if (!active || !window.confirm("این ثبت بازی حذف شود؟")) return;
     setDocuments((all) => all.filter((doc) => doc.id !== active.id));
     setActiveId(null);
+    boardLoadIdRef.current += 1;
+    analysisIdRef.current += 1;
+    setAnalysis(null);
+    setAnalyzingTurnId(null);
     setBoardSnapshot(null);
   };
 
