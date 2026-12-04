@@ -1487,9 +1487,7 @@ fn should_ai_take_cube(responder: Player, pip_white: u32, pip_black: u32) -> boo
 
 /// Returns whether the active auto-play side can ask GNUbg for a cube decision.
 fn can_auto_offer_cube(state: &MatchState) -> bool {
-    state.phase == TurnPhase::NeedRollOrDouble
-        && state.can_double()
-        && !(state.mode == GameMode::MoneyGame && state.beaver && state.cube.value <= 16)
+    state.phase == TurnPhase::NeedRollOrDouble && state.can_double()
 }
 
 /// Reads GNUbg's recommended action without confusing "No double" with "Double".
@@ -1497,6 +1495,33 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
     proper_cube_action
         .and_then(|action| action.split(',').next())
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
+}
+
+/// Chooses whether the original doubler should offer when the responder may
+/// Beaver. All equities are from the original doubler's perspective.
+fn should_ai_offer_double_with_beaver(
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: f64,
+    beaver_drop_equity: f64,
+) -> Option<bool> {
+    let values = [
+        no_double_equity,
+        double_pass_equity,
+        double_take_equity,
+        beaver_take_equity,
+        beaver_drop_equity,
+    ];
+    if values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let beaver_response = beaver_take_equity.max(beaver_drop_equity);
+    let best_double_response = double_pass_equity
+        .min(double_take_equity)
+        .min(beaver_response);
+    // Strict comparison keeps ties conservative: do not double on equal equity.
+    Some(best_double_response > no_double_equity)
 }
 
 /// Reconstructs the legal no-dice position from immediately before a pending double.
@@ -1559,17 +1584,43 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
 
     let cube_state = cube_state.expect("eligible cube state was just cloned");
     let gnubg = Arc::clone(&app.gnubg);
-    let hint_state = cube_state.clone();
-    let hint = tauri::async_runtime::spawn_blocking(move || {
-        gnubg.analyze_cube_hint(&hint_state, 0).ok()
+    let analysis_state = cube_state.clone();
+    let should_double = tauri::async_runtime::spawn_blocking(move || {
+        let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
+        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
+            && analysis_state.beaver
+            && analysis_state.cube.value <= 16;
+        if !beaver_enabled {
+            return Some(should_ai_offer_double(
+                cube_hint.proper_cube_action.as_deref(),
+            ));
+        }
+
+        // GNUbg's ordinary cube hint does not include Beaver as a third
+        // response. Evaluate the nested four-times cube explicitly so the
+        // computer does not double into an unmodelled response.
+        let mut beaver_position = analysis_state.clone();
+        beaver_position.cube.value = analysis_state.cube.value.saturating_mul(4);
+        beaver_position.cube.owner = Some(analysis_state.turn.opponent());
+        beaver_position.cube.offered_by = None;
+        beaver_position.turn = analysis_state.turn;
+        let beaver_take_equity = gnubg
+            .analyze_no_double_equity(&beaver_position, 0)
+            .ok()?;
+        let beaver_drop_equity =
+            -(analysis_state.cube.value.saturating_mul(2) as f64);
+        should_ai_offer_double_with_beaver(
+            cube_hint.no_double_equity,
+            cube_hint.double_pass_equity,
+            cube_hint.double_take_equity,
+            beaver_take_equity,
+            beaver_drop_equity,
+        )
     })
     .await
     .ok()
-    .flatten();
-
-    let should_double = hint.as_ref().is_some_and(|result| {
-        should_ai_offer_double(result.proper_cube_action.as_deref())
-    });
+    .flatten()
+    .unwrap_or(false);
 
     let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -2461,6 +2512,25 @@ mod ai_cube_response_tests {
             state.phase = TurnPhase::NeedRollOrDouble;
             assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
         }
+    }
+
+    #[test]
+    fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
+        // Original doubler prefers no-double (+0.10) to the opponent's
+        // best response after a double (-0.20), so it must not double.
+        assert_eq!(
+            should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, -0.10, -2.0),
+            Some(false)
+        );
+        // If even the Beaver branch is favorable to the doubler, double.
+        assert_eq!(
+            should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, 0.30, -2.0),
+            Some(true)
+        );
+        assert_eq!(
+            should_ai_offer_double_with_beaver(f64::NAN, 1.0, 0.20, 0.30, -2.0),
+            None
+        );
     }
 
     #[test]
