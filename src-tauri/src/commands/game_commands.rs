@@ -557,6 +557,20 @@ pub fn respond_double(
 }
 
 #[tauri::command]
+pub fn respond_beaver(
+    app: State<AppState>,
+    take: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_beaver(take)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -1237,6 +1251,17 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.phase == TurnPhase::GameOver {
             return Ok(build_snapshot(&guard));
+        }
+        if guard.phase == TurnPhase::BeaverOffered {
+            let pip_w = guard.board.pip_count(Player::White) as i32;
+            let pip_b = guard.board.pip_count(Player::Black) as i32;
+            // Keep the existing conservative pip heuristic for the AI's beaver response.
+            let take = (pip_b - pip_w) <= 28;
+            guard.respond_beaver(take)?;
+            let snap = build_snapshot(&guard);
+            drop(guard);
+            persist_autosave_state(&app, true)?;
+            return Ok(snap);
         }
         if guard.phase == TurnPhase::CubeOffered {
             let pip_w = guard.board.pip_count(Player::White) as i32;
