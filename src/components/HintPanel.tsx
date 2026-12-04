@@ -17,6 +17,7 @@ interface HintPanelProps {
   onSelectMoveIdx?: (idx: number) => void;
   isAnalyzing: boolean;
   canAnalyze: boolean;
+  engineBusy?: boolean;
   lookaheadRolls: number;
   onLookaheadChange: (val: number) => void;
   onAnalyze: () => void;
@@ -47,6 +48,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onSelectMoveIdx,
   isAnalyzing,
   canAnalyze,
+  engineBusy = false,
   lookaheadRolls,
   onLookaheadChange,
   onAnalyze,
@@ -75,7 +77,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       </div>
       <label className="analysis-engine-select">
         Analysis engine
-        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing}>
+        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
           <option value="auto">Auto (GNUbg / Heuristic)</option>
           <option value="gnubg">GNU Backgammon</option>
           <option value="heuristic">Built-in Heuristic</option>
@@ -143,7 +145,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         {!isAnalyzing ? (
           <button
             className="btn-primary"
-            disabled={!canAnalyze}
+            disabled={!canAnalyze || engineBusy}
             onClick={onAnalyze}
           >
             Analyze Move
