@@ -120,6 +120,20 @@ export function saveTranscribeDocuments(
   storage.setItem(key, JSON.stringify(documents));
 }
 
+/** Returns false when browser storage is unavailable or its quota is exhausted. */
+export function trySaveTranscribeDocuments(
+  storage: TranscribeStorage,
+  documents: TranscribeDocument[],
+  key = TRANSCRIBE_STORAGE_KEY,
+): boolean {
+  try {
+    saveTranscribeDocuments(storage, documents, key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function updateTranscribeTurn(
   document: TranscribeDocument,
   turnId: string,
