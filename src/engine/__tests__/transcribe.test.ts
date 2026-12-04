@@ -59,6 +59,18 @@ describe("transcribe records", () => {
     expect(() => parseTranscribeDocument("{broken")).toThrow();
   });
 
+  it("keeps only the first valid document when storage contains duplicate IDs", () => {
+    const first = createTranscribeDocument("First copy", 90);
+    const duplicate = { ...first, name: "Duplicate copy", updatedAt: 100 };
+    const storage = { getItem: () => JSON.stringify([first, duplicate]), setItem: () => undefined };
+    expect(loadTranscribeDocuments(storage)).toEqual([first]);
+  });
+
+  it("rejects imported documents with an empty name", () => {
+    const doc = { ...createTranscribeDocument("Named match", 100), name: "  " };
+    expect(() => parseTranscribeDocument(JSON.stringify(doc))).toThrow();
+  });
+
   it("keeps valid documents when one stored Transcribe record is corrupt", () => {
     const valid = createTranscribeDocument("Valid match", 50);
     const raw = JSON.stringify([
