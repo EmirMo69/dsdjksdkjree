@@ -685,6 +685,29 @@ mod resignation_tests {
     }
 
     #[test]
+    fn whole_match_resignation_ends_the_match_and_awards_only_the_points_needed() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(true).unwrap();
+
+        assert_eq!(state.score[Player::Black.index()], 5);
+        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 3)));
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn whole_match_resignation_is_rejected_outside_match_play() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.offer_resignation(ResignationLevel::Match).is_err());
+    }
+
+    #[test]
     fn resignation_level_is_validated_against_the_losing_position() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
