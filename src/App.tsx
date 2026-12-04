@@ -1088,16 +1088,14 @@ export function App() {
       <button
         type="button"
         className="resign-trigger"
-        aria-label="پیشنهاد تسلیم (R)"
-        aria-keyshortcuts="R"
+        aria-label="پیشنهاد تسلیم"
         aria-expanded={showResignMenu}
         aria-controls="resign-options-menu"
-        title="پیشنهاد تسلیم (R)"
+        title="پیشنهاد تسلیم"
         onClick={() => setShowResignMenu((v) => !v)}
       >
         <span aria-hidden="true">⚑</span>
         <span>تسلیم</span>
-        <kbd>R</kbd>
       </button>
       {showResignMenu && (
         <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
