@@ -134,7 +134,7 @@ export function normalizeTranscribeMoveNotation(notation: string): string {
   return notation
     .trim()
     .toLocaleLowerCase()
-    .split(/\\s+/)
+    .split(/\s+/)
     .filter(Boolean)
     .sort()
     .join(" ");
