@@ -70,6 +70,29 @@ class ThrowingRequestWorker {
   }
 }
 
+describe("HedgeHogClient live-turn interruption", () => {
+  it("cancels the active and queued analysis so the next live request can restart cleanly", async () => {
+    vi.stubGlobal("Worker", PendingWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+
+    const activeAnalysis = client.loadModel("fox");
+    await Promise.resolve();
+    const queuedAnalysis = client.loadModel("aureus");
+    client.interrupt();
+
+    await expect(activeAnalysis).rejects.toThrow("HedgeHog client disposed");
+    await expect(queuedAnalysis).rejects.toThrow("HedgeHog client disposed");
+    expect(PendingWorker.instances[0].terminated).toBe(true);
+
+    // The client remains reusable after interruption.
+    const nextTask = client.loadModel("fox");
+    await Promise.resolve();
+    expect(PendingWorker.instances).toHaveLength(2);
+    client.dispose();
+    await expect(nextTask).rejects.toThrow("HedgeHog client disposed");
+  });
+});
+
 describe("HedgeHogClient worker request failures", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
