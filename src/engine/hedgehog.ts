@@ -82,6 +82,16 @@ export class HedgeHogClient {
     this.pending.clear();
   }
 
+  private failWorker(worker: Worker, error: Error): void {
+    this.failAll(error);
+    worker.terminate();
+    if (this.worker === worker) {
+      this.worker = null;
+      this.readyPromise = null;
+      this.loadedModel = null;
+    }
+  }
+
   private assertGeneration(generation: number): void {
     if (generation !== this.lifecycleGeneration) {
       throw new Error("HedgeHog client disposed.");
@@ -121,11 +131,9 @@ export class HedgeHogClient {
         if (settled) return;
         settled = true;
         clearStartup();
-        this.failAll(new Error("HedgeHog worker startup timed out."));
-        worker.terminate();
-        if (this.worker === worker) this.worker = null;
-        this.readyPromise = null;
-        reject(new Error("HedgeHog worker startup timed out."));
+        const error = new Error("HedgeHog worker startup timed out.");
+        this.failWorker(worker, error);
+        reject(error);
       }, 30000);
 
       worker.onmessage = (event: MessageEvent<WorkerReply<unknown>>) => {
@@ -137,9 +145,7 @@ export class HedgeHogClient {
           if (message.success) resolve();
           else {
             const error = new Error(message.error || "HedgeHog WASM initialization failed.");
-            this.readyPromise = null;
-            worker.terminate();
-            if (this.worker === worker) this.worker = null;
+            this.failWorker(worker, error);
             reject(error);
           }
           return;
@@ -161,10 +167,18 @@ export class HedgeHogClient {
           clearStartup();
         }
         const error = new Error(event.message || "HedgeHog worker crashed.");
-        this.failAll(error);
-        this.readyPromise = null;
-        worker.terminate();
-        if (this.worker === worker) this.worker = null;
+        this.failWorker(worker, error);
+        if (wasStarting) reject(error);
+      };
+
+      worker.onmessageerror = () => {
+        const error = new Error("HedgeHog worker returned an unreadable message.");
+        const wasStarting = !settled;
+        if (wasStarting) {
+          settled = true;
+          clearStartup();
+        }
+        this.failWorker(worker, error);
         if (wasStarting) reject(error);
       };
     });
@@ -178,13 +192,26 @@ export class HedgeHogClient {
 
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
+      const worker = this.worker!;
       const timer = setTimeout(() => {
+        const error = new Error(`HedgeHog request timed out: ${action}`);
         this.pending.delete(id);
-        reject(new Error(`HedgeHog request timed out: ${action}`));
+        reject(error);
+        // A timed-out WASM call may still be occupying the worker. Recreate it
+        // before allowing the serialized queue to send another request.
+        this.failWorker(worker, error);
       }, 120000);
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       const request: WorkerRequest = { id, action, params };
-      this.worker!.postMessage(request, transfer);
+      try {
+        worker.postMessage(request, transfer);
+      } catch (reason) {
+        const error = new Error(`Could not send HedgeHog request (${action}): ${String(reason)}`);
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+        this.failWorker(worker, error);
+      }
     });
   }
 
