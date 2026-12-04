@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticePanel } from "./PracticePanel";
-import type { PracticeCard } from "../engine/practice";
+import { answerPracticeCard, type PracticeCard } from "../engine/practice";
 import type { MatchSnapshot, MatchState } from "../types/game";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
@@ -93,7 +93,9 @@ describe("PracticePanel interactive checker practice", () => {
       .mockResolvedValueOnce(startingSnapshot)
       .mockResolvedValueOnce(resultingSnapshot)
       .mockResolvedValueOnce(resultingSnapshot);
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn((currentCard: PracticeCard, selectedAction: string) =>
+      answerPracticeCard(currentCard, selectedAction, 1_798_800_000_000),
+    );
 
     render(<PracticePanel cards={[card]} onAnswer={onAnswer} onReplayPosition={vi.fn()} onClose={vi.fn()} />);
 
