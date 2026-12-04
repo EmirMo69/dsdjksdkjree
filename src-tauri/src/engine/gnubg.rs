@@ -345,7 +345,7 @@ impl GnuBgAdapter {
             "set confirm new off\n\
              set evaluation cube evaluation plies {plies}\n\
              set xgid {xgid}\n\
-             eval",
+             hint",
             plies = plies,
             xgid = xgid,
         );
@@ -440,7 +440,7 @@ impl GnuBgAdapter {
             "set confirm new off\n\
              set evaluation cube evaluation plies {plies}\n\
              set xgid {xgid}\n\
-             hint",
+             eval",
             plies = plies,
             xgid = xgid,
         );
