@@ -380,17 +380,24 @@ impl GnuBgAdapter {
         let mut proper_action = None;
 
         for line in raw.lines() {
-            if let Some(value) = equity_after_label(line, "No double") {
-                no_double = Some(value);
-            }
-            if let Some(value) = equity_after_label(line, "Double, pass") {
-                double_pass = Some(value);
-            }
-            if let Some(value) = equity_after_label(line, "Double, take") {
-                double_take = Some(value);
+            let lower = line.to_ascii_lowercase();
+            let action_line = ["proper cube action:", "correct cube action:", "best cube action:"]
+                .iter()
+                .any(|label| lower.contains(label));
+            // Action descriptions may repeat "No double" or "Double, take"
+            // and include percentages; never parse those percentages as equities.
+            if !action_line {
+                if let Some(value) = equity_after_label(line, "No double") {
+                    no_double = Some(value);
+                }
+                if let Some(value) = equity_after_label(line, "Double, pass") {
+                    double_pass = Some(value);
+                }
+                if let Some(value) = equity_after_label(line, "Double, take") {
+                    double_take = Some(value);
+                }
             }
 
-            let lower = line.to_ascii_lowercase();
             for label in ["proper cube action:", "correct cube action:", "best cube action:"] {
                 if let Some(index) = lower.find(label) {
                     let action = line[index + label.len()..].trim();
