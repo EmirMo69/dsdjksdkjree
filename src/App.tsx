@@ -461,6 +461,18 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
+
+          // Ask GNUbg about a double before the AI commits to rolling.
+          const cubeSnap = await invoke<MatchSnapshot | null>("check_ai_cube");
+          if (cancelled) return;
+          if (cubeSnap) {
+            playCubeOfferSound();
+            setSnapshot(cubeSnap);
+            setHintResult(null);
+            setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
+            return;
+          }
+
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
             handleRollResultFeedback(rolledSnap);
