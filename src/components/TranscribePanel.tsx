@@ -113,7 +113,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         d2: Number(die2),
       });
       setBoardSnapshot(loaded);
-      setPositionBefore(loaded.ogid);
+      setPositionBefore(loaded.ogid ?? positionBefore);
       setPlayer(loaded.state.turn);
     } catch (reason) {
       setError(`بارگذاری موقعیت برای ثبت بازی انجام نشد: ${String(reason)}`);
@@ -126,6 +126,12 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     if (!active || !boardSnapshot?.state.dice) return false;
     const before = boardSnapshot;
     const dice = before.state.dice;
+    if (!dice) return false;
+    const beforeOgid = before.ogid ?? positionBefore;
+    if (!beforeOgid.trim()) {
+      setError("شناسهٔ OGID موقعیت فعلی در دسترس نیست.");
+      return false;
+    }
     const notation = steps.length
       ? steps.map((step) => `${step.from === 25 ? "bar" : step.from}/${step.to === 0 ? "off" : step.to}${step.hit ? "*" : ""}`).join(" ")
       : "Pass";
@@ -137,14 +143,14 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
       const next = appendTranscribeTurn(active, {
         player: before.state.turn,
         dice: [dice.d1, dice.d2],
-        positionBefore: before.ogid,
+        positionBefore: beforeOgid,
         move: notation,
-        positionAfter: after.ogid,
+        positionAfter: after.ogid ?? "",
         note: "",
       });
       updateActive(next);
       setBoardSnapshot(after);
-      setPositionBefore(after.ogid);
+      setPositionBefore(after.ogid ?? "");
       setPositionAfter("");
       setMove("");
       setPlayer(after.state.turn);
