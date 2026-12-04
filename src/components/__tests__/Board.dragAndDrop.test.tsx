@@ -377,6 +377,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         onRollDice={vi.fn()}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
+        onRespondBeaver={vi.fn()}
       />
     );
     expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
