@@ -409,7 +409,7 @@ mod tests {
         assert_eq!(is_xg2_counted_no_double(0.10, -0.05), Some(true));
         assert_eq!(is_xg2_counted_no_double(0.30, 0.10), Some(false));
         assert_eq!(is_xg2_counted_no_double(-0.02, -0.10), Some(false));
-        assert_eq!(is_xg2_counted_no_double(0.20, 0.001), Some(false));
+        assert_eq!(is_xg2_counted_no_double(0.20, 0.0), Some(false));
         assert_eq!(is_xg2_counted_no_double(f64::NAN, 0.0), None);
     }
 
