@@ -1270,6 +1270,64 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
+/// Checks whether GNUbg recommends a cube double before the computer rolls.
+#[tauri::command]
+pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<Option<MatchSnapshot>, String> {
+    let cube_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase == TurnPhase::NeedRollOrDouble
+            && guard.turn == Player::Black
+            && guard.can_double()
+            && !(guard.beaver && guard.cube.value <= 16)
+        {
+            Some(guard.clone())
+        } else {
+            None
+        }
+    };
+    let Some(cube_state) = cube_state else {
+        return Ok(None);
+    };
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let hint_state = cube_state.clone();
+    let hint = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint(&hint_state, 0).ok()
+    })
+    .await
+    .ok()
+    .flatten();
+
+    if !hint.as_ref().is_some_and(|result| {
+        should_ai_offer_double(result.proper_cube_action.as_deref())
+    }) {
+        return Ok(None);
+    }
+
+    let snapshot = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.id == cube_state.id
+            && guard.turn_index == cube_state.turn_index
+            && guard.turn == Player::Black
+            && guard.phase == TurnPhase::NeedRollOrDouble
+            && guard.cube == cube_state.cube
+            && guard.can_double()
+        {
+            guard.offer_double()?;
+            Some(build_snapshot(&guard))
+        } else {
+            None
+        }
+    };
+
+    if let Some(snapshot) = snapshot {
+        persist_autosave_state(&app, true)?;
+        Ok(Some(snapshot))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
