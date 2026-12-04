@@ -408,7 +408,10 @@ export function App() {
 
   useEffect(() => {
     if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
-    const { turn, phase, cube } = snapshot.state;
+    const { turn, phase, cube, dice } = snapshot.state;
+    // Equal opening dice are re-rolled by the dedicated tie handler below.
+    // Do not race it with the Auto-play loop.
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
       phase === "CubeOffered" || phase === "BeaverOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
