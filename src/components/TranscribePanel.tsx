@@ -10,6 +10,7 @@ import {
   removeLastTranscribeTurn,
   saveTranscribeDocuments,
   updateTranscribeTurn,
+  normalizeTranscribeMoveNotation,
   TranscribeDocument,
 } from "../engine/transcribe";
 
@@ -33,7 +34,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [error, setError] = useState<string | null>(null);
   const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
   const [analyzingTurnId, setAnalyzingTurnId] = useState<string | null>(null);
-  const [analysis, setAnalysis] = useState<{ turnId: string; result: HintAnalysisResult } | null>(null);
+  const [analysis, setAnalysis] = useState<{ turnId: string; playedMove: string; result: HintAnalysisResult } | null>(null);
   const [isValidatingMove, setIsValidatingMove] = useState(false);
   const [boardSnapshot, setBoardSnapshot] = useState<MatchSnapshot | null>(null);
   const [isLoadingBoard, setIsLoadingBoard] = useState(false);
@@ -43,6 +44,12 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
   const updateActive = (next: TranscribeDocument) => setDocuments((all) => all.map((doc) => doc.id === next.id ? next : doc));
   const analyzedTurn = active && analysis ? active.turns.find((turn) => turn.id === analysis.turnId) ?? null : null;
+  const playedCandidate = analysis
+    ? analysis.result.moves.find((candidate) =>
+        normalizeTranscribeMoveNotation(candidate.move_notation) === normalizeTranscribeMoveNotation(analysis.playedMove)
+      ) ?? null
+    : null;
+  const bestCandidate = analysis?.result.moves[0] ?? null;
 
   const create = () => {
     const doc = createTranscribeDocument(name);
@@ -216,7 +223,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     }
   };
 
-  const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number]) => {
+  const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number], playedMove: string) => {
     setAnalyzingTurnId(turnId);
     setError(null);
     try {
@@ -226,7 +233,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         d2: dice[1],
         lookaheadRolls: 0,
       });
-      setAnalysis({ turnId, result });
+      setAnalysis({ turnId, playedMove, result });
     } catch (reason) {
       setError(`تحلیل این موقعیت انجام نشد: ${String(reason)}`);
     } finally {
@@ -349,7 +356,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <div className="transcribe-turn-actions">
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => void showTurnOnBoard(turn)}>نمایش روی تخته</button>
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
-                        <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
+                        <button type="button" className="btn-small" disabled={analyzingTurnId === turn.id} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice, turn.move)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                         <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                       </div>
                     </div>
@@ -359,7 +366,18 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <div className="panel" style={{ padding: 12, marginTop: 12 }}>
                     <strong>تحلیل نوبت ثبت‌شده</strong>
                     <p>حرکت ثبت‌شده: <strong>{analyzedTurn.move}</strong></p>
-                    <p>بهترین پیشنهاد موتور: <strong>{analysis.result.moves[0]?.move_notation ?? "در دسترس نیست"}</strong></p>
+                    <p>بهترین پیشنهاد موتور: <strong>{bestCandidate?.move_notation ?? "در دسترس نیست"}</strong></p>
+                    {playedCandidate && bestCandidate ? (
+                      <p>
+                        {playedCandidate.rank === 1 ? "حرکت ثبت‌شده در رتبهٔ اول موتور قرار دارد." : `رتبهٔ حرکت ثبت‌شده: ${playedCandidate.rank} از ${analysis.result.moves.length} پیشنهاد`}
+                        {" · "}
+                        {playedCandidate.equity_kind === "Heuristic" ? "اختلاف امتیاز تقریبی" : "افت Equity"}:
+                        {" "}
+                        {Math.max(0, bestCandidate.engine_equity - playedCandidate.engine_equity).toFixed(3)}
+                      </p>
+                    ) : (
+                      <p className="muted">حرکت ثبت‌شده در فهرست پیشنهادهای برتر موتور پیدا نشد؛ این موضوع به‌تنهایی به معنی غیرقانونی یا اشتباه قطعی بودن حرکت نیست.</p>
+                    )}
                     <p className="muted">موتور: {analysis.result.engine_id} · عمق: {analysis.result.native_ply_label} · زمان: {analysis.result.elapsed_ms} ms</p>
                     <ol>
                       {analysis.result.moves.slice(0, 5).map((candidate) => (
