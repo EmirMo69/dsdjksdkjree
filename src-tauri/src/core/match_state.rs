@@ -493,7 +493,12 @@ impl MatchState {
             game_number: self.game_number,
             turn_index: self.turn_index,
             player: responder,
-            action_type: if accept { "resignation_accept" } else { "resignation_reject" }.into(),
+            action_type: match (offer.level, accept) {
+                (ResignationLevel::Match, true) => "match_resignation_accept",
+                (ResignationLevel::Match, false) => "match_resignation_reject",
+                (_, true) => "resignation_accept",
+                (_, false) => "resignation_reject",
+            }.into(),
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
