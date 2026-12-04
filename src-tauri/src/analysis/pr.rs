@@ -458,19 +458,19 @@ mod tests {
 
     #[test]
     fn beaver_response_compares_take_and_drop_at_the_four_cube_value() {
-        let good_take = compare_beaver_response("beaver_take", -1.5, -2.0).unwrap();
+        let good_take = compare_beaver_response("beaver_take", -0.4, -0.5).unwrap();
         assert_eq!(good_take.best_action, "Take Beaver");
         assert_eq!(good_take.played_action, "Take Beaver");
         assert_eq!(good_take.equity_loss_emg, 0.0);
 
-        let bad_take = compare_beaver_response("beaver_take", -2.4, -2.0).unwrap();
+        let bad_take = compare_beaver_response("beaver_take", -0.6, -0.5).unwrap();
         assert_eq!(bad_take.best_action, "Drop Beaver");
-        assert!((bad_take.equity_loss_emg - 0.4).abs() < 1e-9);
+        assert!((bad_take.equity_loss_emg - 0.1).abs() < 1e-9);
 
-        let bad_drop = compare_beaver_response("beaver_pass", -1.5, -2.0).unwrap();
+        let bad_drop = compare_beaver_response("beaver_pass", -0.4, -0.5).unwrap();
         assert_eq!(bad_drop.best_action, "Take Beaver");
-        assert!((bad_drop.equity_loss_emg - 0.5).abs() < 1e-9);
-        assert!(compare_beaver_response("beaver_take", f64::NAN, -2.0).is_none());
+        assert!((bad_drop.equity_loss_emg - 0.1).abs() < 1e-9);
+        assert!(compare_beaver_response("beaver_take", f64::NAN, -0.5).is_none());
     }
 
     #[test]
