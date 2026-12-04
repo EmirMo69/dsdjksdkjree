@@ -43,12 +43,19 @@ export const PRACTICE_INTERVAL_DAYS = [1, 3, 7, 21, 60] as const;
 export const PRACTICE_DEFAULT_THRESHOLD = 0.02;
 
 export function makePracticeCardId(
-  matchId: string,
-  gameNumber: number,
-  turnIndex: number,
+  positionKey: string,
   kind: PracticeDecisionKind,
+  bestAction: string,
 ): string {
-  return [matchId, gameNumber, turnIndex, kind].join(":");
+  const hash = (value: string) => {
+    let result = 2166136261;
+    for (let index = 0; index < value.length; index++) {
+      result ^= value.charCodeAt(index);
+      result = Math.imul(result, 16777619);
+    }
+    return (result >>> 0).toString(36);
+  };
+  return [kind, hash(positionKey), hash(bestAction)].join(":");
 }
 
 export function createPracticeCard(input: Omit<
@@ -58,7 +65,7 @@ export function createPracticeCard(input: Omit<
   const { now = Date.now(), ...fields } = input;
   return {
     ...fields,
-    id: makePracticeCardId(fields.sourceMatchId, fields.gameNumber, fields.turnIndex, fields.kind),
+    id: makePracticeCardId(fields.positionKey, fields.kind, fields.bestAction),
     dueAt: now,
     box: 0,
     attempts: 0,
