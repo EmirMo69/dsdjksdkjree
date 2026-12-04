@@ -4,6 +4,7 @@ pub mod match_state;
 pub mod movegen;
 pub mod ogid;
 pub mod ogxm;
+pub mod resignation_policy;
 pub mod xgid;
 
 pub use board::{Board, GameOutcomeType, Player};
@@ -15,3 +16,4 @@ pub use movegen::{
 pub use ogid::{decode_ogid, encode_ogid};
 pub use ogxm::{decode_ogxm, encode_ogxm};
 pub use xgid::{decode_xgid, encode_xgid};
+pub use resignation_policy::{choose_xg2_resignation_level, should_accept_xg2_resignation};
