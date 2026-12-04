@@ -370,8 +370,10 @@ pub fn archive_before_new_match(
     // completed checker steps or dice-swap state that the caller's MatchState
     // alone cannot represent. Do not also archive a second, potentially stale
     // copy of the same unfinished match.
-    let archived_autosave = db.archive_autosave_to_matches()?;
-    if archived_autosave.is_none() && is_unfinished_resumable(current, pending) {
+    let archived_autosave_id = db.archive_autosave_to_matches()?;
+    if is_unfinished_resumable(current, pending)
+        && archived_autosave_id.as_deref() != Some(current.id.as_str())
+    {
         db.save_match(current)?;
     }
     Ok(())
