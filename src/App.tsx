@@ -12,6 +12,7 @@ import { getReplayCube } from "./engine/replayState";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
+  countDuePracticeCards,
   createPracticeCard,
   getPracticeQueue,
   loadPracticeCards,
