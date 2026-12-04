@@ -5,7 +5,7 @@ import { CheckerStep, HintAnalysisResult, MatchSnapshot } from "../types/game";
 import {
   appendTranscribeTurn,
   createTranscribeDocument,
-  loadTranscribeDocuments,
+  loadInitialTranscribeDocuments,
   parseTranscribeDocument,
   removeLastTranscribeTurn,
   trySaveTranscribeDocuments,
@@ -21,7 +21,7 @@ interface TranscribePanelProps {
 }
 
 export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, currentPlayer, onClose }) => {
-  const [documents, setDocuments] = useState<TranscribeDocument[]>(() => loadTranscribeDocuments(window.localStorage));
+  const [documents, setDocuments] = useState<TranscribeDocument[]>(() => loadInitialTranscribeDocuments(() => window.localStorage));
   const [activeId, setActiveId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [player, setPlayer] = useState<"White" | "Black">(currentPlayer);
