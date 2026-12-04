@@ -71,7 +71,7 @@ export function parseTranscribeDocument(raw: string): TranscribeDocument {
   const doc = value as Partial<TranscribeDocument>;
   if (
     doc.version !== 1 || typeof doc.id !== "string" || !doc.id.trim() ||
-    typeof doc.name !== "string" || !Number.isFinite(doc.createdAt) ||
+    typeof doc.name !== "string" || !doc.name.trim() || !Number.isFinite(doc.createdAt) ||
     !Number.isFinite(doc.updatedAt) || !Array.isArray(doc.turns)
   ) throw new Error("ساختار فایل Transcribe پشتیبانی نمی‌شود.");
   const ids = new Set<string>();
@@ -100,9 +100,15 @@ export function loadTranscribeDocuments(storage: TranscribeStorage, key = TRANSC
     // A single damaged imported/local record must not hide every other
     // valid transcription stored beside it. Keep valid documents and skip
     // only the record that fails schema validation.
+    const seenIds = new Set<string>();
     return parsed.flatMap((item) => {
       try {
-        return [parseTranscribeDocument(JSON.stringify(item))];
+        const document = parseTranscribeDocument(JSON.stringify(item));
+        // Duplicate document IDs make active-document selection and updates
+        // ambiguous. Keep the first valid copy and ignore later duplicates.
+        if (seenIds.has(document.id)) return [];
+        seenIds.add(document.id);
+        return [document];
       } catch {
         return [];
       }
