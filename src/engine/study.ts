@@ -317,12 +317,17 @@ export function parseStudy(raw: string): StudyDocument {
     }
   }
   const visited = new Set<string>();
-  const visit = (nodeId: string): void => {
-    if (visited.has(nodeId)) throw new Error("Study document contains a cycle or duplicate child reference.");
-    visited.add(nodeId);
-    for (const childId of childrenByParent.get(nodeId) ?? []) visit(childId);
-  };
-  for (const rootId of rootIds) visit(rootId);
+  for (const rootId of rootIds) {
+    const stack = [rootId];
+    while (stack.length > 0) {
+      const nodeId = stack.pop()!;
+      if (visited.has(nodeId)) {
+        throw new Error("Study document contains a cycle or duplicate child reference.");
+      }
+      visited.add(nodeId);
+      stack.push(...(childrenByParent.get(nodeId) ?? []));
+    }
+  }
   if (visited.size !== Object.keys(nodes).length) {
     throw new Error("Study document contains unreachable nodes or a cycle.");
   }
