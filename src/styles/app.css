@@ -70,12 +70,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .turn-dot { width: 8px; height: 8px; border-radius: 50%; background: #3f352e; }
 .turn-dot-active { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .player-meta { display: flex; align-items: center; gap: 10px; }
-.board-play-area {
+.board-play-area { min-width: 0; direction: rtl; }
+.board-play-area-with-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 42px;
   gap: 8px;
   align-items: start;
-  direction: rtl;
 }
 .board-side-toolbar {
   display: flex;
@@ -117,7 +117,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   inset-inline-end: calc(100% + 8px);
 }
 @media (max-width: 700px) {
-  .board-play-area {
+  .board-play-area-with-toolbar {
     display: flex;
     flex-direction: column-reverse;
     gap: 4px;
