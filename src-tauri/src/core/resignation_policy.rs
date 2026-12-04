@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn match_winning_resignation_is_always_accepted() {
-        for level in [ResignationLevel::Single, ResignationLevel::Gammon, ResignationLevel::Backgammon] {
+        for level in [ResignationLevel::Single, ResignationLevel::Gammon, ResignationLevel::Backgammon, ResignationLevel::Match] {
             assert!(should_accept_xg2_resignation(level, true, 0.75).unwrap());
         }
     }
