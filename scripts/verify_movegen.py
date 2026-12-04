@@ -161,7 +161,7 @@ def main():
         if result["position"].startswith("bar-blocked-") and result["dice"] == [1, 2]:
             if any(board_key(board) != board_key(position["board"]) for board in result["boards"]):
                 raise AssertionError(f"Blocked bar entries should force a pass: {result['position']}")
-            if any(board_key(board) != board_key(position["board"]) for board in expected):
+            if any(board != board_key(position["board"]) for board in expected):
                 raise AssertionError(f"Oracle allowed a move with both bar entries blocked: {result['position']}")
         if expected != actual:
             print(f"Mismatch: {result['position']} {result['player']} dice={result['dice']}")
