@@ -1290,8 +1290,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
     };
     if let Some(cube_state) = cube_probe {
         let gnubg_for_cube = Arc::clone(&app.gnubg);
+        let cube_state_for_hint = cube_state.clone();
         let cube_hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg_for_cube.analyze_cube_hint(&cube_state, 0).ok()
+            gnubg_for_cube.analyze_cube_hint(&cube_state_for_hint, 0).ok()
         })
         .await
         .ok()
