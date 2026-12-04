@@ -325,7 +325,7 @@ export function parseStudy(raw: string): StudyDocument {
         throw new Error("Study document contains a cycle or duplicate child reference.");
       }
       visited.add(nodeId);
-      stack.push(...(childrenByParent.get(nodeId) ?? []));
+      for (const childId of childrenByParent.get(nodeId) ?? []) stack.push(childId);
     }
   }
   if (visited.size !== Object.keys(nodes).length) {
