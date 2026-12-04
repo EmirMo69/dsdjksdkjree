@@ -1252,6 +1252,17 @@ pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<Che
     .map_err(|e| format!("AI move calculation failed: {}", e))
 }
 
+/// Conservative pip-count fallback used when the AI must answer a cube offer.
+/// The difference is measured from the responder's perspective: being more than
+/// 28 pips behind is treated as too risky to take. This keeps White and Black symmetric.
+fn should_ai_take_cube(responder: Player, pip_white: u32, pip_black: u32) -> bool {
+    let (own_pips, opponent_pips) = match responder {
+        Player::White => (pip_white, pip_black),
+        Player::Black => (pip_black, pip_white),
+    };
+    own_pips as i64 - opponent_pips as i64 <= 28
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
@@ -1262,10 +1273,10 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::BeaverOffered {
-            let pip_w = guard.board.pip_count(Player::White) as i32;
-            let pip_b = guard.board.pip_count(Player::Black) as i32;
-            // Keep the existing conservative pip heuristic for the AI's beaver response.
-            let take = (pip_b - pip_w) <= 28;
+            let pip_w = guard.board.pip_count(Player::White);
+            let pip_b = guard.board.pip_count(Player::Black);
+            let responder = guard.cube.offered_by.ok_or("Missing beaver offerer.")?.opponent();
+            let take = should_ai_take_cube(responder, pip_w, pip_b);
             guard.respond_beaver(take)?;
             let snap = build_snapshot(&guard);
             drop(guard);
@@ -1273,10 +1284,10 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             return Ok(snap);
         }
         if guard.phase == TurnPhase::CubeOffered {
-            let pip_w = guard.board.pip_count(Player::White) as i32;
-            let pip_b = guard.board.pip_count(Player::Black) as i32;
-            // Accept unless hopelessly far behind in pips
-            let take = (pip_b - pip_w) <= 28;
+            let pip_w = guard.board.pip_count(Player::White);
+            let pip_b = guard.board.pip_count(Player::Black);
+            let responder = guard.cube.offered_by.ok_or("Missing cube offerer.")?.opponent();
+            let take = should_ai_take_cube(responder, pip_w, pip_b);
             guard.respond_double(take, false)?;
             let snap = build_snapshot(&guard);
             drop(guard);
@@ -1999,5 +2010,26 @@ mod hedgehog_tutor_match_tests {
             assert!((result.played_equity - expected_played_mwc.unwrap()).abs() < 0.002);
             assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod ai_cube_response_tests {
+    use super::*;
+
+    #[test]
+    fn pip_fallback_is_symmetric_for_white_and_black_responders() {
+        assert!(should_ai_take_cube(Player::White, 150, 180));
+        assert!(should_ai_take_cube(Player::Black, 180, 150));
+        assert!(!should_ai_take_cube(Player::White, 181, 150));
+        assert!(!should_ai_take_cube(Player::Black, 150, 181));
+    }
+
+    #[test]
+    fn pip_fallback_accepts_when_responder_is_ahead_or_within_twenty_eight_pips() {
+        assert!(should_ai_take_cube(Player::White, 140, 180));
+        assert!(should_ai_take_cube(Player::Black, 150, 178));
+        assert!(!should_ai_take_cube(Player::Black, 179, 150));
     }
 }
