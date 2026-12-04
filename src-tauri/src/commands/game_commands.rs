@@ -637,6 +637,7 @@ pub async fn analyze_game_summary(
         let mut missing_legacy_board = false;
         let mut missing_cube_context = false;
         let mut skipped_beaver_analysis = false;
+        let mut cube_analysis_failures = 0usize;
         let mut prev_board = Board::standard();
         let thresholds = ErrorThresholds::default();
 
@@ -758,26 +759,29 @@ pub async fn analyze_game_summary(
                 eval_state.is_crawford = ctx.is_crawford;
                 eval_state.cube = ctx.cube.clone();
 
-                if let Ok(cube) = gnubg.analyze_cube_hint(&eval_state, 0) {
-                    if let Some(comparison) = compare_cube_decision(
-                        &rec.action_type,
-                        cube.no_double_equity,
-                        cube.double_pass_equity,
-                        cube.double_take_equity,
-                    ) {
-                        analyses.push(TurnAnalysis {
-                            turn_index: rec.turn_index,
-                            player: rec.player,
-                            is_cube_decision: true,
-                            is_forced: false,
-                            best_move: comparison.best_action,
-                            played_move: comparison.played_action,
-                            best_equity: comparison.best_equity,
-                            played_equity: comparison.played_equity,
-                            equity_loss_emg: comparison.equity_loss_emg,
-                            error_class: classify_error(comparison.equity_loss_emg, thresholds),
-                        });
+                match gnubg.analyze_cube_hint(&eval_state, 0) {
+                    Ok(cube) => {
+                        if let Some(comparison) = compare_cube_decision(
+                            &rec.action_type,
+                            cube.no_double_equity,
+                            cube.double_pass_equity,
+                            cube.double_take_equity,
+                        ) {
+                            analyses.push(TurnAnalysis {
+                                turn_index: rec.turn_index,
+                                player: rec.player,
+                                is_cube_decision: true,
+                                is_forced: false,
+                                best_move: comparison.best_action,
+                                played_move: comparison.played_action,
+                                best_equity: comparison.best_equity,
+                                played_equity: comparison.played_equity,
+                                equity_loss_emg: comparison.equity_loss_emg,
+                                error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                            });
+                        }
                     }
+                    Err(_) => cube_analysis_failures += 1,
                 }
             }
 
@@ -794,6 +798,9 @@ pub async fn analyze_game_summary(
         }
         if skipped_beaver_analysis {
             summary.note.push_str(" Beaver-enabled cube decisions were omitted because the current GNUbg cube parser does not yet expose a separate beaver equity.");
+        }
+        if cube_analysis_failures > 0 {
+            summary.note.push_str(&format!(" GNUbg cube analysis failed for {} recorded decision(s); those decisions were omitted.", cube_analysis_failures));
         }
         summary
     })
