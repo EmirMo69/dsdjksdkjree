@@ -7,6 +7,7 @@ import {
   removeLastTranscribeTurn,
   updateTranscribeTurn,
   saveTranscribeDocuments,
+  trySaveTranscribeDocuments,
   normalizeTranscribeMoveNotation,
 } from "../transcribe";
 
@@ -65,6 +66,23 @@ describe("transcribe records", () => {
     ]);
     const storage = { getItem: () => raw, setItem: () => undefined };
     expect(loadTranscribeDocuments(storage)).toEqual([valid]);
+  });
+
+  it("reports failed persistence without throwing when storage is unavailable", () => {
+    const doc = createTranscribeDocument("Quota match", 60);
+    const storage = {
+      getItem: () => null,
+      setItem: () => { throw new Error("QuotaExceededError"); },
+    };
+    expect(trySaveTranscribeDocuments(storage, [doc])).toBe(false);
+  });
+
+  it("reports successful persistence and writes the serialized documents", () => {
+    let written: string | null = null;
+    const storage = { getItem: () => null, setItem: (_key: string, value: string) => { written = value; } };
+    const doc = createTranscribeDocument("Saved match", 70);
+    expect(trySaveTranscribeDocuments(storage, [doc])).toBe(true);
+    expect(written).toBe(JSON.stringify([doc]));
   });
 
   it("persists documents locally and ignores corrupt storage", () => {
