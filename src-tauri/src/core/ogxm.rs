@@ -118,6 +118,7 @@ mod pre_action_board_ogxm_tests {
 
     fn sample_match() -> MatchState {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let cube_context_before = state.cube_decision_context();
         state.move_history.push(TurnRecord {
             game_number: 1,
             turn_index: 1,
@@ -126,7 +127,7 @@ mod pre_action_board_ogxm_tests {
             dice: None,
             steps: vec![],
             board_before: Some(Board::standard()),
-            cube_context_before: Some(state.cube_decision_context()),
+            cube_context_before: Some(cube_context_before),
             board_after: Board::standard(),
         });
         state
