@@ -1291,7 +1291,11 @@ export function App() {
             turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
             phase={replayIndex !== null ? "NeedMove" : state.phase}
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
-            cube={state.cube}
+            cube={
+              replayIndex !== null && state.move_history[replayIndex]?.cube_context_before
+                ? state.move_history[replayIndex].cube_context_before.cube
+                : state.cube
+            }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.beaver && state.cube.value < 32}
             pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
