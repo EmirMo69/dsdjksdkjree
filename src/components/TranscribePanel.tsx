@@ -136,6 +136,9 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const loadTranscribeBoard = async () => {
     const requestId = ++boardLoadIdRef.current;
+    analysisIdRef.current += 1;
+    setAnalysis(null);
+    setAnalyzingTurnId(null);
     setIsLoadingBoard(true);
     setIsReplayReadOnly(false);
     setBoardSnapshot(null);
@@ -262,6 +265,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const analyzeTurn = async (turnId: string, ogid: string, dice: [number, number], playedMove: string) => {
     const requestId = ++analysisIdRef.current;
+    setAnalysis(null);
     setAnalyzingTurnId(turnId);
     setError(null);
     try {
