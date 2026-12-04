@@ -75,6 +75,14 @@ export function App() {
   const tutorCandidateCacheRef = useRef<{ key: string; promise: ReturnType<typeof hedgeHog.getMoves> } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  useEffect(() => {
+    const phase = snapshot?.state.phase;
+    const turn = snapshot?.state.turn;
+    const canOffer = replayIndex === null &&
+      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
+      (!vsComputer || turn === "White");
+    if (!canOffer) setShowResignMenu(false);
+  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
@@ -1250,7 +1258,6 @@ export function App() {
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
             <div className="player-meta">
-              {state.turn === "Black" && resignationControl}
               {state.is_crawford && <span className="crawford-tag">CRAWFORD</span>}
               {mwcInfo && uiMode === "expert" && (
                 <span className="mwc-tag" title={mwcInfo.source_note}>
@@ -1261,6 +1268,10 @@ export function App() {
                 </span>
               )}
             </div>
+          </div>
+
+          <div className="board-utility-row" aria-label="اقدام‌های بازی">
+            {resignationControl}
           </div>
 
           {state.phase === "ResignationOffered" && state.resignation_offer && (
@@ -1371,7 +1382,6 @@ export function App() {
               <span className="muted-inline">Off: {state.board.off[0]}</span>
             </div>
             <div className="player-meta">
-              {state.turn === "White" && resignationControl}
               <span className="muted-inline">
                 Turn: <strong>{state.turn}</strong> • {state.phase}
               </span>
