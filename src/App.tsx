@@ -417,6 +417,7 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
+        const pace = getAutoPlayTiming(aiStepDelayMs);
         if (phase === "MatchOver") {
           setAutoPlay(false);
           return;
@@ -426,14 +427,14 @@ export function App() {
             setAutoPlay(false);
             return;
           }
-          await sleep(Math.max(500, aiStepDelayMs));
+          await sleep(Math.max(500, pace.step));
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("start_next_game");
           if (!cancelled) setSnapshot(nextSnap);
           return;
         }
         if (phase === "OpeningRoll") {
-          await sleep(Math.max(250, aiStepDelayMs * 0.65));
+          await sleep(pace.roll);
           if (cancelled) return;
           const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
           if (!cancelled) {
@@ -460,7 +461,7 @@ export function App() {
           return;
         }
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
-          await sleep(Math.max(250, aiStepDelayMs * 0.6));
+          await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
           if (!cancelled) {
@@ -479,8 +480,6 @@ export function App() {
           }
           return;
         }
-
-        const pace = getAutoPlayTiming(aiStepDelayMs);
 
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
