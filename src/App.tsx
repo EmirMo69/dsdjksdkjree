@@ -1136,7 +1136,7 @@ export function App() {
     <div className="resign-menu-wrap" ref={resignMenuRef}>
       <button
         type="button"
-        className="resign-trigger"
+        className="resign-trigger resign-trigger-topbar"
         aria-label="پیشنهاد تسلیم (R)"
         aria-keyshortcuts="R"
         aria-expanded={showResignMenu}
@@ -1145,6 +1145,7 @@ export function App() {
         onClick={() => setShowResignMenu((v) => !v)}
       >
         <span aria-hidden="true">🏳️</span>
+        <span className="resign-label">تسلیم</span>
         <kbd>R</kbd>
       </button>
       {showResignMenu && (
@@ -1243,6 +1244,7 @@ export function App() {
           >
             {vsComputer ? "vs Computer" : "2-Player"}
           </button>
+          {resignationControl}
           <button
             type="button"
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
@@ -1634,11 +1636,6 @@ export function App() {
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
-            {resignationControl && (
-              <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
-                {resignationControl}
-              </div>
-            )}
           </div>
 
           <div className="player-strip">
