@@ -73,7 +73,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${active.name.replace(/[^\\w\\u0600-\\u06FF-]+/g, "-")}.transcribe.json`;
+    anchor.download = `${active.name.replace(/[^\w\u0600-\u06FF-]+/g, "-")}.transcribe.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
