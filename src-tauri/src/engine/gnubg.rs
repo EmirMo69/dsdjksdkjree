@@ -345,7 +345,7 @@ impl GnuBgAdapter {
             "set confirm new off\n\
              set evaluation cube evaluation plies {plies}\n\
              set xgid {xgid}\n\
-             hint",
+             eval",
             plies = plies,
             xgid = xgid,
         );
@@ -452,8 +452,10 @@ impl GnuBgAdapter {
         Self::parse_no_double_equity(&raw_output)
     }
 
-    /// Extracts GNUbg's current-position equity without requiring unavailable
-    /// double/pass/take alternatives. The result is from the player-on-roll view.
+    /// Extracts the current-position equity from either a cube hint or an
+    /// eval report. The latter is required when the opponent owns the cube:
+    /// GNUbg then suppresses cube-action rows but still prints its static
+    /// cubeful evaluation. The result is from the player-on-roll view.
     pub fn parse_no_double_equity(raw: &str) -> Result<f64, String> {
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();
@@ -477,8 +479,25 @@ impl GnuBgAdapter {
                     }
                 }
             }
+
+            // The eval static row ends with cubeful equity; the preceding
+            // parenthesized value is the cubeless equity.
+            if lower.trim_start().starts_with("static:") {
+                let values: Vec<f64> = line
+                    .split_whitespace()
+                    .filter_map(|token| {
+                        let number = token.trim_matches(|ch: char| {
+                            !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                        });
+                        number.parse::<f64>().ok()
+                    })
+                    .collect();
+                if let Some(value) = values.last().copied().filter(|value| value.is_finite()) {
+                    return Ok(value);
+                }
+            }
         }
-        Err(format!("GNU Backgammon cube hint is missing a valid No double equity. Raw output:\n{raw}"))
+        Err(format!("GNU Backgammon output is missing a valid current-position equity. Raw output:\n{raw}"))
     }
 
     /// Parses GNU Backgammon's native cube hint output. Equity values are from
@@ -837,6 +856,12 @@ Proper cube action: No double, take (24.2%)";
         let raw = "Cubeful equities:\n1. No double : -1.375\nProper cube action: No double";
         assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 1.375).abs() < 1e-9);
         assert!(GnuBgAdapter::parse_no_double_equity("Proper cube action: No double").is_err());
+    }
+
+    #[test]
+    fn no_double_parser_reads_static_cubeful_equity_when_cube_is_unavailable() {
+        let raw = "static: 0.456 0.244 0.014 0.318 0.019 (-0.168 (-0.219))";
+        assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 0.219).abs() < 1e-9);
     }
 
     #[test]
