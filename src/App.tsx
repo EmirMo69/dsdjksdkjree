@@ -12,6 +12,7 @@ import { getReplayCube } from "./engine/replayState";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
+  countDuePracticeCards,
   createPracticeCard,
   getPracticeQueue,
   loadPracticeCards,
@@ -181,7 +182,15 @@ export function App() {
     return 1100;
   });
   const [autoPlay, setAutoPlay] = useState(false);
-  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">("one_game");
+  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
+    try {
+      return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
+    } catch { return "one_game"; }
+  });
+  const aiStepDelayRef = useRef(aiStepDelayMs);
+  const autoPlayScopeRef = useRef(autoPlayScope);
+  useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
@@ -435,13 +444,13 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
-        const pace = getAutoPlayTiming(aiStepDelayMs);
+        const pace = getAutoPlayTiming(aiStepDelayRef.current);
         if (phase === "MatchOver") {
           setAutoPlay(false);
           return;
         }
         if (phase === "GameOver") {
-          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScope)) {
+          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScopeRef.current)) {
             setAutoPlay(false);
             return;
           }
@@ -618,7 +627,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, autoPlayScope, aiStepDelayMs, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
@@ -1307,7 +1316,11 @@ export function App() {
             </label>
             <label className="settings-field">
               <span>محدودهٔ Auto-play</span>
-              <select value={autoPlayScope} onChange={(e) => setAutoPlayScope(e.target.value as "one_game" | "whole_match")}>
+              <select value={autoPlayScope} onChange={(e) => {
+                const next = e.target.value as "one_game" | "whole_match";
+                setAutoPlayScope(next);
+                try { window.localStorage?.setItem("bg_auto_play_scope", next); } catch { /* session choice still applies */ }
+              }}>
                 <option value="one_game">فقط یک دست</option>
                 <option value="whole_match">تمام مسابقه</option>
               </select>

@@ -219,7 +219,7 @@ export function getStudyChildren(study: StudyDocument, parentId: string): StudyN
 export function getStudyPath(study: StudyDocument, nodeId: string): StudyNode[] {
   const path: StudyNode[] = [];
   const seen = new Set<string>();
-  let current = study.nodes[nodeId];
+  let current: StudyNode | undefined = study.nodes[nodeId];
   while (current) {
     if (seen.has(current.id)) throw new Error("Study tree contains a cycle.");
     seen.add(current.id);
