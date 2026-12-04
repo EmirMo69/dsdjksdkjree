@@ -162,6 +162,83 @@ pub fn compare_beaver_response(
     })
 }
 
+/// Grades an ordinary cube decision when the responder also has the
+/// Beaver option. GNUbg's standard take/pass equities are supplemented by
+/// the best response to the four-times cube, all from the original
+/// doubler's perspective.
+pub fn compare_beaver_enabled_cube_decision(
+    action: &str,
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: f64,
+    beaver_drop_equity: f64,
+) -> Option<CubeDecisionComparison> {
+    if [
+        no_double_equity,
+        double_pass_equity,
+        double_take_equity,
+        beaver_take_equity,
+        beaver_drop_equity,
+    ]
+    .iter()
+    .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+
+    let beaver_doubler_equity = beaver_take_equity.max(beaver_drop_equity);
+    let best_double_response = double_pass_equity
+        .min(double_take_equity)
+        .min(beaver_doubler_equity);
+    let best_doubler_equity = no_double_equity.max(best_double_response);
+    let best_doubler_action = if no_double_equity >= best_double_response {
+        "No double"
+    } else {
+        "Double"
+    };
+
+    let (best_action, played_action, best_equity, played_equity) = match action {
+        "no_double" => (
+            best_doubler_action,
+            "No double",
+            best_doubler_equity,
+            no_double_equity,
+        ),
+        "double_offer" => (
+            best_doubler_action,
+            "Double",
+            best_doubler_equity,
+            best_double_response,
+        ),
+        "double_take" | "double_pass" => {
+            let response_options = [
+                ("Take", -double_take_equity),
+                ("Pass", -double_pass_equity),
+                ("Beaver", -beaver_doubler_equity),
+            ];
+            let (best_response, best_response_equity) = response_options
+                .iter()
+                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))?;
+            let played_equity = if action == "double_take" {
+                -double_take_equity
+            } else {
+                -double_pass_equity
+            };
+            (*best_response, if action == "double_take" { "Take" } else { "Pass" }, *best_response_equity, played_equity)
+        }
+        _ => return None,
+    };
+
+    Some(CubeDecisionComparison {
+        best_action: best_action.into(),
+        played_action: played_action.into(),
+        best_equity,
+        played_equity,
+        equity_loss_emg: (best_equity - played_equity).max(0.0),
+    })
+}
+
 /// Grades the responder's choice to beaver rather than take or pass the
 /// original double. The three resulting equities are normalized to the
 /// original doubler's perspective, so the responder chooses the smallest.
@@ -351,6 +428,26 @@ mod tests {
         assert_eq!(bad_drop.best_action, "Take Beaver");
         assert!((bad_drop.equity_loss_emg - 0.5).abs() < 1e-9);
         assert!(compare_beaver_response("beaver_take", f64::NAN, -2.0).is_none());
+    }
+
+    #[test]
+    fn ordinary_cube_decisions_include_the_beaver_response_as_a_real_option() {
+        let missed_beaver = compare_beaver_enabled_cube_decision(
+            "double_take", 0.0, 1.0, 0.2, -1.5, -2.0
+        ).unwrap();
+        assert_eq!(missed_beaver.best_action, "Beaver");
+        assert_eq!(missed_beaver.played_action, "Take");
+        assert!((missed_beaver.equity_loss_emg - 0.3).abs() < 1e-9);
+
+        let best_no_double = compare_beaver_enabled_cube_decision(
+            "double_offer", 0.2, 1.0, 0.1, 0.3, -2.0
+        ).unwrap();
+        assert_eq!(best_no_double.best_action, "No double");
+        assert!(best_no_double.equity_loss_emg > 0.0);
+
+        assert!(compare_beaver_enabled_cube_decision(
+            "double_take", f64::NAN, 1.0, 0.0, 0.0, -2.0
+        ).is_none());
     }
 
     #[test]
