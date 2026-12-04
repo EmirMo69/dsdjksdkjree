@@ -64,9 +64,9 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
-    expect(screen.getByRole("button", { name: "Analyze Move" })).toBeDisabled();
-    expect(screen.getByLabelText("Analysis engine")).toBeDisabled();
-    expect(screen.getByLabelText("Local neural model")).toBeDisabled();
+    expect((screen.getByRole("button", { name: "Analyze Move" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Analysis engine") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Local neural model") as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("renders percentage chances and negative relative values for ranked moves", () => {
