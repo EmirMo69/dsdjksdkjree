@@ -461,6 +461,17 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
+          const cubeSnap = await invoke<MatchSnapshot>("maybe_ai_double");
+          if (cancelled) return;
+          if (cubeSnap.state.phase === "CubeOffered") {
+            playCubeOfferSound();
+            setSnapshot(cubeSnap);
+            return;
+          }
+          if (cubeSnap.state.phase !== "NeedRollOrDouble") {
+            setSnapshot(cubeSnap);
+            return;
+          }
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
           if (!cancelled) {
             handleRollResultFeedback(rolledSnap);
