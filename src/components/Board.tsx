@@ -474,6 +474,21 @@ export const Board: React.FC<BoardProps> = ({
     onPendingStateChange?.(next, swapped);
   };
 
+  // XG2 behavior: right-click anywhere on the board cancels the whole
+  // unfinished turn; with no checker steps pending it switches the active die.
+  const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (!canInteract || !dice) return;
+    if (pendingSteps.length > 0) {
+      playUndoSound();
+      setPendingSteps([]);
+      setSwapped(false);
+      onPendingStateChange?.([], false);
+      return;
+    }
+    swapDiceOrder();
+  };
+
   useEffect(() => {
     if (undoTrigger > 0 && canInteract && pendingSteps.length > 0) {
       handleUndoStep();
@@ -649,6 +664,7 @@ export const Board: React.FC<BoardProps> = ({
         ref={boardFrameRef}
         tabIndex={0}
         aria-label="Backgammon board. Press Space to swap dice order."
+        onContextMenu={handleBoardContextMenu}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat || !canInteract || matchedCompleteMove) return;
           const target = event.target;
