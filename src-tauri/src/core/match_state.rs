@@ -341,7 +341,18 @@ impl MatchState {
             return Err("Cannot roll dice in current phase.".into());
         }
         self.record_no_double_decision();
-        let roll = custom_dice.unwrap_or_else(DiceRoll::roll_random);
+        let roll = match custom_dice {
+            Some(roll) => roll,
+            None => {
+                let mut roll = DiceRoll::roll_random();
+                // XG2 displays the higher die as the active die by default.
+                // Sorting does not alter the random outcome because dice are unordered.
+                if roll.d1 < roll.d2 {
+                    std::mem::swap(&mut roll.d1, &mut roll.d2);
+                }
+                roll
+            }
+        };
         Ok(self.apply_rolled_dice(roll))
     }
 
@@ -913,6 +924,16 @@ mod cube_decision_context_tests {
 #[cfg(test)]
 mod history_compatibility_tests {
     use super::*;
+
+    #[test]
+    fn random_turn_rolls_keep_the_higher_die_first_for_xg2_default_selection() {
+        for _ in 0..100 {
+            let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+            state.phase = TurnPhase::NeedRollOrDouble;
+            let roll = state.roll_dice(None).expect("random roll should succeed");
+            assert!(roll.d1 >= roll.d2);
+        }
+    }
 
     #[test]
     fn legacy_turn_records_without_pre_action_board_still_deserialize() {
