@@ -427,6 +427,58 @@ impl GnuBgAdapter {
         Ok((cube, beaver_take_equity))
     }
 
+    /// Reads the five standard game-outcome probabilities from GNUbg's
+    /// static evaluation row. Probabilities are from the player-on-roll view.
+    pub fn parse_static_probability_vector(raw: &str) -> Result<ProbabilityVector, String> {
+        let line = raw
+            .lines()
+            .find(|line| line.trim_start().to_ascii_lowercase().starts_with("static:"))
+            .ok_or_else(|| format!("GNU Backgammon output is missing a static probability row. Raw output:\n{raw}"))?;
+        let values: Vec<f64> = line
+            .split_once(':')
+            .map(|(_, rest)| {
+                rest.split_whitespace()
+                    .take_while(|token| !token.starts_with('('))
+                    .filter_map(|token| token.parse::<f64>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if values.len() < 5 {
+            return Err(format!("GNU Backgammon static row has fewer than five probabilities. Raw row: {line}"));
+        }
+        let probabilities = ProbabilityVector {
+            p0_win: values[0],
+            p1_win_gammon: values[1],
+            p2_win_bg: values[2],
+            p3_lose_gammon: values[3],
+            p4_lose_bg: values[4],
+        };
+        probabilities.validate()?;
+        Ok(probabilities)
+    }
+
+    /// Evaluates resignation probabilities from the supplied player-on-roll
+    /// perspective. The caller must orient the position to the player whose
+    /// win probabilities it needs before invoking this method.
+    pub fn analyze_resignation_probabilities(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<ProbabilityVector, String> {
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             eval",
+            plies = plies,
+            xgid = xgid,
+        );
+        let (raw_output, _) = self.run_cli_session(&script)?;
+        Self::parse_static_probability_vector(&raw_output)
+    }
+
     /// Requests only the current position's no-double equity. This is used
     /// for nested Beaver responses where the original doubler does not own
     /// the cube and GNUbg may omit the ordinary Double, pass/take lines.
@@ -856,6 +908,25 @@ Proper cube action: No double, take (24.2%)";
         let raw = "Cubeful equities:\n1. No double : -1.375\nProper cube action: No double";
         assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 1.375).abs() < 1e-9);
         assert!(GnuBgAdapter::parse_no_double_equity("Proper cube action: No double").is_err());
+    }
+
+    #[test]
+    fn static_probability_parser_reads_all_five_cumulative_probabilities() {
+        let raw = "static: 0.456 0.244 0.014 0.318 0.019 (-0.168 (-0.219))";
+        let p = GnuBgAdapter::parse_static_probability_vector(raw).unwrap();
+        assert!((p.p0_win - 0.456).abs() < 1e-9);
+        assert!((p.p1_win_gammon - 0.244).abs() < 1e-9);
+        assert!((p.p2_win_bg - 0.014).abs() < 1e-9);
+        assert!((p.p3_lose_gammon - 0.318).abs() < 1e-9);
+        assert!((p.p4_lose_bg - 0.019).abs() < 1e-9);
+    }
+
+    #[test]
+    fn static_probability_parser_rejects_missing_or_invalid_probability_rows() {
+        assert!(GnuBgAdapter::parse_static_probability_vector("static: 0.5 0.2").is_err());
+        assert!(GnuBgAdapter::parse_static_probability_vector(
+            "static: 0.2 0.4 0.1 0.3 0.0"
+        ).is_err());
     }
 
     #[test]
