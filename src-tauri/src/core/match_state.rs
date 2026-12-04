@@ -1010,6 +1010,7 @@ mod crawford_tests {
 
         assert!(!state.is_crawford);
         assert!(state.crawford_used);
+        state.turn = Player::Black; // White is one-away and cannot profitably double.
         state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_double().is_ok());
     }
