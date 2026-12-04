@@ -10,6 +10,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
@@ -1062,7 +1063,7 @@ export function App() {
     }
     // The AI effect is declared earlier in this component and marks its
     // worker run synchronously. Wait until it has fully released the engine.
-    if (vsComputer && (aiRunningRef.current || isAiThinking)) return;
+    if (shouldDeferHintsUntilAiIdle(vsComputer, aiRunningRef.current, isAiThinking)) return;
 
     const queued = pendingHint;
     setPendingHint(null);
