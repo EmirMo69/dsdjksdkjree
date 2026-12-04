@@ -915,10 +915,7 @@ pub async fn analyze_game_summary(
                                     beaver_equity,
                                     -(ctx.cube.value.saturating_mul(2) as f64),
                                 ),
-                                Err(_) => {
-                                    beaver_analysis_failures += 1;
-                                    None
-                                }
+                                Err(_) => None
                             }
                         } else {
                             compare_cube_decision(
@@ -942,10 +939,10 @@ pub async fn analyze_game_summary(
                                 equity_loss_emg: comparison.equity_loss_emg,
                                 error_class: classify_error(comparison.equity_loss_emg, thresholds),
                             });
-                        } else if !beaver_enabled {
-                            cube_analysis_failures += 1;
-                        } else if beaver_analysis_failures == 0 {
+                        } else if beaver_enabled {
                             beaver_analysis_failures += 1;
+                        } else {
+                            cube_analysis_failures += 1;
                         }
                     }
                     Err(_) => cube_analysis_failures += 1,
