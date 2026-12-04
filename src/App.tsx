@@ -342,15 +342,6 @@ export function App() {
           e.preventDefault();
           runAction("roll_dice", { d1: null, d2: null });
         }
-      } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
-        const { phase, turn } = snapshot.state;
-        if (
-          (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-          (!vsComputer || turn === "White")
-        ) {
-          e.preventDefault();
-          setShowResignMenu((open) => !open);
-        }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
