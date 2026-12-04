@@ -457,18 +457,12 @@ pub fn new_match(
 }
 
 #[tauri::command]
-pub fn roll_dice(
-    app: State<AppState>,
-    d1: Option<u8>,
-    d2: Option<u8>,
-) -> Result<MatchSnapshot, String> {
-    let custom = match (d1, d2) {
-        (Some(a), Some(b)) => Some(DiceRoll::new(a, b)?),
-        _ => None,
-    };
+pub fn roll_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
+    // Live play always uses the game RNG. Manual dice are confined to
+    // isolated Transcribe snapshots and never mutate the active match.
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.roll_dice(custom)?;
+        guard.roll_dice(None)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
