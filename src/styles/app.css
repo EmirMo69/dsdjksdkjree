@@ -664,3 +664,8 @@ body, button, select, input, textarea {
 
 .transcribe-board-wrap { width: 100%; max-width: 760px; margin: 12px auto; }
 .transcribe-board-wrap .board-container { max-width: 100%; }
+
+.board-frame:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
