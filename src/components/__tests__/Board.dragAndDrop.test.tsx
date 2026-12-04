@@ -122,27 +122,31 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
-  it("swaps dice order with right-click on either die", () => {
+  it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
-    fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order");
+
+    fireEvent.contextMenu(board);
     expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
-  it("does not swap dice after a complete move is ready to confirm", () => {
+  it("cancels the entire unfinished move with right-click anywhere", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
+    const board = screen.getByLabelText("Backgammon board. Press Space to swap dice order");
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.click(screen.getByTestId("point-5"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
 
-    fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
-    expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
+    fireEvent.contextMenu(board);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+    expect(screen.queryByText("Undo")).toBeNull();
   });
 
   it("does not swap dice with Space when the board is noninteractive", () => {
