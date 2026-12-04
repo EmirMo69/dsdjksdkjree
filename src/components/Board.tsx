@@ -204,6 +204,11 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
+  const swapDiceOrder = () => setSwapped((current) => {
+    const next = !current;
+    onPendingStateChange?.(pendingSteps, next);
+    return next;
+  });
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -639,7 +644,19 @@ export const Board: React.FC<BoardProps> = ({
         <div className="point-numbers-tray" />
       </div>
 
-      <div className="board-frame" ref={boardFrameRef}>
+      <div
+        className="board-frame"
+        ref={boardFrameRef}
+        tabIndex={0}
+        aria-label="Backgammon board. Press Space to swap dice order."
+        onKeyDown={(event) => {
+          if (event.code !== "Space" || event.repeat || !canInteract || matchedCompleteMove) return;
+          const target = event.target;
+          if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
+          event.preventDefault();
+          swapDiceOrder();
+        }}
+      >
         <div className="board-half">
           <div className="board-row">{topLeft.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomLeft.map((i) => renderPoint(i, false))}</div>
@@ -885,13 +902,7 @@ export const Board: React.FC<BoardProps> = ({
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
           canConfirm={canInteract && matchedCompleteMove !== null}
-          onSwapDice={() =>
-            setSwapped((s) => {
-              const next = !s;
-              onPendingStateChange?.(pendingSteps, next);
-              return next;
-            })
-          }
+          onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />
       </div>
