@@ -659,3 +659,41 @@ body, button, select, input, textarea {
 
 .study-import-label { display: inline-flex; align-items: center; position: relative; overflow: hidden; cursor: pointer; }
 .study-import-label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* Resignation lives in the main game toolbar, not in a narrow board-side rail. */
+.resign-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-width: 76px;
+  height: 34px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.resign-trigger > span:first-child { font-size: 14px; line-height: 1; }
+.resign-trigger kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.2;
+}
+.mode-controls > .resign-menu-wrap { align-self: center; }
+.mode-controls .resign-menu {
+  top: calc(100% + 8px);
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
