@@ -41,6 +41,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   useEffect(() => { saveTranscribeDocuments(window.localStorage, documents); }, [documents]);
   const updateActive = (next: TranscribeDocument) => setDocuments((all) => all.map((doc) => doc.id === next.id ? next : doc));
+  const analyzedTurn = active && analysis ? active.turns.find((turn) => turn.id === analysis.turnId) ?? null : null;
 
   const create = () => {
     const doc = createTranscribeDocument(name);
@@ -308,9 +309,11 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                     </div>
                   ))}
                 </div>
-                {analysis && active.turns.some((turn) => turn.id === analysis.turnId) && (
+                {analysis && analyzedTurn && (
                   <div className="panel" style={{ padding: 12, marginTop: 12 }}>
-                    <strong>نتیجهٔ تحلیل موقعیت ثبت‌شده</strong>
+                    <strong>تحلیل نوبت ثبت‌شده</strong>
+                    <p>حرکت ثبت‌شده: <strong>{analyzedTurn.move}</strong></p>
+                    <p>بهترین پیشنهاد موتور: <strong>{analysis.result.moves[0]?.move_notation ?? "در دسترس نیست"}</strong></p>
                     <p className="muted">موتور: {analysis.result.engine_id} · عمق: {analysis.result.native_ply_label} · زمان: {analysis.result.elapsed_ms} ms</p>
                     <ol>
                       {analysis.result.moves.slice(0, 5).map((candidate) => (
