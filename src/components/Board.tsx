@@ -668,13 +668,7 @@ export const Board: React.FC<BoardProps> = ({
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn) return;
-          if (phase === "OpeningRoll" || phase === "NeedRollOrDouble") {
-            event.preventDefault();
-            onRollDice();
-            return;
-          }
-          if (!canInteract || matchedCompleteMove) return;
+          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
           event.preventDefault();
           swapDiceOrder();
         }}
