@@ -34,7 +34,7 @@ export interface MoveSequence {
   resulting_board: Board;
 }
 
-export type ResignationLevel = "Single" | "Gammon" | "Backgammon";
+export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
 
 export interface ResignationOffer {
   offered_by: Player;
