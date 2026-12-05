@@ -195,3 +195,95 @@ describe("HedgeHogClient sharded move-list API", () => {
     client.dispose();
   });
 });
+
+
+class CubeReplyWorker {
+  static instances: CubeReplyWorker[] = [];
+  static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+
+  constructor() {
+    CubeReplyWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
+    CubeReplyWorker.requests.push(message);
+    const result = message.action === "loadModel"
+      ? { success: true }
+      : message.action === "getCubeDecision"
+        ? {
+            success: true,
+            action: "No double",
+            shouldDouble: false,
+            shouldTake: true,
+            cubeDisabled: false,
+            noDoubleEquity: 0.12,
+            doubleTakeEquity: 0.08,
+            doublePassEquity: 1,
+          }
+        : { success: false, error: "Unexpected action" };
+    queueMicrotask(() => this.onmessage?.({
+      data: { id: message.id, type: "result", result },
+    } as MessageEvent));
+  }
+
+  terminate(): void {}
+}
+
+describe("HedgeHogClient cube decision API", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    CubeReplyWorker.instances = [];
+    CubeReplyWorker.requests = [];
+  });
+
+  it("passes cube ownership, match score, Crawford and depth to the published worker", async () => {
+    vi.stubGlobal("Worker", CubeReplyWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogClient();
+
+    const decision = await client.getCubeDecision(
+      "valid-ogid",
+      2,
+      "opponent",
+      7,
+      3,
+      2,
+      1,
+      true,
+      "fox",
+      "high"
+    );
+
+    expect(decision.shouldDouble).toBe(false);
+    expect(decision.shouldTake).toBe(true);
+    expect(CubeReplyWorker.requests[1].action).toBe("getCubeDecision");
+    expect(CubeReplyWorker.requests[1].params).toEqual({
+      ogid: "valid-ogid",
+      cubeValue: 2,
+      cubeOwner: "opponent",
+      matchLength: 7,
+      myScore: 3,
+      oppScore: 2,
+      depth: 1,
+      isCrawford: true,
+    });
+    client.dispose();
+  });
+
+  it("rejects invalid cube values and unsupported community depths before starting a worker", async () => {
+    vi.stubGlobal("Worker", CubeReplyWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+
+    await expect(client.getCubeDecision("valid-ogid", 3, "center", 0, 0, 0, 0)).rejects.toThrow("power of two");
+    await expect(client.getCubeDecision("valid-ogid", 2, "center", 0, 0, 0, 3)).rejects.toThrow("depth");
+    expect(CubeReplyWorker.instances).toHaveLength(0);
+    client.dispose();
+  });
+});
