@@ -75,7 +75,6 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
-  const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -595,49 +594,37 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // XG2-style resignation check: a quick static pre-check runs on
-          // the AI turn only; a 2-ply confirmation is required before offering.
-          const resignationKey = `${snapshot.state.id}:${snapshot.state.game_number}:${snapshot.state.turn_index}`;
-          if (aiResignationCheckRef.current !== resignationKey) {
-            aiResignationCheckRef.current = resignationKey;
-            try {
-              const resignationSnap = await invoke<MatchSnapshot | null>("maybe_offer_ai_resignation");
-              if (cancelled) return;
-              if (resignationSnap) {
-                setSnapshot(resignationSnap);
-                setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
-                return;
-              }
-            } catch {
-              // Resignation is optional; a failed check must never block the AI turn.
-            }
-          }
-
-          // Ask GNUbg about a double before the AI commits to rolling.
-          const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+          // Resignation and cube decisions share one GNUbg session. Both are
+          // evaluated before the roll; Rust revalidates the exact position
+          // before applying either decision or allowing the atomic roll.
+          const decisionSnap = await invoke<MatchSnapshot>("check_ai_turn_decision");
           if (cancelled) return;
-          if (cubeSnap.state.phase === "CubeOffered") {
+          if (decisionSnap.state.phase === "ResignationOffered") {
+            setSnapshot(decisionSnap);
+            setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
+            return;
+          }
+          if (decisionSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
-            setSnapshot(cubeSnap);
+            setSnapshot(decisionSnap);
             setHintResult(null);
             setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
             return;
           }
-          // If the position changed while GNUbg was evaluating, use the returned
-          // snapshot and do not roll against a stale decision.
+          // Never roll if the decision analysis observed a different turn or position.
           if (
-            cubeSnap.state.id !== snapshot.state.id ||
-            cubeSnap.state.turn_index !== snapshot.state.turn_index ||
-            cubeSnap.state.turn !== turn ||
-            cubeSnap.state.phase !== "NeedRollOrDouble" ||
-            cubeSnap.ogid !== snapshot.ogid
+            decisionSnap.state.id !== snapshot.state.id ||
+            decisionSnap.state.turn_index !== snapshot.state.turn_index ||
+            decisionSnap.state.turn !== turn ||
+            decisionSnap.state.phase !== "NeedRollOrDouble" ||
+            decisionSnap.ogid !== snapshot.ogid
           ) {
-            setSnapshot(cubeSnap);
+            setSnapshot(decisionSnap);
             return;
           }
 
           // Revalidate and roll atomically in Rust. A cube offer, board
-          // edit, turn change, or score change after GNUbg analysis must not
+          // edit, turn change, or score change after analysis must not
           // allow this stale Auto-play cycle to roll the new position.
           const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
             expectedState: snapshot.state,
