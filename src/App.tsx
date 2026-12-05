@@ -7,7 +7,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
-import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
+import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
@@ -1903,7 +1903,7 @@ export function App() {
             {tutorFeedback ? (
               <>
                 <div className="tutor-feedback-line">
-                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
+                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {formatTutorErrorClass(tutorFeedback.error_class)}</strong>
                   <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
                   <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
                   <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
@@ -2168,7 +2168,7 @@ export function App() {
                                 <div key={decision.turn_index} className="move-option" style={{ display: "grid", gap: 3, cursor: "default" }}>
                                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                                     <strong>نوبت {decision.turn_index} · {decision.player === "White" ? "سفید" : "سیاه"}</strong>
-                                    <span className="muted-inline">{decision.error_class === "Blunder" ? "اشتباه فاحش" : decision.error_class === "Mistake" ? "اشتباه" : decision.error_class === "Inaccuracy" ? "کم‌دقت" : "قابل‌قبول"}</span>
+                                    <span className="muted-inline">{formatTutorErrorClass(decision.error_class)}</span>
                                   </div>
                                   <span className="mono">شما: {decision.played_move} · برتر: {decision.best_move}</span>
                                   <span className="muted-inline">افت Equity: {decision.equity_loss_emg.toFixed(3)}</span>

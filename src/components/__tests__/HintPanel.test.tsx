@@ -64,9 +64,9 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
-    expect((screen.getByRole("button", { name: "Analyze Move" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Analysis engine") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Local neural model") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "تحلیل حرکت" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("موتور تحلیل") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("مدل عصبی محلی") as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("renders percentage chances and negative relative values for ranked moves", () => {
@@ -102,7 +102,7 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getByText("12.0%")).toBeTruthy();
     expect(screen.getByText("+0.500")).toBeTruthy();
     expect(screen.getByText("(-0.020)")).toBeTruthy();
-    expect(screen.getByText("Cubeless / Diff")).toBeTruthy();
+    expect(screen.getByText("بدون کیوب / اختلاف")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
 
@@ -176,7 +176,7 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
-    expect(screen.getByText("MWC / Diff")).toBeTruthy();
+    expect(screen.getByText("MWC / اختلاف")).toBeTruthy();
     expect(screen.getByText("48.27%")).toBeTruthy();
     expect(screen.getByText("(-0.18%)")).toBeTruthy();
   });
@@ -231,14 +231,54 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
-    expect(screen.getByText("Resume Fast (42)")).toBeTruthy();
-    expect(screen.getByText("Deep (216–576)")).toBeTruthy();
+    expect(screen.getByText("ادامهٔ سریع (42)")).toBeTruthy();
+    expect(screen.getByText("عمیق (216–576)")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("تعداد شبیه‌سازی سفارشی"), { target: { value: "2500" } });
     expect(onRolloutTrialsChange).toHaveBeenCalledWith(2500);
     fireEvent.click(screen.getByText("اجرا"));
     expect(onRunRollout).toHaveBeenCalledWith("Custom");
-    fireEvent.click(screen.getByText("شروع دوباره از صفر"));
+    fireEvent.click(screen.getByText("شروع دوباره از ابتدا"));
     expect(onResetRollout).toHaveBeenCalledOnce();
+  });
+
+
+  it("supports keyboard selection without replacing semantic table row roles", () => {
+    const onSelectMoveIdx = vi.fn();
+    render(
+      <HintPanel
+        activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
+        onEngineChange={vi.fn()}
+        uiMode="simple"
+        engineInfo={null}
+        enginePathInput=""
+        onEnginePathInputChange={vi.fn()}
+        onSaveEnginePath={vi.fn()}
+        hintResult={makeHintResult()}
+        selectedMoveIdx={0}
+        onSelectMoveIdx={onSelectMoveIdx}
+        isAnalyzing={false}
+        canAnalyze={true}
+        lookaheadRolls={0}
+        onLookaheadChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onCancel={vi.fn()}
+        analysisError={null}
+        rolloutResult={null}
+        isRollingOut={false}
+        onRunRollout={vi.fn()}
+        onCancelRollout={vi.fn()}
+      />
+    );
+
+    const row = screen.getByRole("row", { name: /پیش‌نمایش حرکت 2/ });
+    expect(row.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(row, { key: "Enter" });
+    fireEvent.keyDown(row, { key: " " });
+    expect(onSelectMoveIdx).toHaveBeenNthCalledWith(1, 1);
+    expect(onSelectMoveIdx).toHaveBeenNthCalledWith(2, 1);
+    expect(screen.getAllByRole("row")).toHaveLength(6);
   });
 
 });

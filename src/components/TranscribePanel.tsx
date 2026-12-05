@@ -41,6 +41,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const [isReplayReadOnly, setIsReplayReadOnly] = useState(false);
   const boardLoadIdRef = useRef(0);
   const analysisIdRef = useRef(0);
+  const validationIdRef = useRef(0);
   const active = documents.find((doc) => doc.id === activeId) ?? null;
 
   useEffect(() => {
@@ -55,8 +56,14 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   useEffect(() => () => {
     boardLoadIdRef.current += 1;
     analysisIdRef.current += 1;
+    validationIdRef.current += 1;
   }, []);
   const updateActive = (next: TranscribeDocument) => setDocuments((all) => all.map((doc) => doc.id === next.id ? next : doc));
+  const invalidateMoveValidation = () => {
+    validationIdRef.current += 1;
+    setIsValidatingMove(false);
+    setPositionAfter("");
+  };
   const analyzedTurn = active && analysis ? active.turns.find((turn) => turn.id === analysis.turnId) ?? null : null;
   const playedCandidate = analysis
     ? analysis.result.moves.find((candidate) =>
@@ -69,6 +76,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     const doc = createTranscribeDocument(name);
     setDocuments((all) => [...all, doc]);
     setActiveId(doc.id);
+    invalidateMoveValidation();
     boardLoadIdRef.current += 1;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -82,6 +90,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const addTurn = () => {
     if (!active) return;
+    invalidateMoveValidation();
     try {
       const input = {
         player,
@@ -130,6 +139,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         ? all.map((doc) => doc.id === imported.id ? imported : doc)
         : [...all, imported]);
       setActiveId(imported.id);
+      invalidateMoveValidation();
       boardLoadIdRef.current += 1;
       analysisIdRef.current += 1;
       setAnalysis(null);
@@ -143,6 +153,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   };
 
   const loadTranscribeBoard = async () => {
+    invalidateMoveValidation();
     const requestId = ++boardLoadIdRef.current;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -173,7 +184,14 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const showTurnOnBoard = async (
     turn: TranscribeDocument["turns"][number],
     readOnly = true,
+    preserveValidationResult = false,
   ) => {
+    if (preserveValidationResult) {
+      validationIdRef.current += 1;
+      setIsValidatingMove(false);
+    } else {
+      invalidateMoveValidation();
+    }
     const requestId = ++boardLoadIdRef.current;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -206,6 +224,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const handleTranscribeBoardMove = async (steps: CheckerStep[]): Promise<boolean> => {
     if (!active || !boardSnapshot?.state.dice) return false;
+    invalidateMoveValidation();
     const before = boardSnapshot;
     const dice = before.state.dice;
     if (!dice) return false;
@@ -254,20 +273,25 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   };
 
   const validateMove = async () => {
+    const requestId = ++validationIdRef.current;
+    const request = {
+      ogid: positionBefore,
+      d1: Number(die1),
+      d2: Number(die2),
+      notation: move,
+    };
     setIsValidatingMove(true);
     setError(null);
+    setPositionAfter("");
     try {
-      const nextOgid = await invoke<string>("validate_transcribe_move", {
-        ogid: positionBefore,
-        d1: Number(die1),
-        d2: Number(die2),
-        notation: move,
-      });
-      setPositionAfter(nextOgid);
+      const nextOgid = await invoke<string>("validate_transcribe_move", request);
+      if (requestId === validationIdRef.current) setPositionAfter(nextOgid);
     } catch (reason) {
-      setError(`حرکت قابل ثبت نیست: ${String(reason)}`);
+      if (requestId === validationIdRef.current) {
+        setError(`حرکت قابل ثبت نیست: ${String(reason)}`);
+      }
     } finally {
-      setIsValidatingMove(false);
+      if (requestId === validationIdRef.current) setIsValidatingMove(false);
     }
   };
 
@@ -297,6 +321,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     if (!active || !window.confirm("این ثبت بازی حذف شود؟")) return;
     setDocuments((all) => all.filter((doc) => doc.id !== active.id));
     setActiveId(null);
+    invalidateMoveValidation();
     boardLoadIdRef.current += 1;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -328,6 +353,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
               {documents.map((doc) => (
                 <button key={doc.id} type="button" className={activeId === doc.id ? "study-list-item study-list-item-active" : "study-list-item"} onClick={() => {
                   setActiveId(doc.id);
+                  invalidateMoveValidation();
                   boardLoadIdRef.current += 1;
                   analysisIdRef.current += 1;
                   setAnalysis(null);
@@ -355,10 +381,10 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <p className="muted">موقعیت و تاس واقعی را وارد کنید؛ سپس حرکت را مستقیماً روی تخته انجام دهید. این تخته از بازی زنده جداست.</p>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginTop: 10 }}>
                     <label className="settings-field"><span>بازیکن</span><select value={player} onChange={(e) => setPlayer(e.target.value as "White" | "Black")}><option value="White">سفید</option><option value="Black">مشکی</option></select></label>
-                    <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => setDie1(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
-                    <label className="settings-field"><span>تاس دوم</span><select value={die2} onChange={(e) => setDie2(e.target.value)}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                    <label className="settings-field"><span>تاس اول</span><select value={die1} onChange={(e) => { invalidateMoveValidation(); setDie1(e.target.value); }}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
+                    <label className="settings-field"><span>تاس دوم</span><select value={die2} onChange={(e) => { invalidateMoveValidation(); setDie2(e.target.value); }}>{[1,2,3,4,5,6].map((n) => <option key={n}>{n}</option>)}</select></label>
                   </div>
-                  <label className="settings-field"><span>موقعیت (OGID)</span><input value={positionBefore} onChange={(e) => setPositionBefore(e.target.value)} placeholder="OGID موقعیت آغازین یا نوبت فعلی" /></label>
+                  <label className="settings-field"><span>موقعیت (OGID)</span><input value={positionBefore} onChange={(e) => { invalidateMoveValidation(); setPositionBefore(e.target.value); }} placeholder="OGID موقعیت آغازین یا نوبت فعلی" /></label>
 
                   <div className="study-toolbar">
                     <button type="button" className="btn-primary" disabled={isLoadingBoard || !positionBefore.trim()} onClick={() => void loadTranscribeBoard()}>{isLoadingBoard ? "در حال بارگذاری…" : boardSnapshot?.state.phase === "NeedMove" ? "بارگذاری دوبارهٔ موقعیت" : "ثبت تاس و نمایش تخته"}</button>
@@ -401,8 +427,8 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   {boardSnapshot && boardSnapshot.state.phase === "GameOver" && <div className="alert alert-warn">این بازی به پایان رسید. برای ثبت بازی بعدی، موقعیت آغازین جدید را بارگذاری کنید.</div>}
                   <div className="divider" />
                   <strong>ثبت دستی نوبت (در صورت نیاز)</strong>
-                  <label className="settings-field"><span>حرکت ثبت‌شده (Notation)</span><input value={move} onChange={(e) => setMove(e.target.value)} placeholder="مثلاً 24/18 13/12" /></label>
-                  <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => setPositionAfter(e.target.value)} placeholder="OGID موقعیت بعد از حرکت" /></label>
+                  <label className="settings-field"><span>حرکت ثبت‌شده (Notation)</span><input value={move} onChange={(e) => { invalidateMoveValidation(); setMove(e.target.value); }} placeholder="مثلاً 24/18 13/12" /></label>
+                  <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => { invalidateMoveValidation(); setPositionAfter(e.target.value); }} placeholder="OGID موقعیت بعد از حرکت" /></label>
                   <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
                   {error && <div className="alert alert-error">{error}</div>}
                   <div className="study-toolbar">
@@ -410,7 +436,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                     <button type="button" className="btn-primary" onClick={addTurn}>{editingTurnId ? "ذخیرهٔ ویرایش" : "ثبت نوبت"}</button>
                     {editingTurnId && <button type="button" className="btn-small" onClick={() => setEditingTurnId(null)}>لغو ویرایش</button>}
                     <button type="button" className="btn-small" disabled={!active.turns.length} onClick={() => updateActive(removeLastTranscribeTurn(active))}>برگشت یک نوبت</button>
-                    <button type="button" className="btn-small" onClick={() => { setPositionBefore(currentOgid ?? positionBefore); setPlayer(currentPlayer); }}>گرفتن موقعیت فعلی تخته</button>
+                    <button type="button" className="btn-small" onClick={() => { invalidateMoveValidation(); setPositionBefore(currentOgid ?? positionBefore); setPlayer(currentPlayer); }}>گرفتن موقعیت فعلی تخته</button>
                   </div>
                   <p className="muted">تاس‌های این فرم فقط دادهٔ ثبت بازی هستند و هیچ فرمانی برای دست‌کاری تاس‌های بازی زنده اجرا نمی‌کنند.</p>
                 </div>
@@ -421,7 +447,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block", overflowWrap: "anywhere" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
                       <div className="transcribe-turn-actions">
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => void showTurnOnBoard(turn)}>نمایش روی تخته</button>
-                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
+                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { invalidateMoveValidation(); analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false, true); }}>ویرایش</button>
                         <button type="button" className="btn-small" disabled={analyzingTurnId !== null} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice, turn.move)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                         <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                       </div>

@@ -61,3 +61,15 @@ export function formatTutorScoreLoss(scoreLabel: string, loss: number): string {
     ? `${(loss * 100).toFixed(2).replace(/\.?0+$/, "")} واحد درصد`
     : loss.toFixed(3);
 }
+
+/** Maps engine decision classes to the Persian labels used throughout Tutor. */
+export function formatTutorErrorClass(errorClass: string): string {
+  switch (errorClass) {
+    case "None": return "بدون خطا";
+    case "Inaccuracy": return "حرکت کم‌دقت";
+    case "Mistake": return "اشتباه";
+    case "Blunder": return "اشتباه فاحش";
+    case "NotClassified": return "ارزیابی‌نشده";
+    default: return "نامشخص";
+  }
+}

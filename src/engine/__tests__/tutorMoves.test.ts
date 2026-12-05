@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTutorScoreLoss, topTutorCandidates } from "../tutorMoves";
+import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "../tutorMoves";
 
 describe("topTutorCandidates", () => {
   it("uses HedgeHog equity, cubeless tie-break, and checkers-off ordering before taking five", () => {
@@ -100,5 +100,21 @@ describe("formatTutorScoreLoss", () => {
   it("does not display invalid losses", () => {
     expect(formatTutorScoreLoss("افت MWC", Number.NaN)).toBe("—");
     expect(formatTutorScoreLoss("افت Equity", -0.1)).toBe("—");
+  });
+});
+
+describe("formatTutorErrorClass", () => {
+  it.each([
+    ["None", "بدون خطا"],
+    ["Inaccuracy", "حرکت کم‌دقت"],
+    ["Mistake", "اشتباه"],
+    ["Blunder", "اشتباه فاحش"],
+    ["NotClassified", "ارزیابی‌نشده"],
+  ])("translates %s to a Persian label", (errorClass, expected) => {
+    expect(formatTutorErrorClass(errorClass)).toBe(expected);
+  });
+
+  it("does not leak unknown engine enum values into the Persian UI", () => {
+    expect(formatTutorErrorClass("FutureEngineClass")).toBe("نامشخص");
   });
 });
