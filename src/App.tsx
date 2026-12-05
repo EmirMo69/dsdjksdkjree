@@ -1069,7 +1069,7 @@ export function App() {
               p3_lose_gammon: candidate.eval.gammon_loss,
               p4_lose_bg: candidate.eval.bg_loss,
             },
-            equity_kind: showMatchMwc ? "MWC" : (candidate.currency ?? "Cubeless"),
+            equity_kind: showMatchMwc ? "MWC" : "EMG",
             engine_equity: candidateValue,
             equity_diff: idx === 0 ? null : bestEquity - candidateValue,
             cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
@@ -1080,7 +1080,7 @@ export function App() {
         }));
         res = {
           engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
-          engine_version: hedgehogModel === "aureus" ? "Aureus v0.12" : "Fox v1.0",
+          engine_version: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
           lookahead_rolls: 2,
           native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
           elapsed_ms: Math.round(performance.now() - startedAt),
