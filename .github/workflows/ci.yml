@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, feat/cube-reference-matrix ]
   pull_request:
     branches: [ main, master, release/offline-persian-guide ]
   workflow_dispatch:
