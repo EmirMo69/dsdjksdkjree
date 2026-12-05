@@ -237,7 +237,7 @@ describe("HedgeHog HintPanel", () => {
     expect(onRolloutTrialsChange).toHaveBeenCalledWith(2500);
     fireEvent.click(screen.getByText("اجرا"));
     expect(onRunRollout).toHaveBeenCalledWith("Custom");
-    fireEvent.click(screen.getByText("شروع دوباره از صفر"));
+    fireEvent.click(screen.getByText("شروع دوباره از ابتدا"));
     expect(onResetRollout).toHaveBeenCalledOnce();
   });
 
