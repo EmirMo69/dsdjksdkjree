@@ -701,6 +701,33 @@ mod resignation_tests {
     use super::*;
 
     #[test]
+    fn legacy_pending_resignation_normalizes_to_original_playable_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 5).unwrap());
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+
+        assert!(state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
+        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
+    }
+
+    #[test]
+    fn legacy_pending_resignation_without_metadata_uses_dice_to_restore_phase() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::ResignationOffered;
+        state.resignation_offer = None;
+        state.dice = None;
+
+        assert!(state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
     fn rejected_resignation_restores_the_original_turn_phase_and_dice() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedMove;
