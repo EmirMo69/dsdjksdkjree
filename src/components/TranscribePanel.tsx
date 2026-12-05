@@ -90,6 +90,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const addTurn = () => {
     if (!active) return;
+    invalidateMoveValidation();
     try {
       const input = {
         player,
@@ -152,6 +153,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   };
 
   const loadTranscribeBoard = async () => {
+    invalidateMoveValidation();
     const requestId = ++boardLoadIdRef.current;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -183,6 +185,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
     turn: TranscribeDocument["turns"][number],
     readOnly = true,
   ) => {
+    invalidateMoveValidation();
     const requestId = ++boardLoadIdRef.current;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -419,7 +422,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                   <div className="divider" />
                   <strong>ثبت دستی نوبت (در صورت نیاز)</strong>
                   <label className="settings-field"><span>حرکت ثبت‌شده (Notation)</span><input value={move} onChange={(e) => { invalidateMoveValidation(); setMove(e.target.value); }} placeholder="مثلاً 24/18 13/12" /></label>
-                  <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => setPositionAfter(e.target.value)} placeholder="OGID موقعیت بعد از حرکت" /></label>
+                  <label className="settings-field"><span>موقعیت بعد از حرکت (اختیاری)</span><input value={positionAfter} onChange={(e) => { invalidateMoveValidation(); setPositionAfter(e.target.value); }} placeholder="OGID موقعیت بعد از حرکت" /></label>
                   <label className="settings-field"><span>یادداشت</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح یا اصلاح ثبت" /></label>
                   {error && <div className="alert alert-error">{error}</div>}
                   <div className="study-toolbar">
@@ -438,7 +441,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block", overflowWrap: "anywhere" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
                       <div className="transcribe-turn-actions">
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => void showTurnOnBoard(turn)}>نمایش روی تخته</button>
-                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
+                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { invalidateMoveValidation(); analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
                         <button type="button" className="btn-small" disabled={analyzingTurnId !== null} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice, turn.move)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                         <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                       </div>
