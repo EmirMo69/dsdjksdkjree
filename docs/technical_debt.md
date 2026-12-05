@@ -33,3 +33,20 @@
 
 
 7. **Retired Phase 4 neural prototype (2026-12-04):** The unused `src-tauri/src/neural` module, `pub mod neural` export, and `tests/phase4a_neural.rs` were removed from the release branch. The Phase 4 design document is retained as an archived historical record only. This prototype was not an active production engine and must not be represented as a shipped capability.
+
+## Current verified status and open gaps (2026-12-05)
+
+- **Tutor cube decision guidance — missing:** The application can evaluate/answer cube actions for computer automation and stores cube context, but there is no verified human-facing Tutor recommendation when the computer offers a double. Issue #13 tracks this as Product Task 3.4. Do not describe automatic computer cube response as Tutor guidance.
+- **Match Play Tutor boundary:** HedgeHog exposes MWC-aware evaluation. The current GNUbg hint route extracts Equity and intentionally rejects Match Play rather than treating money-game Equity as MWC. Match Play loss is not classified with Money Game Equity thresholds.
+- **Rollout boundary:** Native Rollout uses heuristic playouts, not a trained neural network, and is cubeless-only. Its confidence interval is explicitly approximate under stratified/adaptive stopping. Do not claim cubeful rollout parity with XG2.
+- **Benchmark gap:** `docs/benchmark_and_acceptance_test_plan.md` is a plan, not an implemented end-to-end benchmark harness. Current unit/regression CI does not measure end-to-end dice, checker animation, Tutor, and AI-response latency across Tutor on/off and FOX/Aureus. No timing figures should be published until measured on a controlled runtime.
+- **PR calibration:** Provisional PR formulas remain uncalibrated against an independent XG2 match corpus. Do not label the result XG2-equivalent.
+- **MET data:** Formal redistribution rights for the Kazaross-XG2 MET data remain unverified; confirm before public distribution.
+- **GNUbg packaging:** GNUbg is installed temporarily for CI integration tests but is not currently bundled in the installer. Reintroduce it only for the final release workflow after GPLv3 distribution/source-offer compliance review and offline installed-app acceptance testing.
+- **Installer/GUI evidence:** The latest PR #20/#21 CI runs validated code and regressions, but installer build and install/launch/uninstall steps were skipped. They are not installer-release evidence. Do not rebuild an EXE unless explicitly requested.
+- **Retired neural prototype:** Phase 4 neural work remains retired; the archived design document is historical only and must not be presented as a production engine.
+- **Latest responsive-toolbar verification:** PR #21 passed Chromium/Playwright at 360, 390, 700, 900, 1024, 1280, 1366, and 1920 px with no horizontal overflow or clipped top-bar controls (PR run #746 and push run #745, SHA `38264cde20692753064878665c1a38f3093c8958`). PR #20 timing/highlight changes also passed PR run #744 and push run #743 on SHA `707dfab548aacce59dcf74264b67f50023a03f7e`.
+
+## Evidence discipline
+
+A feature may be marked complete only when its implementation, relevant automated tests, and runtime acceptance evidence are identified. A green CI run does not imply that installer creation, GUI launch, offline operation, or user acceptance passed when those workflow steps were skipped. Preserve historical notes, but supersede stale roadmap statuses with dated evidence rather than silently rewriting history.
