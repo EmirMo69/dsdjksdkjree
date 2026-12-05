@@ -749,7 +749,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
 
     let comparison = if let Some(beaver_take) = beaver_take_equity {
         let beaver_take_original_scale = beaver_take * 4.0;
-        let beaver_drop_equity = -((analysis_state.cube.value.saturating_mul(2)) as f64);
+        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
         compare_beaver_enabled_cube_decision(
             "double_take",
             analysis.no_double_equity,
@@ -2032,7 +2032,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
                 .analyze_cube_hint_with_beaver(&analysis_state, 0)
                 .ok()?;
             let beaver_drop_equity =
-                -(analysis_state.cube.value.saturating_mul(2) as f64);
+                -(original_cube_value.saturating_mul(2) as f64);
             should_ai_offer_double_with_beaver(
                 cube_hint.no_double_equity,
                 cube_hint.double_pass_equity,
