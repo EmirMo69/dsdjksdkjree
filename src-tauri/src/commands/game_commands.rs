@@ -150,6 +150,40 @@ pub fn preview_ogid_position(ogid: String) -> Result<MatchSnapshot, String> {
     Ok(build_snapshot(&position))
 }
 
+/// Validates and previews an edited study position without touching the live match.
+#[tauri::command]
+pub fn preview_study_state(mut position: MatchState) -> Result<MatchSnapshot, String> {
+    if !position.board.is_valid() {
+        return Err("هر بازیکن باید دقیقاً ۱۵ مهره در تخته، بار و خانهٔ خارج داشته باشد.".into());
+    }
+    if !matches!(position.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
+        return Err("فاز موقعیت مطالعه باید شروع نوبت یا حرکت با تاس باشد.".into());
+    }
+    if position.cube.value == 0 || position.cube.value > 64 || !position.cube.value.is_power_of_two() {
+        return Err("مقدار Cube باید یکی از توان‌های دو بین ۱ تا ۶۴ باشد.".into());
+    }
+    match position.phase {
+        TurnPhase::NeedMove => {
+            let dice = position.dice.ok_or("برای موقعیت حرکت باید هر دو تاس تعیین شوند.")?;
+            if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+                return Err("مقدار هر تاس باید بین ۱ تا ۶ باشد.".into());
+            }
+            if generate_legal_moves(&position.board, position.turn, dice).is_empty() {
+                return Err("برای این موقعیت و تاس‌ها حرکت قانونی وجود ندارد.".into());
+            }
+        }
+        TurnPhase::NeedRollOrDouble => position.dice = None,
+        _ => unreachable!(),
+    }
+    // Study positions are independent roots, not continuations of a live match.
+    position.move_history.clear();
+    position.turn_index = 0;
+    position.game_number = 1;
+    position.last_game_winner = None;
+    position.resignation_offer = None;
+    Ok(build_snapshot(&position))
+}
+
 /// Builds a legal-move snapshot for an isolated Tutor exercise.
 /// The supplied state is validated and never installed as the active match.
 #[tauri::command]
@@ -1392,6 +1426,191 @@ pub async fn analyze_current_hint(
     })
     .await
     .map_err(|e| format!("Analysis worker task failed: {}", e))?
+}
+
+/// Analyzes a detached study position; this command never reads or mutates current_match.
+#[tauri::command]
+pub async fn analyze_study_position(
+    app: State<'_, AppState>,
+    position: MatchState,
+    lookahead_rolls: u8,
+) -> Result<HintAnalysisResult, String> {
+    if position.phase != TurnPhase::NeedMove {
+        return Err("برای تحلیل حرکت، موقعیت مطالعه باید در فاز حرکت باشد.".into());
+    }
+    let dice = position.dice.ok_or("تاس‌های موقعیت مطالعه موجود نیستند.")?;
+    if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+        return Err("مقدار هر تاس باید بین ۱ تا ۶ باشد.".into());
+    }
+    if !position.board.is_valid() {
+        return Err("تعداد مهره‌های موقعیت مطالعه معتبر نیست.".into());
+    }
+    if generate_legal_moves(&position.board, position.turn, dice).is_empty() {
+        return Err("برای موقعیت مطالعه حرکت قانونی پیدا نشد.".into());
+    }
+    let engine_kind = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    app.gnubg.prepare_analysis()?;
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine_kind == EngineKind::Gnubg {
+            if !gnubg.info().capabilities.is_ready {
+                return Err("GNU Backgammon انتخاب شده اما موتور آماده نیست.".into());
+            }
+            return gnubg.analyze_hint(&position, lookahead_rolls.min(4), 12)
+                .map_err(|error| format!("Study GNU Backgammon analysis failed: {error}"));
+        }
+        if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
+            if let Ok(result) = gnubg.analyze_hint(&position, lookahead_rolls.min(4), 12) {
+                return Ok(result);
+            }
+        }
+        HeuristicEngine::new().analyze_hint(&position, lookahead_rolls.min(4), 12)
+    })
+    .await
+    .map_err(|error| format!("Study analysis worker failed: {error}"))?
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StudyMoveDecisionEvaluation {
+    pub engine_id: String,
+    pub depth_label: String,
+    pub player: Player,
+    pub played_move: String,
+    pub best_move: String,
+    pub played_equity: f64,
+    pub best_equity: f64,
+    pub equity_loss: f64,
+    pub score_label: String,
+    pub error_class: String,
+    pub explanation_fa: String,
+}
+
+/// Grade a study move only when the engine supplied a valid score for every
+/// distinct legal successor. A truncated hint list must never masquerade as
+/// a best-move comparison.
+fn evaluate_study_move_decision_sync(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    analysis: HintAnalysisResult,
+) -> Result<StudyMoveDecisionEvaluation, String> {
+    if position_before.mode == GameMode::MatchPlay {
+        return Err("ارزیابی Tutor در Match Play به MWC معتبر و مستقل از Equity بازی پولی نیاز دارد؛ فعلاً فقط پیشنهاد حرکت نمایش داده می‌شود.".into());
+    }
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("ارزیابی حرکت به موقعیت پیش از حرکت نیاز دارد.".into());
+    }
+    let dice = position_before.dice.ok_or("تاس اصلی موقعیت مطالعه موجود نیست.")?;
+    let played_board = validate_and_apply_step_sequence(
+        &position_before.board, position_before.turn, dice, &played_steps,
+    ).ok_or("حرکت انتخاب‌شده برای تاس‌های این موقعیت قانونی یا کامل نیست.")?;
+
+    let legal_moves = generate_legal_moves(&position_before.board, position_before.turn, dice);
+    let mut legal_boards: Vec<Board> = Vec::new();
+    for candidate in legal_moves {
+        if !legal_boards.contains(&candidate.resulting_board) {
+            legal_boards.push(candidate.resulting_board);
+        }
+    }
+    if legal_boards.is_empty() {
+        return Err("برای این موقعیت حرکت قانونی وجود ندارد.".into());
+    }
+    if analysis.moves.is_empty() {
+        return Err("موتور هیچ حرکت ارزیابی‌شده‌ای برنگرداند.".into());
+    }
+
+    let mut evaluated: Vec<(&crate::engine::RankedMoveEval, Board)> = Vec::new();
+    for (index, candidate) in analysis.moves.iter().enumerate() {
+        if !candidate.engine_equity.is_finite() {
+            return Err(format!("امتیاز حرکت شمارهٔ {} معتبر نیست؛ ارزیابی Tutor لغو شد.", index + 1));
+        }
+        if candidate.equity_kind != "Cubeful" && candidate.equity_kind != "Cubeless" {
+            return Err(format!("نوع Equity حرکت شمارهٔ {} پشتیبانی نمی‌شود؛ نتیجهٔ Tutor صادر نشد.", index + 1));
+        }
+        let steps = candidate.steps.as_ref().ok_or_else(|| {
+            format!("توالی قانونی حرکت شمارهٔ {} از موتور دریافت نشد؛ نتیجهٔ Tutor صادر نشد.", index + 1)
+        })?;
+        let board = validate_and_apply_step_sequence(
+            &position_before.board, position_before.turn, dice, steps,
+        ).ok_or_else(|| format!("حرکت شمارهٔ {} موتور با قوانین داخلی معتبر نیست.", index + 1))?;
+        if !legal_boards.contains(&board) {
+            return Err(format!("حرکت شمارهٔ {} خارج از فهرست حرکت‌های قانونی است.", index + 1));
+        }
+        if let Some((existing_candidate, _)) = evaluated.iter().find(|(_, existing)| *existing == board) {
+            if (existing_candidate.engine_equity - candidate.engine_equity).abs() > 0.000001 {
+                return Err("موتور برای یک موقعیت نهایی امتیازهای متفاوت برگرداند؛ ارزیابی Tutor لغو شد.".into());
+            }
+            // Equivalent checker orderings reach the same final board and count once.
+            continue;
+        }
+        evaluated.push((candidate, board));
+    }
+
+    if evaluated.len() != legal_boards.len() {
+        return Err(format!(
+            "فهرست موتور کامل نیست: {} از {} موقعیت نهایی قانونی ارزیابی شده‌اند؛ برای جلوگیری از اعلام بهترین حرکت اشتباه، Tutor نتیجه‌ای صادر نکرد.",
+            evaluated.len(), legal_boards.len()
+        ));
+    }
+    let (played, played_board) = evaluated.iter()
+        .find(|(_, board)| *board == played_board)
+        .ok_or("موتور برای حرکت انتخاب‌شده امتیاز معتبر ارائه نکرد.")?;
+    let (best, best_board) = evaluated.iter()
+        .max_by(|(a, _), (b, _)| a.engine_equity.partial_cmp(&b.engine_equity).unwrap_or(std::cmp::Ordering::Equal))
+        .ok_or("حرکت برتر در نتایج موتور پیدا نشد.")?;
+    let loss = (best.engine_equity - played.engine_equity).max(0.0);
+    let error_class = format!("{:?}", classify_error(loss, ErrorThresholds::default()));
+    let explanation_fa = explain_move_difference_fa(played_board, best_board, position_before.turn, loss);
+    Ok(StudyMoveDecisionEvaluation {
+        engine_id: analysis.engine_id,
+        depth_label: analysis.native_ply_label,
+        player: position_before.turn,
+        played_move: played.move_notation.clone(),
+        best_move: best.move_notation.clone(),
+        played_equity: played.engine_equity,
+        best_equity: best.engine_equity,
+        equity_loss: loss,
+        score_label: "افت Equity".into(),
+        error_class,
+        explanation_fa,
+    })
+}
+
+#[tauri::command]
+pub async fn evaluate_study_move_decision(
+    app: State<'_, AppState>,
+    position: MatchState,
+    played_steps: Vec<CheckerStep>,
+    lookahead_rolls: u8,
+) -> Result<StudyMoveDecisionEvaluation, String> {
+    if position.mode == GameMode::MatchPlay {
+        return Err("ارزیابی Tutor در Match Play تا زمان اتصال MWC معتبر فعال نیست؛ از نمایش پیشنهادهای موتور استفاده کنید.".into());
+    }
+    if position.phase != TurnPhase::NeedMove {
+        return Err("برای ارزیابی، موقعیت مطالعه باید در فاز حرکت باشد.".into());
+    }
+    let dice = position.dice.ok_or("تاس‌های موقعیت مطالعه موجود نیستند.")?;
+    if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+        return Err("مقدار هر تاس باید بین ۱ تا ۶ باشد.".into());
+    }
+    if !position.board.is_valid() {
+        return Err("تعداد مهره‌های موقعیت مطالعه معتبر نیست.".into());
+    }
+    let engine_kind = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    if engine_kind == EngineKind::Heuristic {
+        return Err("موتور Heuristic امتیاز Equity معتبر برای درجه‌بندی Tutor تولید نمی‌کند؛ GNU Backgammon را انتخاب کنید.".into());
+    }
+    app.gnubg.prepare_analysis()?;
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if !gnubg.info().capabilities.is_ready {
+            return Err("برای ارزیابی Tutor در فضای مطالعه، موتور GNU Backgammon باید آماده باشد.".into());
+        }
+        let analysis = gnubg.analyze_hint(&position, lookahead_rolls.min(4), 32)?;
+        evaluate_study_move_decision_sync(position, played_steps, analysis)
+    })
+    .await
+    .map_err(|error| format!("Study Tutor worker failed: {error}"))?
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3090,5 +3309,158 @@ mod transcribe_command_tests {
         assert!(after.state.dice.is_none());
         assert_eq!(starting.phase, TurnPhase::NeedRollOrDouble);
         assert!(starting.dice.is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod study_tutor_evaluation_tests {
+    use super::*;
+    use crate::engine::{ProbabilityVector, RankedMoveEval};
+
+    fn analysis_for_all_legal_moves(position: &MatchState) -> HintAnalysisResult {
+        let dice = position.dice.expect("test position has dice");
+        let legal = generate_legal_moves(&position.board, position.turn, dice);
+        let mut unique = Vec::<MoveSequence>::new();
+        for candidate in legal {
+            if !unique.iter().any(|existing| existing.resulting_board == candidate.resulting_board) {
+                unique.push(candidate);
+            }
+        }
+        let moves = unique.into_iter().enumerate().map(|(index, candidate)| RankedMoveEval {
+            rank: index + 1,
+            move_notation: format!("candidate-{index}"),
+            steps: Some(candidate.steps),
+            probabilities: ProbabilityVector {
+                p0_win: 0.5,
+                p1_win_gammon: 0.0,
+                p2_win_bg: 0.0,
+                p3_lose_gammon: 0.0,
+                p4_lose_bg: 0.0,
+            },
+            equity_kind: "Cubeless".into(),
+            engine_equity: index as f64 * 0.05,
+            equity_diff: None,
+            cubeless_equity: index as f64 * 0.05,
+            depth_label: "test".into(),
+        }).collect();
+        HintAnalysisResult {
+            engine_id: "test-engine".into(),
+            engine_version: None,
+            lookahead_rolls: 2,
+            native_ply_label: "test 2-ply".into(),
+            elapsed_ms: 1,
+            moves,
+            raw_output: String::new(),
+        }
+    }
+
+    #[test]
+    fn study_tutor_compares_played_move_to_best_only_with_complete_legal_coverage() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let analysis = analysis_for_all_legal_moves(&position);
+        let played = analysis.moves[0].steps.clone().unwrap();
+        let result = evaluate_study_move_decision_sync(position, played, analysis)
+            .expect("complete legal candidate set must be gradeable");
+        assert_eq!(result.played_move, "candidate-0");
+        assert!(result.best_equity > result.played_equity);
+        assert!(result.equity_loss > 0.0);
+        assert_eq!(result.score_label, "افت Equity");
+        assert!(!result.explanation_fa.trim().is_empty());
+    }
+
+    #[test]
+    fn study_tutor_counts_equivalent_checker_orderings_as_one_final_position() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let mut analysis = analysis_for_all_legal_moves(&position);
+        let duplicate = analysis.moves[0].clone();
+        analysis.moves.push(duplicate);
+        let played = analysis.moves[0].steps.clone().unwrap();
+        let result = evaluate_study_move_decision_sync(position, played, analysis)
+            .expect("equivalent move orderings must not be counted as extra legal positions");
+        assert!(result.equity_loss >= 0.0);
+    }
+
+    #[test]
+    fn study_tutor_rejects_truncated_candidate_lists_instead_of_guessing_best_move() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let mut analysis = analysis_for_all_legal_moves(&position);
+        let played = analysis.moves[0].steps.clone().unwrap();
+        analysis.moves.pop();
+        let error = evaluate_study_move_decision_sync(position, played, analysis)
+            .expect_err("incomplete engine list must not be graded");
+        assert!(error.contains("فهرست موتور کامل نیست"));
+    }
+
+    #[test]
+    fn study_tutor_does_not_apply_money_equity_thresholds_to_match_play() {
+        let mut position = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let analysis = analysis_for_all_legal_moves(&position);
+        let played = analysis.moves[0].steps.clone().unwrap();
+        let error = evaluate_study_move_decision_sync(position, played, analysis)
+            .expect_err("Match Play requires MWC, not money-game Equity");
+        assert!(error.contains("MWC"));
+    }
+}
+
+#[cfg(test)]
+mod study_position_preview_tests {
+    use super::*;
+
+    #[test]
+    fn preview_study_state_resets_history_metadata_without_mutating_the_input() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        position.game_number = 8;
+        position.turn_index = 21;
+        let original = position.clone();
+
+        let snapshot = preview_study_state(position.clone())
+            .expect("a valid detached study position should preview");
+        assert_eq!(snapshot.state.game_number, 1);
+        assert_eq!(snapshot.state.turn_index, 0);
+        assert_eq!(snapshot.state.phase, TurnPhase::NeedMove);
+        assert!(!snapshot.legal_moves.is_empty());
+        assert_eq!(position.turn_index, original.turn_index, "preview must not mutate turn history metadata");
+        assert_eq!(position.board.points, original.board.points, "preview must not mutate checker placement");
+        assert_eq!(position.dice.map(|roll| (roll.d1, roll.d2)), original.dice.map(|roll| (roll.d1, roll.d2)));
+    }
+
+    #[test]
+    fn preview_study_state_clears_dice_for_a_pre_roll_position() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedRollOrDouble;
+        position.dice = Some(DiceRoll { d1: 3, d2: 5 });
+
+        let snapshot = preview_study_state(position)
+            .expect("a valid pre-roll study position should preview");
+        assert_eq!(snapshot.state.dice, None);
+        assert!(snapshot.legal_moves.is_empty());
+    }
+
+    #[test]
+    fn preview_study_state_rejects_invalid_checker_totals_and_dice() {
+        let mut invalid_board = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_board.phase = TurnPhase::NeedRollOrDouble;
+        invalid_board.board.points[0] -= 1;
+        let board_error = preview_study_state(invalid_board)
+            .expect_err("every player must retain exactly fifteen checkers");
+        assert!(board_error.contains("۱۵ مهره"));
+
+        let mut invalid_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_dice.phase = TurnPhase::NeedMove;
+        invalid_dice.dice = Some(DiceRoll { d1: 0, d2: 2 });
+        let dice_error = preview_study_state(invalid_dice)
+            .expect_err("dice outside 1..=6 must be rejected");
+        assert!(dice_error.contains("بین ۱ تا ۶"));
     }
 }

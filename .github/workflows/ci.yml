@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, feat/isolated-study-board, feat/study-position-editor ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, feat/isolated-study-board, feat/study-position-editor, feat/study-analysis-tutor ]
   pull_request:
     branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, feat/isolated-study-board, feat/study-position-editor ]
   workflow_dispatch:
