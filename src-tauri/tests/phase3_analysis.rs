@@ -200,7 +200,7 @@ fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
     assert_eq!(features.blots, 1);
     assert_eq!(features.direct_hit_shots, 0);
     assert_eq!(features.bar_entry_hit_shots, 5);
-    assert_eq!(features.total_hit_shots, 5); // Counts the second-die hit in each legal sequence.
+    assert_eq!(features.total_hit_shots, 6); // Includes every legal hit sequence; the bar-entry subset remains five.
 }
 
 #[test]
