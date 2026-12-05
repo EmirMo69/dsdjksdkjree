@@ -1073,6 +1073,22 @@ Proper cube action: No double, take (24.2%)";
         assert!(combined_cube.double_pass_equity.is_finite());
         assert!(combined_cube.double_take_equity.is_finite());
         assert!(combined_beaver_equity.is_finite());
+
+        // Repeat at a non-unit original cube value and compare the combined
+        // second-section parse with a standalone evaluation of the exact
+        // four-times cube state. This guards the Beaver scaling/ownership path.
+        pre_beaver_cube.cube.value = 2;
+        let (scaled_cube, scaled_beaver_equity) = adapter
+            .analyze_cube_hint_with_beaver(&pre_beaver_cube, 0)
+            .expect("GNUbg should analyze Beaver responses when the original cube is already turned");
+        let mut expected_beaver_state = pre_beaver_cube.clone();
+        expected_beaver_state.cube.value = 8;
+        expected_beaver_state.cube.owner = Some(Player::Black);
+        let standalone_beaver_equity = adapter
+            .analyze_no_double_equity(&expected_beaver_state, 0)
+            .expect("GNUbg should evaluate the matching eight-times cube state");
+        assert!(scaled_cube.double_take_equity.is_finite());
+        assert!((scaled_beaver_equity - standalone_beaver_equity).abs() < 1e-6);
     }
 
     #[test]
