@@ -10,6 +10,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { getAnalysisPositionKey, shouldAcceptAnalysisResult, isAnalysisResultForPosition } from "./engine/analysisPosition";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
@@ -96,14 +97,36 @@ export function App() {
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
-  const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  const [snapshot, setSnapshotState] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
-  const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [hintResultEntry, setHintResultEntry] = useState<{
+    result: HintAnalysisResult;
+    positionKey: string;
+  } | null>(null);
+  const hintResult = hintResultEntry?.result ?? null;
+  const setHintResult = (result: HintAnalysisResult | null, positionKey?: string) => {
+    setHintResultEntry(result && positionKey ? { result, positionKey } : null);
+  };
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const snapshotRef = useRef<MatchSnapshot | null>(null);
+  const analysisRequestIdRef = useRef(0);
+  const setSnapshot = (nextSnapshot: MatchSnapshot | null) => {
+    const previousPositionKey = getAnalysisPositionKey(snapshotRef.current);
+    const nextPositionKey = getAnalysisPositionKey(nextSnapshot);
+    snapshotRef.current = nextSnapshot;
+    setSnapshotState(nextSnapshot);
+    if (previousPositionKey !== nextPositionKey) {
+      // Invalidate pending manual analysis immediately, before its promise can
+      // publish a result for the previous turn or board position.
+      analysisRequestIdRef.current += 1;
+      setHintResult(null);
+      setIsAnalyzing(false);
+    }
+  };
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -919,6 +942,10 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
+    const requestId = ++analysisRequestIdRef.current;
+    const requestPositionKey = getAnalysisPositionKey(snapshot);
+    if (!requestPositionKey) return;
+    setHintResult(null);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -984,13 +1011,27 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
-      setHintResult(res);
+      if (!shouldAcceptAnalysisResult(
+        requestId,
+        analysisRequestIdRef.current,
+        requestPositionKey,
+        getAnalysisPositionKey(snapshotRef.current)
+      )) return;
+      setHintResult(res, requestPositionKey);
       setSelectedHintIdx(0);
     } catch (e) {
       // A live AI turn intentionally interrupts optional HedgeHog analysis.
-      if (!aiRunningRef.current) setAnalysisError(String(e));
+      if (
+        shouldAcceptAnalysisResult(
+          requestId,
+          analysisRequestIdRef.current,
+          requestPositionKey,
+          getAnalysisPositionKey(snapshotRef.current)
+        ) &&
+        !aiRunningRef.current
+      ) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (requestId === analysisRequestIdRef.current) setIsAnalyzing(false);
     }
   };
 
@@ -1685,7 +1726,9 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                : (isAnalysisResultForPosition(hintResultEntry?.positionKey ?? null, getAnalysisPositionKey(snapshot))
+                    ? (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                    : null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
