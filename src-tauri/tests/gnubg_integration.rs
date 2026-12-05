@@ -17,21 +17,32 @@ fn require_gnubg() -> GnuBgAdapter {
 }
 
 #[test]
-fn test_gnubg_not_installed_and_invalid_path() {
+fn test_gnubg_invalid_path_falls_back_when_installed() {
     let adapter = GnuBgAdapter::new(Some("/nonexistent/path/to/gnubg_missing".into()));
     let info = adapter.info();
-    assert!(!info.capabilities.is_ready);
-    assert!(info.capabilities.version.is_none());
 
-    let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
-    m.phase = TurnPhase::NeedRollOrDouble;
-    m.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
-    let err = adapter.analyze_hint(&m, 0, 10).unwrap_err();
-    assert!(
-        err.contains("Failed to launch") || err.contains("not installed"),
-        "Unexpected error: {}",
-        err
-    );
+    // This suite runs both on machines without GNUbg and in CI where a real
+    // CLI is staged. An invalid configured path must fall back when available.
+    if info.capabilities.is_ready {
+        assert!(info.capabilities.version.is_some());
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedRollOrDouble;
+        position.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let result = adapter.analyze_hint(&position, 0, 10)
+            .expect("invalid configured path should fall back to installed GNUbg");
+        assert!(!result.moves.is_empty());
+    } else {
+        assert!(info.capabilities.version.is_none());
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedRollOrDouble;
+        position.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let err = adapter.analyze_hint(&position, 0, 10).unwrap_err();
+        assert!(
+            err.contains("Failed to launch") || err.contains("not installed"),
+            "Unexpected error: {}",
+            err
+        );
+    }
 }
 
 #[test]
