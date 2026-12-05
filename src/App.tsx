@@ -11,7 +11,7 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -476,7 +476,8 @@ export function App() {
 
     let cancelled = false;
     const myRunId = ++aiRunIdRef.current;
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const aiSleep = createCancellableSleep();
+    const sleep = aiSleep.sleep;
 
     const runStepByStepAi = async () => {
       aiRunningRef.current = true;
@@ -663,6 +664,7 @@ export function App() {
     runStepByStepAi();
     return () => {
       cancelled = true;
+      aiSleep.cancel();
       if (aiRunIdRef.current === myRunId) {
         aiRunningRef.current = false;
       }
