@@ -11,7 +11,7 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -707,8 +707,7 @@ export function App() {
             const animationDurationForStep = checkerAnimationDurationRef.current;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
             // Let the mounted checker animation finish and its cleanup run before starting the next step.
-            const currentStepDelay = getAutoPlayTiming(aiStepDelayRef.current).step;
-            await sleep(Math.max(currentStepDelay, animationDurationForStep + 40));
+            await sleep(getAutoPlayStepWaitMs(aiStepDelayRef.current, animationDurationForStep));
           }
           await sleep(pace.end);
           if (cancelled) return;
