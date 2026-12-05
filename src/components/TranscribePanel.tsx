@@ -184,8 +184,14 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
   const showTurnOnBoard = async (
     turn: TranscribeDocument["turns"][number],
     readOnly = true,
+    preserveValidationResult = false,
   ) => {
-    invalidateMoveValidation();
+    if (preserveValidationResult) {
+      validationIdRef.current += 1;
+      setIsValidatingMove(false);
+    } else {
+      invalidateMoveValidation();
+    }
     const requestId = ++boardLoadIdRef.current;
     analysisIdRef.current += 1;
     setAnalysis(null);
@@ -441,7 +447,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                       <span>{turn.player === "White" ? "سفید" : "مشکی"} · 🎲 {turn.dice[0]}–{turn.dice[1]} · {turn.move}<small style={{ display: "block", overflowWrap: "anywhere" }}>{turn.positionBefore}{turn.note ? ` · ${turn.note}` : ""}</small></span>
                       <div className="transcribe-turn-actions">
                         <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => void showTurnOnBoard(turn)}>نمایش روی تخته</button>
-                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { invalidateMoveValidation(); analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false); }}>ویرایش</button>
+                        <button type="button" className="btn-small" disabled={isLoadingBoard} onClick={() => { invalidateMoveValidation(); analysisIdRef.current += 1; setAnalysis(null); setAnalyzingTurnId(null); setEditingTurnId(turn.id); setPlayer(turn.player); setDie1(String(turn.dice[0])); setDie2(String(turn.dice[1])); setPositionBefore(turn.positionBefore); setMove(turn.move); setPositionAfter(turn.positionAfter); setNote(turn.note); void showTurnOnBoard(turn, false, true); }}>ویرایش</button>
                         <button type="button" className="btn-small" disabled={analyzingTurnId !== null} onClick={() => void analyzeTurn(turn.id, turn.positionBefore, turn.dice, turn.move)}>{analyzingTurnId === turn.id ? "در حال تحلیل…" : "تحلیل موقعیت"}</button>
                         <button type="button" className="btn-small btn-danger" onClick={() => updateActive({ ...active, updatedAt: Date.now(), turns: active.turns.filter((item) => item.id !== turn.id) })}>حذف</button>
                       </div>
