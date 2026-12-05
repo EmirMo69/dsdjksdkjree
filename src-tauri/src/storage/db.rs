@@ -180,6 +180,16 @@ impl Database {
             .map_err(|e| format!("Failed to deserialize MatchState: {}", e))
     }
 
+    pub fn delete_match(&self, id: &str) -> Result<(), String> {
+        let deleted = self.conn
+            .execute("DELETE FROM matches WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed to delete saved match: {}", e))?;
+        if deleted == 0 {
+            return Err(format!("Saved match '{}' was not found.", id));
+        }
+        Ok(())
+    }
+
     pub fn list_matches(&self) -> Result<Vec<SavedMatchSummary>, String> {
         let mut stmt = self
             .conn
@@ -264,6 +274,14 @@ impl Database {
                 params![job_id, xgid, checkpoint_json, now],
             )
             .map_err(|e| format!("Failed to save rollout checkpoint: {}", e))?;
+        Ok(())
+    }
+
+    pub fn delete_rollout_checkpoint(&self, job_id: &str) -> Result<(), String> {
+        self.conn.execute(
+            "DELETE FROM rollout_checkpoints WHERE job_id = ?1",
+            params![job_id],
+        ).map_err(|e| format!("Failed to reset rollout checkpoint: {}", e))?;
         Ok(())
     }
 
@@ -431,6 +449,50 @@ mod tests {
         assert_eq!(db.list_matches().unwrap().len(), 1);
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn pending_beaver_offer_survives_autosave_and_is_resumable() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert!(is_unfinished_resumable(&state, &[]));
+        db.save_autosave(&state, &[], false, true).unwrap();
+
+        let restored = db.load_autosave().unwrap().unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.state.cube.value, 4);
+        assert_eq!(restored.state.cube.offered_by, Some(crate::core::Player::Black));
+        assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
+    }
+
+    #[test]
+    fn rollout_checkpoint_can_be_reset_for_a_fresh_run() {
+        let db = Database::open_in_memory().unwrap();
+        db.save_rollout_checkpoint("job-1", "XGID=test", "{\"completed_trials\":42}").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_some());
+        db.delete_rollout_checkpoint("job-1").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn deleting_saved_match_removes_only_the_requested_entry() {
+        let db = Database::open_in_memory().unwrap();
+        let first = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        let second = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&first).unwrap();
+        db.save_match(&second).unwrap();
+
+        db.delete_match(&first.id).unwrap();
+        let remaining = db.list_matches().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second.id);
+        assert!(db.load_match(&first.id).is_err());
+        assert!(db.delete_match(&first.id).is_err());
     }
 
     #[test]

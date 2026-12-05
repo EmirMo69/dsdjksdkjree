@@ -4,17 +4,17 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, compute_game_summary, explain_move_difference_fa, pick_best_heuristic_move,
-    run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
-    RolloutConfig, RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
+    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
+    RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, TurnPhase,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase,
 };
 use crate::engine::{
-    BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
+    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
 };
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
@@ -143,13 +143,237 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+/// Resolves a HedgeHog successor OGID to this application's canonical legal
+/// checker-step sequence. Comparing resulting boards avoids coordinate-system
+/// assumptions (bar entry, player-relative direction, and bearing off).
+#[tauri::command]
+pub fn get_ogid_after_move(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+) -> Result<String, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor requires a position immediately before a checker move.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor requires the original dice roll.")?;
+    let board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The played move is not a complete legal move for this position.")?;
+    let mut after = position_before;
+    after.board = board;
+    after.turn = after.turn.opponent();
+    after.dice = None;
+    after.phase = TurnPhase::NeedRollOrDouble;
+    Ok(encode_ogid(&after))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HedgeHogTutorCandidate {
+    pub resulting_ogid: String,
+    pub move_notation: String,
+    pub equity: f64,
+    pub mwc: Option<f64>,
+}
+
+fn evaluate_hedgehog_move_decision_sync(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+) -> Result<MoveDecisionEvaluation, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+    }
+    let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+    let played_board = validate_and_apply_step_sequence(
+        &position_before.board,
+        position_before.turn,
+        dice,
+        &played_steps,
+    ).ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+    // Never grade against an engine-supplied successor unless the app's own
+    // move generator independently confirms that board is legal for these dice.
+    // HedgeHog's WASM may leave color/state at its default IW metadata, so
+    // only the parsed checker board and cleared dice are authoritative here.
+    let legal_boards: Vec<Board> = generate_legal_moves(
+        &position_before.board,
+        position_before.turn,
+        dice,
+    ).into_iter().map(|candidate| candidate.resulting_board).collect();
+    let is_match_play = position_before.mode == GameMode::MatchPlay;
+    if candidates.is_empty() {
+        return Err("HedgeHog returned no candidates for Tutor evaluation.".into());
+    }
+
+    // A partial candidate list can hide the actual best move. Reject the
+    // entire evaluation if even one returned row has an unusable score or
+    // successor board; never silently grade against an incomplete shortlist.
+    let mut evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = Vec::with_capacity(candidates.len());
+    for (index, candidate) in candidates.iter().enumerate() {
+        if is_match_play {
+            if !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc)) {
+                return Err(format!("HedgeHog candidate {} has no valid 0–1 MWC value; no Match Play grade was generated.", index + 1));
+            }
+        } else if !candidate.equity.is_finite() {
+            return Err(format!("HedgeHog candidate {} has a non-finite Equity value; no Tutor grade was generated.", index + 1));
+        }
+
+        let state = decode_ogid(&candidate.resulting_ogid)
+            .map_err(|error| format!("HedgeHog candidate {} returned an invalid successor OGID: {error}", index + 1))?;
+        if state.dice.is_some() {
+            return Err(format!("HedgeHog candidate {} retained the original dice roll.", index + 1));
+        }
+        if !state.board.is_valid() {
+            return Err(format!("HedgeHog candidate {} returned an invalid checker board.", index + 1));
+        }
+        if !legal_boards.contains(&state.board) {
+            return Err(format!("HedgeHog candidate {} is not a legal successor for the original roll; no Tutor grade was generated.", index + 1));
+        }
+        evaluated.push((candidate, state.board));
+    }
+    let (played, _) = evaluated.iter()
+        .find(|(_, board)| *board == played_board)
+        .ok_or("HedgeHog did not return a legal evaluation for the move that was played.")?;
+    let (best, best_board) = evaluated.iter()
+        .max_by(|(a, _), (b, _)| {
+            let a_score = if is_match_play { a.mwc.unwrap_or(f64::NEG_INFINITY) } else { a.equity };
+            let b_score = if is_match_play { b.mwc.unwrap_or(f64::NEG_INFINITY) } else { b.equity };
+            a_score.partial_cmp(&b_score).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .ok_or("HedgeHog returned no app-legal ranked moves.")?;
+    let (score_loss, score_label, error_class, explanation_fa) = if is_match_play {
+        let played_mwc = played.mwc.ok_or("HedgeHog did not return MWC for the played match move.")?;
+        let best_mwc = best.mwc.ok_or("HedgeHog did not return MWC for the best match move.")?;
+        let loss = (best_mwc - played_mwc).max(0.0);
+        let explanation = format!(
+            "در این مسابقه، شانس برد نهایی (MWC) حرکت شما {:.1}٪ و حرکت برتر {:.1}٪ است؛ اختلاف به سود حرکت برتر {:.1} واحد درصد است. این اختلاف مستقیماً با آستانه‌های خطای Equity بازی پولی طبقه‌بندی نشده است.",
+            played_mwc * 100.0,
+            best_mwc * 100.0,
+            loss * 100.0
+        );
+        (loss, "افت MWC".to_string(), "NotClassified".to_string(), explanation)
+    } else {
+        let loss = (best.equity - played.equity).max(0.0);
+        let class = format!("{:?}", classify_error(loss, ErrorThresholds::default()));
+        let explanation = explain_move_difference_fa(
+            &played_board,
+            best_board,
+            position_before.turn,
+            loss,
+        );
+        (loss, "افت Equity".to_string(), class, explanation)
+    };
+    Ok(MoveDecisionEvaluation {
+        match_id: position_before.id,
+        game_number: position_before.game_number,
+        turn_index: position_before.turn_index,
+        player: position_before.turn,
+        engine_id: "HedgeHog Fox v1.0".into(),
+        depth_label: "2-ply".into(),
+        played_move: played.move_notation.clone(),
+        best_move: best.move_notation.clone(),
+        played_equity: if is_match_play { played.mwc.unwrap_or_default() } else { played.equity },
+        best_equity: if is_match_play { best.mwc.unwrap_or_default() } else { best.equity },
+        equity_loss: score_loss,
+        score_label,
+        error_class,
+        explanation_fa,
+    })
+}
+
+#[tauri::command]
+pub async fn analyze_hedgehog_move_decision(
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    candidates: Vec<HedgeHogTutorCandidate>,
+    depth_label: String,
+) -> Result<MoveDecisionEvaluation, String> {
+    if depth_label != "1-ply" && depth_label != "2-ply" {
+        return Err("HedgeHog Tutor depth must be 1-ply or 2-ply.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut result = evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)?;
+        result.depth_label = depth_label;
+        Ok(result)
+    }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn resolve_hedgehog_move(
+    position_before: MatchState,
+    resulting_ogid: String,
+) -> Result<Vec<CheckerStep>, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("HedgeHog move resolution requires a position in NeedMove phase.".into());
+    }
+    let dice = position_before
+        .dice
+        .ok_or("HedgeHog move resolution requires the original dice roll.")?;
+    let resulting_state = decode_ogid(&resulting_ogid)
+        .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
+
+    // The community WASM's move generator returns the changed checker
+    // position but leaves the OGID metadata at its default (commonly
+    // color=B, state=IW, move_id=0). Those fields are not a successor turn
+    // description. Validate the returned board and cleared dice, then match
+    // the board only against legal moves for the original player and roll.
+    if resulting_state.dice.is_some() {
+        return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
+    }
+    if !resulting_state.board.is_valid() {
+        return Err("HedgeHog successor OGID contains an invalid checker position.".into());
+    }
+    let legal = generate_legal_moves(&position_before.board, position_before.turn, dice);
+    if let Some(candidate) = legal
+        .iter()
+        .find(|candidate| candidate.resulting_board == resulting_state.board)
+    {
+        return Ok(candidate.steps.clone());
+    }
+
+    // Keep a useful, reproducible diagnostic: the engine's raw successor and
+    // every successor generated independently by the application's rules.
+    // This distinguishes a coordinate/encoding mismatch from a genuinely
+    // different or illegal board without weakening move validation.
+    let legal_successors: Vec<String> = legal
+        .iter()
+        .map(|candidate| {
+            let mut successor = position_before.clone();
+            successor.board = candidate.resulting_board.clone();
+            successor.turn = successor.turn.opponent();
+            successor.dice = None;
+            successor.phase = TurnPhase::NeedRollOrDouble;
+            encode_ogid(&successor)
+        })
+        .collect();
+    let input_ogid = encode_ogid(&position_before);
+    Err(format!(
+        "HedgeHog successor position does not match any legal move in this application. player={:?}, dice={:?}, input_ogid={}, input_board={:?}, returned_board={:?}, returned_ogid={}, legal_successor_ogids={:?}",
+        position_before.turn,
+        dice,
+        input_ogid,
+        position_before.board,
+        resulting_state.board,
+        resulting_ogid,
+        legal_successors
+    ))
+}
+
 pub fn archive_before_new_match(
     db: &Database,
     current: &MatchState,
     pending: &[CheckerStep],
 ) -> Result<(), String> {
-    db.archive_autosave_to_matches()?;
-    if is_unfinished_resumable(current, pending) {
+    // The autosave is the authoritative snapshot: it may include partially
+    // completed checker steps or dice-swap state that the caller's MatchState
+    // alone cannot represent. Do not also archive a second, potentially stale
+    // copy of the same unfinished match.
+    let archived_autosave_id = db.archive_autosave_to_matches()?;
+    if is_unfinished_resumable(current, pending)
+        && archived_autosave_id.as_deref() != Some(current.id.as_str())
+    {
         db.save_match(current)?;
     }
     Ok(())
@@ -251,11 +475,50 @@ pub fn roll_dice(
     Ok(snap)
 }
 
+/// Rolls for Auto-play only if the exact position checked by the cube
+/// evaluator is still current. This closes the race between the async GNUbg
+/// check and the subsequent dice roll.
+fn same_match_decision_position(
+    current: &MatchState,
+    expected: &MatchState,
+    phase: TurnPhase,
+) -> bool {
+    current.id == expected.id
+        && current.mode == expected.mode
+        && current.target_score == expected.target_score
+        && current.score == expected.score
+        && current.is_crawford == expected.is_crawford
+        && current.crawford_used == expected.crawford_used
+        && current.jacoby == expected.jacoby
+        && current.beaver == expected.beaver
+        && current.turn == expected.turn
+        && current.phase == phase
+        && expected.phase == phase
+        && current.dice == expected.dice
+        && current.board == expected.board
+        && current.cube == expected.cube
+        && current.game_number == expected.game_number
+        && current.turn_index == expected.turn_index
+        && current.move_history.len() == expected.move_history.len()
+}
+
+fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
+}
+
+/// Atomic Auto-play roll: if any part of the pre-analysis position changed,
+/// return the fresh snapshot without rolling. Manual roll_dice remains unchanged.
 #[tauri::command]
-pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
+pub fn roll_ai_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.roll_opening_dice(None)?;
+        if !ai_roll_position_matches(&guard, &expected_state) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.roll_dice(None)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -263,10 +526,10 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
 }
 
 #[tauri::command]
-pub fn set_manual_dice(app: State<AppState>, d1: u8, d2: u8) -> Result<MatchSnapshot, String> {
+pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.set_manual_dice(d1, d2)?;
+        guard.roll_opening_dice(None)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -281,6 +544,34 @@ pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<Match
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn offer_resignation(
+    app: State<AppState>,
+    level: ResignationLevel,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.offer_resignation(level)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn respond_resignation(
+    app: State<AppState>,
+    accept: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_resignation(accept)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, false)?;
     Ok(snap)
 }
 
@@ -304,6 +595,20 @@ pub fn respond_double(
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.respond_double(take, is_beaver)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn respond_beaver(
+    app: State<AppState>,
+    take: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_beaver(take)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -388,6 +693,12 @@ pub async fn analyze_game_summary(
         }
 
         let mut analyses: Vec<TurnAnalysis> = Vec::new();
+        let mut missing_legacy_board = false;
+        let mut missing_cube_context = false;
+        let mut missing_cubeful_equity = false;
+        let mut cubeless_checker_fallbacks = 0usize;
+        let mut beaver_analysis_failures = 0usize;
+        let mut cube_analysis_failures = 0usize;
         let mut prev_board = Board::standard();
         let thresholds = ErrorThresholds::default();
 
@@ -396,30 +707,51 @@ pub async fn analyze_game_summary(
             .iter()
             .filter(|r| r.game_number == target_game)
         {
+            // New records carry exact pre-action board and cube/match state.
+            // Legacy records remain readable, but cannot be graded as cubeful
+            // when the historical match context is absent.
+            let board_before = match rec.board_before.clone() {
+                Some(board) => board,
+                None => {
+                    missing_legacy_board = true;
+                    prev_board.clone()
+                }
+            };
+            let context = rec.cube_context_before.as_ref();
+
             if rec.action_type == "move" {
                 if let Some(dice) = rec.dice {
-                    let legal = generate_legal_moves(&prev_board, rec.player, dice);
+                    let legal = generate_legal_moves(&board_before, rec.player, dice);
                     let is_forced = legal.len() <= 1;
                     if !is_forced {
-                        let mut eval_state = MatchState::new(
-                            state_snapshot.mode,
-                            state_snapshot.target_score,
-                            state_snapshot.jacoby,
-                            state_snapshot.beaver,
-                        );
-                        eval_state.board = prev_board.clone();
+                        let context = context;
+                        let mode = context.map(|ctx| ctx.mode).unwrap_or(state_snapshot.mode);
+                        let target_score = context
+                            .map(|ctx| ctx.target_score)
+                            .unwrap_or(state_snapshot.target_score);
+                        let jacoby = context.map(|ctx| ctx.jacoby).unwrap_or(state_snapshot.jacoby);
+                        let beaver = context.map(|ctx| ctx.beaver).unwrap_or(state_snapshot.beaver);
+
+                        let mut eval_state = MatchState::new(mode, target_score, jacoby, beaver);
+                        eval_state.board = board_before.clone();
                         eval_state.turn = rec.player;
                         eval_state.dice = Some(dice);
                         eval_state.phase = TurnPhase::NeedMove;
-                        eval_state.score = state_snapshot.score;
-                        eval_state.is_crawford = state_snapshot.is_crawford;
+                        if let Some(ctx) = context {
+                            eval_state.score = ctx.score;
+                            eval_state.is_crawford = ctx.is_crawford;
+                            eval_state.cube = ctx.cube.clone();
+                        } else {
+                            eval_state.score = state_snapshot.score;
+                            eval_state.is_crawford = state_snapshot.is_crawford;
+                        }
 
-                        if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 20) {
+                        if let Ok(hint) = gnubg.analyze_hint(&eval_state, 0, 32) {
                             if let Some(best) = hint.moves.first() {
                                 let played_eval = hint.moves.iter().find(|m| {
                                     m.steps.as_ref().is_some_and(|st| {
                                         validate_and_apply_step_sequence(
-                                            &prev_board,
+                                            &board_before,
                                             rec.player,
                                             dice,
                                             st,
@@ -428,29 +760,316 @@ pub async fn analyze_game_summary(
                                     })
                                 });
                                 if let Some(played) = played_eval {
-                                    let loss = (best.engine_equity - played.engine_equity).max(0.0);
-                                    analyses.push(TurnAnalysis {
-                                        turn_index: rec.turn_index,
-                                        player: rec.player,
-                                        is_cube_decision: false,
-                                        is_forced: false,
-                                        best_move: best.move_notation.clone(),
-                                        played_move: played.move_notation.clone(),
-                                        best_equity: best.engine_equity,
-                                        played_equity: played.engine_equity,
-                                        equity_loss_emg: loss,
-                                        error_class: classify_error(loss, thresholds),
-                                    });
+                                    let has_historical_context = context.is_some();
+                                    let use_cubeful = has_historical_context
+                                        && best.equity_kind == "Cubeful"
+                                        && played.equity_kind == "Cubeful";
+                                    if mode != GameMode::MatchPlay || use_cubeful {
+                                        let (best_equity, played_equity) = if use_cubeful {
+                                            (best.engine_equity, played.engine_equity)
+                                        } else {
+                                            cubeless_checker_fallbacks += 1;
+                                            (best.cubeless_equity, played.cubeless_equity)
+                                        };
+                                        // XG2 excludes a checker decision when every
+                                        // legal alternative is within 0.001 equity.
+                                        // Only apply this when GNUbg returned the full
+                                        // legal candidate set; otherwise keep it counted.
+                                        let xg2_obvious = hint.moves.len() >= legal.len()
+                                            && hint.moves.last().and_then(|worst| {
+                                                let worst_equity = if use_cubeful
+                                                    && worst.equity_kind == "Cubeful"
+                                                {
+                                                    worst.engine_equity
+                                                } else if !use_cubeful {
+                                                    worst.cubeless_equity
+                                                } else {
+                                                    return None;
+                                                };
+                                                is_xg2_obvious_checker_move(best_equity, worst_equity)
+                                            }).unwrap_or(false);
+                                        let loss = (best_equity - played_equity).max(0.0);
+                                        analyses.push(TurnAnalysis {
+                                            turn_index: rec.turn_index,
+                                            player: rec.player,
+                                            is_cube_decision: false,
+                                            is_forced: xg2_obvious,
+                                            best_move: best.move_notation.clone(),
+                                            played_move: played.move_notation.clone(),
+                                            best_equity,
+                                            played_equity,
+                                            equity_loss_emg: loss,
+                                            error_class: classify_error(loss, thresholds),
+                                        });
+                                    } else if context.is_none() {
+                                        missing_cube_context = true;
+                                    } else {
+                                        missing_cubeful_equity = true;
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            } else if matches!(
+                rec.action_type.as_str(),
+                "beaver" | "beaver_offer" | "beaver_take" | "beaver_pass"
+            ) {
+                let Some(ctx) = context else {
+                    missing_cube_context = true;
+                    prev_board = rec.board_after.clone();
+                    continue;
+                };
+
+                if rec.action_type == "beaver" || rec.action_type == "beaver_offer" {
+                    // The offer record stores the context immediately before
+                    // the original double was accepted as a Beaver. Rebuild
+                    // both the ordinary take/pass alternatives and the
+                    // four-times cube response that the original doubler faces.
+                    let original_doubler = ctx.cube.offered_by.unwrap_or(rec.player.opponent());
+                    let mut initial_position =
+                        MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                    initial_position.board = board_before.clone();
+                    initial_position.turn = original_doubler;
+                    initial_position.dice = None;
+                    initial_position.phase = TurnPhase::NeedRollOrDouble;
+                    initial_position.score = ctx.score;
+                    initial_position.is_crawford = ctx.is_crawford;
+                    initial_position.cube = ctx.cube.clone();
+                    // The stored context is captured while the original
+                    // double is pending; clear that transient offer marker
+                    // before asking GNUbg to evaluate the pre-offer position.
+                    initial_position.cube.offered_by = None;
+
+                    let mut beaver_position = initial_position.clone();
+                    beaver_position.cube.value = ctx.cube.value.saturating_mul(4);
+                    beaver_position.cube.owner = Some(rec.player);
+                    beaver_position.cube.offered_by = None;
+                    beaver_position.turn = original_doubler;
+
+                    let initial_hint = gnubg.analyze_cube_hint(&initial_position, 0);
+                    let beaver_hint = gnubg.analyze_no_double_equity(&beaver_position, 0);
+                    match (initial_hint, beaver_hint) {
+                        (Ok(initial), Ok(beaver_equity)) => {
+                            // Convert the nested 4x-cube equity back to the
+                            // original cube scale before comparing it with
+                            // the original Double/Take/Pass alternatives.
+                            let beaver_take_equity = beaver_equity * 4.0;
+                            let drop_equity = -(ctx.cube.value.saturating_mul(2) as f64);
+                            if let Some(comparison) = compare_beaver_offer_decision(
+                                &rec.action_type,
+                                initial.double_pass_equity,
+                                initial.double_take_equity,
+                                beaver_take_equity,
+                                drop_equity,
+                            ) {
+                                analyses.push(TurnAnalysis {
+                                    turn_index: rec.turn_index,
+                                    player: rec.player,
+                                    is_cube_decision: true,
+                                    is_forced: false,
+                                    best_move: comparison.best_action,
+                                    played_move: comparison.played_action,
+                                    best_equity: comparison.best_equity,
+                                    played_equity: comparison.played_equity,
+                                    equity_loss_emg: comparison.equity_loss_emg,
+                                    error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                                });
+                            } else {
+                                beaver_analysis_failures += 1;
+                            }
+                        }
+                        _ => beaver_analysis_failures += 1,
+                    }
+                } else {
+                    // The response record carries the exact pending Beaver
+                    // cube context: the original doubler is on roll, the
+                    // beaverer owns the four-times cube, and dropping loses
+                    // half of its displayed value.
+                    let beaverer = ctx.cube.offered_by.unwrap_or(rec.player.opponent());
+                    let original_doubler = beaverer.opponent();
+                    let mut response_position =
+                        MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                    response_position.board = board_before.clone();
+                    response_position.turn = original_doubler;
+                    response_position.dice = None;
+                    response_position.phase = TurnPhase::NeedRollOrDouble;
+                    response_position.score = ctx.score;
+                    response_position.is_crawford = ctx.is_crawford;
+                    response_position.cube = ctx.cube.clone();
+                    response_position.cube.offered_by = None;
+
+                    match gnubg.analyze_no_double_equity(&response_position, 0) {
+                        Ok(take_equity) => {
+                            // This response is graded entirely at the displayed
+                            // four-times cube scale: dropping half the cube is -0.5.
+                            let drop_equity = -0.5;
+                            if let Some(comparison) = compare_beaver_response(
+                                &rec.action_type,
+                                take_equity,
+                                drop_equity,
+                            ) {
+                                analyses.push(TurnAnalysis {
+                                    turn_index: rec.turn_index,
+                                    player: rec.player,
+                                    is_cube_decision: true,
+                                    is_forced: false,
+                                    best_move: comparison.best_action,
+                                    played_move: comparison.played_action,
+                                    best_equity: comparison.best_equity,
+                                    played_equity: comparison.played_equity,
+                                    equity_loss_emg: comparison.equity_loss_emg,
+                                    error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                                });
+                            } else {
+                                beaver_analysis_failures += 1;
+                            }
+                        }
+                        Err(_) => beaver_analysis_failures += 1,
+                    }
+                }
+            } else if matches!(
+                rec.action_type.as_str(),
+                "no_double" | "double_offer" | "double_take" | "double_pass"
+            ) {
+                let Some(ctx) = context else {
+                    missing_cube_context = true;
+                    prev_board = rec.board_after.clone();
+                    continue;
+                };
+
+                let offerer = ctx.cube.offered_by.unwrap_or(rec.player);
+                let mut eval_state =
+                    MatchState::new(ctx.mode, ctx.target_score, ctx.jacoby, ctx.beaver);
+                eval_state.board = board_before.clone();
+                eval_state.turn = offerer;
+                eval_state.dice = None;
+                eval_state.phase = TurnPhase::NeedRollOrDouble;
+                eval_state.score = ctx.score;
+                eval_state.is_crawford = ctx.is_crawford;
+                eval_state.cube = ctx.cube.clone();
+                eval_state.cube.offered_by = None;
+
+                match gnubg.analyze_cube_hint(&eval_state, 0) {
+                    Ok(cube) => {
+                        let beaver_enabled = ctx.mode == GameMode::MoneyGame
+                            && ctx.beaver
+                            && ctx.cube.value <= 16;
+                        let (comparison, count_decision) = if beaver_enabled {
+                            // For a pending double response, rec.player is the
+                            // responder; for no-double/double-offer it is the
+                            // original doubler. Model the Beaver as a nested
+                            // four-times cube response, not as ordinary Take.
+                            let responder = if matches!(
+                                rec.action_type.as_str(),
+                                "double_take" | "double_pass"
+                            ) {
+                                rec.player
+                            } else {
+                                rec.player.opponent()
+                            };
+                            let mut beaver_position = eval_state.clone();
+                            beaver_position.cube.value = ctx.cube.value.saturating_mul(4);
+                            beaver_position.cube.owner = Some(responder);
+                            beaver_position.cube.offered_by = None;
+                            beaver_position.turn = offerer;
+
+                            match gnubg.analyze_no_double_equity(&beaver_position, 0) {
+                                Ok(beaver_equity) => {
+                                    let beaver_drop_equity =
+                                        -(ctx.cube.value.saturating_mul(2) as f64);
+                                    let beaver_take_equity =
+                                        beaver_equity * 4.0;
+                                    let beaver_doubler_equity =
+                                        beaver_take_equity.max(beaver_drop_equity);
+                                    let best_double_response = cube.double_pass_equity
+                                        .min(cube.double_take_equity)
+                                        .min(beaver_doubler_equity);
+                                    let count_decision = rec.action_type != "no_double"
+                                        || is_xg2_counted_no_double(
+                                            cube.no_double_equity,
+                                            best_double_response,
+                                        ).unwrap_or(true);
+                                    (
+                                        compare_beaver_enabled_cube_decision(
+                                            &rec.action_type,
+                                            cube.no_double_equity,
+                                            cube.double_pass_equity,
+                                            cube.double_take_equity,
+                                            beaver_take_equity,
+                                            beaver_drop_equity,
+                                        ),
+                                        count_decision,
+                                    )
+                                }
+                                Err(_) => (None, true),
+                            }
+                        } else {
+                            let best_double_response =
+                                cube.double_pass_equity.min(cube.double_take_equity);
+                            let count_decision = rec.action_type != "no_double"
+                                || is_xg2_counted_no_double(
+                                    cube.no_double_equity,
+                                    best_double_response,
+                                ).unwrap_or(true);
+                            (
+                                compare_cube_decision(
+                                    &rec.action_type,
+                                    cube.no_double_equity,
+                                    cube.double_pass_equity,
+                                    cube.double_take_equity,
+                                ),
+                                count_decision,
+                            )
+                        };
+
+                        if let Some(comparison) = comparison {
+                            analyses.push(TurnAnalysis {
+                                turn_index: rec.turn_index,
+                                player: rec.player,
+                                is_cube_decision: true,
+                                is_forced: !count_decision,
+                                best_move: comparison.best_action,
+                                played_move: comparison.played_action,
+                                best_equity: comparison.best_equity,
+                                played_equity: comparison.played_equity,
+                                equity_loss_emg: comparison.equity_loss_emg,
+                                error_class: classify_error(comparison.equity_loss_emg, thresholds),
+                            });
+                        } else if beaver_enabled {
+                            beaver_analysis_failures += 1;
+                        } else {
+                            cube_analysis_failures += 1;
+                        }
+                    }
+                    Err(_) => cube_analysis_failures += 1,
+                }
             }
+
             prev_board = rec.board_after.clone();
         }
 
-        compute_game_summary(&analyses)
+        let mut summary = compute_game_summary(&analyses);
+        summary.note = "GNU Backgammon 0-ply analysis with XG2-style PR decision counting: checker choices within 0.001 equity are excluded, and obvious No-double choices at least 0.200 EMG better than the best double response are excluded. This matches XG2's documented counting thresholds, but GNUbg evaluations and analysis depth are not numerically identical to XG2.".into();
+        if missing_legacy_board {
+            summary.note.push_str(" Some legacy turns lack an exact pre-action board and may be reconstructed incompletely.");
+        }
+        if missing_cube_context {
+            summary.note.push_str(" Legacy decisions without historical cube/match context were omitted rather than graded with the current score or cube.");
+        }
+        if missing_cubeful_equity {
+            summary.note.push_str(" Some Match Play checker decisions were omitted because GNUbg did not return cubeful EMG for those records.");
+        }
+        if cubeless_checker_fallbacks > 0 {
+            summary.note.push_str(&format!(" {} checker decision(s) were graded with cubeless equity because historical cubeful context or EMG was unavailable; these scores do not include doubling-cube effects.", cubeless_checker_fallbacks));
+        }
+        if beaver_analysis_failures > 0 {
+            summary.note.push_str(&format!(" GNUbg Beaver-specific cubeful analysis could not be completed for {} recorded decision(s); those decisions were omitted rather than approximated as ordinary take/pass decisions.", beaver_analysis_failures));
+        }
+        if cube_analysis_failures > 0 {
+            summary.note.push_str(&format!(" GNUbg cube analysis failed for {} recorded decision(s); those decisions were omitted.", cube_analysis_failures));
+        }
+        summary
     })
     .await
     .map_err(|e| format!("Game summary worker failed: {}", e))
@@ -486,6 +1105,15 @@ pub fn list_saved_matches(app: State<AppState>) -> Result<Vec<SavedMatchSummary>
 }
 
 #[tauri::command]
+pub fn delete_saved_match(app: State<AppState>, id: String) -> Result<(), String> {
+    if id.trim().is_empty() {
+        return Err("A saved match ID is required.".into());
+    }
+    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.delete_match(&id)
+}
+
+#[tauri::command]
 pub fn get_engine_info(app: State<AppState>) -> Result<EngineInfo, String> {
     Ok(app.gnubg.info())
 }
@@ -502,6 +1130,83 @@ pub fn set_engine_path(app: State<AppState>, path: String) -> Result<EngineInfo,
     Ok(app.gnubg.info())
 }
 
+/// Creates an isolated, manually rolled snapshot for the Transcribe workspace.
+#[tauri::command]
+pub fn get_transcribe_snapshot(
+    ogid: String,
+    d1: u8,
+    d2: u8,
+) -> Result<MatchSnapshot, String> {
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    Ok(build_snapshot(&position))
+}
+
+/// Applies a transcribed move to a local MatchState snapshot without touching AppState.
+#[tauri::command]
+pub fn apply_transcribe_move(
+    position_before: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let mut position = position_before;
+    position.apply_move(steps)?;
+    Ok(build_snapshot(&position))
+}
+
+/// Validate a manually transcribed checker move against the official legal-move generator.
+/// The position is decoded and mutated only as a local snapshot; the active match is untouched.
+#[tauri::command]
+pub fn validate_transcribe_move(
+    ogid: String,
+    d1: u8,
+    d2: u8,
+    notation: String,
+) -> Result<String, String> {
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    let dice = position.dice.ok_or("Transcribe position has no active dice.")?;
+    let steps = resolve_gnubg_notation_steps(&position.board, position.turn, dice, &notation)
+        .ok_or("حرکت ثبت‌شده با این موقعیت و تاس‌ها مطابقت ندارد یا حرکت کامل و قانونی نیست.")?;
+    position.apply_move(steps)?;
+    Ok(encode_ogid(&position))
+}
+
+/// Analyze a transcribed position without replacing or mutating the live match.
+#[tauri::command]
+pub async fn analyze_transcribe_position(
+    app: State<'_, AppState>,
+    ogid: String,
+    d1: u8,
+    d2: u8,
+    lookahead_rolls: u8,
+) -> Result<HintAnalysisResult, String> {
+    if lookahead_rolls > 2 {
+        return Err("Transcribe analysis depth must be between 0 and 2 ply.".into());
+    }
+    let mut position = decode_ogid(&ogid)?;
+    position.set_manual_dice(d1, d2)?;
+    let engine_kind = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    app.gnubg.prepare_analysis()?;
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine_kind == EngineKind::Gnubg {
+            if !gnubg.info().capabilities.is_ready {
+                return Err("GNU Backgammon was selected, but the engine is not ready.".into());
+            }
+            return gnubg.analyze_hint(&position, lookahead_rolls, 12)
+                .map_err(|error| format!("Transcribe analysis failed: {error}"));
+        }
+        if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
+            if let Ok(result) = gnubg.analyze_hint(&position, lookahead_rolls, 12) {
+                return Ok(result);
+            }
+        }
+        HeuristicEngine::new().analyze_hint(&position, lookahead_rolls, 12)
+    })
+    .await
+    .map_err(|error| format!("Transcribe analysis worker failed: {error}"))?
+}
+
 #[tauri::command]
 pub async fn analyze_current_hint(
     app: State<'_, AppState>,
@@ -515,17 +1220,143 @@ pub async fn analyze_current_hint(
             .map_err(|_| "Engine lock poisoned")?;
         (guard.clone(), kind)
     };
+    app.gnubg.prepare_analysis()?;
     let gnubg = Arc::clone(&app.gnubg);
     tauri::async_runtime::spawn_blocking(move || {
-        if engine_kind != EngineKind::Heuristic && gnubg.info().capabilities.is_ready {
-            if let Ok(res) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
-                return Ok(res);
+        // An explicit GNUbg selection must never silently downgrade to the
+        // approximate heuristic engine: doing so would misrepresent analysis
+        // quality and make offline packaging failures invisible.
+        if engine_kind == EngineKind::Gnubg {
+            if !gnubg.info().capabilities.is_ready {
+                return Err("GNU Backgammon was selected, but the bundled/configured engine is not ready.".into());
+            }
+            return gnubg
+                .analyze_hint(&state, lookahead_rolls, 12)
+                .map_err(|error| format!("GNU Backgammon analysis failed: {}", error));
+        }
+        if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
+            if let Ok(result) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
+                return Ok(result);
             }
         }
         HeuristicEngine::new().analyze_hint(&state, lookahead_rolls, 12)
     })
     .await
     .map_err(|e| format!("Analysis worker task failed: {}", e))?
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveDecisionEvaluation {
+    pub match_id: String,
+    pub game_number: u32,
+    pub turn_index: u32,
+    pub player: Player,
+    pub engine_id: String,
+    pub depth_label: String,
+    pub played_move: String,
+    pub best_move: String,
+    pub played_equity: f64,
+    pub best_equity: f64,
+    pub equity_loss: f64,
+    pub score_label: String,
+    pub error_class: String,
+    pub explanation_fa: String,
+}
+
+/// GNUbg's current hint parser exposes money-game Equity, not match-winning chance.
+/// Keep this boundary explicit so Match Play is never graded with money-game thresholds.
+fn validate_gnubg_tutor_mode(mode: GameMode) -> Result<(), String> {
+    if mode == GameMode::MatchPlay {
+        Err("GNUbg Tutor cannot yet grade Match Play: its current hint output is parsed as money-game Equity, not MET-aware MWC. Select HedgeHog for Match Play MWC evaluation; no money-game error class was applied.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Evaluates a completed decision against the exact pre-move snapshot.
+/// Requires GNUbg-backed equity; the heuristic fallback is deliberately not used for grading.
+#[tauri::command]
+pub async fn analyze_move_decision(
+    app: State<'_, AppState>,
+    position_before: MatchState,
+    played_steps: Vec<CheckerStep>,
+    lookahead_rolls: u8,
+) -> Result<MoveDecisionEvaluation, String> {
+    validate_gnubg_tutor_mode(position_before.mode)?;
+    let selected_engine = *app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    if selected_engine == EngineKind::Heuristic {
+        return Err("ارزیابی Equity مربی با موتور Heuristic انجام نمی‌شود؛ برای نمره‌دهی معتبر از GNUbg در بازی پولی یا HedgeHog برای MWC مسابقه استفاده کنید.".into());
+    }
+    let gnubg = Arc::clone(&app.gnubg);
+    tauri::async_runtime::spawn_blocking(move || {
+        if position_before.phase != TurnPhase::NeedMove {
+            return Err("Tutor evaluation requires the position immediately before a checker move.".into());
+        }
+        let dice = position_before.dice.ok_or("Tutor evaluation requires the original dice roll.")?;
+        let played_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &played_steps,
+        )
+        .ok_or("The submitted move is not a complete legal move for the saved position.")?;
+
+        if !gnubg.info().capabilities.is_ready {
+            return Err("A GNU Backgammon engine is required for reliable Tutor grading. The heuristic fallback can suggest moves but cannot provide equity-based grades.".into());
+        }
+
+        let hint = gnubg.analyze_hint(&position_before, lookahead_rolls.min(4), 32)?;
+        let best = hint.moves.first().ok_or("GNU Backgammon returned no ranked moves.")?;
+        let best_steps = best.steps.as_ref().ok_or("The engine's best move could not be resolved to legal checker steps.")?;
+        let best_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            best_steps,
+        )
+        .ok_or("The engine's best move failed legal-move validation.")?;
+
+        let played = hint.moves.iter().find(|candidate| {
+            candidate.steps.as_ref().is_some_and(|steps| {
+                validate_and_apply_step_sequence(
+                    &position_before.board,
+                    position_before.turn,
+                    dice,
+                    steps,
+                )
+                .is_some_and(|board| board == played_board)
+            })
+        })
+        .ok_or("GNU Backgammon did not return an equity for the move that was played; no grade was generated.")?;
+
+        let equity_loss = (best.engine_equity - played.engine_equity).max(0.0);
+        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+        let explanation_fa = explain_move_difference_fa(
+            &played_board,
+            &best_board,
+            position_before.turn,
+            equity_loss,
+        );
+
+        Ok(MoveDecisionEvaluation {
+            match_id: position_before.id,
+            game_number: position_before.game_number,
+            turn_index: position_before.turn_index,
+            player: position_before.turn,
+            engine_id: hint.engine_id,
+            depth_label: hint.native_ply_label,
+            played_move: played.move_notation.clone(),
+            best_move: best.move_notation.clone(),
+            played_equity: played.engine_equity,
+            best_equity: best.engine_equity,
+            equity_loss,
+            score_label: "افت Equity".into(),
+            error_class,
+            explanation_fa,
+        })
+    })
+    .await
+    .map_err(|e| format!("Tutor evaluation worker failed: {}", e))?
 }
 
 #[tauri::command]
@@ -606,6 +1437,8 @@ pub async fn run_position_rollout(
     app: State<'_, AppState>,
     profile: RolloutProfile,
     job_id: Option<String>,
+    min_trials: Option<usize>,
+    max_trials: Option<usize>,
 ) -> Result<RolloutResult, String> {
     app.rollout_cancel.store(false, Ordering::SeqCst);
     let (board, turn, xgid) = {
@@ -613,8 +1446,8 @@ pub async fn run_position_rollout(
         (state.board.clone(), state.turn, encode_xgid(&state))
     };
 
-    let jid = job_id.unwrap_or_else(|| format!("rollout-{}", xgid));
-    let expected_config = RolloutConfig::from_profile(profile);
+    let expected_config = build_rollout_config(profile, min_trials, max_trials)?;
+    let jid = job_id.unwrap_or_else(|| format!("rollout-{}-{:?}-{}-{}", xgid, profile, expected_config.min_trials, expected_config.max_trials));
     let existing_cp: Option<RolloutCheckpoint> = {
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         match db.load_rollout_checkpoint(&jid)? {
@@ -662,6 +1495,15 @@ pub async fn run_position_rollout(
 pub fn cancel_rollout(app: State<AppState>) -> Result<(), String> {
     app.rollout_cancel.store(true, Ordering::SeqCst);
     Ok(())
+}
+
+#[tauri::command]
+pub fn reset_rollout_checkpoint(app: State<AppState>, job_id: String) -> Result<(), String> {
+    if job_id.trim().is_empty() {
+        return Err("A rollout job ID is required.".into());
+    }
+    let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.delete_rollout_checkpoint(&job_id)
 }
 
 fn pick_move_with_engine(
@@ -720,25 +1562,294 @@ pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<Che
     .map_err(|e| format!("AI move calculation failed: {}", e))
 }
 
+/// Conservative pip-count fallback used when the AI must answer a cube offer.
+/// The difference is measured from the responder's perspective: being more than
+/// 28 pips behind is treated as too risky to take. This keeps White and Black symmetric.
+fn should_ai_take_cube(responder: Player, pip_white: u32, pip_black: u32) -> bool {
+    let (own_pips, opponent_pips) = match responder {
+        Player::White => (pip_white, pip_black),
+        Player::Black => (pip_black, pip_white),
+    };
+    own_pips as i64 - opponent_pips as i64 <= 28
+}
+
+/// Returns whether the active auto-play side can ask GNUbg for a cube decision.
+fn can_auto_offer_cube(state: &MatchState) -> bool {
+    state.phase == TurnPhase::NeedRollOrDouble && state.can_double()
+}
+
+/// Reads GNUbg's recommended action without confusing "No double" with "Double".
+fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
+    proper_cube_action
+        .and_then(|action| action.split(',').next())
+        .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
+}
+
+/// Chooses whether the original doubler should offer when the responder may
+/// Beaver. The ordinary cube equities and drop value use the original-cube
+/// scale; GNUbg's nested Beaver take equity is normalized to the 4x cube and
+/// is multiplied by four before comparison.
+fn should_ai_offer_double_with_beaver(
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: f64,
+    beaver_drop_equity: f64,
+) -> Option<bool> {
+    let values = [
+        no_double_equity,
+        double_pass_equity,
+        double_take_equity,
+        beaver_take_equity,
+        beaver_drop_equity,
+    ];
+    if values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    // GNUbg normalizes each cube position to its displayed cube value.
+    // The nested Beaver evaluation is on a 4x cube, so scale it back to
+    // the original cube's units before comparing it with the first double.
+    let beaver_take_at_original_scale = beaver_take_equity * 4.0;
+    if !beaver_take_at_original_scale.is_finite() {
+        return None;
+    }
+    let beaver_response = beaver_take_at_original_scale.max(beaver_drop_equity);
+    let best_double_response = double_pass_equity
+        .min(double_take_equity)
+        .min(beaver_response);
+    // Strict comparison keeps ties conservative: do not double on equal equity.
+    Some(best_double_response > no_double_equity)
+}
+
+/// Reconstructs the legal no-dice position from immediately before a pending double.
+fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
+    if state.phase != TurnPhase::CubeOffered || state.dice.is_some() {
+        return None;
+    }
+    let offerer = state.cube.offered_by?;
+    let mut position = state.clone();
+    position.phase = TurnPhase::NeedRollOrDouble;
+    position.turn = offerer;
+    position.cube.offered_by = None;
+    Some(position)
+}
+
+/// GNUbg cube equities are from the doubler's perspective; the responder takes
+/// when taking leaves the doubler with no better equity than passing.
+fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Option<bool> {
+    if !double_take.is_finite() || !double_pass.is_finite() {
+        return None;
+    }
+    Some(double_take <= double_pass)
+}
+
+/// Reconstructs the position after a Beaver has been offered, from the
+/// original doubler's perspective. The beaverer owns the four-times cube;
+/// the original doubler is now on roll and must choose take or drop.
+fn beaver_response_analysis_position(state: &MatchState) -> Option<MatchState> {
+    if state.phase != TurnPhase::BeaverOffered || state.dice.is_some() {
+        return None;
+    }
+    let beaverer = state.cube.offered_by?;
+    let mut position = state.clone();
+    position.phase = TurnPhase::NeedRollOrDouble;
+    position.turn = beaverer.opponent();
+    position.cube.offered_by = None;
+    Some(position)
+}
+
+/// Compare continuing at the Beaver value with dropping the Beaver.
+/// GNUbg's no-double equity is from the original doubler's perspective.
+fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Option<bool> {
+    if !take_equity.is_finite() || !drop_equity.is_finite() {
+        return None;
+    }
+    Some(take_equity >= drop_equity)
+}
+
+/// Checks whether GNUbg recommends a cube double before the computer rolls.
+#[tauri::command]
+pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let cube_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if can_auto_offer_cube(&guard) {
+            Some(guard.clone())
+        } else {
+            return Ok(build_snapshot(&guard));
+        }
+    };
+
+    let cube_state = cube_state.expect("eligible cube state was just cloned");
+    let gnubg = Arc::clone(&app.gnubg);
+    let analysis_state = cube_state.clone();
+    let should_double = tauri::async_runtime::spawn_blocking(move || {
+        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
+            && analysis_state.beaver
+            && analysis_state.cube.value <= 16;
+        if beaver_enabled {
+            // GNUbg's ordinary cube hint omits Beaver as a third response.
+            // Fetch both evaluations in one CLI session to keep Auto-play
+            // responsive while still modelling the nested four-times cube.
+            let (cube_hint, beaver_take_equity) = gnubg
+                .analyze_cube_hint_with_beaver(&analysis_state, 0)
+                .ok()?;
+            let beaver_drop_equity =
+                -(analysis_state.cube.value.saturating_mul(2) as f64);
+            should_ai_offer_double_with_beaver(
+                cube_hint.no_double_equity,
+                cube_hint.double_pass_equity,
+                cube_hint.double_take_equity,
+                beaver_take_equity,
+                beaver_drop_equity,
+            )
+        } else {
+            let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
+            Some(should_ai_offer_double(
+                cube_hint.proper_cube_action.as_deref(),
+            ))
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false);
+
+    let (snapshot, offered) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let still_same_decision =
+            same_match_decision_position(&guard, &cube_state, TurnPhase::NeedRollOrDouble)
+                && guard.can_double()
+                && can_auto_offer_cube(&guard);
+
+        if should_double && still_same_decision {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if offered {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    // A Beaver is a separate cube decision by the original doubler. Analyze
+    // the actual four-times cube position first. If GNUbg is unavailable,
+    // retain the explicit pip-count fallback so Auto-play can still finish;
+    // that fallback is heuristic, not an engine-grade cube evaluation.
+    let pending_beaver_offer = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (guard.phase == TurnPhase::BeaverOffered).then(|| guard.clone())
+    };
+
+    if let Some(offered_state) = pending_beaver_offer {
+        let analysis_state = beaver_response_analysis_position(&offered_state)
+            .ok_or("Could not reconstruct the position after the Beaver offer.")?;
+        let gnubg = Arc::clone(&app.gnubg);
+        let hint_state = analysis_state;
+        let take_equity = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_no_double_equity(&hint_state, 0).ok()
+        })
+        .await
+        .ok()
+        .flatten();
+        // The pending Beaver cube is already 4x. GNUbg normalizes the
+        // no-double equity to that displayed cube, so dropping half of it
+        // is -0.5 in the same normalized units.
+        let drop_equity = -0.5;
+        let take = take_equity
+            .and_then(|equity| should_ai_take_beaver_from_equity(equity, drop_equity))
+            .unwrap_or_else(|| {
+                let pip_white = offered_state.board.pip_count(Player::White);
+                let pip_black = offered_state.board.pip_count(Player::Black);
+                let responder = offered_state.cube.offered_by
+                    .map(Player::opponent)
+                    .unwrap_or(offered_state.turn);
+                should_ai_take_cube(responder, pip_white, pip_black)
+            });
+
+        let snapshot = {
+            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if !same_match_decision_position(
+                &guard,
+                &offered_state,
+                TurnPhase::BeaverOffered,
+            ) {
+                return Ok(build_snapshot(&guard));
+            }
+            guard.respond_beaver(take)?;
+            build_snapshot(&guard)
+        };
+        persist_autosave_state(&app, true)?;
+        return Ok(snapshot);
+    }
+
+    let pending_cube_offer = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (guard.phase == TurnPhase::CubeOffered).then(|| guard.clone())
+    };
+
+    if let Some(offered_state) = pending_cube_offer {
+        let analysis_state = cube_offer_analysis_position(&offered_state)
+            .ok_or("Could not reconstruct the position before the cube offer.")?;
+        let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
+        let responder = offerer.opponent();
+        let gnubg = Arc::clone(&app.gnubg);
+        let hint_state = analysis_state;
+        let hint = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+        })
+        .await
+        .ok()
+        .flatten();
+
+        let pip_white = offered_state.board.pip_count(Player::White);
+        let pip_black = offered_state.board.pip_count(Player::Black);
+        let take = hint
+            .as_ref()
+            .and_then(|result| should_ai_take_cube_from_equities(
+                result.double_take_equity,
+                result.double_pass_equity,
+            ))
+            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
+
+        let snapshot = {
+            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if !same_match_decision_position(
+                &guard,
+                &offered_state,
+                TurnPhase::CubeOffered,
+            ) {
+                return Ok(build_snapshot(&guard));
+            }
+            guard.respond_double(take, false)?;
+            build_snapshot(&guard)
+        };
+        persist_autosave_state(&app, true)?;
+        return Ok(snapshot);
+    }
+
     let state_for_ai = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if guard.phase == TurnPhase::GameOver {
             return Ok(build_snapshot(&guard));
         }
+        // A cube offer may have arrived after the initial snapshot. Let the
+        // refreshed UI invoke this command again for the current offer.
         if guard.phase == TurnPhase::CubeOffered {
-            let pip_w = guard.board.pip_count(Player::White) as i32;
-            let pip_b = guard.board.pip_count(Player::Black) as i32;
-            // Accept unless hopelessly far behind in pips
-            let take = (pip_b - pip_w) <= 28;
-            guard.respond_double(take, false)?;
-            let snap = build_snapshot(&guard);
-            drop(guard);
-            persist_autosave_state(&app, true)?;
-            return Ok(snap);
+            return Ok(build_snapshot(&guard));
+        }
+        // If a Beaver appeared after the initial snapshot, let the UI
+        // schedule a fresh decision pass rather than answering it with a
+        // stale checker-turn calculation.
+        if guard.phase == TurnPhase::BeaverOffered {
+            return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::NeedRollOrDouble {
             guard.roll_dice(None)?;
@@ -863,4 +1974,860 @@ pub fn sync_ui_autosave(
         *vc = vs_computer;
     }
     persist_autosave_state(&app, false)
+}
+
+
+#[cfg(test)]
+mod gnubg_tutor_mode_tests {
+    use super::*;
+
+    #[test]
+    fn gnubg_tutor_rejects_match_play_instead_of_using_money_equity_thresholds() {
+        let error = validate_gnubg_tutor_mode(GameMode::MatchPlay)
+            .expect_err("GNUbg money-game Equity must not classify Match Play errors");
+        assert!(error.contains("MWC"));
+        assert!(error.contains("no money-game error class"));
+    }
+
+    #[test]
+    fn gnubg_tutor_allows_money_game_equity_grading() {
+        assert!(validate_gnubg_tutor_mode(GameMode::MoneyGame).is_ok());
+        assert!(validate_gnubg_tutor_mode(GameMode::FreePlay).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_move_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn tutor_grades_played_move_against_best_app_legal_hedgehog_candidate() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        assert!(legal.len() >= 2, "test position must have at least two legal moves");
+
+        let played_steps = legal[0].steps.clone();
+        let candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, candidate)| {
+            let mut after = before.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: if index == 0 { 0.0 } else { 0.12 },
+                mwc: None,
+            }
+        }).collect();
+
+        let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor should grade a legal played move when HedgeHog includes it");
+
+        assert_eq!(result.played_move, "candidate-0");
+        assert_eq!(result.best_move, "candidate-1");
+        assert!((result.equity_loss - 0.12).abs() < 1e-9);
+        assert_eq!(result.error_class, "Blunder");
+        assert!(!result.explanation_fa.trim().is_empty());
+    }
+
+    #[test]
+    fn tutor_matches_equivalent_checker_orderings_by_final_board_not_notation() {
+        let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 6, d2: 2 });
+
+        // Both legal orders move the same checker from 24 to 16:
+        // 24/18 18/16 and 24/22 22/16. Their final boards must be identical.
+        let engine_order = vec![
+            CheckerStep { from: 24, to: 18, hit: false },
+            CheckerStep { from: 18, to: 16, hit: false },
+        ];
+        let user_order = vec![
+            CheckerStep { from: 24, to: 22, hit: false },
+            CheckerStep { from: 22, to: 16, hit: false },
+        ];
+        let engine_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &engine_order,
+        ).expect("first checker ordering must be legal");
+        let user_board = validate_and_apply_step_sequence(
+            &before.board, before.turn, before.dice.unwrap(), &user_order,
+        ).expect("alternative checker ordering must be legal");
+        assert_eq!(engine_board, user_board, "equivalent orders must reach the same final board");
+
+        let mut after = before.clone();
+        after.board = engine_board;
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        let candidates = vec![
+            HedgeHogTutorCandidate {
+                resulting_ogid: resulting_ogid.clone(),
+                move_notation: "24/18 18/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+            HedgeHogTutorCandidate {
+                resulting_ogid,
+                move_notation: "24/22 22/16".into(),
+                equity: 0.0,
+                mwc: Some(0.4989),
+            },
+        ];
+
+        let result = evaluate_hedgehog_move_decision_sync(before, user_order, candidates)
+            .expect("Tutor must match the user's equivalent order by resulting board");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert!((result.equity_loss).abs() < 1e-9, "equivalent notation must not create a false move loss");
+    }
+
+    #[test]
+    fn tutor_does_not_guess_a_grade_when_played_move_is_absent_from_engine_candidates() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        assert!(legal.len() >= 2, "test position must have at least two distinct legal moves");
+        assert_ne!(legal[0].resulting_board, legal[1].resulting_board);
+
+        let mut engine_after = before.clone();
+        engine_after.board = legal[1].resulting_board.clone();
+        engine_after.turn = engine_after.turn.opponent();
+        engine_after.phase = TurnPhase::NeedRollOrDouble;
+        engine_after.dice = None;
+        let candidates = vec![HedgeHogTutorCandidate {
+            resulting_ogid: encode_ogid(&engine_after),
+            move_notation: "engine-ranked-alternative-only".into(),
+            equity: 0.25,
+            mwc: None,
+        }];
+
+        let error = evaluate_hedgehog_move_decision_sync(
+            before,
+            legal[0].steps.clone(),
+            candidates,
+        ).expect_err("Tutor must not infer a grade for a move the engine did not evaluate");
+
+        assert!(
+            error.contains("did not return a legal evaluation for the move that was played"),
+            "unexpected missing-candidate error: {error}"
+        );
+    }
+
+    #[test]
+    fn tutor_rejects_an_incomplete_or_illegal_played_move() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let error = evaluate_hedgehog_move_decision_sync(state, Vec::new(), Vec::new())
+            .expect_err("Tutor must reject an incomplete played move");
+
+        assert!(
+            error.contains("complete legal move") || error.contains("legal"),
+            "unexpected validation error: {error}"
+        );
+    }
+
+    #[test]
+    fn resolves_official_hedgehog_checker_play_complete_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let candidate = &legal[0];
+
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.turn = after.turn.opponent();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("C"));
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("official HedgeHog C successor state should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("official HedgeHog successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
+    fn resolves_terminal_bear_off_successor() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.board = Board::empty();
+        before.board.off[0] = 14;
+        before.board.off[1] = 14;
+        before.board.points[0] = 1;
+        before.board.points[23] = -1;
+        before.turn = Player::White;
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+
+        let legal = generate_legal_moves(&before.board, Player::White, DiceRoll { d1: 1, d2: 2 });
+        let candidate = legal.iter()
+            .find(|candidate| candidate.resulting_board.off[0] == 15)
+            .expect("one checker should be borne off");
+        let mut after = before.clone();
+        after.board = candidate.resulting_board.clone();
+        after.phase = TurnPhase::GameOver;
+        after.dice = None;
+        let resulting_ogid = encode_ogid(&after);
+        assert_eq!(resulting_ogid.split(':').nth(5), Some("G"));
+
+        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+            .expect("terminal HedgeHog successor should resolve");
+        let resolved_board = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("terminal successor must resolve to legal steps");
+        assert_eq!(resolved_board, candidate.resulting_board);
+    }
+
+    #[test]
+    fn resolves_successor_with_hedgehog_default_iw_metadata() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+
+        // This is the metadata shape returned by the real WASM worker for
+        // White's move: the board is updated, but the default B:IW metadata
+        // and move_id=0 are stale and must not control the app's turn.
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
+        let raw_successor = fields.join(":");
+
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor)
+            .expect("stale HedgeHog IW metadata must not reject a legal successor");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("normalized successor must resolve to legal steps");
+        assert_eq!(applied, legal[0].resulting_board);
+    }
+
+    #[test]
+    fn resolves_real_wasm_white_successor_sample() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 3, d2: 1 });
+
+        // Captured from the real HedgeHog WASM smoke run. The checker board
+        // is the legal 3-1 successor; B:IW and move_id=0 are stale defaults.
+        let raw_successor =
+            "24ccccchhhjjjjj:66666888dddddoo:N0N::B:IW:0:0:0:0".to_string();
+        let resolved = resolve_hedgehog_move(before.clone(), raw_successor.clone())
+            .expect("real HedgeHog successor must resolve despite default metadata");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 3, d2: 1 },
+            &resolved,
+        ).expect("real WASM successor must be a legal 3-1 play");
+        let decoded = decode_ogid(&raw_successor).unwrap();
+        assert_eq!(applied, decoded.board);
+    }
+
+    #[test]
+    fn resolves_successor_when_hedgehog_color_field_is_stale() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        // HedgeHog may leave the input color unchanged in its successor.
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.dice = None;
+        let resolved = resolve_hedgehog_move(before.clone(), encode_ogid(&after))
+            .expect("the next player must be inferred from the requested mover");
+        let applied = validate_and_apply_step_sequence(
+            &before.board,
+            before.turn,
+            DiceRoll { d1: 1, d2: 2 },
+            &resolved,
+        ).expect("stale color metadata must not alter legal move resolution");
+        assert_eq!(applied, legal[0].resulting_board);
+    }
+
+    #[test]
+    fn rejects_successor_ogid_that_retains_the_previous_dice() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let mut invalid_after = before.clone();
+        invalid_after.board = legal[0].resulting_board.clone();
+        invalid_after.turn = invalid_after.turn.opponent();
+        invalid_after.phase = TurnPhase::NeedRollOrDouble;
+        invalid_after.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let error = resolve_hedgehog_move(before, encode_ogid(&invalid_after))
+            .expect_err("a successor must not retain the previous roll");
+        assert!(error.contains("retained a dice roll"));
+    }
+
+    #[test]
+    fn tutor_accepts_candidates_with_hedgehog_default_metadata() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut after = before.clone();
+        after.board = legal[0].resulting_board.clone();
+        after.phase = TurnPhase::OpeningRoll;
+        after.dice = None;
+        let mut fields: Vec<String> = encode_ogid(&after)
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[4] = "B".into();
+        fields[5] = "IW".into();
+        fields[9] = "0".into();
+        let candidates = vec![HedgeHogTutorCandidate {
+            resulting_ogid: fields.join(":"),
+            move_notation: "engine-best".into(),
+            equity: 0.5,
+            mwc: None,
+        }];
+
+        let evaluation = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect("Tutor must normalize HedgeHog's default successor metadata");
+        assert_eq!(evaluation.best_move, "engine-best");
+    }
+
+    #[test]
+    fn resolves_bar_entries_and_bear_off_moves() {
+        let mut bar_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bar_position.phase = TurnPhase::NeedMove;
+        bar_position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        bar_position.board.bar[0] = 1;
+        bar_position.board.points[5] -= 1;
+        assert!(bar_position.board.is_valid());
+
+        let bar_legal = generate_legal_moves(
+            &bar_position.board,
+            bar_position.turn,
+            DiceRoll { d1: 1, d2: 2 },
+        );
+        assert!(bar_legal.iter().any(|m| m.steps.iter().any(|s| s.from == 25)));
+        for candidate in bar_legal {
+            let mut after = bar_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bar_position.clone(), encode_ogid(&after))
+                .expect("bar-entry successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bar_position.board,
+                bar_position.turn,
+                DiceRoll { d1: 1, d2: 2 },
+                &resolved,
+            ).expect("resolved bar-entry move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+
+        let mut bear_off_position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        bear_off_position.phase = TurnPhase::NeedMove;
+        bear_off_position.dice = Some(DiceRoll { d1: 5, d2: 6 });
+        let mut board = Board::empty();
+        board.off[0] = 14;
+        board.set_relative_at(Player::White, 1, 1);
+        board.set_relative_at(Player::Black, 1, 2);
+        board.set_relative_at(Player::Black, 6, 5);
+        board.set_relative_at(Player::Black, 8, 3);
+        board.set_relative_at(Player::Black, 13, 5);
+        assert!(board.is_valid());
+        bear_off_position.board = board;
+
+        let bear_off_legal = generate_legal_moves(
+            &bear_off_position.board,
+            bear_off_position.turn,
+            DiceRoll { d1: 5, d2: 6 },
+        );
+        assert!(bear_off_legal.iter().any(|m| m.steps.iter().any(|s| s.to == 0)));
+        for candidate in bear_off_legal {
+            let mut after = bear_off_position.clone();
+            after.board = candidate.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            let resolved = resolve_hedgehog_move(bear_off_position.clone(), encode_ogid(&after))
+                .expect("bear-off successor should resolve");
+            let applied = validate_and_apply_step_sequence(
+                &bear_off_position.board,
+                bear_off_position.turn,
+                DiceRoll { d1: 5, d2: 6 },
+                &resolved,
+            ).expect("resolved bear-off move must be legal");
+            assert_eq!(applied, candidate.resulting_board);
+        }
+    }
+
+    #[test]
+    fn resolves_every_legal_opening_move_for_both_players_and_all_dice_pairs() {
+        for player in [Player::White, Player::Black] {
+            for d1 in 1..=6 {
+                for d2 in 1..=6 {
+                    let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+                    before.turn = player;
+                    before.phase = TurnPhase::NeedMove;
+                    before.dice = Some(DiceRoll { d1, d2 });
+
+                    let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1, d2 });
+                    assert!(!legal.is_empty(), "no legal moves for {player:?} with dice {d1}-{d2}");
+
+                    for candidate in legal {
+                        let mut after = before.clone();
+                        after.board = candidate.resulting_board.clone();
+                        after.turn = after.turn.opponent();
+                        after.phase = TurnPhase::NeedRollOrDouble;
+                        after.dice = None;
+                        let resulting_ogid = encode_ogid(&after);
+
+                        let expected_last_mover = match player {
+                            Player::White => "W",
+                            Player::Black => "B",
+                        };
+                        assert_eq!(
+                            resulting_ogid.split(':').nth(4),
+                            Some(expected_last_mover),
+                            "OGID must encode the player who just moved"
+                        );
+
+                        let resolved = resolve_hedgehog_move(before.clone(), resulting_ogid)
+                            .expect("every legal successor should map to an app-legal move");
+                        let resolved_board = validate_and_apply_step_sequence(
+                            &before.board,
+                            before.turn,
+                            DiceRoll { d1, d2 },
+                            &resolved,
+                        ).expect("resolved steps must remain legal");
+
+                        assert_eq!(resolved_board, candidate.resulting_board);
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod hedgehog_tutor_match_tests {
+    use super::*;
+
+    fn match_position_and_candidates() -> (MatchState, Vec<CheckerStep>, Vec<HedgeHogTutorCandidate>) {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 1];
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
+        assert!(legal.len() > 1);
+
+        let played_steps = legal[0].steps.clone();
+        let candidates = legal.iter().enumerate().map(|(index, movement)| {
+            let mut after = state.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.dice = None;
+            after.phase = TurnPhase::NeedRollOrDouble;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: 0.0,
+                mwc: Some(if index == 0 { 0.61 } else { 0.70 + index as f64 / 100.0 }),
+            }
+        }).collect();
+        (state, played_steps, candidates)
+    }
+
+    #[test]
+    fn match_play_tutor_uses_mwc_and_does_not_apply_money_equity_thresholds() {
+        let (state, played_steps, candidates) = match_position_and_candidates();
+        let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect("valid HedgeHog MWC candidates should be graded in Match Play");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert_eq!(result.error_class, "NotClassified");
+        assert!((result.played_equity - 0.61).abs() < 1e-9);
+        assert!(result.best_equity > result.played_equity);
+        assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+        assert!(result.explanation_fa.contains("MWC"));
+        assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+    }
+
+    #[test]
+    fn match_play_tutor_rejects_missing_or_invalid_mwc_instead_of_falling_back_to_equity() {
+        let (state, played_steps, mut candidates) = match_position_and_candidates();
+        candidates[1].mwc = Some(f64::NAN);
+        let error = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect_err("one invalid MWC candidate must invalidate the Match Play grade");
+        assert!(error.contains("valid 0–1 MWC value"));
+    }
+
+    #[test]
+    fn tutor_rejects_invalid_candidate_board_instead_of_grading_an_incomplete_list() {
+        let mut before = MatchState::new(GameMode::FreePlay, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        let legal = generate_legal_moves(&before.board, before.turn, DiceRoll { d1: 1, d2: 2 });
+        let played_steps = legal[0].steps.clone();
+        let mut candidates: Vec<HedgeHogTutorCandidate> = legal.iter().take(2).enumerate().map(|(index, movement)| {
+            let mut after = before.clone();
+            after.board = movement.resulting_board.clone();
+            after.turn = after.turn.opponent();
+            after.phase = TurnPhase::NeedRollOrDouble;
+            after.dice = None;
+            HedgeHogTutorCandidate {
+                resulting_ogid: encode_ogid(&after),
+                move_notation: format!("candidate-{index}"),
+                equity: index as f64,
+                mwc: None,
+            }
+        }).collect();
+        candidates[1].resulting_ogid = "not-an-ogid".into();
+
+        let error = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+            .expect_err("invalid engine rows must not be silently removed from the ranking");
+        assert!(error.contains("invalid successor OGID"));
+    }
+
+    #[test]
+    fn real_hedgehog_wasm_candidates_are_graded_by_tutor() {
+        let fixture_path = match std::env::var("HEDGEHOG_SMOKE_FIXTURE") {
+            Ok(path) => path,
+            Err(_) => return, // Local cargo test stays offline and independent of browser artifacts.
+        };
+        let fixture: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
+        ).expect("parse real HedgeHog browser smoke fixture");
+
+        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss) in [
+            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053)),
+            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488)),
+        ] {
+            let scenario = &fixture[scenario_name];
+            let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
+            let d2 = scenario["d2"].as_u64().expect("fixture die 2") as u8;
+            let played_move = scenario["played_move"].as_str().expect("fixture played move");
+            let candidates: Vec<HedgeHogTutorCandidate> = serde_json::from_value(
+                scenario["candidates"].clone()
+            ).expect("deserialize real HedgeHog candidates");
+            assert!(!candidates.is_empty(), "{scenario_name} has no real candidates");
+
+            let mut before = MatchState::new(GameMode::MatchPlay, 1, false, false);
+            before.score = [0, 0];
+            before.phase = TurnPhase::NeedRollOrDouble;
+            before.roll_dice(Some(DiceRoll::new(d1, d2).expect("valid fixture dice")))
+                .expect("prepare real match position");
+            let played_candidate = candidates.iter()
+                .find(|candidate| candidate.move_notation == played_move)
+                .expect("fixture played move exists in real engine candidates");
+            let played_board = decode_ogid(&played_candidate.resulting_ogid)
+                .expect("decode real played successor OGID").board;
+            let legal = generate_legal_moves(&before.board, before.turn, before.dice.unwrap());
+            let played_steps = legal.iter()
+                .find(|movement| movement.resulting_board == played_board)
+                .expect("real HedgeHog played board is app-legal")
+                .steps.clone();
+
+            let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
+                .expect("Tutor grades real HedgeHog browser candidates");
+            assert_eq!(result.score_label, "افت MWC");
+            assert_eq!(result.error_class, "NotClassified");
+            assert!(result.best_equity > result.played_equity);
+            assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
+            assert_eq!(result.best_move, expected_best.unwrap());
+            assert_eq!(result.played_move, expected_played.unwrap());
+            assert!((result.best_equity - expected_best_mwc.unwrap()).abs() < 0.002);
+            assert!((result.played_equity - expected_played_mwc.unwrap()).abs() < 0.002);
+            assert!((result.equity_loss - expected_loss.unwrap()).abs() < 0.002);
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod ai_cube_response_tests {
+    use super::*;
+
+    #[test]
+    fn ai_roll_rejects_stale_cube_checked_position_without_mutating_current_state() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        expected.phase = TurnPhase::NeedRollOrDouble;
+        let mut current = expected.clone();
+        assert!(ai_roll_position_matches(&current, &expected));
+
+        current.cube.value = 2;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.board.points[0] = 1;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.turn_index += 1;
+        assert!(!ai_roll_position_matches(&current, &expected));
+        current = expected.clone();
+        current.phase = TurnPhase::CubeOffered;
+        assert!(!ai_roll_position_matches(&current, &expected));
+    }
+
+    #[test]
+    fn async_cube_decision_rejects_changed_board_or_match_score() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        expected.phase = TurnPhase::BeaverOffered;
+        expected.turn = Player::White;
+        expected.cube.value = 4;
+        expected.cube.owner = Some(Player::Black);
+        expected.cube.offered_by = Some(Player::Black);
+        assert!(same_match_decision_position(
+            &expected,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+
+        changed = expected.clone();
+        changed.board.points[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::BeaverOffered
+        ));
+    }
+
+    #[test]
+    fn auto_play_cube_offer_is_available_to_either_side() {
+        for player in [Player::White, Player::Black] {
+            let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+            state.turn = player;
+            state.phase = TurnPhase::NeedRollOrDouble;
+            assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
+        }
+    }
+
+    #[test]
+    fn auto_play_can_evaluate_cube_offers_when_beaver_is_enabled() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(can_auto_offer_cube(&state));
+        state.cube.value = 64;
+        assert!(!can_auto_offer_cube(&state));
+    }
+
+    #[test]
+    fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
+        // Original doubler prefers no-double (+0.10) to the opponent's
+        // best response after a double (-0.40 in original-cube units), so it must not double.
+        assert_eq!(
+            should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, -0.10, -2.0),
+            Some(false)
+        );
+        // If even the Beaver branch is favorable to the doubler, double.
+        assert_eq!(
+            should_ai_offer_double_with_beaver(0.10, 1.0, 0.20, 0.30, -2.0),
+            Some(true)
+        );
+        assert_eq!(
+            should_ai_offer_double_with_beaver(f64::NAN, 1.0, 0.20, 0.30, -2.0),
+            None
+        );
+    }
+
+    #[test]
+    fn cube_hint_recommendation_only_triggers_on_an_actual_double_action() {
+        assert!(should_ai_offer_double(Some("Double, take (24.2%)")));
+        assert!(should_ai_offer_double(Some("double, pass")));
+        assert!(!should_ai_offer_double(Some("No double, take (24.2%)")));
+        assert!(!should_ai_offer_double(Some("No double")));
+        assert!(!should_ai_offer_double(None));
+    }
+
+    #[test]
+    fn pip_fallback_is_symmetric_for_white_and_black_responders() {
+        assert!(should_ai_take_cube(Player::White, 150, 180));
+        assert!(should_ai_take_cube(Player::Black, 180, 150));
+        assert!(!should_ai_take_cube(Player::White, 181, 150));
+        assert!(!should_ai_take_cube(Player::Black, 150, 181));
+    }
+
+    #[test]
+    fn pip_fallback_accepts_when_responder_is_ahead_or_within_twenty_eight_pips() {
+        assert!(should_ai_take_cube(Player::White, 140, 180));
+        assert!(should_ai_take_cube(Player::Black, 150, 178));
+        assert!(!should_ai_take_cube(Player::Black, 150, 179));
+    }
+
+    #[test]
+    fn cubeful_equities_choose_take_from_the_responder_perspective() {
+        assert_eq!(should_ai_take_cube_from_equities(-0.15, 1.0), Some(true));
+        assert_eq!(should_ai_take_cube_from_equities(0.35, 0.20), Some(false));
+        assert_eq!(should_ai_take_cube_from_equities(0.20, 0.20), Some(true));
+        assert_eq!(should_ai_take_cube_from_equities(f64::NAN, 1.0), None);
+        assert_eq!(should_ai_take_cube_from_equities(0.2, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn beaver_equity_compares_four_cube_continuation_with_original_cube_drop() {
+        assert_eq!(should_ai_take_beaver_from_equity(-0.4, -0.5), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(-0.6, -0.5), Some(false));
+        assert_eq!(should_ai_take_beaver_from_equity(-0.5, -0.5), Some(true));
+        assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -0.5), None);
+    }
+
+    #[test]
+    fn beaver_response_reconstruction_uses_original_doubler_and_four_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        let analysis = beaver_response_analysis_position(&state)
+            .expect("pending Beaver should be reconstructed");
+        assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(analysis.turn, Player::White);
+        assert_eq!(analysis.cube.value, 4);
+        assert_eq!(analysis.cube.owner, Some(Player::Black));
+        assert_eq!(analysis.cube.offered_by, None);
+        assert!(analysis.dice.is_none());
+    }
+
+    #[test]
+    fn pending_cube_offer_is_reconstructed_as_the_original_doubler_position() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [3, 5];
+        state.cube.value = 2;
+        state.cube.owner = Some(Player::Black);
+        state.offer_double().unwrap();
+
+        let analysis = cube_offer_analysis_position(&state).expect("pending offer should be analyzable");
+        assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(analysis.turn, Player::Black);
+        assert_eq!(analysis.cube.value, 2);
+        assert_eq!(analysis.cube.owner, Some(Player::Black));
+        assert_eq!(analysis.cube.offered_by, None);
+        assert_eq!(analysis.score, [3, 5]);
+        assert!(analysis.can_double());
+    }
+
+    #[test]
+    fn cube_offer_analysis_rejects_non_offer_phases_and_missing_offerers() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(cube_offer_analysis_position(&state).is_none());
+        state.phase = TurnPhase::CubeOffered;
+        assert!(cube_offer_analysis_position(&state).is_none());
+        state.cube.offered_by = Some(Player::White);
+        state.dice = Some(DiceRoll::new(2, 4).unwrap());
+        assert!(cube_offer_analysis_position(&state).is_none());
+    }
+
+    #[test]
+    fn reconstructed_cube_offer_runs_through_real_gnubg_when_staged() {
+        let Some(executable) = std::env::var_os("GNUBG_TEST_EXECUTABLE") else {
+            return;
+        };
+        let adapter = GnuBgAdapter::new(Some(
+            std::path::PathBuf::from(executable).to_string_lossy().into_owned()
+        ));
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+
+        let analysis_state = cube_offer_analysis_position(&state)
+            .expect("a legal pending double should reconstruct its original position");
+        let hint = adapter
+            .analyze_cube_hint(&analysis_state, 0)
+            .expect("GNUbg should analyze the reconstructed pre-offer position");
+        assert!(hint.double_take_equity.is_finite());
+        assert!(hint.double_pass_equity.is_finite());
+
+        let mut match_state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        match_state.turn = Player::Black;
+        match_state.score = [3, 5];
+        match_state.phase = TurnPhase::NeedRollOrDouble;
+        match_state.offer_double().unwrap();
+        let match_position = cube_offer_analysis_position(&match_state)
+            .expect("a legal match-play offer should reconstruct its original position");
+        let match_hint = adapter
+            .analyze_cube_hint(&match_position, 0)
+            .expect("GNUbg should analyze a reconstructed match-play cube response");
+        assert!(match_hint.double_take_equity.is_finite());
+        assert!(match_hint.double_pass_equity.is_finite());
+    }
+}
+
+
+#[cfg(test)]
+mod transcribe_command_tests {
+    use super::*;
+
+    #[test]
+    fn transcribe_roll_and_move_operate_on_isolated_position_snapshots() {
+        let mut starting = MatchState::new(GameMode::FreePlay, 0, false, false);
+        starting.phase = TurnPhase::NeedRollOrDouble;
+        let ogid = encode_ogid(&starting);
+
+        let rolled = get_transcribe_snapshot(ogid.clone(), 6, 1).expect("transcribe roll should load");
+        assert_eq!(rolled.state.phase, TurnPhase::NeedMove);
+        assert!(rolled.state.dice.is_some());
+        assert!(!rolled.legal_moves.is_empty());
+
+        let original_snapshot = rolled.state.clone();
+        let steps = rolled.legal_moves[0].steps.clone();
+        let notation = steps.iter().map(|step| {
+            format!(
+                "{}/{}{}",
+                if step.from == 25 { "bar".to_string() } else { step.from.to_string() },
+                if step.to == 0 { "off".to_string() } else { step.to.to_string() },
+                if step.hit { "*" } else { "" },
+            )
+        }).collect::<Vec<_>>().join(" ");
+        let after = apply_transcribe_move(original_snapshot.clone(), steps)
+            .expect("legal transcribed move should apply");
+        let validated_ogid = validate_transcribe_move(ogid, 6, 1, notation)
+            .expect("recorded notation should validate");
+        assert_eq!(validated_ogid, after.ogid);
+
+        assert_eq!(original_snapshot.turn, Player::White);
+        assert_eq!(original_snapshot.phase, TurnPhase::NeedMove);
+        assert_eq!(after.state.turn, Player::Black);
+        assert_eq!(after.state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(after.state.dice.is_none());
+        assert_eq!(starting.phase, TurnPhase::NeedRollOrDouble);
+        assert!(starting.dice.is_none());
+    }
 }

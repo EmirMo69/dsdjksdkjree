@@ -2,8 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { applyStepSequence, boardsEqual } from "./utils/legalStepMatcher";
-import { hedgeHogClient, HedgeHogStatus } from "./engine/hedgehogClient";
+import { PracticePanel } from "./components/PracticePanel";
+import { StudyPanel } from "./components/StudyPanel";
+import { TranscribePanel } from "./components/TranscribePanel";
+import { GuideModal } from "./components/GuideModal";
+import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
+import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
+import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
+import { getReplayCube } from "./engine/replayState";
+import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import {
+  answerPracticeCard,
+  countDuePracticeCards,
+  createPracticeCard,
+  getPracticeQueue,
+  loadPracticeCards,
+  mergePracticeCards,
+  savePracticeCards,
+  PracticeAnswer,
+  PracticeCard,
+} from "./engine/practice";
 import {
   playBlockedSound,
   playCubeDropSound,
@@ -23,6 +42,8 @@ import {
   HintAnalysisResult,
   MatchMwcInfo,
   MatchSnapshot,
+  MatchState,
+  MoveDecisionEvaluation,
   Player,
   ResumeGamePayload,
   ResumePromptInfo,
@@ -33,9 +54,18 @@ import {
 import "./styles/app.css";
 
 export function App() {
-  const [uiMode, setUiMode] = useState<"simple" | "expert">("expert");
-  const [vsComputer, setVsComputer] = useState(true);
-  const [soundOn, setSoundOn] = useState(true);
+  const [uiMode, setUiMode] = useState<"simple" | "expert">(() => {
+    try { return window.localStorage?.getItem("bg_ui_mode") === "simple" ? "simple" : "expert"; }
+    catch { return "expert"; }
+  });
+  const [vsComputer, setVsComputer] = useState(() => {
+    try { return window.localStorage?.getItem("bg_vs_computer") !== "false"; }
+    catch { return true; }
+  });
+  const [soundOn, setSoundOn] = useState(() => {
+    try { return window.localStorage?.getItem("bg_sound_enabled") !== "false"; }
+    catch { return true; }
+  });
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
@@ -44,11 +74,27 @@ export function App() {
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
-  const [tutorEnabled, setTutorEnabled] = useState(false);
+  const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_tutor_mode");
+      if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
+    } catch { /* use safe default */ }
+    return "hands_off";
+  });
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
+    committed: boolean;
   } | null>(null);
+  const [pendingHint, setPendingHint] = useState<{
+    positionBefore: MatchState;
+    steps: CheckerStep[];
+    positionOgid: string;
+  } | null>(null);
+  const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
+  const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
+  const tutorRunIdRef = useRef(0);
+  const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
@@ -57,30 +103,102 @@ export function App() {
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [lookaheadRolls, setLookaheadRolls] = useState(0);
+  const [lookaheadRolls, setLookaheadRolls] = useState(() => {
+    try {
+      const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
+      return Number.isInteger(saved) && saved >= 0 && saved <= 2 ? saved : 0;
+    } catch { return 0; }
+  });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
+  const [rolloutTrials, setRolloutTrials] = useState(() => {
+    try {
+      const saved = Number(window.localStorage?.getItem("bg_rollout_trials") ?? "1000");
+      return Number.isInteger(saved) && saved >= 100 && saved <= 10_000 ? saved : 1000;
+    } catch { return 1000; }
+  });
+  const [rolloutJobId, setRolloutJobId] = useState<string | null>(null);
+  const [rolloutLastProfile, setRolloutLastProfile] = useState<RolloutProfile | null>(null);
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showResignMenu, setShowResignMenu] = useState(false);
+  const resignMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showResignMenu) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !resignMenuRef.current?.contains(event.target)) {
+        setShowResignMenu(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowResignMenu(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [showResignMenu]);
+
+  const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
+  const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  useEffect(() => {
+    const phase = snapshot?.state.phase;
+    const turn = snapshot?.state.turn;
+    const canOffer = replayIndex === null &&
+      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
+      (!vsComputer || turn === "White");
+    if (!canOffer) setShowResignMenu(false);
+  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
+  const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
+  const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
+  const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
+  const [showStudy, setShowStudy] = useState(false);
+  const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [activeEngine, setActiveEngine] = useState<EngineKind>("auto");
-  const [hedgeHogStatus, setHedgeHogStatus] = useState<HedgeHogStatus>({ ready: false });
-  const [aiPace, setAiPace] = useState<"normal" | "fast" | "instant">(() => {
+  const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
     try {
-      const saved = window.localStorage?.getItem("bg_ai_pace");
-      if (saved === "normal" || saved === "fast" || saved === "instant") return saved;
+      const saved = window.localStorage?.getItem("bg_active_engine");
+      if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+        return saved;
+      }
     } catch {
-      // ignore
+      // Storage may be unavailable in restricted webviews; keep the safe default.
     }
-    return "fast";
+    return "auto";
   });
+  const [hedgehogModel, setHedgehogModel] = useState<HedgeHogModelId>(() => {
+    try { return window.localStorage?.getItem("bg_hedgehog_model") === "aureus" ? "aureus" : "fox"; } catch { return "fox"; }
+  });
+  const [aiStepDelayMs, setAiStepDelayMs] = useState(() => {
+    try {
+      const saved = Number(window.localStorage?.getItem("bg_ai_step_delay_ms"));
+      if (Number.isFinite(saved) && saved >= 250 && saved <= 2500) return saved;
+      const legacy = window.localStorage?.getItem("bg_ai_pace");
+      if (legacy === "normal") return 1000;
+      if (legacy === "instant") return 250;
+    } catch { /* use the learning-friendly default */ }
+    return 1100;
+  });
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
+    try {
+      return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
+    } catch { return "one_game"; }
+  });
+  const aiStepDelayRef = useRef(aiStepDelayMs);
+  const autoPlayScopeRef = useRef(autoPlayScope);
+  useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
@@ -116,12 +234,24 @@ export function App() {
       setEngineInfo(eng);
       setEnginePathInput(eng.executable_path ?? "");
       try {
-        const kind = await invoke<EngineKind>("get_active_engine_kind");
-        setActiveEngine(kind);
+        const saved = window.localStorage?.getItem("bg_active_engine");
+        if (saved === "auto" || saved === "gnubg" || saved === "heuristic" || saved === "hedgehog") {
+          setActiveEngine(saved);
+          if (saved !== "hedgehog") {
+            await invoke("set_active_engine_kind", { kind: saved });
+          }
+        } else {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        }
       } catch {
-        // default auto
+        try {
+          const kind = await invoke<EngineKind>("get_active_engine_kind");
+          setActiveEngine(kind);
+        } catch {
+          // Keep the initialized safe default.
+        }
       }
-      hedgeHogClient.getStatus().then(setHedgeHogStatus).catch(() => {});
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setErrorMsg(null);
@@ -150,9 +280,12 @@ export function App() {
   const handleResumePreviousGame = async () => {
     try {
       const payload = await invoke<ResumeGamePayload>("resume_previous_game");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps(payload.pending_steps);
       setRestoredDiceSwapped(payload.dice_swapped);
       setVsComputer(payload.vs_computer);
+      try { window.localStorage?.setItem("bg_vs_computer", String(payload.vs_computer)); } catch { /* session choice still applies */ }
       setSnapshot(payload.snapshot);
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
@@ -168,6 +301,8 @@ export function App() {
   const handleStartFreshFromPrompt = async () => {
     try {
       const snap = await invoke<MatchSnapshot>("discard_autosave_and_start_new");
+      tutorRunIdRef.current += 1;
+      setTutorFeedback(null);
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       setSnapshot(snap);
@@ -185,14 +320,24 @@ export function App() {
   };
 
   useEffect(() => {
+    setSoundEnabled(soundOn);
+  }, [soundOn]);
+
+  useEffect(() => {
     refresh();
   }, []);
 
   // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+        target?.isContentEditable || target?.closest("[contenteditable='true']")
+      ) return;
+      // Do not steal browser shortcuts such as Ctrl+R / Cmd+R.
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
@@ -205,21 +350,38 @@ export function App() {
           e.preventDefault();
           runAction("roll_dice", { d1: null, d2: null });
         }
+      } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
+        const { phase, turn } = snapshot.state;
+        if (
+          (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
+          (!vsComputer || turn === "White")
+        ) {
+          e.preventDefault();
+          setShowResignMenu((open) => !open);
+        }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
           setUndoTrigger((c) => c + 1);
         }
       } else if (e.key === "ArrowLeft") {
-        const histLen = snapshot.state.move_history.length;
-        if (histLen > 0) {
+        const visible = snapshot.state.move_history
+          .map((rec, index) => ({ rec, index }))
+          .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+          .map(({ index }) => index);
+        if (visible.length > 0) {
           e.preventDefault();
-          setReplayIndex((cur) => (cur === null ? histLen - 1 : Math.max(0, cur - 1)));
+          const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
+          setReplayIndex(visible[Math.max(0, current - 1)]);
         }
       } else if (e.key === "ArrowRight" && replayIndex !== null) {
-        const histLen = snapshot.state.move_history.length;
+        const visible = snapshot.state.move_history
+          .map((rec, index) => ({ rec, index }))
+          .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+          .map(({ index }) => index);
         e.preventDefault();
-        setReplayIndex((cur) => (cur === null || cur >= histLen - 1 ? null : cur + 1));
+        const current = visible.indexOf(replayIndex);
+        setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
       } else if (e.key === "Escape" && replayIndex !== null) {
         e.preventDefault();
         setReplayIndex(null);
@@ -228,7 +390,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer]);
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
 
   // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
   useEffect(() => {
@@ -243,24 +405,47 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt]);
 
+  // Deliberately do not run Tutor searches while the player is moving.
+  // Analysis starts only after the player submits a move, avoiding background
+  // engine load and keeping checker dragging/animation responsive.
+
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
     if (last && last.action_type === "pass_no_legal_move" && last.dice) {
-      playBlockedSound();
+      // A forced pass belongs to the whole roll, not to each individual die.
+      // Guard against the same snapshot being reported twice by overlapping UI paths.
+      const blockedKey = [
+        last.game_number,
+        last.turn_index,
+        last.player,
+        last.dice.d1,
+        last.dice.d2,
+      ].join(":");
+      if (lastBlockedSoundKeyRef.current !== blockedKey) {
+        lastBlockedSoundKeyRef.current = blockedKey;
+        playBlockedSound();
+      }
     }
   };
 
   useEffect(() => {
-    if (!vsComputer || !snapshot || aiRunningRef.current || resumePrompt !== null) return;
-    const { turn, phase, cube } = snapshot.state;
+    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    const { turn, phase, cube, dice } = snapshot.state;
+    // Equal opening dice are re-rolled by the dedicated tie handler below.
+    // Do not race it with the Auto-play loop.
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" ? (cube.offered_by === "White" ? "Black" : "White") : turn;
+      phase === "CubeOffered" || phase === "BeaverOffered"
+        ? (cube.offered_by === "White" ? "Black" : "White")
+        : phase === "ResignationOffered"
+          ? turn === "White" ? "Black" : "White"
+          : turn;
     if (
-      activeDecisionPlayer !== "Black" ||
-      phase === "OpeningRoll" ||
-      phase === "GameOver" ||
-      phase === "MatchOver"
+      (phase !== "GameOver" && phase !== "MatchOver" &&
+        activeDecisionPlayer !== "Black" &&
+        !(autoPlay && activeDecisionPlayer === "White")) ||
+      (phase === "OpeningRoll" && !autoPlay)
     ) {
       return;
     }
@@ -273,8 +458,51 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
-        if (phase === "CubeOffered") {
-          await sleep(600);
+        const pace = getAutoPlayTiming(aiStepDelayRef.current);
+        if (phase === "MatchOver") {
+          setAutoPlay(false);
+          return;
+        }
+        if (phase === "GameOver") {
+          if (!autoPlay || !shouldAutoPlayStartAnotherGame(phase, autoPlayScopeRef.current)) {
+            setAutoPlay(false);
+            return;
+          }
+          await sleep(Math.max(500, pace.step));
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("start_next_game");
+          if (!cancelled) setSnapshot(nextSnap);
+          return;
+        }
+        if (phase === "OpeningRoll") {
+          await sleep(pace.roll);
+          if (cancelled) return;
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          if (!cancelled) {
+            handleRollResultFeedback(openingSnap);
+            setSnapshot(openingSnap);
+          }
+          return;
+        }
+        if (phase === "ResignationOffered") {
+          await sleep(pace.decision);
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("respond_resignation", { accept: true });
+          if (!cancelled) {
+            setSnapshot(nextSnap);
+            const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
+            if (!cancelled) setMwcInfo(mwc);
+            if (nextSnap.state.last_game_winner) {
+              playGameEndSound(
+                nextSnap.state.last_game_winner[0] === "White",
+                nextSnap.state.phase === "MatchOver"
+              );
+            }
+          }
+          return;
+        }
+        if (phase === "CubeOffered" || phase === "BeaverOffered") {
+          await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
           if (!cancelled) {
@@ -294,30 +522,94 @@ export function App() {
           return;
         }
 
-        const pace =
-          aiPace === "instant"
-            ? { roll: 40, think: 40, step: 60, end: 40 }
-            : aiPace === "normal"
-              ? { roll: 380, think: 450, step: 480, end: 280 }
-              : { roll: 180, think: 200, step: 260, end: 160 };
-
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const rolledSnap = await invoke<MatchSnapshot>("roll_dice", { d1: null, d2: null });
-          if (!cancelled) {
-            handleRollResultFeedback(rolledSnap);
-            setSnapshot(rolledSnap);
+
+          // Ask GNUbg about a double before the AI commits to rolling.
+          const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+          if (cancelled) return;
+          if (cubeSnap.state.phase === "CubeOffered") {
+            playCubeOfferSound();
+            setSnapshot(cubeSnap);
             setHintResult(null);
+            setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
+            return;
           }
+          // If the position changed while GNUbg was evaluating, use the returned
+          // snapshot and do not roll against a stale decision.
+          if (
+            cubeSnap.state.id !== snapshot.state.id ||
+            cubeSnap.state.turn_index !== snapshot.state.turn_index ||
+            cubeSnap.state.turn !== turn ||
+            cubeSnap.state.phase !== "NeedRollOrDouble" ||
+            cubeSnap.ogid !== snapshot.ogid
+          ) {
+            setSnapshot(cubeSnap);
+            return;
+          }
+
+          // Revalidate and roll atomically in Rust. A cube offer, board
+          // edit, turn change, or score change after GNUbg analysis must not
+          // allow this stale Auto-play cycle to roll the new position.
+          const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
+            expectedState: snapshot.state,
+          });
+          if (cancelled) return;
+          const rollWasSkipped =
+            rolledSnap.state.id === snapshot.state.id &&
+            rolledSnap.state.turn_index === snapshot.state.turn_index &&
+            rolledSnap.state.phase === "NeedRollOrDouble" &&
+            rolledSnap.state.dice === null &&
+            rolledSnap.ogid === snapshot.ogid;
+          if (rollWasSkipped) {
+            setSnapshot(rolledSnap);
+            return;
+          }
+          handleRollResultFeedback(rolledSnap);
+          setSnapshot(rolledSnap);
+          setHintResult(null);
           return;
         }
 
         if (phase === "NeedMove") {
           await sleep(pace.think);
           if (cancelled) return;
-          const aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
-          if (cancelled || !aiSteps || aiSteps.length === 0) return;
+          const aiSteps = activeEngine === "hedgehog"
+            ? await (async () => {
+                if (!snapshot.ogid || !snapshot.state.dice) {
+                  throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+                }
+                const candidates = await hedgeHog.getMoves(
+                  snapshot.ogid,
+                  snapshot.state.dice.d1,
+                  snapshot.state.dice.d2,
+                  2,
+                  undefined,
+                  hedgehogModel
+                );
+                const useMatchMwc = snapshot.state.mode === "MatchPlay";
+                if (useMatchMwc && candidates.some((candidate) =>
+                  !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+                )) {
+                  throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
+                }
+                // The worker returns generation order; always choose the top move in the correct currency.
+                const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
+                if (!best) {
+                  throw new Error("HedgeHog حرکتی برنگرداند.");
+                }
+                // Resolve by the engine's resulting position, not by guessing
+                // point coordinates: this also handles bar entry and bearing off.
+                return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+                  positionBefore: snapshot.state,
+                  resultingOgid: best.resulting_ogid,
+                });
+              })()
+            : await invoke<CheckerStep[] | null>("get_ai_best_move");
+          // An empty sequence is a valid forced pass. apply_move validates
+          // it against the app's legal move generator and advances the turn.
+          if (cancelled || !aiSteps) return;
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
@@ -363,17 +655,19 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, snapshot, resumePrompt]);
+  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
     args?: Record<string, unknown>,
-    msg?: string
+    msg?: string,
+    preserveTutorState = false
   ): Promise<boolean> => {
     try {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
+        setPendingHint(null);
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -384,6 +678,9 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      // Most state changes invalidate older Tutor work. Hints deliberately
+      // keeps its just-committed move evaluation alive to show the warning.
+      if (!preserveTutorState) tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -402,7 +699,7 @@ export function App() {
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
-      } else if (cmd === "respond_double") {
+      } else if (cmd === "respond_double" || cmd === "respond_beaver") {
         if (args?.take) {
           playCubeTakeSound();
         } else {
@@ -421,6 +718,10 @@ export function App() {
       setSnapshot(snap);
       setReplayIndex(null);
       setGameSummary(null);
+      setGameSummaryGame(null);
+      if (["new_match", "load_saved_match", "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd)) {
+        setHistoryGameFilter("all");
+      }
       setOgxmExport(null);
       if (cmd === "new_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
@@ -430,10 +731,10 @@ export function App() {
       setMwcInfo(mwc);
       setHintResult(null);
       setRolloutResult(null);
-      setTutorWarning(null);
+      if (!preserveTutorState) setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
-      if (msg) setStatusMsg(msg);
+      if (msg && cmd !== "roll_opening_dice") setStatusMsg(msg);
       return true;
     } catch (e) {
       setErrorMsg(String(e));
@@ -444,6 +745,77 @@ export function App() {
       };
       return false;
     }
+  };
+
+  const startPracticeFromSummary = () => {
+    if (!gameSummary || gameSummaryGame === null) return;
+    const records = state.move_history.filter((record) => record.game_number === gameSummaryGame);
+    const incoming: PracticeCard[] = [];
+    for (const decision of gameSummary.decisions) {
+      if (
+        decision.is_forced ||
+        decision.error_class === "None" ||
+        decision.equity_loss_emg < 0.02 ||
+        !decision.best_move ||
+        !decision.played_move ||
+        decision.best_move === decision.played_move
+      ) continue;
+      const record = records.find((item) => item.turn_index === decision.turn_index);
+      if (!record?.board_before) continue;
+      const kind = decision.is_cube_decision ? "cube" : "checker";
+      if (kind === "checker" && !record.dice) continue;
+      if (kind === "cube" && !record.cube_context_before) continue;
+      const cubeContext = record.cube_context_before ?? null;
+      const positionKey = JSON.stringify({
+        board: record.board_before,
+        dice: record.dice,
+        cube: cubeContext,
+        player: record.player,
+      });
+      incoming.push(createPracticeCard({
+        positionKey,
+        sourceMatchId: state.id,
+        gameNumber: gameSummaryGame,
+        turnIndex: decision.turn_index,
+        player: decision.player,
+        kind,
+        bestAction: decision.best_move,
+        playedAction: decision.played_move,
+        equityLoss: decision.equity_loss_emg,
+        errorClass: decision.error_class as "Inaccuracy" | "Mistake" | "Blunder",
+        board: record.board_before,
+        dice: record.dice,
+        cubeContext,
+        alternatives: [
+          { action: decision.best_move, equityLoss: 0 },
+          { action: decision.played_move, equityLoss: decision.equity_loss_emg },
+        ],
+      }));
+    }
+    const merged = mergePracticeCards(practiceCards, incoming);
+    setPracticeCards(merged);
+    savePracticeCards(window.localStorage, merged);
+    const queue = getPracticeQueue(merged, Date.now(), 10);
+    setPracticeSession(queue);
+    if (queue.length === 0) {
+      setStatusMsg("تمرین جدیدی برای این دست پیدا نشد؛ شاید همهٔ سؤال‌ها قبلاً تمرین شده یا موعد مرورشان نرسیده باشد.");
+    }
+  };
+
+  const startDuePractice = () => {
+    const queue = getPracticeQueue(practiceCards, Date.now(), 10);
+    setPracticeSession(queue);
+    if (queue.length === 0) setStatusMsg("امروز کارت تمرین سررسیدشده‌ای نداری.");
+  };
+
+  const handlePracticeAnswer = (card: PracticeCard, selectedAction: string): PracticeAnswer => {
+    const result = answerPracticeCard(card, selectedAction);
+    setPracticeCards((current) => {
+      const updated = current.map((item) => item.id === card.id ? result.card : item);
+      savePracticeCards(window.localStorage, updated);
+      return updated;
+    });
+    return result;
   };
 
   const handleSaveEnginePath = async () => {
@@ -460,8 +832,69 @@ export function App() {
   const handleAnalyze = async () => {
     setIsAnalyzing(true);
     setAnalysisError(null);
+    const startedAt = performance.now();
     try {
-      const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      let res: HintAnalysisResult;
+      if (activeEngine === "hedgehog") {
+        if (!snapshot?.ogid || !snapshot.state.dice) {
+          throw new Error("برای تحلیل HedgeHog باید موقعیت OGID و تاس معتبر موجود باشد.");
+        }
+        const { d1, d2 } = snapshot.state.dice;
+        const candidates = await hedgeHog.getMoves(snapshot.ogid, d1, d2, 2, undefined, hedgehogModel);
+        const showMatchMwc = snapshot.state.mode === "MatchPlay";
+        if (showMatchMwc && candidates.some((candidate) =>
+          !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+        )) {
+          throw new Error("HedgeHog did not return valid 0–1 MWC values for this match position.");
+        }
+        // Match play is ranked by MET-aware MWC, not the derived EMG currency.
+        const rankedCandidates = topTutorCandidates(candidates, 5, showMatchMwc ? "mwc" : "equity");
+        if (rankedCandidates.length === 0) {
+          throw new Error("HedgeHog did not return any candidates with valid ranking scores.");
+        }
+        const bestEquity = showMatchMwc
+          ? (rankedCandidates[0]?.mwc ?? 0) * 100
+          : rankedCandidates[0]?.equity_nply ?? 0;
+        const moves = await Promise.all(rankedCandidates.map(async (candidate, idx) => {
+          const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+            positionBefore: snapshot.state,
+            resultingOgid: candidate.resulting_ogid,
+          });
+          const candidateValue = showMatchMwc
+            ? (candidate.mwc as number) * 100
+            : candidate.equity_nply;
+          return {
+            rank: idx + 1,
+            move_notation: candidate.move_notation,
+            steps,
+            probabilities: {
+              p0_win: candidate.eval.win,
+              p1_win_gammon: candidate.eval.gammon_win,
+              p2_win_bg: candidate.eval.bg_win,
+              p3_lose_gammon: candidate.eval.gammon_loss,
+              p4_lose_bg: candidate.eval.bg_loss,
+            },
+            equity_kind: showMatchMwc ? "MWC" : (candidate.currency ?? "Cubeless"),
+            engine_equity: candidateValue,
+            equity_diff: idx === 0 ? null : bestEquity - candidateValue,
+            cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
+            cubeless_mwc: candidate.cubeless_mwc ?? null,
+            depth_label: "2-ply",
+          };
+        }));
+        res = {
+          engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
+          engine_version: hedgehogModel === "aureus" ? "Aureus v0.12" : "Fox v1.0",
+          lookahead_rolls: 2,
+          native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
+          elapsed_ms: Math.round(performance.now() - startedAt),
+          moves,
+          raw_output: "",
+        };
+      } else {
+        res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+      }
       setHintResult(res);
       setSelectedHintIdx(0);
     } catch (e) {
@@ -481,8 +914,17 @@ export function App() {
 
   const handleRunRollout = async (profile: RolloutProfile) => {
     setIsRollingOut(true);
+    setRolloutResult(null);
     try {
-      const res = await invoke<RolloutResult>("run_position_rollout", { profile, jobId: null });
+      const jobId = `${snapshot?.xgid ?? "position"}:${profile}:${profile === "Custom" ? rolloutTrials : "default"}`;
+      setRolloutJobId(jobId);
+      setRolloutLastProfile(profile);
+      const res = await invoke<RolloutResult>("run_position_rollout", {
+        profile,
+        jobId,
+        minTrials: profile === "Custom" ? 100 : null,
+        maxTrials: profile === "Custom" ? rolloutTrials : null,
+      });
       setRolloutResult(res);
     } catch (e) {
       setAnalysisError(String(e));
@@ -495,67 +937,170 @@ export function App() {
     await invoke("cancel_rollout");
   };
 
-  const stepsKey = (steps: CheckerStep[]) =>
-    [...steps]
-      .sort((a, b) => (a.from !== b.from ? a.from - b.from : a.to - b.to))
-      .map((s) => `${s.from}/${s.to}`)
-      .join(" ");
+  const handleResetRollout = async () => {
+    if (!rolloutJobId) return;
+    if (!window.confirm("پیشرفت این Rollout حذف شود و اجرای بعدی از صفر شروع شود؟")) return;
+    try {
+      await invoke("reset_rollout_checkpoint", { jobId: rolloutJobId });
+      setRolloutResult(null);
+      setStatusMsg("Rollout checkpoint reset. The next run starts from zero.");
+    } catch (e) {
+      setAnalysisError(String(e));
+    }
+  };
+
+  // HedgeHog analysis starts only after the player submits a complete move.
+  // Keeping the worker idle while checkers are being moved avoids CPU contention on older machines.
+
+
+  const evaluateTutorDecision = async (
+    positionBefore: MatchState,
+    steps: CheckerStep[],
+    positionOgid: string,
+  ): Promise<MoveDecisionEvaluation | null> => {
+    const runId = ++tutorRunIdRef.current;
+    setIsTutorAnalyzing(true);
+    setAnalysisError(null);
+    try {
+      let result: MoveDecisionEvaluation;
+      if (activeEngine === "hedgehog") {
+        const dice = positionBefore.dice;
+        if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
+        const tutorPly = tutorMode === "hints" ? 1 : 2;
+        // Start the engine search only after the complete move is submitted.
+        // This keeps checker movement and animation free of background CPU load.
+        const candidates = await hedgeHog.getMoves(
+          positionOgid,
+          dice.d1,
+          dice.d2,
+          tutorPly,
+          undefined,
+          hedgehogModel
+        );
+        result = await invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          depthLabel: `${tutorPly}-ply`,
+          candidates: candidates.map((candidate) => ({
+            resulting_ogid: candidate.resulting_ogid,
+            move_notation: candidate.move_notation,
+            equity: candidate.equity_nply,
+            mwc: candidate.mwc ?? null,
+          })),
+        });
+      } else {
+        result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
+          positionBefore,
+          playedSteps: steps,
+          // Hints prioritizes responsiveness; Tutor retains the configured deeper search.
+          lookaheadRolls: tutorMode === "hints" ? Math.min(1, lookaheadRolls) : lookaheadRolls,
+        });
+      }
+      if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+      return result;
+    } catch (e) {
+      if (runId === tutorRunIdRef.current) {
+        setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
+      }
+      return null;
+    } finally {
+      if (runId === tutorRunIdRef.current) setIsTutorAnalyzing(false);
+    }
+  };
 
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
-    if (tutorEnabled && engineInfo?.capabilities.is_ready && snapshot) {
-      try {
-        const res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
-        setHintResult(res);
-        const playedKey = stepsKey(steps);
-        const playedBoard = applyStepSequence(snapshot.state.board, snapshot.state.turn, steps);
-        const played = res.moves.find((m) =>
-          m.steps && m.steps.length > 0
-            ? boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, m.steps)
-              ) || stepsKey(m.steps) === playedKey
-            : false
-        );
-        const best = res.moves[0];
-        const bestDiffers =
-          best && best.steps && best.steps.length > 0
-            ? !boardsEqual(
-                playedBoard,
-                applyStepSequence(snapshot.state.board, snapshot.state.turn, best.steps)
-              ) && stepsKey(best.steps) !== playedKey
-            : false;
-        if (
-          played &&
-          best &&
-          best.steps &&
-          bestDiffers &&
-          best.engine_equity - played.engine_equity >= 0.08
-        ) {
-          const loss = best.engine_equity - played.engine_equity;
-          const faMsg = await invoke<string>("explain_move_persian", {
-            playedSteps: steps,
-            bestSteps: best.steps,
-            equityLoss: loss,
-          });
-          setTutorWarning({ messageFa: faMsg, pendingSteps: steps });
-          return false;
+    const positionBefore = snapshot?.state;
+    const positionOgid = snapshot?.ogid ?? "";
+
+    if (tutorMode !== "hands_off" && positionBefore) {
+      if (tutorMode === "hints") {
+        // Commit first, then start the non-blocking evaluation. This keeps
+        // both checker movement and its commit animation free of engine load.
+        const committed = await runAction("apply_move", { steps }, undefined, true);
+        if (committed) {
+          // Queue the post-move grade. In a vs-computer game the AI gets
+          // exclusive use of the shared engine worker first.
+          setPendingHint({ positionBefore, steps, positionOgid });
         }
-      } catch {
-        // If engine fails, allow move to proceed offline
+        return committed;
+      }
+
+      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
+      const evaluationRunId = tutorRunIdRef.current;
+      const evaluation = await evaluationPromise;
+      // A mode change or a newer evaluation makes this result stale.
+      if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
+      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class);
+      if (policy === "block_unclassified") {
+        setTutorWarning({
+          messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
+          pendingSteps: steps,
+          committed: false,
+        });
+        return false;
+      }
+      if (policy === "block_with_warning") {
+        const label = "اشتباه جدی (Blunder)";
+        setTutorWarning({
+          messageFa: evaluation
+            ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
+            : label,
+          pendingSteps: steps,
+          committed: false,
+        });
+        return false;
       }
     }
+
     return runAction("apply_move", { steps });
   };
 
-  const handleSave = async () => {
+  useEffect(() => {
+    if (!pendingHint) return;
+    if (tutorMode !== "hints") {
+      setPendingHint(null);
+      return;
+    }
+    // The AI effect is declared earlier in this component and marks its
+    // worker run synchronously. Wait until it has fully released the engine.
+    if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) return;
+
+    const queued = pendingHint;
+    setPendingHint(null);
+    const evaluationPromise = evaluateTutorDecision(
+      queued.positionBefore,
+      queued.steps,
+      queued.positionOgid,
+    );
+    const evaluationRunId = tutorRunIdRef.current;
+    void evaluationPromise.then((evaluation) => {
+      if (
+        !evaluation ||
+        tutorRunIdRef.current !== evaluationRunId ||
+        tutorMode !== "hints" ||
+        getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
+      ) return;
+      const classification = evaluation.error_class;
+      const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+      setTutorWarning({
+        messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+        pendingSteps: queued.steps,
+        committed: true,
+      });
+    });
+  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, activeEngine, hedgehogModel, lookaheadRolls]);
+
+  const handleSave = async (): Promise<boolean> => {
     try {
       const id = await invoke<string>("save_current_match");
       setStatusMsg(`Match saved (ID: ${id.slice(0, 8)}...)`);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
       setErrorMsg(null);
+      return true;
     } catch (e) {
       setErrorMsg(String(e));
+      return false;
     }
   };
 
@@ -564,9 +1109,38 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const targetLabel = state.target_score > 0 ? `${state.target_score} pt` : "Unlimited";
+  const canOfferResignation =
+    replayIndex === null &&
+    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
+    (!vsComputer || state.turn === "White");
+  const resignationControl = canOfferResignation ? (
+    <div className="resign-menu-wrap" ref={resignMenuRef}>
+      <button
+        type="button"
+        className="resign-trigger"
+        aria-label="پیشنهاد تسلیم (R)"
+        aria-keyshortcuts="R"
+        aria-expanded={showResignMenu}
+        aria-controls="resign-options-menu"
+        title="پیشنهاد تسلیم (R)"
+        onClick={() => setShowResignMenu((v) => !v)}
+      >
+        <span aria-hidden="true">🏳️</span>
+        <kbd>R</kbd>
+      </button>
+      {showResignMenu && (
+        <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
+          <strong>پیشنهاد تسلیم</strong>
+          <span className="muted-inline">میزان باخت را انتخاب کنید</span>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم تک‌امتیازی ارسال شد."); }}>باخت معمولی <span>۱ امتیاز</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>گامون <span>۲ امتیاز</span></button>
+          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>بک‌گامون <span>۳ امتیاز</span></button>
+        </div>
+      )}
+    </div>
+  ) : null;
   const activeDecisionPlayer =
-    state.phase === "CubeOffered"
+    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
       ? state.cube.offered_by === "White"
         ? "Black"
         : "White"
@@ -577,6 +1151,21 @@ export function App() {
       .map((s) => `${s.from === 25 ? "bar" : s.from}/${s.to === 0 ? "off" : s.to}${s.hit ? "*" : ""}`)
       .join(" ");
 
+  const formatHistoryAction = (action: string) => ({
+    no_double: "No double",
+    double_offer: "Double offered",
+    double_take: "Take",
+    double_pass: "Pass",
+    beaver: "Beaver",
+    beaver_offer: "Beaver offered",
+    beaver_take: "Beaver taken",
+    beaver_pass: "Beaver dropped",
+    pass_no_legal_move: "Forced pass",
+    resignation_offer: "Resignation offered",
+    resignation_accept: "Resignation accepted",
+    resignation_reject: "Resignation declined",
+  } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -586,13 +1175,18 @@ export function App() {
           <button
             type="button"
             className="btn-small"
-            onClick={() => setUiMode(uiMode === "expert" ? "simple" : "expert")}
+            onClick={() => {
+              const next = uiMode === "expert" ? "simple" : "expert";
+              setUiMode(next);
+              try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+            }}
           >
             {uiMode === "expert" ? "Simple Mode" : "Expert Mode"}
           </button>
         </div>
 
         <div className="mode-controls">
+          <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
           <button
             type="button"
             className={`tutor-pill ${soundOn ? "tutor-pill-on" : ""}`}
@@ -600,6 +1194,7 @@ export function App() {
               const next = !soundOn;
               setSoundOn(next);
               setSoundEnabled(next);
+              try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
             }}
             title="Toggle sound effects"
           >
@@ -611,6 +1206,7 @@ export function App() {
             onClick={() => {
               const next = !vsComputer;
               setVsComputer(next);
+              try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
               syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
             }}
             title="Toggle Computer opponent for Black"
@@ -619,10 +1215,26 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`tutor-pill ${tutorEnabled ? "tutor-pill-on" : ""}`}
-            onClick={() => setTutorEnabled((v) => !v)}
+            className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
+            aria-pressed={autoPlay}
+            onClick={() => setAutoPlay((running) => !running)}
+            title="Play both sides automatically"
           >
-            Tutor {tutorEnabled ? "ON" : "OFF"}
+            {autoPlay ? "■ توقف Auto-play" : "▶ Auto-play"}
+          </button>
+          <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>Study</button>
+          <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>Transcribe</button>
+          <button type="button" className="tutor-pill" onClick={startDuePractice}>
+            Practice ({countDuePracticeCards(practiceCards)})
+          </button>
+          <button
+            type="button"
+            className="tutor-pill"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title="Settings"
+          >
+            ⚙ Settings
           </button>
           <button type="button" onClick={handleSave}>
             Save
@@ -634,8 +1246,141 @@ export function App() {
           >
             + New Match
           </button>
+
         </div>
       </header>
+
+      {showSettings && (
+        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
+          <section className="settings-modal panel">
+            <div className="settings-modal-header">
+              <h2>Settings</h2>
+              <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>Close</button>
+            </div>
+            <label className="settings-field">
+              <span>Interface mode</span>
+              <select value={uiMode} onChange={(e) => {
+                const next = e.target.value as "simple" | "expert";
+                setUiMode(next);
+                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="simple">Simple — بازی و راهنمای ضروری</option>
+                <option value="expert">Expert — تحلیل و ابزارهای حرفه‌ای</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>Analysis engine</span>
+              <select value={activeEngine} onChange={async (e) => {
+                const next = e.target.value as EngineKind;
+                setActiveEngine(next);
+                try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
+                if (next !== "hedgehog") {
+                  try { await invoke("set_active_engine_kind", { kind: next }); }
+                  catch (error) { setAnalysisError(String(error)); }
+                } else {
+                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                }
+                setHintResult(null);
+              }}>
+                <option value="auto">Auto</option>
+                <option value="gnubg">GNU Backgammon</option>
+                <option value="heuristic">Built-in Heuristic</option>
+                <option value="hedgehog">HedgeHog Local</option>
+              </select>
+            </label>
+            {activeEngine !== "hedgehog" && (
+              <div className="engine-path-row">
+                <input
+                  type="text"
+                  aria-label="GNU Backgammon executable path"
+                  placeholder="مسیر gnubg-cli.exe (خالی = تشخیص خودکار)"
+                  value={enginePathInput}
+                  onChange={(e) => setEnginePathInput(e.target.value)}
+                />
+                <button type="button" className="btn-small" onClick={handleSaveEnginePath}>ذخیره مسیر</button>
+              </div>
+            )}
+            {activeEngine === "hedgehog" && (
+              <label className="settings-field">
+                <span>HedgeHog model</span>
+                <select value={hedgehogModel} onChange={(e) => {
+                  const next = e.target.value as HedgeHogModelId;
+                  setHedgehogModel(next);
+                  try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
+                  setHintResult(null);
+                }}>
+                  <option value="fox">FOX v1.0 · سریع‌تر</option>
+                  <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
+                </select>
+              </label>
+            )}
+            {activeEngine === "hedgehog" ? (
+              <div className="settings-field">
+                <span>Analysis depth</span>
+                <strong>2-ply · ثابت در نسخهٔ آفلاین</strong>
+              </div>
+            ) : (
+              <label className="settings-field">
+                <span>Default analysis depth</span>
+                <select value={lookaheadRolls} onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setLookaheadRolls(next);
+                  try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+                }}>
+                  <option value={0}>0-ply · سریع</option>
+                  <option value={1}>1-ply · متعادل</option>
+                  <option value={2}>2-ply · عمیق‌تر</option>
+                </select>
+              </label>
+            )}
+            <label className="settings-toggle">
+              <span>Sound effects</span>
+              <input type="checkbox" checked={soundOn} onChange={(e) => {
+                const next = e.target.checked;
+                setSoundOn(next);
+                setSoundEnabled(next);
+                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
+            <label className="settings-toggle">
+              <span>Play against computer</span>
+              <input type="checkbox" checked={vsComputer} onChange={(e) => {
+                const next = e.target.checked;
+                setVsComputer(next);
+                try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
+                syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+              }} />
+            </label>
+            <label className="settings-field">
+              <span>سرعت حرکت کامپیوتر: {aiStepDelayMs.toLocaleString("fa-IR")} میلی‌ثانیه برای هر مهره</span>
+              <input
+                type="range"
+                min={250}
+                max={2500}
+                step={100}
+                value={aiStepDelayMs}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setAiStepDelayMs(next);
+                  try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
+                }}
+              />
+              <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت</small>
+            </label>
+            <label className="settings-field">
+              <span>محدودهٔ Auto-play</span>
+              <select value={autoPlayScope} onChange={(e) => {
+                const next = e.target.value as "one_game" | "whole_match";
+                setAutoPlayScope(next);
+                try { window.localStorage?.setItem("bg_auto_play_scope", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="one_game">فقط یک دست</option>
+                <option value="whole_match">تمام مسابقه</option>
+              </select>
+            </label>
+          </section>
+        </div>
+      )}
 
       {showMatchMenu && (
         <div className="match-drawer">
@@ -677,9 +1422,9 @@ export function App() {
         </div>
       )}
 
-      {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-      {autoSaveError && <div className="alert alert-error">{autoSaveError}</div>}
-      {statusMsg && <div className="alert alert-info">{statusMsg}</div>}
+      <div className="sr-only" role="status" aria-live="polite">
+        {errorMsg || autoSaveError || statusMsg || ""}
+      </div>
 
       {resumePrompt && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
@@ -721,7 +1466,7 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
-              <strong>{vsComputer ? "Computer (Black)" : "Black"}</strong>
+              <strong>{vsComputer || autoPlay ? "Computer (Black)" : "Black"}</strong>
               {isAiThinking && <span className="muted-inline">Thinking...</span>}
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
@@ -738,33 +1483,63 @@ export function App() {
             </div>
           </div>
 
+          {state.phase === "ResignationOffered" && state.resignation_offer && (
+            <div className="alert alert-warn" dir="rtl" role="alert">
+              <strong>پیشنهاد تسلیم</strong>
+              <p>
+                {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
+                {state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
+                {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
+              </p>
+              {!(vsComputer && state.resignation_offer.offered_by === "White") && (
+                <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
+                  <button type="button" className="btn-small btn-warn" onClick={() => void runAction("respond_resignation", { accept: true })}>قبول باخت</button>
+                  <button type="button" className="btn-small" onClick={() => void runAction("respond_resignation", { accept: false })}>رد پیشنهاد</button>
+                </div>
+              )}
+            </div>
+          )}
+
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
-              <strong>هشدار Tutor:</strong> {tutorWarning.messageFa}
+              <strong>{tutorWarning.committed && tutorMode === "hints" ? "هشدار حرکت:" : "هشدار Tutor:"}</strong> {tutorWarning.messageFa}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                  بازگشت و اصلاح حرکت
-                </button>
-                <button
-                  type="button"
-                  className="btn-small btn-warn"
-                  onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
-                >
-                  ثبت همین حرکت
-                </button>
+                {tutorWarning.committed ? (
+                  <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                    متوجه شدم
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                      بازگشت و اصلاح حرکت
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-small btn-warn"
+                      onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                    >
+                      با مسئولیت خودم ثبت کن
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
 
+          <div className="board-play-area">
           <Board
             matchId={state.id}
             board={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].board_after : state.board}
             turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
             phase={replayIndex !== null ? "NeedMove" : state.phase}
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
-            cube={state.cube}
+            cube={
+              replayIndex !== null
+                ? getReplayCube(state.move_history[replayIndex], state.cube)
+                : state.cube
+            }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.beaver && state.cube.value < 32}
+            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
             pipWhite={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "White") : pip_white}
             pipBlack={replayIndex !== null && state.move_history[replayIndex] ? computePipCount(state.move_history[replayIndex].board_after, "Black") : pip_black}
             legalMoves={replayIndex !== null ? [] : legal_moves}
@@ -781,17 +1556,36 @@ export function App() {
               (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
-            score={state.score}
-            targetScore={state.target_score}
+            // The score is constant throughout a game; use that game's historical
+            // pre-action score when replaying instead of the current match total.
+            score={
+              replayIndex !== null
+                ? state.move_history[replayIndex]?.cube_context_before?.score ?? state.score
+                : state.score
+            }
+            targetScore={
+              replayIndex !== null
+                ? state.move_history[replayIndex]?.cube_context_before?.target_score ?? state.target_score
+                : state.target_score
+            }
             vsComputer={vsComputer}
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
+              // If the player starts a new move while a previous Hints grade
+              // is still running, cancel that background task so the next AI
+              // turn cannot sit behind a stale evaluation in the serial worker.
+              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length)) {
+                tutorRunIdRef.current += 1;
+                if (activeEngine === "hedgehog") hedgeHog.dispose();
+                else invoke("cancel_engine_analysis").catch(() => {});
+                setIsTutorAnalyzing(false);
+              }
+              setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
             }}
-            onChangeDice={(d1, d2) => runAction("set_manual_dice", { d1, d2 })}
             onRollDice={() =>
               state.phase === "OpeningRoll"
                 ? runAction("roll_opening_dice")
@@ -801,9 +1595,16 @@ export function App() {
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
             }
+            onRespondBeaver={(take) => runAction("respond_beaver", { take })}
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
+            {resignationControl && (
+              <div className="board-side-toolbar" aria-label="اقدام‌های بازی">
+                {resignationControl}
+              </div>
+            )}
+          </div>
 
           <div className="player-strip">
             <div className="player-id">
@@ -812,7 +1613,7 @@ export function App() {
                 <small>/{state.target_score > 0 ? state.target_score : "∞"}</small>
               </span>
               <span className={`turn-dot ${state.turn === "White" ? "turn-dot-active" : ""}`} />
-              <strong>White (You)</strong>
+              <strong>{autoPlay ? "Computer (White)" : "White (You)"}</strong>
               <span className="muted-inline">Off: {state.board.off[0]}</span>
             </div>
             <div className="player-meta">
@@ -833,7 +1634,75 @@ export function App() {
         </section>
 
         <aside className="sidebar">
+          <section className="panel tutor-feedback" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
+            <div className="tutor-feedback-header">
+              <strong>مربی حرکت</strong>
+              <span className="muted-inline" role="status">
+                {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
+              </span>
+            </div>
+            <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
+              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Hands-off
+              </button>
+              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Hints
+              </button>
+              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+                Tutor
+              </button>
+            </div>
+            <p className="tutor-mode-description">
+              {tutorMode === "hands_off"
+                ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
+                : tutorMode === "hints"
+                  ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
+                  : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
+            </p>
+            {tutorFeedback ? (
+              <>
+                <div className="tutor-feedback-line">
+                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {tutorFeedback.error_class === "NotClassified" ? "ارزیابی مسابقه" : tutorFeedback.error_class === "None" ? "Good" : tutorFeedback.error_class}</strong>
+                  <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
+                  <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
+                  <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
+                </div>
+                <details className="tutor-feedback-details">
+                  <summary>توضیح آموزشی و عمق تحلیل</summary>
+                  <p>{tutorFeedback.explanation_fa}</p>
+                  <p className="muted-inline">عمق تحلیل: {tutorFeedback.depth_label}</p>
+                </details>
+              </>
+            ) : (
+              <div className="tutor-feedback-line muted-inline">
+                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
+              </div>
+            )}
+          </section>
+
           <HintPanel
+            activeEngine={activeEngine}
+            hedgehogModel={hedgehogModel}
+            onHedgehogModelChange={(model) => {
+              setHedgehogModel(model);
+              try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
+              setHintResult(null);
+              setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+            }}
+            onEngineChange={async (next) => {
+              setActiveEngine(next);
+              try {
+                window.localStorage?.setItem("bg_active_engine", next);
+              } catch {
+                // Engine selection still applies for this session if storage is unavailable.
+              }
+              if (next !== "hedgehog") {
+                await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
+              } else {
+                setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+              }
+              setHintResult(null);
+            }}
             uiMode={uiMode}
             engineInfo={engineInfo}
             enginePathInput={enginePathInput}
@@ -845,7 +1714,10 @@ export function App() {
             isAnalyzing={isAnalyzing}
             canAnalyze={state.phase === "NeedMove" && state.dice !== null}
             lookaheadRolls={lookaheadRolls}
-            onLookaheadChange={setLookaheadRolls}
+            onLookaheadChange={(next) => {
+              setLookaheadRolls(next);
+              try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+            }}
             onAnalyze={handleAnalyze}
             onCancel={handleCancelAnalysis}
             analysisError={analysisError}
@@ -853,13 +1725,14 @@ export function App() {
             isRollingOut={isRollingOut}
             onRunRollout={handleRunRollout}
             onCancelRollout={handleCancelRollout}
+            rolloutTrials={rolloutTrials}
+            onRolloutTrialsChange={(trials) => {
+              setRolloutTrials(trials);
+              try { window.localStorage?.setItem("bg_rollout_trials", String(trials)); } catch { /* session choice still applies */ }
+            }}
+            onResetRollout={handleResetRollout}
+            rolloutLastProfile={rolloutLastProfile}
           />
-
-          <div className="score-strip-card">
-            <span>White {state.score[0]}</span>
-            <span className="muted-inline">{targetLabel}</span>
-            <span>Black {state.score[1]}</span>
-          </div>
 
           <div className="panel">
             <div className="tab-row">
@@ -868,7 +1741,7 @@ export function App() {
                 className={`tab-btn ${sidebarTab === "moves" ? "tab-active" : ""}`}
                 onClick={() => setSidebarTab("moves")}
               >
-                Moves ({state.move_history.length})
+                History ({state.move_history.length})
               </button>
               <button
                 type="button"
@@ -899,7 +1772,10 @@ export function App() {
                       <button
                         type="button"
                         className="btn-small"
-                        onClick={() => setReplayIndex(0)}
+                        onClick={() => {
+                          const first = state.move_history.findIndex((rec) => historyGameFilter === "all" || rec.game_number === historyGameFilter);
+                          setReplayIndex(first >= 0 ? first : null);
+                        }}
                         title="First move"
                       >
                         |&lt;
@@ -907,11 +1783,13 @@ export function App() {
                       <button
                         type="button"
                         className="btn-small"
-                        onClick={() =>
-                          setReplayIndex((cur) =>
-                            cur === null ? state.move_history.length - 1 : Math.max(0, cur - 1)
-                          )
-                        }
+                        onClick={() => {
+                          const visible = state.move_history.map((rec, index) => ({ rec, index }))
+                            .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                            .map(({ index }) => index);
+                          const current = replayIndex === null ? visible.length : visible.indexOf(replayIndex);
+                          if (visible.length) setReplayIndex(visible[Math.max(0, current - 1)]);
+                        }}
                         title="Previous move (Left Arrow)"
                       >
                         &lt;
@@ -920,11 +1798,13 @@ export function App() {
                         type="button"
                         className="btn-small"
                         disabled={replayIndex === null}
-                        onClick={() =>
-                          setReplayIndex((cur) =>
-                            cur === null || cur >= state.move_history.length - 1 ? null : cur + 1
-                          )
-                        }
+                        onClick={() => {
+                          const visible = state.move_history.map((rec, index) => ({ rec, index }))
+                            .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                            .map(({ index }) => index);
+                          const current = visible.indexOf(replayIndex ?? -1);
+                          setReplayIndex(current < 0 || current >= visible.length - 1 ? null : visible[current + 1]);
+                        }}
                         title="Next move (Right Arrow)"
                       >
                         &gt;
@@ -942,26 +1822,43 @@ export function App() {
                   </div>
                 )}
 
+                <label className="settings-field history-game-filter">
+                  <span>نمایش حرکت‌های</span>
+                  <select value={historyGameFilter} onChange={(e) => {
+                    setHistoryGameFilter(e.target.value === "all" ? "all" : Number(e.target.value));
+                    setReplayIndex(null);
+                    setGameSummary(null);
+                    setGameSummaryGame(null);
+                  }}>
+                    <option value="all">همهٔ دست‌ها</option>
+                    {Array.from(new Set(state.move_history.map((rec) => rec.game_number))).sort((a, b) => a - b).map((game) => (
+                      <option key={game} value={game}>دست {game}</option>
+                    ))}
+                  </select>
+                </label>
                 <div className="scroll-list">
                   {state.move_history.length === 0 ? (
                     <p className="muted">No moves played yet in Game {state.game_number}.</p>
                   ) : (
-                    state.move_history.map((rec, idx) => (
-                      <button
-                        type="button"
-                        key={idx}
-                        className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
-                        onClick={() => setReplayIndex(idx)}
-                      >
-                        <span className="muted-inline">{rec.turn_index}.</span>
-                        <span className="mono">
-                          {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : rec.action_type}
-                        </span>
-                        <span className="mono">
-                          {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
-                        </span>
-                      </button>
-                    ))
+                    state.move_history
+                      .map((rec, idx) => ({ rec, idx }))
+                      .filter(({ rec }) => historyGameFilter === "all" || rec.game_number === historyGameFilter)
+                      .map(({ rec, idx }) => (
+                        <button
+                          type="button"
+                          key={idx}
+                          className={`move-log-btn ${replayIndex === idx ? "move-log-active" : ""}`}
+                          onClick={() => setReplayIndex(idx)}
+                        >
+                          <span className="muted-inline">G{rec.game_number} · {rec.turn_index}.</span>
+                          <span className="mono">
+                            {rec.dice ? `${rec.dice.d1}${rec.dice.d2}` : formatHistoryAction(rec.action_type)}
+                          </span>
+                          <span className="mono">
+                            {rec.steps.length > 0 ? formatSteps(rec.steps) : ""}
+                          </span>
+                        </button>
+                      ))
                   )}
                 </div>
 
@@ -974,10 +1871,12 @@ export function App() {
                       onClick={async () => {
                         setIsSummarizing(true);
                         try {
+                          const reportGame = historyGameFilter === "all" ? state.game_number : historyGameFilter;
                           const summary = await invoke<GameSummary>("analyze_game_summary", {
-                            gameNumber: state.game_number,
+                            gameNumber: reportGame,
                           });
                           setGameSummary(summary);
+                          setGameSummaryGame(reportGame);
                         } catch (e) {
                           setErrorMsg(String(e));
                         } finally {
@@ -989,17 +1888,47 @@ export function App() {
                     </button>
                     {gameSummary && (
                       <div className="pr-summary-box" data-testid="pr-summary-box">
+                        <div><strong>گزارش دست {gameSummaryGame ?? state.game_number}</strong></div>
                         <div>
-                          <strong>PR:</strong>{" "}
+                          <strong>PR موقت:</strong>{" "}
                           {gameSummary.provisional_pr !== null
                             ? gameSummary.provisional_pr.toFixed(1)
                             : "N/A"}
-                          {" • "}Decisions: {gameSummary.total_decisions}
+                          {" • "}تصمیم‌های بررسی‌شده: {gameSummary.total_decisions}
+                        </div>
+                        <div>
+                          مهره‌ها: {gameSummary.checker_decisions} • تصمیم‌های داو: {gameSummary.cube_decisions}
                         </div>
                         <div>
                           Inaccuracies: {gameSummary.inaccuracies} • Mistakes: {gameSummary.mistakes} • Blunders: {gameSummary.blunders}
                         </div>
                         <div className="muted">{gameSummary.note}</div>
+                        {gameSummary.decisions.some((decision) =>
+                          !decision.is_forced &&
+                          decision.error_class !== "None" &&
+                          decision.equity_loss_emg >= 0.02
+                        ) && (
+                          <button type="button" className="btn-primary btn-small" style={{ marginTop: 8 }} onClick={startPracticeFromSummary}>
+                            تمرین اشتباهات این دست
+                          </button>
+                        )}
+                        {gameSummary.decisions.length > 0 && (
+                          <details className="tutor-feedback-details" style={{ marginTop: 8 }}>
+                            <summary>جزئیات {gameSummary.decisions.length} تصمیم بررسی‌شده</summary>
+                            <div className="scroll-list" style={{ maxHeight: 240, marginTop: 8 }}>
+                              {gameSummary.decisions.map((decision) => (
+                                <div key={decision.turn_index} className="move-option" style={{ display: "grid", gap: 3, cursor: "default" }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                                    <strong>نوبت {decision.turn_index} · {decision.player === "White" ? "سفید" : "سیاه"}</strong>
+                                    <span className="muted-inline">{decision.error_class === "Blunder" ? "اشتباه فاحش" : decision.error_class === "Mistake" ? "اشتباه" : decision.error_class === "Inaccuracy" ? "کم‌دقت" : "قابل‌قبول"}</span>
+                                  </div>
+                                  <span className="mono">شما: {decision.played_move} · برتر: {decision.best_move}</span>
+                                  <span className="muted-inline">افت Equity: {decision.equity_loss_emg.toFixed(3)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1067,45 +1996,6 @@ export function App() {
                   >
                     Export OGXM
                   </button>
-                  <label>
-                    AI Engine:{" "}
-                    <select
-                      value={activeEngine}
-                      onChange={async (e) => {
-                        const next = e.target.value as EngineKind;
-                        setActiveEngine(next);
-                        if (next !== "hedgehog") {
-                          await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
-                        }
-                      }}
-                    >
-                      <option value="auto">Auto (GNUbg/Heuristic)</option>
-                      <option value="gnubg">GNUbg</option>
-                      <option value="heuristic">Heuristic</option>
-                      <option value="hedgehog">
-                        HedgeHog WASM {hedgeHogStatus.ready ? "(Ready)" : "(Not Installed)"}
-                      </option>
-                    </select>
-                  </label>
-                  <label>
-                    AI Pace:{" "}
-                    <select
-                      value={aiPace}
-                      onChange={(e) => {
-                        const next = e.target.value as "normal" | "fast" | "instant";
-                        setAiPace(next);
-                        try {
-                          window.localStorage?.setItem("bg_ai_pace", next);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <option value="fast">Fast</option>
-                      <option value="normal">Normal</option>
-                      <option value="instant">Instant</option>
-                    </select>
-                  </label>
                 </div>
 
                 {ogxmExport && (
@@ -1126,6 +2016,7 @@ export function App() {
                 />
 
                 <div className="scroll-list" style={{ marginTop: 6 }}>
+                  {savedList.length === 0 && <p className="muted">هنوز مسابقه‌ای ذخیره نشده است.</p>}
                   {savedList
                     .filter((item) => {
                       const q = savedSearch.trim().toLowerCase();
@@ -1133,18 +2024,40 @@ export function App() {
                       return (
                         item.mode.toLowerCase().includes(q) ||
                         item.id.toLowerCase().includes(q) ||
-                        `${item.score_white}-${item.score_black}`.includes(q)
+                        `${item.score_white}-${item.score_black}`.includes(q) ||
+                        String(item.game_number).includes(q) ||
+                        item.updated_at.toLowerCase().includes(q)
                       );
                     })
                     .map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        className="move-option"
-                        onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
-                      >
-                        {item.mode} ({item.score_white}-{item.score_black}) • G{item.game_number}
-                      </button>
+                      <div key={item.id} className="saved-match-row">
+                        <button
+                          type="button"
+                          className="move-option saved-match-load"
+                          onClick={() => runAction("load_saved_match", { id: item.id }, "Loaded saved match")}
+                        >
+                          <strong>{item.mode} ({item.score_white}-{item.score_black})</strong>
+                          <span className="muted-inline">دست {item.game_number} · {new Date(item.updated_at).toLocaleString()}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-small btn-danger"
+                          aria-label="حذف مسابقه ذخیره‌شده"
+                          title="حذف مسابقه ذخیره‌شده"
+                          onClick={async () => {
+                            if (!window.confirm("این مسابقهٔ ذخیره‌شده حذف شود؟ این کار قابل بازگشت نیست.")) return;
+                            try {
+                              await invoke("delete_saved_match", { id: item.id });
+                              setSavedList((current) => current.filter((entry) => entry.id !== item.id));
+                              setStatusMsg("مسابقهٔ ذخیره‌شده حذف شد.");
+                            } catch (e) {
+                              setErrorMsg(String(e));
+                            }
+                          }}
+                        >
+                          حذف
+                        </button>
+                      </div>
                     ))}
                 </div>
               </div>
@@ -1152,6 +2065,36 @@ export function App() {
           </div>
         </aside>
       </main>
+      {practiceSession.length > 0 && (
+        <PracticePanel
+          cards={practiceSession}
+          onAnswer={handlePracticeAnswer}
+          onClose={() => setPracticeSession([])}
+        />
+      )}
+      {showStudy && (
+        <StudyPanel
+          currentOgid={snapshot?.ogid ?? null}
+          currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
+          onLoadOgid={(value) => {
+            void (async () => {
+              const saved = await handleSave();
+              if (!saved) return;
+              await runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
+              setShowStudy(false);
+            })();
+          }}
+          onClose={() => setShowStudy(false)}
+        />
+      )}
+      {showTranscribe && (
+        <TranscribePanel
+          currentOgid={snapshot?.ogid ?? null}
+          currentPlayer={snapshot?.state.turn ?? "White"}
+          onClose={() => setShowTranscribe(false)}
+        />
+      )}
+      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
     </div>
   );
 }
