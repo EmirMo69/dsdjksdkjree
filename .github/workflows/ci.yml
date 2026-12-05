@@ -1,6 +1,6 @@
 name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 run-name: Backgammon validation (${{ github.event_name }})
-# Feature branches run the same regression and Windows installer checks as releases.
+# Pull requests run regression checks; installer build/install smoke is opt-in via workflow_dispatch.
 
 concurrency:
   group: backgammon-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -117,7 +117,7 @@ jobs:
           python ../scripts/verify_movegen.py
           if ($LASTEXITCODE -ne 0) { throw "Independent 36-roll move-generation oracle failed." }
 
-      # Build and smoke-test the installer on this feature branch; other branches remain opt-in.
+      # Installer packaging and installed-app smoke are manual-only release validation.
       - name: Build Windows NSIS Installer & Verify Output
         if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
