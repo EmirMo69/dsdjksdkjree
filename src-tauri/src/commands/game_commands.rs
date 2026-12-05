@@ -143,6 +143,13 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     Ok(build_snapshot(&guard))
 }
 
+/// Decodes and previews a study position without reading or mutating the active match.
+#[tauri::command]
+pub fn preview_ogid_position(ogid: String) -> Result<MatchSnapshot, String> {
+    let position = decode_ogid(&ogid)?;
+    Ok(build_snapshot(&position))
+}
+
 /// Builds a legal-move snapshot for an isolated Tutor exercise.
 /// The supplied state is validated and never installed as the active match.
 #[tauri::command]
