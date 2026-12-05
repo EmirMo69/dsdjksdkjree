@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
 import { TutorFeedbackDetails } from "./components/TutorFeedbackDetails";
+import { GameSummaryDecisionList } from "./components/GameSummaryDecisionList";
+import { findGameSummaryDecisionIndex } from "./engine/gameReview";
 import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
@@ -2165,18 +2167,26 @@ export function App() {
                         {gameSummary.decisions.length > 0 && (
                           <details className="tutor-feedback-details" style={{ marginTop: 8 }}>
                             <summary>جزئیات {gameSummary.decisions.length} تصمیم بررسی‌شده</summary>
-                            <div className="scroll-list" style={{ maxHeight: 240, marginTop: 8 }}>
-                              {gameSummary.decisions.map((decision) => (
-                                <div key={decision.turn_index} className="move-option" style={{ display: "grid", gap: 3, cursor: "default" }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                                    <strong>نوبت {decision.turn_index} · {decision.player === "White" ? "سفید" : "سیاه"}</strong>
-                                    <span className="muted-inline">{formatTutorErrorClass(decision.error_class)}</span>
-                                  </div>
-                                  <span className="mono">شما: {decision.played_move} · برتر: {decision.best_move}</span>
-                                  <span className="muted-inline">افت Equity: {decision.equity_loss_emg.toFixed(3)}</span>
-                                </div>
-                              ))}
-                            </div>
+                            <GameSummaryDecisionList
+                              decisions={gameSummary.decisions}
+                              onReviewDecision={(decision) => {
+                                const reportGame = gameSummaryGame ?? state.game_number;
+                                const historyIndex = findGameSummaryDecisionIndex(
+                                  state.move_history,
+                                  reportGame,
+                                  decision
+                                );
+                                if (historyIndex < 0) {
+                                  setErrorMsg("موقعیت تاریخی این تصمیم پیدا نشد؛ گزارش با تاریخچهٔ فعلی بازی هم‌خوان نیست.");
+                                  return;
+                                }
+                                setSidebarTab("moves");
+                                setHistoryGameFilter(reportGame);
+                                setReplayBefore(true);
+                                setReplayBestSteps(decision.best_steps ?? null);
+                                setReplayIndex(historyIndex);
+                              }}
+                            />
                           </details>
                         )}
                       </div>
