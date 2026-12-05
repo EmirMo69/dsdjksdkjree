@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/restore-ltr-board-layout ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle ]
   pull_request:
     branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice ]
   workflow_dispatch:
@@ -180,7 +180,7 @@ jobs:
           }
 
       - name: Restore runner network after offline smoke and verify artifact endpoint
-        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout'))
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
         run: |
           # The installed-app smoke deliberately blocks all outbound traffic.
