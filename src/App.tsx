@@ -11,7 +11,7 @@ import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
   countDuePracticeCards,
@@ -194,7 +194,7 @@ export function App() {
       if (Number.isFinite(saved) && saved >= 250 && saved <= 2500) return saved;
       const legacy = window.localStorage?.getItem("bg_ai_pace");
       if (legacy === "normal") return 1000;
-      if (legacy === "instant") return 250;
+      if (legacy === "instant") return INSTANT_AI_STEP_DELAY_MS;
     } catch { /* use the learning-friendly default */ }
     return DEFAULT_AI_STEP_DELAY_MS;
   });
@@ -1480,7 +1480,7 @@ export function App() {
                 <input
                   aria-label="سرعت حرکت کامپیوتر"
                   type="range"
-                  min={250}
+                  min={INSTANT_AI_STEP_DELAY_MS}
                   max={2500}
                   step={100}
                   value={aiStepDelayMs}
@@ -1493,10 +1493,10 @@ export function App() {
                 <button
                   type="button"
                   className="btn-small"
-                  aria-pressed={aiStepDelayMs === 250}
+                  aria-pressed={aiStepDelayMs === INSTANT_AI_STEP_DELAY_MS}
                   onClick={() => {
-                    setAiStepDelayMs(250);
-                    try { window.localStorage?.setItem("bg_ai_step_delay_ms", "250"); } catch { /* session choice still applies */ }
+                    setAiStepDelayMs(INSTANT_AI_STEP_DELAY_MS);
+                    try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(INSTANT_AI_STEP_DELAY_MS)); } catch { /* session choice still applies */ }
                   }}
                 >
                   فوری
