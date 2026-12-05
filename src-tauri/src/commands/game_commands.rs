@@ -715,7 +715,7 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
     let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
         let away_white = state.target_score.saturating_sub(score[0]);
         let away_black = state.target_score.saturating_sub(score[1]);
-        let post_crawford = !state.is_crawford && (away_white == 1 || away_black == 1);
+        let post_crawford = state.crawford_used && !state.is_crawford && (away_white == 1 || away_black == 1);
         let result = met.lookup(away_white, away_black, post_crawford);
         let white_mwc = result.mwc?;
         let value = if responder == Player::White { white_mwc } else { 1.0 - white_mwc };
@@ -2371,6 +2371,59 @@ pub fn sync_ui_autosave(
     persist_autosave_state(&app, false)
 }
 
+
+#[cfg(test)]
+mod cube_response_match_mwc_tests {
+    use super::*;
+
+    fn match_state(offerer: Player, crawford_used: bool) -> MatchState {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [6, 4]; // White is 1-away; Black is 3-away.
+        state.crawford_used = crawford_used;
+        state.cube.value = 2;
+        state.cube.offered_by = Some(offerer);
+        state.phase = TurnPhase::CubeOffered;
+        state
+    }
+
+    #[test]
+    fn pre_crawford_one_away_score_does_not_use_post_crawford_table() {
+        let state = match_state(Player::White, false);
+        let (before, after_pass, status, met) =
+            cube_response_match_mwc(&state).expect("pre-Crawford MET should be available");
+
+        // White is the offerer; Black is the responder. The pre-Crawford
+        // table gives White 32.3%, hence Black 67.7%.
+        assert!((before - 0.677).abs() < 0.0001);
+        // Passing awards two points to White: score becomes 4-away vs 3-away.
+        assert!((after_pass - 0.577).abs() < 0.0001);
+        assert!(status.contains("Exact"));
+        assert!(met.contains("Kazaross-XG2"));
+    }
+
+    #[test]
+    fn actual_post_crawford_position_uses_post_crawford_table() {
+        let state = match_state(Player::Black, true);
+        let (before, after_pass, status, _) =
+            cube_response_match_mwc(&state).expect("post-Crawford MET should be available");
+
+        // Black is the offerer; White is the responder and is 1-away.
+        assert!((before - 0.750).abs() < 0.0001);
+        // Passing awards two points to Black, making White 1-away vs Black 1-away.
+        assert!((after_pass - 0.500).abs() < 0.0001);
+        assert!(status.contains("Exact"));
+    }
+
+    #[test]
+    fn non_match_play_and_missing_cube_offer_have_no_match_mwc() {
+        let mut money = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        money.cube.offered_by = Some(Player::White);
+        assert!(cube_response_match_mwc(&money).is_none());
+
+        let mut match_without_offer = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        assert!(cube_response_match_mwc(&match_without_offer).is_none());
+    }
+}
 
 #[cfg(test)]
 mod gnubg_tutor_mode_tests {
