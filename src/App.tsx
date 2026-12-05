@@ -1382,58 +1382,58 @@ export function App() {
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
             aria-pressed={autoPlay}
             onClick={() => setAutoPlay((running) => !running)}
-            title="Play both sides automatically"
+            title="اجرای خودکار بازی برای هر دو بازیکن"
           >
-            {autoPlay ? "■ توقف Auto-play" : "▶ Auto-play"}
+            {autoPlay ? "■ توقف اجرای خودکار" : "▶ اجرای خودکار"}
           </button>
-          <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>Study</button>
-          <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>Transcribe</button>
+          <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>مطالعه</button>
+          <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>ثبت و بازبینی</button>
           <button type="button" className="tutor-pill" onClick={startDuePractice}>
-            Practice ({countDuePracticeCards(practiceCards)})
+            تمرین ({countDuePracticeCards(practiceCards)})
           </button>
           <button
             type="button"
             className="tutor-pill"
             onClick={() => setShowSettings(true)}
-            aria-label="Settings"
-            title="Settings"
+            aria-label="تنظیمات"
+            title="تنظیمات"
           >
-            ⚙ Settings
+            ⚙ تنظیمات
           </button>
           <button type="button" onClick={handleSave}>
-            Save
+            ذخیره
           </button>
           <button
             type="button"
             className="btn-primary"
             onClick={() => setShowMatchMenu((v) => !v)}
           >
-            + New Match
+            + مسابقهٔ جدید
           </button>
 
         </div>
       </header>
 
       {showSettings && (
-        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
+        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="تنظیمات" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
           <section className="settings-modal panel">
             <div className="settings-modal-header">
-              <h2>Settings</h2>
-              <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>Close</button>
+              <h2>تنظیمات</h2>
+              <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>بستن</button>
             </div>
             <label className="settings-field">
-              <span>Interface mode</span>
+              <span>حالت رابط</span>
               <select value={uiMode} onChange={(e) => {
                 const next = e.target.value as "simple" | "expert";
                 setUiMode(next);
                 try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
               }}>
-                <option value="simple">Simple — بازی و راهنمای ضروری</option>
-                <option value="expert">Expert — تحلیل و ابزارهای حرفه‌ای</option>
+                <option value="simple">ساده — بازی و راهنمای ضروری</option>
+                <option value="expert">حرفه‌ای — تحلیل و ابزارهای پیشرفته</option>
               </select>
             </label>
             <label className="settings-field">
-              <span>Analysis engine</span>
+              <span>موتور تحلیل</span>
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
                 setActiveEngine(next);
@@ -1446,17 +1446,17 @@ export function App() {
                 }
                 setHintResult(null);
               }}>
-                <option value="auto">Auto</option>
+                <option value="auto">خودکار</option>
                 <option value="gnubg">GNU Backgammon</option>
-                <option value="heuristic">Built-in Heuristic</option>
-                <option value="hedgehog">HedgeHog Local</option>
+                <option value="heuristic">موتور ابتکاری داخلی</option>
+                <option value="hedgehog">HedgeHog محلی</option>
               </select>
             </label>
             {activeEngine !== "hedgehog" && (
               <div className="engine-path-row">
                 <input
                   type="text"
-                  aria-label="GNU Backgammon executable path"
+                  aria-label="مسیر فایل اجرایی GNU Backgammon"
                   placeholder="مسیر gnubg-cli.exe (خالی = تشخیص خودکار)"
                   value={enginePathInput}
                   onChange={(e) => setEnginePathInput(e.target.value)}
@@ -1466,7 +1466,7 @@ export function App() {
             )}
             {activeEngine === "hedgehog" && (
               <label className="settings-field">
-                <span>HedgeHog model</span>
+                <span>مدل HedgeHog</span>
                 <select value={hedgehogModel} onChange={(e) => {
                   const next = e.target.value as HedgeHogModelId;
                   setHedgehogModel(next);
@@ -1480,25 +1480,25 @@ export function App() {
             )}
             {activeEngine === "hedgehog" ? (
               <div className="settings-field">
-                <span>Analysis depth</span>
+                <span>عمق تحلیل</span>
                 <strong>2-ply · ثابت در نسخهٔ آفلاین</strong>
               </div>
             ) : (
               <label className="settings-field">
-                <span>Default analysis depth</span>
+                <span>عمق پیش‌فرض تحلیل</span>
                 <select value={lookaheadRolls} onChange={(e) => {
                   const next = Number(e.target.value);
                   setLookaheadRolls(next);
                   try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
                 }}>
-                  <option value={0}>0-ply · سریع</option>
-                  <option value={1}>1-ply · متعادل</option>
-                  <option value={2}>2-ply · عمیق‌تر</option>
+                  <option value={0}>۰-ply · سریع</option>
+                  <option value={1}>۱-ply · متعادل</option>
+                  <option value={2}>۲-ply · عمیق‌تر</option>
                 </select>
               </label>
             )}
             <label className="settings-toggle">
-              <span>Sound effects</span>
+              <span>جلوه‌های صوتی</span>
               <input type="checkbox" checked={soundOn} onChange={(e) => {
                 const next = e.target.checked;
                 setSoundOn(next);
@@ -1507,7 +1507,7 @@ export function App() {
               }} />
             </label>
             <label className="settings-toggle">
-              <span>Play against computer</span>
+              <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
                 setVsComputer(next);
@@ -1546,7 +1546,7 @@ export function App() {
               <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
             </div>
             <label className="settings-field">
-              <span>محدودهٔ Auto-play</span>
+              <span>محدودهٔ اجرای خودکار</span>
               <select value={autoPlayScope} onChange={(e) => {
                 const next = e.target.value as "one_game" | "whole_match";
                 setAutoPlayScope(next);
