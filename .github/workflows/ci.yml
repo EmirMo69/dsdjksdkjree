@@ -10,7 +10,7 @@ on:
   push:
     branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish ]
   pull_request:
-    branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, docs/verified-feature-status-debt, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels ]
+    branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, docs/verified-feature-status-debt, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish ]
   workflow_dispatch:
     inputs:
       build_installer:
