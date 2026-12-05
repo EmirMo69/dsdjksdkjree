@@ -2392,9 +2392,9 @@ mod cube_response_match_mwc_tests {
         let (before, after_pass, status, met) =
             cube_response_match_mwc(&state).expect("pre-Crawford MET should be available");
 
-        // White is the offerer; Black is the responder. The pre-Crawford
-        // table gives White 32.3%, hence Black 67.7%.
-        assert!((before - 0.677).abs() < 0.0001);
+        // White is 1-away and Black is 3-away before Crawford has been used.
+        // The pre-Crawford table gives White 75.1%, hence Black 24.9%.
+        assert!((before - 0.249).abs() < 0.0001);
         // Passing awards two points to White, reaching the match target immediately.
         assert!((after_pass - 0.0).abs() < 0.0001);
         assert!(status.contains("Exact"));
@@ -2407,8 +2407,9 @@ mod cube_response_match_mwc_tests {
         let (before, after_pass, status, _) =
             cube_response_match_mwc(&state).expect("post-Crawford MET should be available");
 
-        // Black is the offerer; White is the responder and is 1-away.
-        assert!((before - 0.750).abs() < 0.0001);
+        // White is 1-away and Black is 3-away in a genuine Post-Crawford match.
+        // The Post-Crawford table gives White 81.5%.
+        assert!((before - 0.815).abs() < 0.0001);
         // Passing awards two points to Black, making White 1-away vs Black 1-away.
         assert!((after_pass - 0.500).abs() < 0.0001);
         assert!(status.contains("Exact"));
