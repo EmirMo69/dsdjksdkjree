@@ -10,7 +10,7 @@ on:
   push:
     branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight ]
   pull_request:
-    branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow ]
+    branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight ]
   workflow_dispatch:
     inputs:
       build_installer:
