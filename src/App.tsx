@@ -9,7 +9,7 @@ import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
+import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
@@ -431,6 +431,18 @@ export function App() {
   }, [snapshot, resumePrompt]);
 
 
+  // Keep the live-AI worker pair warm while a computer game is active.
+  // Optional Tutor/analysis work remains on the separate single-worker client.
+  useEffect(() => {
+    if (activeEngine !== "hedgehog" || (!vsComputer && !autoPlay)) {
+      hedgeHogSharded.dispose();
+      return;
+    }
+    void hedgeHogSharded.preloadModel(hedgehogModel).catch(() => {
+      // The AI path falls back to its normal worker if preloading is unavailable.
+    });
+  }, [activeEngine, vsComputer, autoPlay, hedgehogModel]);
+
   // Tutor evaluates a computer's cube offer before the human chooses Take/Pass.
   // The backend binds the result to the exact pending offer and rejects stale analysis.
   useEffect(() => {
@@ -657,7 +669,7 @@ export function App() {
                 if (!snapshot.ogid || !snapshot.state.dice) {
                   throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
                 }
-                const candidates = await hedgeHog.getMoves(
+                const candidates = await hedgeHogSharded.getMoves(
                   snapshot.ogid,
                   snapshot.state.dice.d1,
                   snapshot.state.dice.d2,
