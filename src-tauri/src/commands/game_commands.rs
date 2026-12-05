@@ -2395,8 +2395,8 @@ mod cube_response_match_mwc_tests {
         // White is the offerer; Black is the responder. The pre-Crawford
         // table gives White 32.3%, hence Black 67.7%.
         assert!((before - 0.677).abs() < 0.0001);
-        // Passing awards two points to White: score becomes 4-away vs 3-away.
-        assert!((after_pass - 0.577).abs() < 0.0001);
+        // Passing awards two points to White, reaching the match target immediately.
+        assert!((after_pass - 0.0).abs() < 0.0001);
         assert!(status.contains("Exact"));
         assert!(met.contains("Kazaross-XG2"));
     }
