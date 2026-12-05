@@ -44,6 +44,7 @@ import {
   MatchSnapshot,
   MatchState,
   MoveDecisionEvaluation,
+  StudyMoveDecisionEvaluation,
   Player,
   ResumeGamePayload,
   ResumePromptInfo,
@@ -2232,6 +2233,14 @@ export function App() {
             } catch (error) {
               setErrorMsg(String(error));
             }
+          }}
+          onAnalyzePosition={async (position) => invoke<HintAnalysisResult>("analyze_study_position", { position, lookaheadRolls: 2 })}
+          onEvaluateMove={async (position, steps) => invoke<StudyMoveDecisionEvaluation>("evaluate_study_move_decision", { position, playedSteps: steps, lookaheadRolls: 2 })}
+          onAppendStudyMove={async (position, steps) => invoke<string>("get_ogid_after_move", { positionBefore: position, playedSteps: steps })}
+          onPreviewState={async (position) => {
+            const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+            setStudyPreviewSnapshot(preview);
+            return preview;
           }}
           onClose={() => { setShowStudy(false); setStudyPreviewSnapshot(null); }}
         />

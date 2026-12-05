@@ -257,3 +257,17 @@ export interface ResumeGamePayload {
   dice_swapped: boolean;
   vs_computer: boolean;
 }
+
+export interface StudyMoveDecisionEvaluation {
+  engine_id: string;
+  depth_label: string;
+  player: Player;
+  played_move: string;
+  best_move: string;
+  played_equity: number;
+  best_equity: number;
+  equity_loss: number;
+  score_label: string;
+  error_class: string;
+  explanation_fa: string;
+}
