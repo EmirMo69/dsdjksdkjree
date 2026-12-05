@@ -104,4 +104,21 @@ describe("StudyPositionEditor", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", { name: "ذخیره به‌عنوان موقعیت مطالعه" })).toHaveProperty("disabled", true);
   });
+  it("supports undo and redo for board edits", () => {
+    render(
+      <StudyPositionEditor
+        initialState={makeState()}
+        onCancel={vi.fn()}
+        onPreview={vi.fn(async (position: MatchState) => makeSnapshot(position))}
+        onSave={vi.fn()}
+      />,
+    );
+    const point = screen.getByRole("spinbutton", { name: /^تعداد مهره در خانهٔ 1؛ مثبت سفید و منفی سیاه$/ }) as HTMLInputElement;
+    fireEvent.change(point, { target: { value: "14" } });
+    expect(point.value).toBe("14");
+    fireEvent.click(screen.getByRole("button", { name: "واگرد تغییر موقعیت" }));
+    expect(point.value).toBe("15");
+    fireEvent.click(screen.getByRole("button", { name: "ازنو تغییر موقعیت" }));
+    expect(point.value).toBe("14");
+  });
 });
