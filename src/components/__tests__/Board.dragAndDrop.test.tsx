@@ -83,7 +83,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const onRollDice = vi.fn();
   const onOfferDouble = vi.fn();
   const onRespondDouble = vi.fn();
-  const onChangeDice = vi.fn();
+  const onRespondBeaver = vi.fn();
 
   const props: React.ComponentProps<typeof Board> = {
     board: standardBoard(),
@@ -99,18 +99,92 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     interactiveTurn: true,
     onPlayMove,
     onPendingStateChange,
-    onChangeDice,
     onRollDice,
     onOfferDouble,
     onRespondDouble,
+    onRespondBeaver,
     ...overrides,
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble };
+  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
+  it("swaps dice order with Space when the board is focused", () => {
+    const { onPendingStateChange } = renderBoard();
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    fireEvent.keyDown(board, { code: "Space" });
+
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
+  it("switches the active die with right-click anywhere when no move is pending", () => {
+    const { onPendingStateChange } = renderBoard();
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+
+    fireEvent.contextMenu(board);
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
+  it("cancels the entire unfinished move with right-click anywhere", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
+
+    fireEvent.contextMenu(board);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+    expect(screen.queryByText("Undo")).toBeNull();
+  });
+
+  it("preserves the selected die when right-click cancels a partial move", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first], true);
+
+    fireEvent.contextMenu(board);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], true);
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+  });
+
+  it("does not swap dice with Space when the board is noninteractive", () => {
+    const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
+  it("shows separate take and drop actions for a pending Beaver offer", () => {
+    const { onRespondBeaver } = renderBoard({ phase: "BeaverOffered" });
+
+    fireEvent.click(screen.getByText("Take Beaver"));
+    expect(onRespondBeaver).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByText("Drop Beaver"));
+    expect(onRespondBeaver).toHaveBeenCalledWith(false);
+  });
+
   it("shows Roll Opening and hides Double during OpeningRoll, and shows split dice + Tie banner on equal dice", () => {
     const { onRollDice, rerender } = renderBoard({
       phase: "OpeningRoll",
@@ -137,10 +211,10 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         legalMoves={[]}
         interactiveTurn={true}
         onPlayMove={vi.fn()}
-        onChangeDice={vi.fn()}
         onRollDice={onRollDice}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
+        onRespondBeaver={vi.fn()}
       />
     );
 
@@ -360,10 +434,10 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         undoTrigger={1}
         onPlayMove={vi.fn()}
         onPendingStateChange={onPendingStateChange}
-        onChangeDice={vi.fn()}
         onRollDice={vi.fn()}
         onOfferDouble={vi.fn()}
         onRespondDouble={vi.fn()}
+        onRespondBeaver={vi.fn()}
       />
     );
     expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);

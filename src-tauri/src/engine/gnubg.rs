@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::{encode_xgid, generate_legal_moves, Board, CheckerStep, DiceRoll, MatchState, Player};
 use super::contract::{
-    BackgammonEngine, EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector,
+    BackgammonEngine, CubeHintAnalysis, EngineCapabilities, EngineInfo, HintAnalysisResult, ProbabilityVector,
     RankedMoveEval,
 };
 
@@ -70,7 +70,22 @@ impl GnuBgAdapter {
     }
 
     pub fn cancel_active(&self) {
-        self.cancel_requested.store(true, Ordering::SeqCst);
+        // Cancellation is meaningful only while a GNUbg process is active.
+        // UI actions such as starting a new match may call this while idle;
+        // latching that request would incorrectly cancel the next analysis.
+        if self.is_busy.load(Ordering::SeqCst) {
+            self.cancel_requested.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Clear a cancellation left by a previous UI lifecycle before starting a new request.
+    /// A cancellation arriving after this point remains visible to the running process loop.
+    pub fn prepare_analysis(&self) -> Result<(), String> {
+        if self.is_busy.load(Ordering::SeqCst) {
+            return Err("Another GNU Backgammon analysis request is already running.".into());
+        }
+        self.cancel_requested.store(false, Ordering::SeqCst);
+        Ok(())
     }
 
     pub fn auto_detect_path() -> Option<String> {
@@ -127,8 +142,21 @@ impl GnuBgAdapter {
         let timeout_ms = self.timeout_ms.lock().map(|g| *g).unwrap_or(15_000);
 
         let started = Instant::now();
-        let mut child = build_background_command(&exe)
-            .args(["-t", "-q"])
+        let mut command = build_background_command(&exe);
+        // Windows ships a dedicated gnubg-cli.exe; the -t switch is for the
+        // Unix GUI binary and is not supported by the Windows CLI executable.
+        #[cfg(windows)]
+        command.arg("-q");
+        #[cfg(not(windows))]
+        command.args(["-t", "-q"]);
+        if let Some(parent) = PathBuf::from(&exe)
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            command.current_dir(parent);
+        }
+
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -297,6 +325,288 @@ impl GnuBgAdapter {
             elapsed_ms,
             moves,
             raw_output,
+        })
+    }
+
+    /// Requests GNU Backgammon's native cubeful cube-decision hint for a no-dice position.
+    /// The XGID carries the recorded cube owner/value, score, match length, and Crawford/Jacoby flags.
+    pub fn analyze_cube_hint(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<CubeHintAnalysis, String> {
+        if state.dice.is_some() {
+            return Err("Cube analysis requires a position without rolled dice.".into());
+        }
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let version = self.detect_version().ok();
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             hint",
+            plies = plies,
+            xgid = xgid,
+        );
+        let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
+        let mut analysis = Self::parse_cube_hint_output(&raw_output)?;
+        analysis.lookahead_rolls = plies;
+        analysis.elapsed_ms = elapsed_ms;
+        analysis.engine_version = version;
+        analysis.raw_output = raw_output;
+        Ok(analysis)
+    }
+
+    /// Evaluates an ordinary cube decision and its nested Beaver response
+    /// in one GNUbg process. The returned Beaver equity is normalized to the
+    /// four-times cube value; callers comparing it with the original cube
+    /// must multiply it by four. This avoids launching the engine twice on
+    /// the Auto-play path before the computer rolls.
+    pub fn analyze_cube_hint_with_beaver(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<(CubeHintAnalysis, f64), String> {
+        if state.mode != crate::core::GameMode::MoneyGame
+            || !state.beaver
+            || state.cube.value > 16
+            || state.cube.owner == Some(state.turn.opponent())
+            || state.phase != crate::core::TurnPhase::NeedRollOrDouble
+            || state.dice.is_some()
+        {
+            return Err(
+                "A Beaver-enabled money-game cube decision with the cube available to the player on roll is required."
+                    .into(),
+            );
+        }
+
+        let mut beaver_state = state.clone();
+        beaver_state.cube.value = state
+            .cube
+            .value
+            .checked_mul(4)
+            .ok_or("Beaver cube value overflowed.")?;
+        beaver_state.cube.owner = Some(state.turn.opponent());
+        beaver_state.cube.offered_by = None;
+        beaver_state.turn = state.turn;
+
+        let base_xgid = encode_xgid(state);
+        let beaver_xgid = encode_xgid(&beaver_state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {base_xgid}\n\
+             hint\n\
+             set xgid {beaver_xgid}\n\
+             eval",
+            plies = plies,
+            base_xgid = base_xgid,
+            beaver_xgid = beaver_xgid,
+        );
+
+        let version = self.detect_version().ok();
+        let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
+        // The first command is a normal cube hint. In the Beaver response
+        // position the opponent owns the cube, so GNUbg omits cube-action
+        // rows; the second command is eval and its static row carries the
+        // required cubeful equity.
+        let static_eval = raw_output.find("static:").ok_or_else(|| {
+            format!(
+                "GNU Backgammon did not return the static Beaver evaluation. Raw output:\n{}",
+                raw_output
+            )
+        })?;
+        let mut cube = Self::parse_cube_hint_output(&raw_output)?;
+        let beaver_take_equity = Self::parse_no_double_equity(&raw_output[static_eval..])?;
+        cube.lookahead_rolls = plies;
+        cube.elapsed_ms = elapsed_ms;
+        cube.engine_version = version;
+        cube.raw_output = raw_output;
+        Ok((cube, beaver_take_equity))
+    }
+
+    /// Requests only the current position's no-double equity. This is used
+    /// for nested Beaver responses where the original doubler does not own
+    /// the cube and GNUbg may omit the ordinary Double, pass/take lines.
+    pub fn analyze_no_double_equity(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<f64, String> {
+        if state.dice.is_some() {
+            return Err("Cube analysis requires a position without rolled dice.".into());
+        }
+        let xgid = encode_xgid(state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\
+             set evaluation cube evaluation plies {plies}\n\
+             set xgid {xgid}\n\
+             eval",
+            plies = plies,
+            xgid = xgid,
+        );
+        let (raw_output, _) = self.run_cli_session(&script)?;
+        Self::parse_no_double_equity(&raw_output)
+    }
+
+    /// Extracts the current-position equity from either a cube hint or an
+    /// eval report. The latter is required when the opponent owns the cube:
+    /// GNUbg then suppresses cube-action rows but still prints its static
+    /// cubeful evaluation. The result is from the player-on-roll view.
+    /// Reads the five standard game-outcome probabilities from GNUbg's
+    /// static evaluation row. Probabilities are from the player-on-roll view.
+    pub fn parse_static_probability_vector(raw: &str) -> Result<ProbabilityVector, String> {
+        let line = raw
+            .lines()
+            .find(|line| line.trim_start().to_ascii_lowercase().starts_with("static:"))
+            .ok_or_else(|| format!("GNU Backgammon output is missing a static probability row. Raw output:\n{raw}"))?;
+        let values: Vec<f64> = line
+            .split_once(':')
+            .map(|(_, rest)| {
+                rest.split_whitespace()
+                    .take_while(|token| !token.starts_with('('))
+                    .filter_map(|token| token.parse::<f64>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if values.len() < 5 {
+            return Err(format!("GNU Backgammon static row has fewer than five probabilities. Raw row: {line}"));
+        }
+        let probabilities = ProbabilityVector {
+            p0_win: values[0],
+            p1_win_gammon: values[1],
+            p2_win_bg: values[2],
+            p3_lose_gammon: values[3],
+            p4_lose_bg: values[4],
+        };
+        probabilities.validate()?;
+        Ok(probabilities)
+    }
+
+    pub fn parse_no_double_equity(raw: &str) -> Result<f64, String> {
+        for line in raw.lines() {
+            let lower = line.to_ascii_lowercase();
+            if ["proper cube action:", "correct cube action:", "best cube action:"]
+                .iter()
+                .any(|label| lower.contains(label))
+            {
+                continue;
+            }
+            if let Some(index) = lower.find("no double") {
+                let rest = line[index + "no double".len()..]
+                    .trim_start_matches(|ch: char| ch.is_whitespace() || ch == ':');
+                if let Some(value) = rest.split_whitespace().find_map(|token| {
+                    let number = token.trim_matches(|ch: char| {
+                        !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                    });
+                    number.parse::<f64>().ok()
+                }) {
+                    if value.is_finite() {
+                        return Ok(value);
+                    }
+                }
+            }
+
+            // The eval static row ends with cubeful equity; the preceding
+            // parenthesized value is the cubeless equity.
+            if lower.trim_start().starts_with("static:") {
+                let values: Vec<f64> = line
+                    .split_whitespace()
+                    .filter_map(|token| {
+                        let number = token.trim_matches(|ch: char| {
+                            !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                        });
+                        number.parse::<f64>().ok()
+                    })
+                    .collect();
+                if let Some(value) = values.last().copied().filter(|value| value.is_finite()) {
+                    return Ok(value);
+                }
+            }
+        }
+        Err(format!("GNU Backgammon output is missing a valid current-position equity. Raw output:\n{raw}"))
+    }
+
+    /// Parses GNU Backgammon's native cube hint output. Equity values are from
+    /// the player-on-roll perspective; the caller must invert comparisons for a taker.
+    pub fn parse_cube_hint_output(raw: &str) -> Result<CubeHintAnalysis, String> {
+        fn equity_after_label(line: &str, label: &str) -> Option<f64> {
+            let lower = line.to_ascii_lowercase();
+            let index = lower.find(&label.to_ascii_lowercase())?;
+            let rest = line[index + label.len()..]
+                .trim_start_matches(|ch: char| ch.is_whitespace() || ch == ':');
+            rest.split_whitespace().find_map(|token| {
+                let number = token.trim_matches(|ch: char| {
+                    !ch.is_ascii_digit() && ch != '+' && ch != '-' && ch != '.'
+                });
+                number.parse::<f64>().ok()
+            })
+        }
+
+        let mut no_double = None;
+        let mut double_pass = None;
+        let mut double_take = None;
+        let mut proper_action = None;
+
+        for line in raw.lines() {
+            let lower = line.to_ascii_lowercase();
+            let action_line = ["proper cube action:", "correct cube action:", "best cube action:"]
+                .iter()
+                .any(|label| lower.contains(label));
+            // Action descriptions may repeat "No double" or "Double, take"
+            // and include percentages; never parse those percentages as equities.
+            if !action_line {
+                if let Some(value) = equity_after_label(line, "No double") {
+                    no_double = Some(value);
+                }
+                if let Some(value) = equity_after_label(line, "Double, pass") {
+                    double_pass = Some(value);
+                }
+                if let Some(value) = equity_after_label(line, "Double, take") {
+                    double_take = Some(value);
+                }
+            }
+
+            for label in ["proper cube action:", "correct cube action:", "best cube action:"] {
+                if let Some(index) = lower.find(label) {
+                    let action = line[index + label.len()..].trim();
+                    if !action.is_empty() {
+                        proper_action = Some(action.to_string());
+                    }
+                    break;
+                }
+            }
+        }
+
+        let no_double_equity = no_double.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the No double equity. Raw output:\n{raw}")
+        })?;
+        let double_pass_equity = double_pass.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the Double, pass equity. Raw output:\n{raw}")
+        })?;
+        let double_take_equity = double_take.ok_or_else(|| {
+            format!("GNU Backgammon cube hint is missing the Double, take equity. Raw output:\n{raw}")
+        })?;
+
+        if [no_double_equity, double_pass_equity, double_take_equity]
+            .iter()
+            .any(|value| !value.is_finite())
+        {
+            return Err("GNU Backgammon returned a non-finite cube equity.".into());
+        }
+
+        Ok(CubeHintAnalysis {
+            no_double_equity,
+            double_pass_equity,
+            double_take_equity,
+            proper_cube_action: proper_action,
+            lookahead_rolls: 0,
+            elapsed_ms: 0,
+            engine_version: None,
+            raw_output: String::new(),
         })
     }
 
@@ -557,6 +867,43 @@ mod tests {
     use crate::core::{DiceRoll, GameMode, TurnPhase};
 
     #[test]
+    fn cube_hint_parser_reads_all_three_cubeful_equities_and_action() {
+        let raw = "Cubeless 2-ply equity: +0.089 (Money: +0.087)\n\
+Cubeful equities:\n\
+1. No double +0.123\n\
+2. Double, pass +1.000 (+0.877)\n\
+3. Double, take -0.157 (-0.280)\n\
+Proper cube action: No double, take (24.2%)";
+        let parsed = GnuBgAdapter::parse_cube_hint_output(raw).unwrap();
+        assert!((parsed.no_double_equity - 0.123).abs() < 0.0001);
+        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
+        assert!((parsed.double_take_equity + 0.157).abs() < 0.0001);
+        assert_eq!(parsed.proper_cube_action.as_deref(), Some("No double, take (24.2%)"));
+    }
+
+    #[test]
+    fn no_double_parser_accepts_a_single_equity_for_owned_cube_positions() {
+        let raw = "Cubeful equities:\n1. No double : -1.375\nProper cube action: No double";
+        assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 1.375).abs() < 1e-9);
+        assert!(GnuBgAdapter::parse_no_double_equity("Proper cube action: No double").is_err());
+    }
+
+    #[test]
+    fn no_double_parser_reads_static_cubeful_equity_when_cube_is_unavailable() {
+        let raw = "static: 0.456 0.244 0.014 0.318 0.019 (-0.168 (-0.219))";
+        assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 0.219).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cube_hint_parser_rejects_incomplete_equity_output() {
+        let error = GnuBgAdapter::parse_cube_hint_output(
+            "Cubeful equities:\nNo double : +0.2\nDouble, pass : +1.0"
+        )
+        .unwrap_err();
+        assert!(error.contains("Double, take"));
+    }
+
+    #[test]
     fn test_background_command_executes_with_piped_stdio_silently() {
         #[cfg(windows)]
         {
@@ -584,6 +931,119 @@ mod tests {
     }
 
     #[test]
+    fn test_bundled_gnubg_cli_performs_real_offline_analysis_when_staged() {
+        let Some(executable) = std::env::var_os("GNUBG_TEST_EXECUTABLE") else {
+            return;
+        };
+        let executable = std::path::PathBuf::from(executable);
+        assert!(executable.is_file(), "staged GNUbg CLI is missing: {}", executable.display());
+
+        let adapter = GnuBgAdapter::new(Some(executable.to_string_lossy().into_owned()));
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(6, 2).unwrap());
+
+        let analysis = adapter
+            .analyze_hint(&state, 0, 5)
+            .expect("bundled Windows GNUbg CLI should analyze the opening position offline");
+        assert!(!analysis.moves.is_empty(), "GNUbg returned no evaluated moves");
+        assert!(
+            analysis.moves.iter().all(|movement| movement.steps.is_some()),
+            "GNUbg candidates must resolve to legal board moves"
+        );
+
+        let mut cube_state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        cube_state.phase = TurnPhase::NeedRollOrDouble;
+        cube_state.dice = None;
+        let cube_analysis = adapter
+            .analyze_cube_hint(&cube_state, 0)
+            .expect("bundled GNUbg CLI should return native cube-decision equities");
+        assert!(cube_analysis.no_double_equity.is_finite());
+        assert!(cube_analysis.double_pass_equity.is_finite());
+        assert!(cube_analysis.double_take_equity.is_finite());
+        assert!(cube_analysis.raw_output.contains("No double"));
+        assert!(cube_analysis.raw_output.contains("Double, take"));
+
+        let mut match_state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        match_state.phase = TurnPhase::NeedRollOrDouble;
+        match_state.score = [3, 5];
+        let match_cube = adapter
+            .analyze_cube_hint(&match_state, 0)
+            .expect("GNUbg should evaluate match-play cube decisions with the recorded score");
+        assert!(match_cube.no_double_equity.is_finite());
+        assert!(match_cube.raw_output.contains("Double, pass"));
+
+        // Beaver response: the original doubler is on roll, but the
+        // beaverer owns the four-times cube. GNUbg must still return the
+        // current no-double equity even though an ordinary double is barred.
+        let mut beaver_response = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        beaver_response.phase = TurnPhase::NeedRollOrDouble;
+        beaver_response.turn = Player::White;
+        beaver_response.cube.value = 4;
+        beaver_response.cube.owner = Some(Player::Black);
+        let beaver_equity = adapter
+            .analyze_no_double_equity(&beaver_response, 0)
+            .expect("GNUbg should evaluate the original doubler's equity against a pending Beaver");
+        assert!(beaver_equity.is_finite());
+
+        // Combined analysis starts from the original pre-double position.
+        // The adapter constructs the nested four-times cube position itself.
+        let mut pre_beaver_cube = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        pre_beaver_cube.phase = TurnPhase::NeedRollOrDouble;
+        pre_beaver_cube.turn = Player::White;
+        let (combined_cube, combined_beaver_equity) = adapter
+            .analyze_cube_hint_with_beaver(&pre_beaver_cube, 0)
+            .expect("GNUbg should return ordinary cube and nested Beaver equities in one CLI session");
+        assert!(combined_cube.no_double_equity.is_finite());
+        assert!(combined_cube.double_pass_equity.is_finite());
+        assert!(combined_cube.double_take_equity.is_finite());
+        assert!(combined_beaver_equity.is_finite());
+    }
+
+    #[test]
+    fn combined_beaver_analysis_rejects_a_cube_owned_by_the_opponent() {
+        let adapter = GnuBgAdapter::new(None);
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.cube.value = 4;
+        state.cube.owner = Some(Player::Black);
+
+        let error = adapter.analyze_cube_hint_with_beaver(&state, 0).unwrap_err();
+        assert!(error.contains("cube available to the player on roll"));
+    }
+
+    #[test]
+    fn combined_cube_and_beaver_output_is_split_into_its_two_equity_sections() {
+        let raw = "Cubeful equities:\n1. No double +0.10\n2. Double, pass +1.00\n3. Double, take -0.20\nProper cube action: Double, take\nCubeful equities:\n1. No double -1.50\nProper cube action: No double";
+        let marker = "Cubeful equities:";
+        let second = raw.match_indices(marker).nth(1).unwrap().0;
+        let cube = GnuBgAdapter::parse_cube_hint_output(&raw[..second]).unwrap();
+        let beaver = GnuBgAdapter::parse_no_double_equity(&raw[second..]).unwrap();
+        assert!((cube.no_double_equity - 0.10).abs() < 1e-9);
+        assert!((cube.double_pass_equity - 1.0).abs() < 1e-9);
+        assert!((cube.double_take_equity + 0.20).abs() < 1e-9);
+        assert!((beaver + 1.50).abs() < 1e-9);
+    }
+
+    #[test]
+    fn idle_cancel_does_not_poison_the_next_analysis_but_active_cancel_is_preserved() {
+        let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+
+        // UI may issue cancel while no process exists (e.g. starting a new match).
+        adapter.cancel_active();
+        assert!(!adapter.cancel_requested.load(Ordering::SeqCst));
+
+        adapter.is_busy.store(true, Ordering::SeqCst);
+        adapter.cancel_active();
+        assert!(adapter.cancel_requested.load(Ordering::SeqCst), "active analysis cancellation must be preserved");
+        adapter.is_busy.store(false, Ordering::SeqCst);
+
+        adapter.prepare_analysis().expect("idle adapter should prepare a fresh request");
+        assert!(!adapter.cancel_requested.load(Ordering::SeqCst));
+    }
+
+    #[test]
     fn test_gnubg_unavailable_falls_back_cleanly() {
         let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
         let info = adapter.info();
@@ -595,5 +1055,28 @@ mod tests {
 
         assert!(adapter.analyze_hint(&state, 0, 5).is_err());
         assert!(BackgammonEngine::pick_best_move(&adapter, &state).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod static_probability_parser_tests {
+    use super::*;
+
+    #[test]
+    fn parses_gnubg_static_probability_row() {
+        let parsed = GnuBgAdapter::parse_static_probability_vector(
+            "Static: 0.600 0.100 0.020 0.300 0.050 (cubeless)",
+        ).unwrap();
+        assert!((parsed.p0_win - 0.6).abs() < 1e-9);
+        assert!((parsed.p3_lose_gammon - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rejects_missing_or_invalid_static_probability_rows() {
+        assert!(GnuBgAdapter::parse_static_probability_vector("No static evaluation").is_err());
+        assert!(GnuBgAdapter::parse_static_probability_vector(
+            "static: 0.4 0.1 0.2 0.5 0.6"
+        ).is_err());
     }
 }

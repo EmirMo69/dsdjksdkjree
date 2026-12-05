@@ -1,9 +1,11 @@
-use crate::core::{Board, Player};
+use crate::core::{generate_legal_moves, Board, DiceRoll, Player};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardFeatures {
     pub blots: u32,
-    pub direct_hit_shots: u32, // out of 36 rolls
+    pub direct_hit_shots: u32, // out of 36 ordered rolls; excludes hits made after bar entry
+    pub bar_entry_hit_shots: u32, // out of 36 ordered rolls; includes entry onto a blot or second-die hit after entry
+    pub total_hit_shots: u32, // unique ordered rolls with at least one legal hit
     pub longest_prime: u32,
     pub home_points_made: u32,
     pub anchors: u32,
@@ -13,7 +15,6 @@ pub struct BoardFeatures {
 pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
     let opp = player.opponent();
     let mut blots = 0u32;
-    let mut direct_hit_points = Vec::new();
     let mut home_points_made = 0u32;
     let mut anchors = 0u32;
     let mut longest_prime = 0u32;
@@ -23,7 +24,6 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
         let c = board.relative_at(player, pt);
         if c == 1 {
             blots += 1;
-            direct_hit_points.push(pt);
         }
         if c >= 2 {
             cur_prime += 1;
@@ -39,33 +39,49 @@ pub fn extract_board_features(board: &Board, player: Player) -> BoardFeatures {
         }
     }
 
-    // Count how many of the 36 opponent dice rolls directly hit at least one blot
-    let mut hit_rolls = 0u32;
+    // Classify all 36 ordered dice outcomes with the authoritative legal-move
+    // generator. A hit made while entering from the bar (or with the second die
+    // after that entry) is kept separate from an ordinary direct shot.
+    let mut direct_hit_rolls = 0u32;
+    let mut bar_entry_hit_rolls = 0u32;
+    let mut total_hit_rolls = 0u32;
     for d1 in 1..=6u8 {
         for d2 in 1..=6u8 {
-            let mut hits = false;
-            for &blot_pt in &direct_hit_points {
-                // Convert player-relative blot_pt to opponent-relative point: opp_pt = 25 - blot_pt
-                let opp_blot = 25 - blot_pt;
-                for &die in &[d1, d2] {
-                    if board.bar[opp.index()] > 0 {
-                        if 25 - die == opp_blot {
-                            hits = true;
-                        }
-                    } else if opp_blot + die <= 24 && board.relative_at(opp, opp_blot + die) > 0 {
-                        hits = true;
+            let dice = DiceRoll::new(d1, d2).expect("dice values are in 1..=6");
+            let mut direct_hit = false;
+            let mut bar_entry_hit = false;
+            for sequence in generate_legal_moves(board, opp, dice) {
+                for (index, step) in sequence.steps.iter().enumerate() {
+                    if !step.hit {
+                        continue;
+                    }
+                    if index == 0 && step.from != 25 {
+                        direct_hit = true;
+                    } else if (index == 0 && step.from == 25)
+                        || (index == 1
+                            && sequence.steps.first().is_some_and(|first| first.from == 25))
+                    {
+                        bar_entry_hit = true;
                     }
                 }
             }
-            if hits {
-                hit_rolls += 1;
+            if direct_hit {
+                direct_hit_rolls += 1;
+            }
+            if bar_entry_hit {
+                bar_entry_hit_rolls += 1;
+            }
+            if direct_hit || bar_entry_hit {
+                total_hit_rolls += 1;
             }
         }
     }
 
     BoardFeatures {
         blots,
-        direct_hit_shots: hit_rolls,
+        direct_hit_shots: direct_hit_rolls,
+        bar_entry_hit_shots: bar_entry_hit_rolls,
+        total_hit_shots: total_hit_rolls,
         longest_prime,
         home_points_made,
         anchors,
@@ -81,17 +97,28 @@ pub fn explain_move_difference_fa(
     player: Player,
     equity_loss: f64,
 ) -> String {
+    if equity_loss <= 1e-6 {
+        return "بر اساس ارزیابی موتور، حرکت شما با بهترین گزینه هم‌ارزش است؛ در عمق فعلی تحلیل افت Equity معناداری ثبت نشده.".into();
+    }
+
     let f_played = extract_board_features(board_played, player);
     let f_best = extract_board_features(board_best, player);
 
     let mut reasons = Vec::new();
 
-    if f_played.direct_hit_shots > f_best.direct_hit_shots {
-        let pct_played = (f_played.direct_hit_shots as f64 / 36.0) * 100.0;
-        let pct_best = (f_best.direct_hit_shots as f64 / 36.0) * 100.0;
+    if f_played.total_hit_shots > f_best.total_hit_shots {
+        let played_direct_pct = (f_played.direct_hit_shots as f64 / 36.0) * 100.0;
+        let best_direct_pct = (f_best.direct_hit_shots as f64 / 36.0) * 100.0;
+        let played_bar_pct = (f_played.bar_entry_hit_shots as f64 / 36.0) * 100.0;
+        let best_bar_pct = (f_best.bar_entry_hit_shots as f64 / 36.0) * 100.0;
         reasons.push(format!(
-            "در حرکت شما احتمال خوردن مستقیم مهره تک {} از ۳۶ تاس ({:.1}٪) است، در حالی که در حرکت برتر این ریسک {} از ۳۶ تاس ({:.1}٪) است",
-            f_played.direct_hit_shots, pct_played, f_best.direct_hit_shots, pct_best
+            "ریسک ضربه به مهره تک در حرکت شما {} از ۳۶ تاس است ({}٪ ضربه مستقیم و {}٪ پس از ورود از بار)؛ در حرکت برتر {} از ۳۶ تاس است ({}٪ مستقیم و {}٪ پس از ورود از بار)",
+            f_played.total_hit_shots,
+            format!("{:.1}", played_direct_pct),
+            format!("{:.1}", played_bar_pct),
+            f_best.total_hit_shots,
+            format!("{:.1}", best_direct_pct),
+            format!("{:.1}", best_bar_pct)
         ));
     } else if f_played.blots > f_best.blots {
         reasons.push(format!(
@@ -127,7 +154,7 @@ pub fn explain_move_difference_fa(
 
     if reasons.is_empty() {
         format!(
-            "بر اساس ارزیابی موتور، این حرکت از نظر ساختار کلی موقعیت و انعطاف‌پذیری تاس‌های بعدی {:.3} واحد Equity از دست می‌دهد.",
+            "ارزیابی موتور نشان می‌دهد این حرکت {:.3} واحد Equity ضعیف‌تر است؛ بااین‌حال، این اختلاف از ویژگی‌های ساده‌ای که مربی فعلاً روی تخته بررسی می‌کند به یک دلیل تاکتیکی مشخص تبدیل نمی‌شود. برای تشخیص علت دقیق، تحلیل عمیق‌تر لازم است.",
             equity_loss
         )
     } else {
@@ -136,5 +163,27 @@ pub fn explain_move_difference_fa(
             reasons.join("؛ "),
             equity_loss
         )
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_equity_does_not_invent_a_tactical_reason() {
+        let board = Board::standard();
+        let explanation = explain_move_difference_fa(&board, &board, Player::White, 0.0);
+        assert!(explanation.contains("هم‌ارزش است"));
+        assert!(!explanation.contains("از دست می‌دهد"));
+    }
+
+    #[test]
+    fn unsupported_feature_differences_are_not_described_as_flexibility() {
+        let board = Board::standard();
+        let explanation = explain_move_difference_fa(&board, &board, Player::White, 0.1);
+        assert!(explanation.contains("به یک دلیل تاکتیکی مشخص تبدیل نمی‌شود"));
+        assert!(!explanation.contains("انعطاف‌پذیری"));
     }
 }

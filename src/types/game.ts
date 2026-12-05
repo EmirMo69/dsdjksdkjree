@@ -6,6 +6,7 @@ export type TurnPhase =
   | "OpeningRoll"
   | "NeedRollOrDouble"
   | "CubeOffered"
+  | "BeaverOffered"
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -38,6 +39,16 @@ export interface CubeState {
   offered_by: Player | null;
 }
 
+export interface CubeDecisionContext {
+  mode: GameMode;
+  target_score: number;
+  score: [number, number];
+  is_crawford: boolean;
+  jacoby: boolean;
+  beaver: boolean;
+  cube: CubeState;
+}
+
 export interface TurnRecord {
   game_number: number;
   turn_index: number;
@@ -45,6 +56,10 @@ export interface TurnRecord {
   action_type: string;
   dice: DiceRoll | null;
   steps: CheckerStep[];
+  /** Exact board before the action; absent on legacy saved match records. */
+  board_before?: Board | null;
+  /** Exact cube and match context before the action; absent on legacy saved records. */
+  cube_context_before?: CubeDecisionContext | null;
   board_after: Board;
 }
 
@@ -111,6 +126,20 @@ export interface GameSummary {
   inaccuracies: number;
   mistakes: number;
   blunders: number;
+  decisions: Array<{
+    turn_index: number;
+    player: Player;
+    is_cube_decision: boolean;
+    is_forced: boolean;
+    best_move: string;
+    best_steps?: CheckerStep[] | null;
+    explanation_fa?: string;
+    played_move: string;
+    best_equity: number;
+    played_equity: number;
+    equity_loss_emg: number;
+    error_class: "None" | "Inaccuracy" | "Mistake" | "Blunder";
+  }>;
   note: string;
 }
 
@@ -136,10 +165,12 @@ export interface RankedMoveEval {
   move_notation: string;
   steps?: CheckerStep[] | null;
   probabilities: ProbabilityVector;
-  equity_kind: string; // "Cubeful" | "Cubeless"
+  equity_kind: string; // "Cubeful" | "Cubeless" | "MWC" | "Heuristic"
   engine_equity: number;
   equity_diff: number | null;
   cubeless_equity: number;
+  mwc?: number | null;
+  cubeless_mwc?: number | null;
   depth_label: string;
 }
 
@@ -151,6 +182,23 @@ export interface HintAnalysisResult {
   elapsed_ms: number;
   moves: RankedMoveEval[];
   raw_output: string;
+}
+
+export interface MoveDecisionEvaluation {
+  match_id: string;
+  game_number: number;
+  turn_index: number;
+  player: Player;
+  engine_id: string;
+  depth_label: string;
+  played_move: string;
+  best_move: string;
+  played_equity: number;
+  best_equity: number;
+  equity_loss: number;
+  score_label: string;
+  error_class: string;
+  explanation_fa: string;
 }
 
 export interface MatchMwcInfo {

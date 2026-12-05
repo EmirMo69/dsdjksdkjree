@@ -11,6 +11,7 @@ import {
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
+import { shouldMeasureBestMoveArrows } from "../utils/boardPerformance";
 
 interface FlyingItem {
   batchId: number;
@@ -31,10 +32,14 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
     if (!el) return;
     const anim = el.animate(
       [
-        { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.06)` },
-        { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)` },
+        { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.02)`, offset: 0 },
+        {
+          transform: `translate3d(${(item.fromX + item.toX) / 2 - 22}px, ${(item.fromY + item.toY) / 2 - 30}px, 0) scale(1.12)`,
+          offset: 0.52,
+        },
+        { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)`, offset: 1 },
       ],
-      { duration: 145, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" }
+      { duration: 280, easing: "cubic-bezier(0.22, 0.75, 0.25, 1)", fill: "forwards" }
     );
     return () => anim.cancel();
     // Run strictly once on mount so parent re-renders never restart mid-flight animation.
@@ -75,10 +80,10 @@ interface BoardProps {
   undoTrigger?: number;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
-  onChangeDice: (d1: number, d2: number) => void;
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
+  onRespondBeaver: (take: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -179,10 +184,10 @@ export const Board: React.FC<BoardProps> = ({
   undoTrigger = 0,
   onPlayMove,
   onPendingStateChange,
-  onChangeDice,
   onRollDice,
   onOfferDouble,
   onRespondDouble,
+  onRespondBeaver,
   onStartNextGame,
   onNewMatch,
 }) => {
@@ -199,6 +204,11 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
+  const swapDiceOrder = () => setSwapped((current) => {
+    const next = !current;
+    onPendingStateChange?.(pendingSteps, next);
+    return next;
+  });
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -369,7 +379,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList((cur) => [...cur, ...items]);
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 155);
+    }, 300);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -464,6 +474,20 @@ export const Board: React.FC<BoardProps> = ({
     onPendingStateChange?.(next, swapped);
   };
 
+  // XG2 behavior: right-click anywhere on the board cancels the whole
+  // unfinished turn; with no checker steps pending it switches the active die.
+  const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (!canInteract || !dice) return;
+    if (pendingSteps.length > 0) {
+      playUndoSound();
+      setPendingSteps([]);
+      onPendingStateChange?.([], swapped);
+      return;
+    }
+    swapDiceOrder();
+  };
+
   useEffect(() => {
     if (undoTrigger > 0 && canInteract && pendingSteps.length > 0) {
       handleUndoStep();
@@ -471,7 +495,15 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    // Do not force synchronous layout while a player is assembling a move.
+    // The arrows describe the untouched position and become stale as soon as
+    // pending steps exist, so hide them until the move is undone or committed.
+    if (!shouldMeasureBestMoveArrows(Boolean(bestArrowSteps?.length), canInteract, activePendingSteps.length)) {
+      setArrowLayout(null);
+      return;
+    }
+
     const frame = boardFrameRef.current;
     if (!frame || !bestArrowSteps || bestArrowSteps.length === 0) {
       setArrowLayout(null);
@@ -545,7 +577,7 @@ export const Board: React.FC<BoardProps> = ({
     });
 
     setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [bestArrowSteps, previewBoard, turn]);
+  }, [bestArrowSteps, previewBoard, turn, canInteract, activePendingSteps.length]);
 
   const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;
@@ -626,7 +658,21 @@ export const Board: React.FC<BoardProps> = ({
         <div className="point-numbers-tray" />
       </div>
 
-      <div className="board-frame" ref={boardFrameRef}>
+      <div
+        className="board-frame"
+        ref={boardFrameRef}
+        tabIndex={0}
+        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        onContextMenu={handleBoardContextMenu}
+        onKeyDown={(event) => {
+          if (event.code !== "Space" || event.repeat) return;
+          const target = event.target;
+          if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
+          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
+          event.preventDefault();
+          swapDiceOrder();
+        }}
+      >
         <div className="board-half">
           <div className="board-row">{topLeft.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomLeft.map((i) => renderPoint(i, false))}</div>
@@ -796,6 +842,25 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         )}
 
+        {phase === "BeaverOffered" && interactiveTurn && (
+          <div className="board-center-btn center-right cube-response-group">
+            <button
+              type="button"
+              className="btn-board-action btn-board-primary"
+              onClick={() => onRespondBeaver(true)}
+            >
+              Take Beaver
+            </button>
+            <button
+              type="button"
+              className="btn-board-action btn-board-danger"
+              onClick={() => onRespondBeaver(false)}
+            >
+              Drop Beaver
+            </button>
+          </div>
+        )}
+
         {phase === "NeedMove" && interactiveTurn && pendingSteps.length > 0 && (
           <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"}`}>
             <button type="button" className="btn-board-action" onClick={handleUndoStep}>
@@ -852,16 +917,8 @@ export const Board: React.FC<BoardProps> = ({
           diceOrder={diceOrder}
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
-          canEdit={canInteract && pendingSteps.length === 0}
           canConfirm={canInteract && matchedCompleteMove !== null}
-          onSwapDice={() =>
-            setSwapped((s) => {
-              const next = !s;
-              onPendingStateChange?.(pendingSteps, next);
-              return next;
-            })
-          }
-          onChangeDice={onChangeDice}
+          onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />
       </div>

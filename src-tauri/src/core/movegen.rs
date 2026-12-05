@@ -155,7 +155,6 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     // If non-double and only 1 die can be used, must use the higher die if possible
     if !dice.is_double() && max_len == 1 {
         let high = dice.d1.max(dice.d2);
-        let low = dice.d1.min(dice.d2);
         let has_high = filtered.iter().any(|(s, _)| {
             let st = s[0];
             if st.to == 0 {
@@ -168,7 +167,8 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
             filtered.retain(|(s, _)| {
                 let st = s[0];
                 if st.to == 0 {
-                    st.from == high || (st.from < high && st.from > low)
+                    st.from == high
+                        || (st.from < high && board.highest_home_point(player) == st.from)
                 } else {
                     st.from - st.to == high
                 }
@@ -234,5 +234,138 @@ pub fn validate_and_apply_step_sequence(
         Some(cur_board)
     } else {
         None
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn higher_die_bears_off_last_checker_from_one_point() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 1, 1);
+        board.off[Player::White.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 15);
+
+        let dice = DiceRoll::new(5, 2).unwrap();
+        let legal = generate_legal_moves(&board, Player::White, dice);
+
+        assert_eq!(legal.len(), 1);
+        assert_eq!(legal[0].steps.len(), 1);
+        assert_eq!(legal[0].steps[0].from, 1);
+        assert_eq!(legal[0].steps[0].to, 0);
+        assert_eq!(legal[0].resulting_board.off[Player::White.index()], 15);
+    }
+}
+
+
+#[cfg(test)]
+mod rule_regression_tests {
+    use super::*;
+
+    #[test]
+    fn checker_on_bar_must_enter_before_any_other_checker_moves() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 1);
+        assert!(board.is_valid());
+        assert!(!board.is_game_over());
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.first().is_some_and(|step| step.from == 25)));
+    }
+
+    #[test]
+    fn bar_entry_uses_the_higher_die_when_only_one_entry_is_open() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 10;
+        // The 1-point entry is blocked; after entering on 19, the remaining 1 is blocked too.
+        board.set_relative_at(Player::White, 24, -2);
+        board.set_relative_at(Player::White, 19, -1);
+        board.set_relative_at(Player::White, 18, -2);
+        assert!(board.is_valid());
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| {
+            sequence.steps.len() == 1
+                && sequence.steps[0].from == 25
+                && sequence.steps[0].to == 19
+        }));
+    }
+
+    #[test]
+    fn bar_entry_may_use_the_lower_die_when_the_higher_entry_is_blocked() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 10;
+        // The 6-point entry is blocked; after entering on 24, the remaining 6 is blocked too.
+        board.set_relative_at(Player::White, 19, -2);
+        board.set_relative_at(Player::White, 24, -1);
+        board.set_relative_at(Player::White, 18, -2);
+        assert!(board.is_valid());
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| {
+            sequence.steps.len() == 1
+                && sequence.steps[0].from == 25
+                && sequence.steps[0].to == 24
+        }));
+    }
+
+    #[test]
+    fn blocked_bar_entries_force_the_other_die_or_a_pass() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 11;
+        // White-relative points 24 and 23 are the two bar-entry destinations.
+        board.set_relative_at(Player::White, 24, -2);
+        board.set_relative_at(Player::White, 23, -2);
+        assert!(board.is_valid());
+        assert_eq!(board.relative_at(Player::White, 24), -2);
+        assert_eq!(board.relative_at(Player::White, 23), -2);
+        assert!(try_apply_step(&board, Player::White, 25, 1).is_none());
+        assert!(try_apply_step(&board, Player::White, 25, 2).is_none());
+
+        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+        assert_eq!(legal[0].resulting_board, board);
+    }
+
+    #[test]
+    fn a_checker_cannot_bear_off_while_another_remains_outside_home() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 13;
+        board.set_relative_at(Player::White, 4, 1);
+        board.set_relative_at(Player::White, 7, 1);
+        board.off[Player::Black.index()] = 15;
+
+        assert!(!board.can_bear_off(Player::White));
+        assert!(try_apply_step(&board, Player::White, 4, 4).is_none());
+    }
+
+    #[test]
+    fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 12;
+        board.set_relative_at(Player::White, 4, 1);
+        board.set_relative_at(Player::White, 6, 1);
+        board.set_relative_at(Player::White, 1, 1);
+        board.off[Player::Black.index()] = 15;
+
+        assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
+        assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
+        assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
     }
 }

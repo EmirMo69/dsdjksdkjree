@@ -17,6 +17,7 @@ pub enum TurnPhase {
     OpeningRoll,
     NeedRollOrDouble,
     CubeOffered,
+    BeaverOffered,
     NeedMove,
     GameOver,
     MatchOver,
@@ -39,14 +40,31 @@ impl Default for CubeState {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CubeDecisionContext {
+    pub mode: GameMode,
+    pub target_score: u32,
+    pub score: [u32; 2],
+    pub is_crawford: bool,
+    pub jacoby: bool,
+    pub beaver: bool,
+    pub cube: CubeState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnRecord {
     pub game_number: u32,
     pub turn_index: u32,
     pub player: Player,
-    pub action_type: String, // "move", "double_offer", "double_take", "double_pass", "beaver"
+    pub action_type: String, // "move", "no_double", and cube responses
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
+    /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
+    #[serde(default)]
+    pub board_before: Option<Board>,
+    /// Exact match/cube context before this action; absent only in legacy saved matches.
+    #[serde(default)]
+    pub cube_context_before: Option<CubeDecisionContext>,
     pub board_after: Board,
 }
 
@@ -94,6 +112,18 @@ impl MatchState {
         }
     }
 
+    pub fn cube_decision_context(&self) -> CubeDecisionContext {
+        CubeDecisionContext {
+            mode: self.mode,
+            target_score: self.target_score,
+            score: self.score,
+            is_crawford: self.is_crawford,
+            jacoby: self.jacoby,
+            beaver: self.beaver,
+            cube: self.cube.clone(),
+        }
+    }
+
     pub fn can_double(&self) -> bool {
         if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value >= 64 {
             return false;
@@ -116,6 +146,7 @@ impl MatchState {
         if !self.can_double() {
             return Err("Doubling is not legal in the current state.".into());
         }
+        let cube_context_before = self.cube_decision_context();
         self.cube.offered_by = Some(self.turn);
         self.phase = TurnPhase::CubeOffered;
         self.turn_index += 1;
@@ -126,6 +157,8 @@ impl MatchState {
             action_type: "double_offer".into(),
             dice: None,
             steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
@@ -135,6 +168,7 @@ impl MatchState {
         if self.phase != TurnPhase::CubeOffered {
             return Err("No cube offer is currently pending.".into());
         }
+        let cube_context_before = self.cube_decision_context();
         let offerer = self.cube.offered_by.ok_or("Missing cube offerer.")?;
         let responder = offerer.opponent();
 
@@ -148,6 +182,8 @@ impl MatchState {
                 action_type: "double_pass".into(),
                 dice: None,
                 steps: vec![],
+                board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             self.award_game(offerer, GameOutcomeType::Normal, pts);
@@ -155,21 +191,26 @@ impl MatchState {
         }
 
         if is_beaver {
-            if !self.beaver || self.cube.value >= 32 {
+            // A beaver is a redouble to four times the original cube value.
+            // The original doubler must still be allowed to take or drop it.
+            if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16 {
                 return Err("Beaver is not allowed here.".into());
             }
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
-            self.cube.offered_by = None;
-            self.phase = TurnPhase::NeedRollOrDouble;
+            self.cube.offered_by = Some(responder);
+            self.phase = TurnPhase::BeaverOffered;
+            self.turn = offerer;
             self.turn_index += 1;
             self.move_history.push(TurnRecord {
                 game_number: self.game_number,
                 turn_index: self.turn_index,
                 player: responder,
-                action_type: "beaver".into(),
+                action_type: "beaver_offer".into(),
                 dice: None,
                 steps: vec![],
+                board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             return Ok(());
@@ -188,12 +229,68 @@ impl MatchState {
             action_type: "double_take".into(),
             dice: None,
             steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         Ok(())
     }
 
+    pub fn respond_beaver(&mut self, take: bool) -> Result<(), String> {
+        if self.phase != TurnPhase::BeaverOffered {
+            return Err("No beaver offer is currently pending.".into());
+        }
+        let cube_context_before = self.cube_decision_context();
+        let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        let responder = beaverer.opponent();
+
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: responder,
+            action_type: if take { "beaver_take" } else { "beaver_pass" }.into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before),
+            board_after: self.board.clone(),
+        });
+
+        if take {
+            self.cube.offered_by = None;
+            self.phase = TurnPhase::NeedRollOrDouble;
+            self.turn = responder;
+        } else {
+            // Dropping a beaver loses the value of the original double (half
+            // of the four-times cube now shown in the pending beaver offer).
+            let drop_points = self.cube.value / 2;
+            self.award_game(beaverer, GameOutcomeType::Normal, drop_points);
+        }
+        Ok(())
+    }
+
+    fn record_no_double_decision(&mut self) {
+        if !self.can_double() {
+            return;
+        }
+        let cube_context_before = self.cube_decision_context();
+        self.turn_index += 1;
+        self.move_history.push(TurnRecord {
+            game_number: self.game_number,
+            turn_index: self.turn_index,
+            player: self.turn,
+            action_type: "no_double".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(self.board.clone()),
+            cube_context_before: Some(cube_context_before),
+            board_after: self.board.clone(),
+        });
+    }
+
     fn apply_rolled_dice(&mut self, roll: DiceRoll) -> DiceRoll {
+        let cube_context_before = self.cube_decision_context();
         self.dice = Some(roll);
 
         let legal = generate_legal_moves(&self.board, self.turn, roll);
@@ -207,6 +304,8 @@ impl MatchState {
                 action_type: "pass_no_legal_move".into(),
                 dice: Some(roll),
                 steps: vec![],
+                board_before: Some(self.board.clone()),
+                cube_context_before: Some(cube_context_before.clone()),
                 board_after: self.board.clone(),
             });
             self.dice = None;
@@ -222,7 +321,19 @@ impl MatchState {
         if self.phase != TurnPhase::NeedRollOrDouble {
             return Err("Cannot roll dice in current phase.".into());
         }
-        let roll = custom_dice.unwrap_or_else(DiceRoll::roll_random);
+        self.record_no_double_decision();
+        let roll = match custom_dice {
+            Some(roll) => roll,
+            None => {
+                let mut roll = DiceRoll::roll_random();
+                // XG2 displays the higher die as the active die by default.
+                // Sorting does not alter the random outcome because dice are unordered.
+                if roll.d1 < roll.d2 {
+                    std::mem::swap(&mut roll.d1, &mut roll.d2);
+                }
+                roll
+            }
+        };
         Ok(self.apply_rolled_dice(roll))
     }
 
@@ -261,17 +372,28 @@ impl MatchState {
         } else {
             Player::Black
         };
-        self.apply_rolled_dice(roll);
+        // Once the opening roll selects the first player, treat both dice as
+        // that player's roll and keep the higher die active on the left.
+        let move_roll = if d_white >= d_black {
+            roll
+        } else {
+            DiceRoll { d1: d_black, d2: d_white }
+        };
+        self.apply_rolled_dice(move_roll);
         Ok((d_white, d_black, true))
     }
 
-    /// Updates the active dice manually (e.g. when the user clicks a die on the board to adjust its face)
-    /// and recalculates legal moves immediately.
+    /// Sets dice on an isolated analysis/transcription position.
+    /// This method is intentionally not registered as a Tauri command and must
+    /// never be wired to the active live-match UI.
     pub fn set_manual_dice(&mut self, d1: u8, d2: u8) -> Result<DiceRoll, String> {
         if self.phase != TurnPhase::NeedMove && self.phase != TurnPhase::NeedRollOrDouble {
             return Err("Cannot manually set dice in current phase.".into());
         }
         let roll = DiceRoll::new(d1, d2)?;
+        if self.phase == TurnPhase::NeedRollOrDouble {
+            self.record_no_double_decision();
+        }
         Ok(self.apply_rolled_dice(roll))
     }
 
@@ -280,6 +402,8 @@ impl MatchState {
             return Err("Not in NeedMove phase.".into());
         }
         let roll = self.dice.ok_or("No dice rolled.")?;
+        let board_before = self.board.clone();
+        let cube_context_before = self.cube_decision_context();
         let resulting_board = validate_and_apply_step_sequence(&self.board, self.turn, roll, &steps)
             .ok_or_else(|| "Submitted move sequence is not legal.".to_string())?;
 
@@ -292,6 +416,8 @@ impl MatchState {
             action_type: "move".into(),
             dice: Some(roll),
             steps,
+            board_before: Some(board_before),
+            cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
         self.dice = None;
@@ -348,5 +474,366 @@ impl MatchState {
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod beaver_tests {
+    use super::*;
+
+    fn beaver_offer() -> MatchState {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        state
+    }
+
+    #[test]
+    fn beaver_requires_a_second_decision_from_the_original_doubler() {
+        let state = beaver_offer();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_offer");
+    }
+
+    #[test]
+    fn accepting_a_beaver_keeps_the_four_cube_and_returns_the_turn_to_the_original_doubler() {
+        let mut state = beaver_offer();
+        state.respond_beaver(true).unwrap();
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_take");
+    }
+
+    #[test]
+    fn dropping_a_beaver_awards_only_the_pre_beaver_double_value() {
+        let mut state = beaver_offer();
+        state.respond_beaver(false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.score[1], 2);
+        assert_eq!(state.last_game_winner.as_ref().unwrap().0, Player::Black);
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
+    }
+
+    #[test]
+    fn pending_beaver_offer_survives_saved_match_json_round_trip() {
+        let state = beaver_offer();
+        let json = serde_json::to_string(&state).expect("serialize pending beaver state");
+        let mut restored: MatchState =
+            serde_json::from_str(&json).expect("restore pending beaver state");
+        assert_eq!(restored.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.turn, Player::White);
+        assert_eq!(restored.cube, state.cube);
+        assert_eq!(restored.move_history.last().unwrap().action_type, "beaver_offer");
+        assert!(restored.respond_beaver(true).is_ok());
+    }
+
+    #[test]
+    fn beaver_is_disabled_outside_money_game_even_if_requested() {
+        let state = MatchState::new(GameMode::MatchPlay, 7, false, true);
+        assert!(!state.beaver);
+    }
+
+    #[test]
+    fn imported_match_play_state_cannot_enable_beaver_by_setting_flag() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.beaver = true; // Simulates a legacy or edited imported save.
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        assert!(state.respond_double(true, true).is_err());
+        assert_eq!(state.phase, TurnPhase::CubeOffered);
+        assert_eq!(state.cube.value, 1);
+    }
+
+    #[test]
+    fn beaver_cannot_increase_the_cube_above_sixty_four() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 32;
+        state.offer_double().unwrap();
+        assert!(state.respond_double(true, true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod forced_pass_tests {
+    use super::*;
+
+    #[test]
+    fn blocked_bar_entry_is_recorded_as_a_forced_pass_and_advances_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 3;
+
+        // White enters on points 24..19. Black blocks all six with made points.
+        for point in 1..=6 {
+            board.set_relative_at(Player::Black, point, 2);
+        }
+        assert!(board.is_valid());
+        let original_board = board.clone();
+        state.board = board;
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+
+        let roll = DiceRoll::new(1, 2).unwrap();
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+
+        state.roll_dice(Some(roll)).expect("dice roll should resolve as a forced pass");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        let last = state.move_history.last().expect("forced pass should be recorded");
+        assert_eq!(last.action_type, "pass_no_legal_move");
+        assert_eq!(last.player, Player::White);
+        assert!(last.steps.is_empty());
+        assert_eq!(last.board_before, Some(original_board));
+        assert_eq!(last.board_after, state.board);
+    }
+}
+
+
+#[cfg(test)]
+mod pre_action_board_tests {
+    use super::*;
+
+    #[test]
+    fn checker_move_record_keeps_the_exact_position_before_the_move() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let roll = DiceRoll::new(1, 2).unwrap();
+        state.roll_dice(Some(roll)).unwrap();
+        let before = state.board.clone();
+        let move_sequence = generate_legal_moves(&before, state.turn, roll)
+            .into_iter()
+            .next()
+            .expect("standard position should have a legal move");
+        state.apply_move(move_sequence.steps).unwrap();
+        let record = state.move_history.last().unwrap();
+        assert_eq!(record.board_before, Some(before));
+        assert_eq!(record.board_after, state.board);
+    }
+}
+
+#[cfg(test)]
+mod no_double_history_tests {
+    use super::*;
+
+    #[test]
+    fn rolling_records_no_double_only_when_the_cube_was_available() {
+        let mut available = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        available.phase = TurnPhase::NeedRollOrDouble;
+        available.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        let no_double = available.move_history.first().unwrap();
+        assert_eq!(no_double.action_type, "no_double");
+        assert_eq!(no_double.player, Player::White);
+        assert!(no_double.dice.is_none());
+        let context = no_double.cube_context_before.as_ref().unwrap();
+        assert_eq!(context.cube.value, 1);
+        assert_eq!(context.cube.offered_by, None);
+
+        let mut unavailable = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        unavailable.phase = TurnPhase::NeedRollOrDouble;
+        unavailable.cube.owner = Some(Player::Black);
+        unavailable.roll_dice(Some(DiceRoll::new(3, 1).unwrap())).unwrap();
+        assert!(!unavailable.move_history.iter().any(|r| r.action_type == "no_double"));
+    }
+}
+
+#[cfg(test)]
+mod cube_decision_context_tests {
+    use super::*;
+
+    #[test]
+    fn double_offer_records_the_exact_pre_offer_cube_and_match_context() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [3, 5];
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+
+        state.offer_double().unwrap();
+
+        let context = state.move_history.last().unwrap().cube_context_before.as_ref().unwrap();
+        assert_eq!(context.mode, GameMode::MatchPlay);
+        assert_eq!(context.target_score, 7);
+        assert_eq!(context.score, [3, 5]);
+        assert_eq!(context.cube.value, 1);
+        assert_eq!(context.cube.owner, None);
+        assert_eq!(context.cube.offered_by, None);
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+    }
+
+    #[test]
+    fn take_and_drop_records_preserve_the_pending_offer_context() {
+        let mut take_state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        take_state.phase = TurnPhase::NeedRollOrDouble;
+        take_state.offer_double().unwrap();
+        take_state.respond_double(true, false).unwrap();
+        let take_context = take_state.move_history.last().unwrap().cube_context_before.as_ref().unwrap();
+        assert_eq!(take_context.cube.value, 1);
+        assert_eq!(take_context.cube.offered_by, Some(Player::White));
+        assert!(take_context.jacoby);
+        assert!(take_context.beaver);
+
+        let mut drop_state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        drop_state.phase = TurnPhase::NeedRollOrDouble;
+        drop_state.offer_double().unwrap();
+        drop_state.respond_double(false, false).unwrap();
+        let drop_context = drop_state.move_history.last().unwrap().cube_context_before.as_ref().unwrap();
+        assert_eq!(drop_context.cube.value, 1);
+        assert_eq!(drop_context.cube.offered_by, Some(Player::White));
+        assert_eq!(drop_state.last_game_winner.unwrap().0, Player::White);
+    }
+
+    #[test]
+    fn cube_decision_context_survives_saved_match_json_round_trip() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 9, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [6, 4];
+        state.turn = Player::White;
+        state.cube.value = 2;
+        state.cube.owner = Some(Player::White);
+        state.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).unwrap();
+
+        let json = serde_json::to_string(&state).unwrap();
+        let restored: MatchState = serde_json::from_str(&json).unwrap();
+        let context = restored.move_history[0].cube_context_before.as_ref().unwrap();
+        assert_eq!(context.mode, GameMode::MatchPlay);
+        assert_eq!(context.target_score, 9);
+        assert_eq!(context.score, [6, 4]);
+        assert_eq!(context.cube.value, 2);
+        assert_eq!(context.cube.owner, Some(Player::White));
+        assert_eq!(context.is_crawford, false);
+    }
+
+    #[test]
+    fn beaver_record_keeps_cube_value_before_beaver_redoubles() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        let record = state.move_history.last().unwrap();
+        let context = record.cube_context_before.as_ref().unwrap();
+        assert_eq!(record.action_type, "beaver_offer");
+        assert_eq!(context.cube.value, 1);
+        assert_eq!(context.cube.offered_by, Some(Player::White));
+        assert_eq!(state.cube.value, 4);
+    }
+}
+
+#[cfg(test)]
+mod history_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn black_opening_winner_gets_the_higher_die_first_for_their_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let (white_die, black_die, resolved) = state
+            .roll_opening_dice(Some((2, 5)))
+            .expect("opening roll should resolve");
+        assert!(resolved);
+        assert_eq!((white_die, black_die), (2, 5));
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    }
+
+    #[test]
+    fn random_turn_rolls_keep_the_higher_die_first_for_xg2_default_selection() {
+        for _ in 0..100 {
+            let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+            state.phase = TurnPhase::NeedRollOrDouble;
+            let roll = state.roll_dice(None).expect("random roll should succeed");
+            assert!(roll.d1 >= roll.d2);
+        }
+    }
+
+    #[test]
+    fn legacy_turn_records_without_pre_action_board_still_deserialize() {
+        let record = TurnRecord {
+            game_number: 1,
+            turn_index: 1,
+            player: Player::White,
+            action_type: "move".into(),
+            dice: Some(DiceRoll::new(1, 2).unwrap()),
+            steps: vec![],
+            board_before: Some(Board::standard()),
+            cube_context_before: None,
+            board_after: Board::standard(),
+        };
+        let mut value = serde_json::to_value(record).unwrap();
+        value.as_object_mut().unwrap().remove("board_before");
+        value.as_object_mut().unwrap().remove("cube_context_before");
+        let restored: TurnRecord = serde_json::from_value(value).unwrap();
+        assert!(restored.board_before.is_none());
+        assert!(restored.cube_context_before.is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod crawford_tests {
+    use super::*;
+
+    #[test]
+    fn crawford_game_starts_when_either_player_is_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert!(state.is_crawford);
+        assert!(!state.crawford_used);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.offer_double().is_err());
+    }
+
+    #[test]
+    fn crawford_is_played_once_then_cube_becomes_available_again() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        assert!(state.is_crawford);
+
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        assert!(!state.is_crawford);
+        assert!(state.crawford_used);
+        state.turn = Player::Black; // White is one-away and cannot profitably double.
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.offer_double().is_ok());
+    }
+
+    #[test]
+    fn crawford_is_not_reactivated_after_it_has_been_used() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        state.score = [4, 3];
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+
+        assert!(!state.is_crawford);
+        assert!(state.crawford_used);
     }
 }

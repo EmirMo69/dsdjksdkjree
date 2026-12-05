@@ -30,3 +30,6 @@
 6. **GNU Backgammon Distribution (GPLv3):**
    - Integrated strictly via External Process (`gnubg -t -q`) with zero static/dynamic linking.
    - Installer/distribution packaging of optional GnuBG binary must comply with GPLv3 separate-program & source-offer requirements before release.
+
+
+7. **Retired Phase 4 neural prototype (2026-12-04):** The unused `src-tauri/src/neural` module, `pub mod neural` export, and `tests/phase4a_neural.rs` were removed from the release branch. The Phase 4 design document is retained as an archived historical record only. This prototype was not an active production engine and must not be represented as a shipped capability.

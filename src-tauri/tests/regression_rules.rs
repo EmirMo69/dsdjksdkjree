@@ -390,13 +390,13 @@ fn test_opening_roll_off_rules_ties_modes_and_autosave_resume() {
     assert_eq!(m1.turn, Player::Black);
     assert_eq!(m1.phase, TurnPhase::NeedRollOrDouble);
 
-    // 2) White rolls 2, Black rolls 6 -> Black starts with 6-2
+    // 2) White rolls 2, Black rolls 6 -> Black starts with the higher die first (6-2)
     let mut m2 = MatchState::new(GameMode::FreePlay, 0, false, false);
     let (w2, b2, resolved2) = m2.roll_opening_dice(Some((2, 6))).unwrap();
     assert_eq!((w2, b2, resolved2), (2, 6, true));
     assert_eq!(m2.turn, Player::Black);
     assert_eq!(m2.phase, TurnPhase::NeedMove);
-    assert_eq!(m2.dice, Some(DiceRoll::new(2, 6).unwrap()));
+    assert_eq!(m2.dice, Some(DiceRoll::new(6, 2).unwrap()));
 
     // 3) Equal dice & repeated ties -> stays in OpeningRoll, stores tied dice, neither player starts prematurely
     let mut m3 = MatchState::new(GameMode::MatchPlay, 5, false, false);
@@ -547,10 +547,10 @@ fn test_backgammon_engine_trait_and_heuristic_engine_fallback() {
 fn test_ogid_round_trip_and_standard_starting_position() {
     // 1) Standard board starting OGID matches canonical checker layout
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
-    m.phase = TurnPhase::NeedRollOrDouble;
+    m.phase = TurnPhase::OpeningRoll;
     let ogid = encode_ogid(&m);
     assert!(
-        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:"),
+        ogid.starts_with("11ccccchhhjjjjj:66666888dddddoo:N0N::W:IW:"),
         "Unexpected standard OGID: {}",
         ogid
     );
@@ -584,7 +584,8 @@ fn test_ogid_round_trip_and_standard_starting_position() {
 
     // 3) Invalid OGID rejected
     assert!(decode_ogid("invalid:ogid").is_err());
-    assert!(decode_ogid("11cccc:66666888dddddoo:N0N::W:N:0:0:0:1").is_err());
+    // White's checker field cannot contain Black's bar pip (25).
+    assert!(decode_ogid("11pcccc:66666888dddddoo:N0N::W:C:0:0:0:1").is_err());
 }
 
 #[test]
@@ -652,7 +653,7 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].id, prev.id);
     let loaded_prev = db.load_match(&prev.id).unwrap();
-    assert_eq!(loaded_prev.move_history.len(), 1);
+    assert_eq!(loaded_prev.move_history, prev.move_history);
     assert_eq!(loaded_prev.dice, Some(DiceRoll::new(5, 3).unwrap()));
 
     // 3. Restarting app (check_resumable_game) sees the new OpeningRoll autosave and does NOT restore old match
@@ -661,4 +662,37 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
     assert!(rec.pending_steps.is_empty());
     assert!(!rec.dice_swapped);
     assert!(!is_unfinished_resumable(&rec.state, &rec.pending_steps));
+}
+
+#[test]
+fn test_new_match_archives_distinct_autosave_and_current_unfinished_match() {
+    use backgammon_studio_lib::commands::game_commands::prepare_new_match_and_persist;
+    use backgammon_studio_lib::storage::is_unfinished_resumable;
+
+    let mut db = Database::open_in_memory().unwrap();
+
+    let mut autosaved = MatchState::new(GameMode::MatchPlay, 5, false, false);
+    autosaved.roll_opening_dice(Some((6, 2))).unwrap();
+    let autosaved_legal = generate_legal_moves(&autosaved.board, autosaved.turn, autosaved.dice.unwrap());
+    autosaved.apply_move(autosaved_legal[0].steps.clone()).unwrap();
+    autosaved.roll_dice(Some(DiceRoll::new(5, 3).unwrap())).unwrap();
+    db.save_autosave(&autosaved, &[], false, true).unwrap();
+
+    let mut current = MatchState::new(GameMode::MoneyGame, 0, true, true);
+    current.roll_opening_dice(Some((4, 1))).unwrap();
+    let current_legal = generate_legal_moves(&current.board, current.turn, current.dice.unwrap());
+    current.apply_move(current_legal[0].steps.clone()).unwrap();
+    current.roll_dice(Some(DiceRoll::new(3, 2).unwrap())).unwrap();
+    assert!(is_unfinished_resumable(&current, &[]));
+
+    let next = prepare_new_match_and_persist(
+        &mut db, &current, &[], true, GameMode::MoneyGame, 0, true, true,
+    ).unwrap();
+
+    let saved = db.list_matches().unwrap();
+    let saved_ids: std::collections::HashSet<_> = saved.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(saved.len(), 2);
+    assert!(saved_ids.contains(autosaved.id.as_str()));
+    assert!(saved_ids.contains(current.id.as_str()));
+    assert_ne!(next.id, current.id);
 }
