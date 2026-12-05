@@ -230,6 +230,21 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
+  const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
+    const timer = setTimeout(() => {
+      pendingTimersRef.current.delete(timer);
+      callback();
+    }, delayMs);
+    pendingTimersRef.current.add(timer);
+    return timer;
+  };
+
+  useEffect(() => () => {
+    for (const timer of pendingTimersRef.current) clearTimeout(timer);
+    pendingTimersRef.current.clear();
+  }, []);
   const [arrowLayout, setArrowLayout] = useState<{
     w: number;
     h: number;
@@ -427,13 +442,13 @@ export const Board: React.FC<BoardProps> = ({
         relTo: 25,
         key: `${batchId}-hit`,
       });
-      setTimeout(() => playHitSound(), 125);
+      scheduleBoardTimeout(() => playHitSound(), 125);
     } else {
-      setTimeout(() => playMoveSound(st.to === 0), 125);
+      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125);
     }
 
     setFlyingList((cur) => [...cur, ...items]);
-    setTimeout(() => {
+    scheduleBoardTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
     }, checkerAnimationDurationMs + 20);
   };
@@ -482,12 +497,14 @@ export const Board: React.FC<BoardProps> = ({
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
-        setTimeout(async () => {
-          const ok = await onPlayMove(nextSteps);
-          if (ok !== false) {
-            setPendingSteps([]);
-            onPendingStateChange?.([], false);
-          }
+        scheduleBoardTimeout(() => {
+          void (async () => {
+            const ok = await onPlayMove(nextSteps);
+            if (ok !== false) {
+              setPendingSteps([]);
+              onPendingStateChange?.([], false);
+            }
+          })();
         }, checkerAnimationDurationMs + 40);
         return;
       }
