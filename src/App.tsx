@@ -12,6 +12,7 @@ import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPo
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
   countDuePracticeCards,
@@ -201,6 +202,10 @@ export function App() {
       if (legacy === "instant") return INSTANT_AI_STEP_DELAY_MS;
     } catch { /* use the learning-friendly default */ }
     return DEFAULT_AI_STEP_DELAY_MS;
+  });
+  const [checkerAnimationDurationMs, setCheckerAnimationDurationMs] = useState(() => {
+    try { return parseCheckerAnimationDuration(window.localStorage?.getItem("bg_checker_animation_ms") ?? null); }
+    catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
   const [autoPlay, setAutoPlay] = useState(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
@@ -1545,6 +1550,23 @@ export function App() {
               </div>
               <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
             </div>
+            <div className="settings-field">
+              <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
+              <input
+                type="range"
+                aria-label="سرعت انیمیشن مهره‌ها"
+                min={120}
+                max={600}
+                step={20}
+                value={checkerAnimationDurationMs}
+                onChange={(e) => {
+                  const next = clampCheckerAnimationDuration(Number(e.target.value));
+                  setCheckerAnimationDurationMs(next);
+                  try { window.localStorage?.setItem("bg_checker_animation_ms", String(next)); } catch { /* session choice still applies */ }
+                }}
+              />
+              <small>کمتر = سریع‌تر؛ بیشتر = آهسته‌تر</small>
+            </div>
             <label className="settings-field">
               <span>محدودهٔ اجرای خودکار</span>
               <select value={autoPlayScope} onChange={(e) => {
@@ -1754,6 +1776,7 @@ export function App() {
             lastAiMoveHighlight={replayIndex !== null ? null : lastAiMoveHighlight}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
+             checkerAnimationDurationMs={checkerAnimationDurationMs}
             interactiveTurn={
               replayIndex === null &&
               (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")

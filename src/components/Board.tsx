@@ -24,7 +24,7 @@ interface FlyingItem {
   key: string;
 }
 
-const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
+const FlyingChecker: React.FC<{ item: FlyingItem; durationMs: number }> = ({ item, durationMs }) => {
   const elRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -39,7 +39,7 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
         },
         { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)`, offset: 1 },
       ],
-      { duration: 280, easing: "cubic-bezier(0.22, 0.75, 0.25, 1)", fill: "forwards" }
+      { duration: durationMs, easing: "cubic-bezier(0.22, 0.75, 0.25, 1)", fill: "forwards" }
     );
     return () => anim.cancel();
     // Run strictly once on mount so parent re-renders never restart mid-flight animation.
@@ -73,6 +73,7 @@ interface BoardProps {
   lastAiMoveHighlight?: { player: Player; step: CheckerStep } | null;
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
+  checkerAnimationDurationMs?: number;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
   score?: [number, number];
@@ -178,6 +179,7 @@ export const Board: React.FC<BoardProps> = ({
   lastAiMoveHighlight = null,
   initialPendingSteps,
   initialDiceSwapped = false,
+  checkerAnimationDurationMs = 280,
   interactiveTurn = true,
   lastGameWinner,
   score,
@@ -381,7 +383,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList((cur) => [...cur, ...items]);
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 300);
+    }, checkerAnimationDurationMs + 20);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -743,7 +745,7 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         {flyingList.map((flying) => (
-          <FlyingChecker key={flying.key} item={flying} />
+          <FlyingChecker key={flying.key} item={flying} durationMs={checkerAnimationDurationMs} />
         ))}
 
         {arrowLayout && arrowLayout.items.length > 0 && (
