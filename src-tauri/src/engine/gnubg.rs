@@ -1060,7 +1060,7 @@ Proper cube action: No double, take (24.2%)";
 
 
 #[cfg(test)]
-mod resignation_probability_tests {
+mod static_probability_parser_tests {
     use super::*;
 
     #[test]
