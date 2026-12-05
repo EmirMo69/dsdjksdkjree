@@ -112,6 +112,22 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
+  it("highlights the source and destination of the last White computer move", () => {
+    renderBoard({
+      lastAiMoveHighlight: { player: "White", step: { from: 8, to: 5, hit: false } },
+    });
+    expect(screen.getByTestId("point-7").className).toContain("point-last-ai-source");
+    expect(screen.getByTestId("point-4").className).toContain("point-last-ai-destination");
+  });
+
+  it("maps the last Black computer move to canonical board points", () => {
+    renderBoard({
+      turn: "Black",
+      lastAiMoveHighlight: { player: "Black", step: { from: 8, to: 5, hit: false } },
+    });
+    expect(screen.getByTestId("point-16").className).toContain("point-last-ai-source");
+    expect(screen.getByTestId("point-19").className).toContain("point-last-ai-destination");
+  });
   it("keeps the board coordinate grid left-to-right inside the Persian RTL layout", () => {
     const { container } = renderBoard();
     const wrapper = container.querySelector(".board-wrapper");
