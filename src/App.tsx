@@ -10,6 +10,7 @@ import { hedgeHog, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
@@ -102,6 +103,8 @@ export function App() {
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [hintResultPositionKey, setHintResultPositionKey] = useState<string | null>(null);
+  const analysisRunIdRef = useRef(0);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
@@ -111,6 +114,9 @@ export function App() {
     } catch { return 0; }
   });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot)
+    ? hintResult
+    : null;
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(() => {
@@ -919,6 +925,11 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
+    const analysisPositionKey = getAnalysisPositionKey(snapshot);
+    if (!snapshot || !analysisPositionKey) return;
+    const analysisRunId = ++analysisRunIdRef.current;
+    setHintResult(null);
+    setHintResultPositionKey(null);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -984,17 +995,28 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
+      // A late response must never attach arrows to a different board position.
+      // Read the backend snapshot after the search because the UI snapshot can lag
+      // an action that completed while the engine request was still pending.
+      const latestSnapshot = await invoke<MatchSnapshot>("get_match_snapshot");
+      if (
+        analysisRunIdRef.current !== analysisRunId ||
+        !isAnalysisPositionCurrent(analysisPositionKey, latestSnapshot)
+      ) return;
       setHintResult(res);
+      setHintResultPositionKey(analysisPositionKey);
       setSelectedHintIdx(0);
     } catch (e) {
       // A live AI turn intentionally interrupts optional HedgeHog analysis.
-      if (!aiRunningRef.current) setAnalysisError(String(e));
+      if (analysisRunIdRef.current === analysisRunId && !aiRunningRef.current) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRunIdRef.current === analysisRunId) setIsAnalyzing(false);
     }
   };
 
   const handleCancelAnalysis = async () => {
+    analysisRunIdRef.current += 1;
+    setIsAnalyzing(false);
     try {
       await invoke("cancel_engine_analysis");
     } catch (e) {
@@ -1685,7 +1707,7 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
@@ -1847,7 +1869,7 @@ export function App() {
             enginePathInput={enginePathInput}
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
-            hintResult={hintResult}
+            hintResult={visibleHintResult}
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
