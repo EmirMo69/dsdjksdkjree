@@ -41,6 +41,7 @@ describe("analysis position freshness", () => {
 
     expect(isAnalysisPositionCurrent(key, current)).toBe(true);
     expect(isAnalysisPositionCurrent(key, snapshot({ xgid: "XGID=position-b" }))).toBe(false);
+    expect(isAnalysisPositionCurrent(key, snapshot({ ogid: "OGID=position-b" }))).toBe(false);
   });
 
   it("invalidates results when the side to move, phase, or dice change", () => {
