@@ -11,7 +11,7 @@ import {
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
-import { shouldMeasureBestMoveArrows } from "../utils/boardPerformance";
+import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
 
 interface FlyingItem {
   batchId: number;
@@ -70,7 +70,6 @@ interface BoardProps {
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
   externalPendingSteps?: CheckerStep[];
-  lastAiMoveHighlight?: { player: Player; step: CheckerStep } | null;
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
   interactiveTurn?: boolean;
@@ -175,7 +174,6 @@ export const Board: React.FC<BoardProps> = ({
   legalMoves,
   bestArrowSteps,
   externalPendingSteps,
-  lastAiMoveHighlight = null,
   initialPendingSteps,
   initialDiceSwapped = false,
   interactiveTurn = true,
@@ -253,6 +251,14 @@ export const Board: React.FC<BoardProps> = ({
     () => applyStepsPreview(board, turn, activePendingSteps),
     [board, turn, activePendingSteps]
   );
+
+  // Keep the recommendation visible while the user plays its steps, including
+  // a different legal die order. Any step outside the recommended line hides it.
+  const remainingBestArrowSteps = useMemo(() => {
+    if (!bestArrowSteps?.length) return [];
+    if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
+    return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
+  }, [bestArrowSteps, canInteract, activePendingSteps]);
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
     () => computePlayableNextSteps(board, turn, dice, activePendingSteps, legalMoves),
@@ -498,16 +504,8 @@ export const Board: React.FC<BoardProps> = ({
   }, [undoTrigger]);
 
   useEffect(() => {
-    // Do not force synchronous layout while a player is assembling a move.
-    // The arrows describe the untouched position and become stale as soon as
-    // pending steps exist, so hide them until the move is undone or committed.
-    if (!shouldMeasureBestMoveArrows(Boolean(bestArrowSteps?.length), canInteract, activePendingSteps.length)) {
-      setArrowLayout(null);
-      return;
-    }
-
     const frame = boardFrameRef.current;
-    if (!frame || !bestArrowSteps || bestArrowSteps.length === 0) {
+    if (!frame || remainingBestArrowSteps.length === 0) {
       setArrowLayout(null);
       return;
     }
@@ -564,7 +562,7 @@ export const Board: React.FC<BoardProps> = ({
       return { x, y };
     };
 
-    const items = bestArrowSteps.map((st) => {
+    const items = remainingBestArrowSteps.map((st) => {
       const curFrom = simCount.get(st.from) ?? 1;
       const fromSlot = Math.max(0, curFrom - 1);
       simCount.set(st.from, Math.max(0, curFrom - 1));
@@ -579,7 +577,7 @@ export const Board: React.FC<BoardProps> = ({
     });
 
     setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [bestArrowSteps, previewBoard, turn, canInteract, activePendingSteps.length]);
+  }, [remainingBestArrowSteps, previewBoard, turn]);
 
   const handleConfirmPendingMove = async () => {
     if (!matchedCompleteMove) return;
@@ -596,13 +594,6 @@ export const Board: React.FC<BoardProps> = ({
   const topRight = [18, 19, 20, 21, 22, 23];
   const bottomLeft = [11, 10, 9, 8, 7, 6];
   const bottomRight = [5, 4, 3, 2, 1, 0];
-
-  const lastAiMoveSourceIndex = lastAiMoveHighlight && lastAiMoveHighlight.step.from >= 1 && lastAiMoveHighlight.step.from <= 24
-    ? relToCanonical(lastAiMoveHighlight.player, lastAiMoveHighlight.step.from)
-    : null;
-  const lastAiMoveDestinationIndex = lastAiMoveHighlight && lastAiMoveHighlight.step.to >= 1 && lastAiMoveHighlight.step.to <= 24
-    ? relToCanonical(lastAiMoveHighlight.player, lastAiMoveHighlight.step.to)
-    : null;
 
   const renderPoint = (idx: number, isTop: boolean) => {
     const val = previewBoard.points[idx];
@@ -624,7 +615,7 @@ export const Board: React.FC<BoardProps> = ({
         onClick={() => handlePointClick(idx)}
         className={`point ${isTop ? "point-top" : "point-bottom"} ${
           isDark ? "point-dark" : "point-light"
-        } ${isSource ? "point-source" : ""} ${idx === lastAiMoveSourceIndex ? "point-last-ai-source" : ""} ${idx === lastAiMoveDestinationIndex ? "point-last-ai-destination" : ""}`}
+        } ${isSource ? "point-source" : ""}`}
         title={`Point ${idx + 1}`}
       >
         <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
@@ -691,7 +682,7 @@ export const Board: React.FC<BoardProps> = ({
 
         <div
           data-testid="bar"
-          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""} ${lastAiMoveHighlight?.step.from === 25 ? "point-last-ai-source" : ""}`}
+          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
           onClick={handleBarClick}
           title="Bar"
         >
@@ -720,7 +711,7 @@ export const Board: React.FC<BoardProps> = ({
 
         <div
           data-testid="bearoff-tray"
-          className={`bearoff-tray ${lastAiMoveHighlight?.step.to === 0 ? "point-last-ai-destination" : ""}`}
+          className="bearoff-tray"
           onClick={handleBearOffClick}
           title="Bear Off Tray"
         >
