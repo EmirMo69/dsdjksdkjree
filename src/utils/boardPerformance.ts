@@ -3,9 +3,10 @@ import { CheckerStep } from "../types/game";
 /**
  * Returns the recommended steps that have not yet been played.
  *
- * Matching is intentionally independent of execution order: two legal dice
- * orders can consume the same recommended checker steps. A move that does not
- * belong to the recommendation invalidates the remaining arrows.
+ * Matching is intentionally independent of execution order and hit outcome:
+ * when two checkers land on the same point, reversing their order can change
+ * which step records the hit without changing the recommended route. A move
+ * with a different source or destination invalidates the remaining arrows.
  */
 export function getRemainingBestMoveSteps(
   bestMoveSteps: CheckerStep[] | null | undefined,
@@ -18,8 +19,7 @@ export function getRemainingBestMoveSteps(
     const matchIndex = remaining.findIndex(
       (candidate) =>
         candidate.from === played.from &&
-        candidate.to === played.to &&
-        candidate.hit === played.hit,
+        candidate.to === played.to,
     );
     if (matchIndex === -1) return null;
     remaining.splice(matchIndex, 1);
