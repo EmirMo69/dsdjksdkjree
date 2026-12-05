@@ -36,7 +36,11 @@ pub struct GnuBgAdapter {
 
 impl GnuBgAdapter {
     pub fn new(custom_path: Option<String>) -> Self {
-        let resolved = custom_path.or_else(Self::auto_detect_path);
+        // A persisted path can still point to an old, empty, or incompatible
+        // executable. Keep it only when GNUbg actually responds to --version.
+        let resolved = custom_path
+            .filter(|path| Self::executable_responds(path))
+            .or_else(Self::auto_detect_path);
         Self {
             executable_path: Mutex::new(resolved),
             is_busy: AtomicBool::new(false),
@@ -50,9 +54,20 @@ impl GnuBgAdapter {
             return Err("Cannot change engine path while analysis is running.".into());
         }
         if let Ok(mut guard) = self.executable_path.lock() {
-            *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
+            *guard = path
+                .filter(|s| !s.trim().is_empty())
+                .filter(|candidate| Self::executable_responds(candidate))
+                .or_else(Self::auto_detect_path);
         }
         Ok(())
+    }
+
+    fn executable_responds(path: &str) -> bool {
+        build_background_command(path)
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
     }
 
     pub fn get_path(&self) -> Option<String> {
@@ -120,7 +135,10 @@ impl GnuBgAdapter {
                     for executable in ["gnubg-cli.exe", "gnubg.exe"] {
                         let candidate = directory.join(executable);
                         if candidate.is_file() {
-                            return Some(candidate.to_string_lossy().into_owned());
+                            let candidate = candidate.to_string_lossy().into_owned();
+                            if Self::executable_responds(&candidate) {
+                                return Some(candidate);
+                            }
                         }
                     }
                 }
@@ -902,6 +920,18 @@ impl BackgammonEngine for GnuBgAdapter {
 mod tests {
     use super::*;
     use crate::core::{DiceRoll, GameMode, TurnPhase};
+
+    #[test]
+    fn invalid_configured_executable_does_not_block_auto_detection() {
+        let adapter = GnuBgAdapter::new(Some("__missing_or_invalid_gnubg_for_test__".into()));
+        assert_eq!(adapter.get_path(), GnuBgAdapter::auto_detect_path());
+        assert!(!adapter.info().capabilities.is_ready || adapter.detect_version().is_ok());
+    }
+
+    #[test]
+    fn configured_executable_must_respond_to_version_probe() {
+        assert!(!GnuBgAdapter::executable_responds("__missing_gnubg_for_test__"));
+    }
 
     #[test]
     fn cube_hint_parser_reads_all_three_cubeful_equities_and_action() {

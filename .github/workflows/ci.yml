@@ -119,7 +119,7 @@ jobs:
 
       # Build and smoke-test the installer on this feature branch; other branches remain opt-in.
       - name: Build Windows NSIS Installer & Verify Output
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout')
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
         run: |
           npx tauri build --bundles nsis
@@ -136,7 +136,7 @@ jobs:
           $nsis | Select-Object Name, Length
 
       - name: Install, launch, and uninstall Windows app smoke test
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout')
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         shell: powershell
         run: |
           # WebView2 Runtime 150+ ignores environment-supplied browser flags for
@@ -180,7 +180,7 @@ jobs:
           }
 
       - name: Restore runner network after offline smoke and verify artifact endpoint
-        if: always() && (github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout')
+        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout'))
         shell: powershell
         run: |
           # The installed-app smoke deliberately blocks all outbound traffic.
@@ -206,7 +206,7 @@ jobs:
           if (!$resolved) { throw "GitHub Actions artifact service DNS is still unavailable after firewall cleanup." }
 
       - name: Upload Windows NSIS Installer Artifact
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer == true) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/restore-ltr-board-layout')
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         uses: actions/upload-artifact@v4
         with:
           name: backgammon-studio-windows-mvp-installer
