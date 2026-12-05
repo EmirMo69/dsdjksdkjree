@@ -320,7 +320,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                         study={selectedStudy}
                         nodeId={position.rootNodeId}
                         selectedNodeId={selectedNodeId ?? ""}
-                        onSelect={(node) => { setSelectedNodeId(node.id); setNodeNote(node.note); setStudyAnalysis(null); void onPreviewOgid(node.ogid); }}
+                        onSelect={(node) => { setSelectedNodeId(node.id); setNodeNote(node.note); setStudyAnalysis(null); setStudyMoveDecision(null); void onPreviewOgid(node.ogid); }}
                       />
                     </div>
                   ))}
@@ -400,13 +400,15 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               updateStudy(next);
               setSelectedNodeId(next.positions[next.positions.length - 1].rootNodeId);
               setNodeLabel("");
+              setStudyAnalysis(null);
+              setStudyMoveDecision(null);
               setEditingPosition(false);
             }}
           />
         )}
         {previewSnapshot && selectedStudy && !editingPosition && (
           <div className="study-toolbar">
-            <button type="button" className="btn-small" onClick={() => setEditingPosition(true)}>ویرایش و ساخت موقعیت آموزشی</button>
+            <button type="button" className="btn-small" onClick={() => { setStudyAnalysis(null); setStudyMoveDecision(null); setEditingPosition(true); }}>ویرایش و ساخت موقعیت آموزشی</button>
           </div>
         )}
         {previewSnapshot && (
