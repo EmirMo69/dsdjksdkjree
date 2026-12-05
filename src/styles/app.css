@@ -752,3 +752,21 @@ body, button, select, input, textarea {
 @media (max-width: 520px) {
   .tutor-feedback-metrics { grid-template-columns: 1fr; }
 }
+
+
+.game-summary-decision {
+  width: 100%;
+  text-align: right;
+  display: grid;
+  gap: 4px;
+  cursor: pointer;
+}
+.game-summary-decision .game-summary-review-action {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+}
+.game-summary-decision:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
