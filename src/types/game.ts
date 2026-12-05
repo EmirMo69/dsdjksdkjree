@@ -211,6 +211,16 @@ export interface MoveDecisionEvaluation {
   explanation_fa: string;
 }
 
+export interface CubeResponseAdvice {
+  recommended_action: "Take" | "Pass" | string;
+  take_equity: number;
+  pass_equity: number;
+  equity_loss_emg: number;
+  lookahead_rolls: number;
+  elapsed_ms: number;
+  engine_version: string | null;
+}
+
 export interface MatchMwcInfo {
   met_name: string;
   status: string;

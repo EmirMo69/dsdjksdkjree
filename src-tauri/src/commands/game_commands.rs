@@ -681,6 +681,78 @@ pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
     Ok(snap)
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CubeResponseAdvice {
+    pub recommended_action: String,
+    pub take_equity: f64,
+    pub pass_equity: f64,
+    pub equity_loss_emg: f64,
+    pub lookahead_rolls: u8,
+    pub elapsed_ms: u64,
+    pub engine_version: Option<String>,
+}
+
+/// Evaluates the human response to a computer cube offer using GNUbg's
+/// cubeful equities. The offer is reconstructed to its exact pre-double
+/// position; stale responses are rejected if the match changes during analysis.
+#[tauri::command]
+pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeResponseAdvice, String> {
+    let offered_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::CubeOffered {
+            return Err("پیشنهاد دوبرابر کردن فعالی وجود ندارد.".into());
+        }
+        if guard.cube.offered_by.is_none() {
+            return Err("اطلاعات پیشنهاددهندهٔ کیوب ناقص است.".into());
+        }
+        if guard.mode == GameMode::MoneyGame && guard.beaver {
+            return Err("در این دست Beaver فعال است؛ تا زمانی که تحلیل سه‌گزینه‌ای Beaver آماده نشده، توصیهٔ قبول/رد عددی نمایش داده نمی‌شود.".into());
+        }
+        if guard.dice.is_some() {
+            return Err("وضعیت تاس برای تحلیل کیوب معتبر نیست.".into());
+        }
+        guard.clone()
+    };
+
+    let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
+    let mut analysis_state = offered_state.clone();
+    analysis_state.turn = offerer;
+    analysis_state.phase = TurnPhase::NeedRollOrDouble;
+    analysis_state.cube.offered_by = None;
+    analysis_state.dice = None;
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let analysis = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint(&analysis_state, 0)
+    })
+    .await
+    .map_err(|error| format!("Cube analysis worker failed: {error}"))??;
+
+    let comparison = compare_cube_decision(
+        "double_take",
+        analysis.no_double_equity,
+        analysis.double_pass_equity,
+        analysis.double_take_equity,
+    )
+    .ok_or("GNUbg returned invalid cubeful equities; no cube advice was generated.")?;
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::CubeOffered) {
+        return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    Ok(CubeResponseAdvice {
+        recommended_action: comparison.best_action,
+        take_equity: -analysis.double_take_equity,
+        pass_equity: -analysis.double_pass_equity,
+        equity_loss_emg: comparison.equity_loss_emg,
+        lookahead_rolls: analysis.lookahead_rolls,
+        elapsed_ms: analysis.elapsed_ms,
+        engine_version: analysis.engine_version,
+    })
+}
+
 #[tauri::command]
 pub fn respond_double(
     app: State<AppState>,

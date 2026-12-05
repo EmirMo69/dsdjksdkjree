@@ -35,6 +35,7 @@ import {
 import {
   Board as BoardType,
   CheckerStep,
+  CubeResponseAdvice,
   EngineInfo,
   EngineKind,
   GameMode,
@@ -94,6 +95,9 @@ export function App() {
     positionOgid: string;
   } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
+  const [cubeResponseAdvice, setCubeResponseAdvice] = useState<CubeResponseAdvice | null>(null);
+  const [cubeAdviceLoading, setCubeAdviceLoading] = useState(false);
+  const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
@@ -419,6 +423,43 @@ export function App() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt]);
+
+
+  // Tutor evaluates a computer's cube offer before the human chooses Take/Pass.
+  // The backend binds the result to the exact pending offer and rejects stale analysis.
+  useEffect(() => {
+    const offer = snapshot?.state;
+    const shouldAnalyze = Boolean(
+      offer &&
+      replayIndex === null &&
+      tutorMode === "tutor" &&
+      vsComputer &&
+      offer.phase === "CubeOffered" &&
+      offer.cube.offered_by === "Black"
+    );
+    if (!shouldAnalyze) {
+      setCubeResponseAdvice(null);
+      setCubeAdviceError(null);
+      setCubeAdviceLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCubeResponseAdvice(null);
+    setCubeAdviceError(null);
+    setCubeAdviceLoading(true);
+    invoke<CubeResponseAdvice>("get_cube_response_advice")
+      .then((advice) => {
+        if (!cancelled) setCubeResponseAdvice(advice);
+      })
+      .catch((error) => {
+        if (!cancelled) setCubeAdviceError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setCubeAdviceLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [snapshot, replayIndex, tutorMode, vsComputer]);
 
   // Deliberately do not run Tutor searches while the player is moving.
   // Analysis starts only after the player submits a move, avoiding background
@@ -1821,6 +1862,29 @@ export function App() {
                   ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
                   : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
             </p>
+
+            {tutorMode === "tutor" && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
+              <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
+                <strong>راهنمای تصمیم کیوب</strong>
+                {cubeAdviceLoading ? (
+                  <span>در حال ارزیابی کیوب با GNUbg…</span>
+                ) : cubeResponseAdvice ? (
+                  <>
+                    <strong>
+                      پیشنهاد مربی: {cubeResponseAdvice.recommended_action === "Take" ? "قبول (Take)" : "رد (Pass)"}
+                    </strong>
+                    <span>ارزش قبول: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
+                    <span>ارزش رد: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
+                    <span>زیان انتخاب مخالف: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
+                    <span className="muted-inline">
+                      GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
+                    </span>
+                  </>
+                ) : cubeAdviceError ? (
+                  <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
+                ) : null}
+              </div>
+            )}
             {tutorFeedback ? (
               <>
                 <div className="tutor-feedback-line">
