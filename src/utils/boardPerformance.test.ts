@@ -27,8 +27,12 @@ describe("getRemainingBestMoveSteps", () => {
     expect(getRemainingBestMoveSteps([step(13, 10), step(8, 5)], [step(13, 9)])).toBeNull();
   });
 
-  it("requires the same hit outcome so arrows are not retained for a different position", () => {
-    expect(getRemainingBestMoveSteps([step(8, 5, true)], [step(8, 5, false)])).toBeNull();
+  it("keeps the recommended route when reversing two moves changes which step records the hit", () => {
+    const best = [step(8, 5, true), step(6, 5, false)];
+
+    expect(getRemainingBestMoveSteps(best, [step(6, 5, true)])).toEqual([
+      step(8, 5, true),
+    ]);
   });
 
   it("handles repeated identical recommendations one at a time", () => {
