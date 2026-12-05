@@ -36,11 +36,19 @@ pub struct GnuBgAdapter {
 
 impl GnuBgAdapter {
     pub fn new(custom_path: Option<String>) -> Self {
+        Self::new_with_auto_detect(custom_path, Self::auto_detect_path)
+    }
+
+    fn new_with_auto_detect<F>(custom_path: Option<String>, auto_detect: F) -> Self
+    where
+        F: FnOnce() -> Option<String>,
+    {
         // A persisted path can still point to an old, empty, or incompatible
         // executable. Keep it only when GNUbg actually responds to --version.
+        // Resolve a fallback only after rejecting the configured path.
         let resolved = custom_path
             .filter(|path| Self::executable_responds(path))
-            .or_else(Self::auto_detect_path);
+            .or_else(auto_detect);
         Self {
             executable_path: Mutex::new(resolved),
             is_busy: AtomicBool::new(false),
@@ -1112,7 +1120,13 @@ Proper cube action: No double, take (24.2%)";
 
     #[test]
     fn test_gnubg_unavailable_falls_back_cleanly() {
-        let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+        // Keep this test deterministic even when CI deliberately installs a real
+        // GNUbg executable for the integration suite. The separate auto-detect
+        // test covers the system fallback path.
+        let adapter = GnuBgAdapter::new_with_auto_detect(
+            Some("__nonexistent_gnubg_binary_for_test__".into()),
+            || None,
+        );
         let info = adapter.info();
         assert!(!info.capabilities.is_ready);
 
