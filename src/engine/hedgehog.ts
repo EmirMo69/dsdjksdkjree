@@ -18,6 +18,36 @@ export interface HedgeHogEval {
   cubeful_equity?: number;
 }
 
+export type HedgeHogCubeOwner = "center" | "self" | "opponent";
+
+export interface HedgeHogCubeDecision {
+  action: string;
+  shouldDouble: boolean;
+  shouldTake: boolean;
+  cubeDisabled: boolean;
+  reason?: string;
+  noDoubleEquity?: number;
+  doubleTakeEquity?: number;
+  doublePassEquity?: number;
+  noDoubleNormEq?: number;
+  doubleTakeNormEq?: number;
+  doublePassNormEq?: number;
+  emgAnchors?: [number, number];
+  takePoint?: number;
+  cashPoint?: number;
+  windowStatic?: number;
+  doublePoint?: number;
+  winProb?: number;
+  equity?: number;
+  eval?: {
+    win: number;
+    gammon_win: number;
+    bg_win: number;
+    gammon_loss: number;
+    bg_loss: number;
+  } | null;
+}
+
 export interface HedgeHogMove {
   resulting_ogid: string;
   move: Array<{ from: number; pips: number }>;
@@ -317,6 +347,47 @@ export class HedgeHogClient {
       // Empty shards are valid; the worker's getMovesShard contract explicitly
       // distinguishes them from a failed whole move-list request.
       return result.moves;
+    }, priority);
+  }
+
+  async getCubeDecision(
+    ogid: string,
+    cubeValue: number,
+    cubeOwner: HedgeHogCubeOwner,
+    matchLength: number,
+    myScore: number,
+    oppScore: number,
+    depth = 2,
+    isCrawford = false,
+    modelId: HedgeHogModelId = "fox",
+    priority: EngineTaskPriority = "normal"
+  ): Promise<HedgeHogCubeDecision> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (!Number.isInteger(cubeValue) || cubeValue < 1 || cubeValue > 64 || (cubeValue & (cubeValue - 1)) !== 0) {
+      throw new Error("Cube value must be a power of two between 1 and 64.");
+    }
+    if (!Number.isInteger(matchLength) || matchLength < 0 ||
+        !Number.isInteger(myScore) || myScore < 0 ||
+        !Number.isInteger(oppScore) || oppScore < 0) {
+      throw new Error("Match length and scores must be non-negative integers.");
+    }
+    if (!Number.isInteger(depth) || depth < 0 || depth > 2) {
+      throw new Error("HedgeHog community cube depth must be 0, 1, or 2.");
+    }
+
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogCubeDecision>>(
+        "getCubeDecision",
+        { ogid, cubeValue, cubeOwner, matchLength, myScore, oppScore, depth, isCrawford }
+      );
+      if (!result.success) throw new Error(result.error || "HedgeHog cube analysis failed.");
+      if (typeof result.action !== "string" ||
+          typeof result.shouldDouble !== "boolean" ||
+          typeof result.shouldTake !== "boolean" ||
+          typeof result.cubeDisabled !== "boolean") {
+        throw new Error("HedgeHog returned an incomplete cube decision.");
+      }
+      return result as HedgeHogCubeDecision;
     }, priority);
   }
 

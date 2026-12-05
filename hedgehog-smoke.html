@@ -36,6 +36,37 @@
         throw new Error("HedgeHog returned a non-finite equity value.");
       }
 
+      // Published OGX cube API: benchmark static and 2-ply decisions, and
+      // verify that a Crawford position disables the cube.
+      const cubeOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:0:0:0:1";
+      const cubeStaticStart = performance.now();
+      const cubeStatic = await hedgeHog.getCubeDecision(cubeOgid, 1, "center", 0, 0, 0, 0, false);
+      const cubeStaticMs = performance.now() - cubeStaticStart;
+      const cubeDeepStart = performance.now();
+      const cubeDeep = await hedgeHog.getCubeDecision(cubeOgid, 1, "center", 0, 0, 0, 2, false);
+      const cubeDeepMs = performance.now() - cubeDeepStart;
+      for (const [label, decision] of [["static", cubeStatic], ["2-ply", cubeDeep]]) {
+        if (typeof decision.action !== "string" ||
+            typeof decision.shouldDouble !== "boolean" ||
+            ![decision.noDoubleEquity, decision.doubleTakeEquity, decision.doublePassEquity].every(Number.isFinite)) {
+          throw new Error(`HedgeHog ${label} cube decision returned incomplete equities.`);
+        }
+      }
+      const crawfordOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:0:1:5C:2";
+      const crawfordCube = await hedgeHog.getCubeDecision(crawfordOgid, 1, "center", 5, 1, 0, 0, true);
+      if (!crawfordCube.cubeDisabled || crawfordCube.shouldDouble) {
+        throw new Error("HedgeHog did not disable the cube during Crawford.");
+      }
+      const cubeBenchmark = {
+        staticMs: Math.round(cubeStaticMs),
+        twoPlyMs: Math.round(cubeDeepMs),
+        staticAction: cubeStatic.action,
+        twoPlyAction: cubeDeep.action,
+        staticEquities: [cubeStatic.noDoubleEquity, cubeStatic.doubleTakeEquity, cubeStatic.doublePassEquity],
+        twoPlyEquities: [cubeDeep.noDoubleEquity, cubeDeep.doubleTakeEquity, cubeDeep.doublePassEquity],
+        crawfordDisabled: crawfordCube.cubeDisabled,
+      };
+
       const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
       diagnostics.whiteSuccessorSamples = moves.slice(0, 10).map((move) => move.resulting_ogid);
       if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
@@ -185,6 +216,7 @@
           mwc: move.mwc
         })),
         shardBenchmark,
+        cubeBenchmark,
         opening62Reference: {
           best: { move: referenceBest.move_notation, mwc: referenceBest.mwc },
           second: { move: referenceSecond.move_notation, mwc: referenceSecond.mwc },
