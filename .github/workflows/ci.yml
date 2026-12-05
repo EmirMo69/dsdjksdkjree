@@ -97,6 +97,12 @@ jobs:
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
+      - name: Verify sidebar has no horizontal overflow at desktop widths
+        shell: powershell
+        run: |
+          node scripts/sidebar-overflow-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Sidebar horizontal-overflow Playwright check failed." }
+
       - name: Install GNU Backgammon temporarily for Windows integration tests
         shell: powershell
         run: ./scripts/stage-gnubg.ps1
