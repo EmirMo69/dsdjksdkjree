@@ -250,6 +250,21 @@ export const Board: React.FC<BoardProps> = ({
     [board, turn, activePendingSteps]
   );
 
+  // Build landing counts once per animation update instead of rescanning every
+  // flying checker for each of the board's 24 points.
+  const inFlightLandingCounts = useMemo(() => {
+    const counts = new Map<Player, Map<number, number>>();
+    for (const flying of flyingList) {
+      let playerCounts = counts.get(flying.player);
+      if (!playerCounts) {
+        playerCounts = new Map<number, number>();
+        counts.set(flying.player, playerCounts);
+      }
+      playerCounts.set(flying.relTo, (playerCounts.get(flying.relTo) ?? 0) + 1);
+    }
+    return counts;
+  }, [flyingList]);
+
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
   const remainingBestArrowSteps = useMemo(() => {
@@ -438,7 +453,7 @@ export const Board: React.FC<BoardProps> = ({
             setPendingSteps([]);
             onPendingStateChange?.([], false);
           }
-        }, 240);
+        }, checkerAnimationDurationMs + 40);
         return;
       }
     }
@@ -600,7 +615,7 @@ export const Board: React.FC<BoardProps> = ({
     const relPt = canonicalToRel(turn, idx);
     const ownerRelPt = owner ? canonicalToRel(owner, idx) : 0;
     const inFlightLanding = owner
-      ? flyingList.filter((f) => f.player === owner && f.relTo === ownerRelPt).length
+      ? inFlightLandingCounts.get(owner)?.get(ownerRelPt) ?? 0
       : 0;
     const count = Math.max(0, rawCount - inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
