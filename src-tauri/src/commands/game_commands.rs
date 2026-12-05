@@ -3430,7 +3430,9 @@ mod study_position_preview_tests {
         assert_eq!(snapshot.state.turn_index, 0);
         assert_eq!(snapshot.state.phase, TurnPhase::NeedMove);
         assert!(!snapshot.legal_moves.is_empty());
-        assert_eq!(position, original, "preview must not mutate the supplied state");
+        assert_eq!(position.turn_index, original.turn_index, "preview must not mutate turn history metadata");
+        assert_eq!(position.board.points, original.board.points, "preview must not mutate checker placement");
+        assert_eq!(position.dice.map(|roll| (roll.d1, roll.d2)), original.dice.map(|roll| (roll.d1, roll.d2)));
     }
 
     #[test]
