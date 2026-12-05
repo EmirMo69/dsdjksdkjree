@@ -1,4 +1,8 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+// GNUbg creates a shared per-user configuration directory; its real-CLI tests
+// must not start multiple instances against that directory concurrently.
+static GNU_BG_TEST_LOCK: Mutex<()> = Mutex::new(());
 use std::thread;
 use std::time::Duration;
 
@@ -18,6 +22,7 @@ fn require_gnubg() -> GnuBgAdapter {
 
 #[test]
 fn test_gnubg_invalid_path_falls_back_when_installed() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = GnuBgAdapter::new(Some("/nonexistent/path/to/gnubg_missing".into()));
     let info = adapter.info();
 
@@ -61,6 +66,7 @@ fn test_gnubg_malformed_output_rejected() {
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = require_gnubg();
     let info = adapter.info();
     assert!(info.capabilities.is_ready);
@@ -147,6 +153,7 @@ fn test_gnubg_standard_bar_bearoff_forced_and_sequential() {
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_static_probabilities_for_resignation_policy() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = require_gnubg();
     let mut position = MatchState::new(GameMode::MoneyGame, 0, false, false);
     position.phase = TurnPhase::NeedRollOrDouble;
@@ -162,6 +169,7 @@ fn test_gnubg_static_probabilities_for_resignation_policy() {
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_combined_ai_pre_roll_analysis() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = require_gnubg();
     let mut position = MatchState::new(GameMode::MoneyGame, 0, false, true);
     position.turn = Player::Black;
@@ -190,6 +198,7 @@ fn test_gnubg_combined_ai_pre_roll_analysis() {
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_timeout_and_cancellation() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = Arc::new(require_gnubg());
     let mut m = MatchState::new(GameMode::MoneyGame, 0, false, false);
     m.phase = TurnPhase::NeedRollOrDouble;
