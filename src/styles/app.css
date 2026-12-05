@@ -21,11 +21,22 @@ body {
 }
 
 .app-shell { display: flex; flex-direction: column; min-height: 100vh; padding: 10px 16px; gap: 10px; }
-.topbar { display: flex; justify-content: space-between; align-items: center; background: var(--panel); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); }
-.brand { display: flex; align-items: center; gap: 10px; }
+.topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; min-width: 0; background: var(--panel); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); }
+.brand { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; max-width: 100%; }
 .brand h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
 .badge { font-size: 11px; background: #2f2823; color: var(--accent); border: 1px solid #4c382a; padding: 2px 8px; border-radius: 6px; }
-.mode-controls { display: flex; gap: 8px; align-items: center; }
+.mode-controls { display: flex; flex: 1 1 620px; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; align-items: center; min-width: 0; }
+.mode-controls > * { max-width: 100%; white-space: nowrap; }
+@media (max-width: 900px) {
+  .topbar { align-items: flex-start; }
+  .mode-controls { flex-basis: 100%; justify-content: flex-start; }
+}
+@media (max-width: 420px) {
+  .app-shell { padding-inline: 8px; }
+  .topbar { padding: 8px; }
+  .brand { gap: 6px 8px; }
+  .mode-controls { gap: 6px; }
+}
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
 .resign-menu-wrap { position: relative; display: inline-flex; align-items: center; }
