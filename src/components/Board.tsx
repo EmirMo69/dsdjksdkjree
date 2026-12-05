@@ -642,7 +642,7 @@ export const Board: React.FC<BoardProps> = ({
   const cubeDisplay = cube.value === 1 ? 64 : cube.value;
 
   return (
-    <div className="board-wrapper">
+    <div className="board-wrapper" dir="ltr" style={{ direction: "ltr" }}>
       <div className="point-numbers-strip">
         <div className="point-numbers-half">
           {topLeft.map((i) => (
@@ -660,6 +660,8 @@ export const Board: React.FC<BoardProps> = ({
 
       <div
         className="board-frame"
+        dir="ltr"
+        style={{ direction: "ltr" }}
         ref={boardFrameRef}
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."

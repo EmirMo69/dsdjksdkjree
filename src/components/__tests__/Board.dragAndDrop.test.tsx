@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Board } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
+import "../../styles/app.css";
 
 vi.mock("../../utils/sound", () => ({
   playHitSound: vi.fn(),
@@ -111,6 +112,17 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
+  it("keeps the board coordinate grid left-to-right inside the Persian RTL layout", () => {
+    const { container } = renderBoard();
+    const wrapper = container.querySelector(".board-wrapper");
+    const frame = container.querySelector(".board-frame");
+
+    expect(wrapper).not.toBeNull();
+    expect(frame).not.toBeNull();
+    expect(getComputedStyle(wrapper as Element).direction).toBe("ltr");
+    expect(getComputedStyle(frame as Element).direction).toBe("ltr");
+  });
+
   it("swaps dice order with Space when the board is focused", () => {
     const { onPendingStateChange } = renderBoard();
     const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");

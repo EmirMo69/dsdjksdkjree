@@ -36,7 +36,19 @@ pub struct GnuBgAdapter {
 
 impl GnuBgAdapter {
     pub fn new(custom_path: Option<String>) -> Self {
-        let resolved = custom_path.or_else(Self::auto_detect_path);
+        Self::new_with_auto_detect(custom_path, Self::auto_detect_path)
+    }
+
+    fn new_with_auto_detect<F>(custom_path: Option<String>, auto_detect: F) -> Self
+    where
+        F: FnOnce() -> Option<String>,
+    {
+        // A persisted path can still point to an old, empty, or incompatible
+        // executable. Keep it only when GNUbg actually responds to --version.
+        // Resolve a fallback only after rejecting the configured path.
+        let resolved = custom_path
+            .filter(|path| Self::executable_responds(path))
+            .or_else(auto_detect);
         Self {
             executable_path: Mutex::new(resolved),
             is_busy: AtomicBool::new(false),
@@ -50,9 +62,20 @@ impl GnuBgAdapter {
             return Err("Cannot change engine path while analysis is running.".into());
         }
         if let Ok(mut guard) = self.executable_path.lock() {
-            *guard = path.filter(|s| !s.trim().is_empty()).or_else(Self::auto_detect_path);
+            *guard = path
+                .filter(|s| !s.trim().is_empty())
+                .filter(|candidate| Self::executable_responds(candidate))
+                .or_else(Self::auto_detect_path);
         }
         Ok(())
+    }
+
+    fn executable_responds(path: &str) -> bool {
+        build_background_command(path)
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
     }
 
     pub fn get_path(&self) -> Option<String> {
@@ -89,24 +112,42 @@ impl GnuBgAdapter {
     }
 
     pub fn auto_detect_path() -> Option<String> {
-        let candidates = [
-            "gnubg-cli.exe",
-            "gnubg.exe",
-            "gnubg",
-            r"C:\Program Files (x86)\gnubg\gnubg-cli.exe",
-            r"C:\Program Files\gnubg\gnubg-cli.exe",
-            r"C:\Program Files (x86)\gnubg\gnubg.exe",
-            r"C:\Program Files\gnubg\gnubg.exe",
-        ];
-        for cand in candidates {
-            let p = PathBuf::from(cand);
-            if p.is_absolute() && p.exists() {
-                return Some(cand.to_string());
+        // First honor normal PATH resolution. This also supports portable installs
+        // and CI's temporary test-only installation.
+        for executable in ["gnubg-cli.exe", "gnubg.exe", "gnubg"] {
+            if let Ok(out) = build_background_command(executable).arg("--version").output() {
+                if out.status.success() {
+                    return Some(executable.to_string());
+                }
             }
-            if !p.is_absolute() {
-                if let Ok(out) = build_background_command(cand).arg("--version").output() {
-                    if out.status.success() {
-                        return Some(cand.to_string());
+        }
+
+        #[cfg(windows)]
+        {
+            // Inno Setup's default installation directory is under Program Files.
+            // Check both native and 32-bit locations, using the actual Windows
+            // environment rather than assuming the system drive is C:.
+            let mut roots = Vec::new();
+            for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+                if let Some(root) = std::env::var_os(variable) {
+                    roots.push(PathBuf::from(root));
+                }
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                roots.push(PathBuf::from(local).join("Programs"));
+            }
+
+            for root in roots {
+                for folder in ["GNU Backgammon", "gnubg"] {
+                    let directory = root.join(folder);
+                    for executable in ["gnubg-cli.exe", "gnubg.exe"] {
+                        let candidate = directory.join(executable);
+                        if candidate.is_file() {
+                            let candidate = candidate.to_string_lossy().into_owned();
+                            if Self::executable_responds(&candidate) {
+                                return Some(candidate);
+                            }
+                        }
                     }
                 }
             }
@@ -889,6 +930,18 @@ mod tests {
     use crate::core::{DiceRoll, GameMode, TurnPhase};
 
     #[test]
+    fn invalid_configured_executable_does_not_block_auto_detection() {
+        let adapter = GnuBgAdapter::new(Some("__missing_or_invalid_gnubg_for_test__".into()));
+        assert_eq!(adapter.get_path(), GnuBgAdapter::auto_detect_path());
+        assert!(!adapter.info().capabilities.is_ready || adapter.detect_version().is_ok());
+    }
+
+    #[test]
+    fn configured_executable_must_respond_to_version_probe() {
+        assert!(!GnuBgAdapter::executable_responds("__missing_gnubg_for_test__"));
+    }
+
+    #[test]
     fn cube_hint_parser_reads_all_three_cubeful_equities_and_action() {
         let raw = "Cubeless 2-ply equity: +0.089 (Money: +0.087)\n\
 Cubeful equities:\n\
@@ -1067,7 +1120,13 @@ Proper cube action: No double, take (24.2%)";
 
     #[test]
     fn test_gnubg_unavailable_falls_back_cleanly() {
-        let adapter = GnuBgAdapter::new(Some("__nonexistent_gnubg_binary_for_test__".into()));
+        // Keep this test deterministic even when CI deliberately installs a real
+        // GNUbg executable for the integration suite. The separate auto-detect
+        // test covers the system fallback path.
+        let adapter = GnuBgAdapter::new_with_auto_detect(
+            Some("__nonexistent_gnubg_binary_for_test__".into()),
+            || None,
+        );
         let info = adapter.info();
         assert!(!info.capabilities.is_ready);
 
