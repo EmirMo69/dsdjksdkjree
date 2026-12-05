@@ -27,6 +27,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 function emptyBoard(): BoardType {
@@ -267,6 +268,18 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
     fireEvent.click(screen.getByTestId("point-8"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to3, s9to3], false);
+  });
+
+  it("clears pending animation and sound timers when the board unmounts", () => {
+    vi.useFakeTimers();
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { unmount } = renderBoard({ legalMoves: [makeSeq([step])] });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("delegates clicks from nested point artwork to the board frame handler", () => {
