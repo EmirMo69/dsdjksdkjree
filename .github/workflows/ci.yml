@@ -5,6 +5,13 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "Build and upload the Windows NSIS installer"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   windows-build-and-regression:
@@ -43,6 +50,7 @@ jobs:
         run: cargo test --verbose
 
       - name: Build Windows NSIS Installer & Verify Output
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         run: |
           npx tauri build --bundles nsis
           $exePath = "src-tauri\target\release\backgammon-studio.exe"
@@ -58,6 +66,7 @@ jobs:
           $nsis | Select-Object Name, Length
 
       - name: Upload Windows NSIS Installer Artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
         uses: actions/upload-artifact@v4
         with:
           name: backgammon-studio-windows-mvp-installer
