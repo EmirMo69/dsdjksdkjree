@@ -117,6 +117,11 @@ export function App() {
   const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot)
     ? hintResult
     : null;
+  const clearHintResult = () => {
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+  };
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(() => {
@@ -1417,7 +1422,7 @@ export function App() {
                 } else {
                   setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
                 }
-                setHintResult(null);
+                clearHintResult();
               }}>
                 <option value="auto">Auto</option>
                 <option value="gnubg">GNU Backgammon</option>
@@ -1444,7 +1449,7 @@ export function App() {
                   const next = e.target.value as HedgeHogModelId;
                   setHedgehogModel(next);
                   try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                  setHintResult(null);
+                  clearHintResult();
                 }}>
                   <option value="fox">FOX v1.0 · سریع‌تر</option>
                   <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
@@ -1847,7 +1852,7 @@ export function App() {
             onHedgehogModelChange={(model) => {
               setHedgehogModel(model);
               try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-              setHintResult(null);
+              clearHintResult();
               setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
             }}
             onEngineChange={async (next) => {
@@ -1862,7 +1867,7 @@ export function App() {
               } else {
                 setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
               }
-              setHintResult(null);
+              clearHintResult();
             }}
             uiMode={uiMode}
             engineInfo={engineInfo}
