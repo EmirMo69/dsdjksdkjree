@@ -165,6 +165,46 @@ pub fn get_practice_snapshot(position: MatchState) -> Result<MatchSnapshot, Stri
 /// checker-step sequence. Comparing resulting boards avoids coordinate-system
 /// assumptions (bar entry, player-relative direction, and bearing off).
 #[tauri::command]
+pub fn preview_ogid_position(ogid: String) -> Result<MatchSnapshot, String> {
+    let position = decode_ogid(&ogid)?;
+    Ok(build_snapshot(&position))
+}
+
+/// Validates and previews an edited study position without touching the live match.
+#[tauri::command]
+pub fn preview_study_state(mut position: MatchState) -> Result<MatchSnapshot, String> {
+    if !position.board.is_valid() {
+        return Err("هر بازیکن باید دقیقاً ۱۵ مهره در تخته، بار و خانهٔ خارج داشته باشد.".into());
+    }
+    if !matches!(position.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
+        return Err("فاز موقعیت مطالعه باید شروع نوبت یا حرکت با تاس باشد.".into());
+    }
+    if position.cube.value == 0 || position.cube.value > 64 || !position.cube.value.is_power_of_two() {
+        return Err("مقدار Cube باید یکی از توان‌های دو بین ۱ تا ۶۴ باشد.".into());
+    }
+    match position.phase {
+        TurnPhase::NeedMove => {
+            let dice = position.dice.ok_or("برای موقعیت حرکت باید هر دو تاس تعیین شوند.")?;
+            if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+                return Err("مقدار هر تاس باید بین ۱ تا ۶ باشد.".into());
+            }
+            if generate_legal_moves(&position.board, position.turn, dice).is_empty() {
+                return Err("برای این موقعیت و تاس‌ها حرکت قانونی وجود ندارد.".into());
+            }
+        }
+        TurnPhase::NeedRollOrDouble => position.dice = None,
+        _ => unreachable!(),
+    }
+    // Study positions are independent roots, not continuations of a live match.
+    position.move_history.clear();
+    position.turn_index = 0;
+    position.game_number = 1;
+    position.last_game_winner = None;
+    position.resignation_offer = None;
+    Ok(build_snapshot(&position))
+}
+
+#[tauri::command]
 pub fn get_ogid_after_move(
     position_before: MatchState,
     played_steps: Vec<CheckerStep>,
@@ -3551,5 +3591,60 @@ mod hedgehog_pre_roll_decision_tests {
             ai_resignation_level_from_probabilities(&state, &probabilities(0.0, 0.8)).unwrap(),
             Some(ResignationLevel::Single)
         );
+    }
+}
+
+
+#[cfg(test)]
+mod study_position_preview_tests {
+    use super::*;
+
+    #[test]
+    fn preview_study_state_resets_history_metadata_without_mutating_the_input() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 1, d2: 2 });
+        position.game_number = 8;
+        position.turn_index = 21;
+        let original = position.clone();
+
+        let snapshot = preview_study_state(position.clone())
+            .expect("a valid detached study position should preview");
+        assert_eq!(snapshot.state.game_number, 1);
+        assert_eq!(snapshot.state.turn_index, 0);
+        assert_eq!(snapshot.state.phase, TurnPhase::NeedMove);
+        assert!(!snapshot.legal_moves.is_empty());
+        assert_eq!(position.turn_index, original.turn_index, "preview must not mutate turn history metadata");
+        assert_eq!(position.board.points, original.board.points, "preview must not mutate checker placement");
+        assert_eq!(position.dice.map(|roll| (roll.d1, roll.d2)), original.dice.map(|roll| (roll.d1, roll.d2)));
+    }
+
+    #[test]
+    fn preview_study_state_clears_dice_for_a_pre_roll_position() {
+        let mut position = MatchState::new(GameMode::FreePlay, 0, false, false);
+        position.phase = TurnPhase::NeedRollOrDouble;
+        position.dice = Some(DiceRoll { d1: 3, d2: 5 });
+
+        let snapshot = preview_study_state(position)
+            .expect("a valid pre-roll study position should preview");
+        assert_eq!(snapshot.state.dice, None);
+        assert!(snapshot.legal_moves.is_empty());
+    }
+
+    #[test]
+    fn preview_study_state_rejects_invalid_checker_totals_and_dice() {
+        let mut invalid_board = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_board.phase = TurnPhase::NeedRollOrDouble;
+        invalid_board.board.points[0] -= 1;
+        let board_error = preview_study_state(invalid_board)
+            .expect_err("every player must retain exactly fifteen checkers");
+        assert!(board_error.contains("۱۵ مهره"));
+
+        let mut invalid_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_dice.phase = TurnPhase::NeedMove;
+        invalid_dice.dice = Some(DiceRoll { d1: 0, d2: 2 });
+        let dice_error = preview_study_state(invalid_dice)
+            .expect_err("dice outside 1..=6 must be rejected");
+        assert!(dice_error.contains("بین ۱ تا ۶"));
     }
 }
