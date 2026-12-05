@@ -377,7 +377,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                   {studyAnalysis.moves.slice(0, 5).map((move, index) => (
                     <div className="study-analysis-move" key={move.rank}>
                       <span>{index === 0 ? "پیشنهاد برتر" : "گزینهٔ " + (index + 1)} · {move.move_notation}</span>
-                      <strong>{move.equity_kind === "Heuristic" ? "بدون Equity معتبر" : move.engine_equity.toFixed(3)}</strong>
+                      <strong>{previewSnapshot.state.mode === "MatchPlay" ? "MWC معتبر در دسترس نیست" : move.equity_kind === "Heuristic" ? "بدون Equity معتبر" : move.engine_equity.toFixed(3)}</strong>
                       <div className="study-analysis-actions">
                         <button type="button" className="btn-small" aria-label={`ارزیابی حرکت ${move.move_notation} در برابر بهترین حرکت`} title="درجه‌بندی فقط با پوشش کامل حرکت‌های قانونی و Equity معتبر انجام می‌شود" disabled={!move.steps?.length || decisionBusy || move.equity_kind === "Heuristic" || previewSnapshot.state.mode === "MatchPlay"} onClick={() => move.steps && void evaluateSelectedStudyMove(move.steps)}>{decisionBusy ? "در حال ارزیابی…" : previewSnapshot.state.mode === "MatchPlay" ? "نیازمند MWC" : move.equity_kind === "Heuristic" ? "نیازمند GNUbg" : "ارزیابی این حرکت"}</button>
                         <button type="button" className="btn-small" disabled={!move.steps?.length} onClick={() => void saveAnalyzedMoveAsBranch(move)}>ثبت به‌عنوان شاخه</button>
