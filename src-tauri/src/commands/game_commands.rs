@@ -707,7 +707,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         if guard.cube.offered_by.is_none() {
             return Err("اطلاعات پیشنهاددهندهٔ کیوب ناقص است.".into());
         }
-            if guard.dice.is_some() {
+        if guard.dice.is_some() {
             return Err("وضعیت تاس برای تحلیل کیوب معتبر نیست.".into());
         }
         guard.clone()
@@ -721,6 +721,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     analysis_state.dice = None;
 
     let beaver_enabled = analysis_state.mode == GameMode::MoneyGame && analysis_state.beaver;
+    let original_cube_value = analysis_state.cube.value;
     let gnubg = Arc::clone(&app.gnubg);
     let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
         if beaver_enabled {
@@ -737,7 +738,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         // GNUbg's nested analysis is normalized to the 4x Beaver cube.
         // Match the established game-review path by restoring original-cube units.
         let beaver_take_original_scale = beaver_take * 4.0;
-        let beaver_drop_equity = -((analysis_state.cube.value.saturating_mul(2)) as f64);
+        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
         if !beaver_take_original_scale.is_finite() {
             return Err("GNUbg returned an invalid Beaver equity.".into());
         }
