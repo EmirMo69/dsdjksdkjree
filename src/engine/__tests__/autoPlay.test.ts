@@ -3,6 +3,7 @@ import {
   DEFAULT_AI_STEP_DELAY_MS,
   INSTANT_AI_STEP_DELAY_MS,
   clampAutoPlayDelay,
+  getAutoPlayStepWaitMs,
   getAutoPlayTiming,
   shouldAutoPlayStartAnotherGame,
 } from "../autoPlay";
@@ -33,6 +34,24 @@ describe("Auto-play timing", () => {
     const slow = getAutoPlayTiming(1800);
     expect(slow.step).toBeGreaterThan(quick.step);
     expect(slow.decision).toBeGreaterThan(quick.decision);
+  });
+});
+
+describe("AI checker animation pacing", () => {
+  it("waits for the default checker animation even in instant AI mode", () => {
+    expect(getAutoPlayStepWaitMs(80, 145)).toBe(185);
+  });
+
+  it("respects a longer user-selected animation duration", () => {
+    expect(getAutoPlayStepWaitMs(140, 600)).toBe(640);
+  });
+
+  it("preserves a slower requested AI pace when it exceeds animation duration", () => {
+    expect(getAutoPlayStepWaitMs(400, 145)).toBe(400);
+  });
+
+  it("uses safe defaults for invalid timing values", () => {
+    expect(getAutoPlayStepWaitMs(Number.NaN, Number.NaN)).toBe(185);
   });
 });
 
