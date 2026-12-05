@@ -681,6 +681,167 @@ pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
     Ok(snap)
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CubeResponseAdvice {
+    pub recommended_action: String,
+    pub take_equity: f64,
+    pub pass_equity: f64,
+    pub beaver_equity: Option<f64>,
+    pub equity_loss_emg: f64,
+    pub match_mwc_before: Option<f64>,
+    pub match_mwc_after_pass: Option<f64>,
+    pub match_mwc_status: Option<String>,
+    pub match_mwc_met: Option<String>,
+    pub explanation_fa: String,
+    pub lookahead_rolls: u8,
+    pub elapsed_ms: u64,
+    pub engine_version: Option<String>,
+}
+
+
+/// Returns the responder's match-winning chance before the decision and after
+/// passing. Take leaves the match score unchanged; Pass awards the current cube
+/// value to the original doubler. MWC is context only, not a conversion of GNUbg EMG.
+fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, String)> {
+    if state.mode != GameMode::MatchPlay || state.target_score == 0 {
+        return None;
+    }
+    let offerer = state.cube.offered_by?;
+    let responder = offerer.opponent();
+    let met = MatchEquityTable::kazaross_xg2();
+    let met_name = met.name.clone();
+
+    let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
+        let away_white = state.target_score.saturating_sub(score[0]);
+        let away_black = state.target_score.saturating_sub(score[1]);
+        let post_crawford = state.crawford_used && !state.is_crawford && (away_white == 1 || away_black == 1);
+        let result = met.lookup(away_white, away_black, post_crawford);
+        let white_mwc = result.mwc?;
+        let value = if responder == Player::White { white_mwc } else { 1.0 - white_mwc };
+        Some((value, format!("{:?}", result.status)))
+    };
+
+    let (before, before_status) = responder_mwc(state.score)?;
+    let mut pass_score = state.score;
+    pass_score[offerer.index()] = pass_score[offerer.index()].saturating_add(state.cube.value);
+    let (after_pass, after_status) = responder_mwc(pass_score)?;
+    let status = if before_status == after_status {
+        before_status
+    } else {
+        format!("قبل: {before_status}؛ پس از Pass: {after_status}")
+    };
+    Some((before, after_pass, status, met_name))
+}
+
+/// Evaluates the human response to a computer cube offer using GNUbg's
+/// cubeful equities. The offer is reconstructed to its exact pre-double
+/// position; stale responses are rejected if the match changes during analysis.
+#[tauri::command]
+pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeResponseAdvice, String> {
+    let offered_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::CubeOffered {
+            return Err("پیشنهاد دوبرابر کردن فعالی وجود ندارد.".into());
+        }
+        if guard.cube.offered_by.is_none() {
+            return Err("اطلاعات پیشنهاددهندهٔ کیوب ناقص است.".into());
+        }
+        if guard.dice.is_some() {
+            return Err("وضعیت تاس برای تحلیل کیوب معتبر نیست.".into());
+        }
+        guard.clone()
+    };
+
+    let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
+    let mut analysis_state = offered_state.clone();
+    analysis_state.turn = offerer;
+    analysis_state.phase = TurnPhase::NeedRollOrDouble;
+    analysis_state.cube.offered_by = None;
+    analysis_state.dice = None;
+
+    let beaver_enabled = analysis_state.mode == GameMode::MoneyGame && analysis_state.beaver;
+    let original_cube_value = analysis_state.cube.value;
+    let gnubg = Arc::clone(&app.gnubg);
+    let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
+        if beaver_enabled {
+            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(&analysis_state, 0)?;
+            Ok::<_, String>((cube, Some(beaver_take)))
+        } else {
+            Ok((gnubg.analyze_cube_hint(&analysis_state, 0)?, None))
+        }
+    })
+    .await
+    .map_err(|error| format!("Cube analysis worker failed: {error}"))??;
+
+    let beaver_equity = if let Some(beaver_take) = beaver_take_equity {
+        // GNUbg's nested analysis is normalized to the 4x Beaver cube.
+        // Match the established game-review path by restoring original-cube units.
+        let beaver_take_original_scale = beaver_take * 4.0;
+        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+        if !beaver_take_original_scale.is_finite() {
+            return Err("GNUbg returned an invalid Beaver equity.".into());
+        }
+        Some(-beaver_take_original_scale.max(beaver_drop_equity))
+    } else {
+        None
+    };
+
+    let comparison = if let Some(beaver_take) = beaver_take_equity {
+        let beaver_take_original_scale = beaver_take * 4.0;
+        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+        compare_beaver_enabled_cube_decision(
+            "double_take",
+            analysis.no_double_equity,
+            analysis.double_pass_equity,
+            analysis.double_take_equity,
+            beaver_take_original_scale,
+            beaver_drop_equity,
+        )
+    } else {
+        compare_cube_decision(
+            "double_take",
+            analysis.no_double_equity,
+            analysis.double_pass_equity,
+            analysis.double_take_equity,
+        )
+    }
+    .ok_or("GNUbg returned invalid cubeful equities; no cube advice was generated.")?;
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::CubeOffered) {
+        return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    let match_mwc = cube_response_match_mwc(&offered_state);
+    let (match_mwc_before, match_mwc_after_pass, match_mwc_status, match_mwc_met) =
+        match_mwc.map_or((None, None, None, None), |(before, after_pass, status, met)| {
+            (Some(before), Some(after_pass), Some(status), Some(met))
+        });
+    let explanation_fa = match comparison.best_action.to_ascii_lowercase().as_str() {
+        "take" => "طبق ارزیابی cubeful موتور GNUbg، ادامهٔ بازی پس از قبول کیوب ارزش بیشتری از رد کردن پیشنهاد دارد.".to_string(),
+        "pass" => "طبق ارزیابی cubeful موتور GNUbg، گرفتن امتیاز فعلی و پایان دادن به بازی ارزش بیشتری از ادامهٔ موقعیت دارد.".to_string(),
+        "beaver" => "در Money Game با قانون Beaver، ارزیابی سه‌گزینه‌ای GNUbg نشان می‌دهد بیور بهترین پاسخ از نظر ارزش مورد انتظار است.".to_string(),
+        _ => "این پیشنهاد بر پایهٔ مقایسهٔ ارزش‌های cubeful گزینه‌های پاسخ توسط GNUbg تولید شده است.".to_string(),
+    };
+
+    Ok(CubeResponseAdvice {
+        recommended_action: comparison.best_action,
+        take_equity: -analysis.double_take_equity,
+        pass_equity: -analysis.double_pass_equity,
+        beaver_equity,
+        equity_loss_emg: comparison.equity_loss_emg,
+        match_mwc_before,
+        match_mwc_after_pass,
+        match_mwc_status,
+        match_mwc_met,
+        explanation_fa,
+        lookahead_rolls: analysis.lookahead_rolls,
+        elapsed_ms: analysis.elapsed_ms,
+        engine_version: analysis.engine_version,
+    })
+}
+
 #[tauri::command]
 pub fn respond_double(
     app: State<AppState>,
@@ -2210,6 +2371,60 @@ pub fn sync_ui_autosave(
     persist_autosave_state(&app, false)
 }
 
+
+#[cfg(test)]
+mod cube_response_match_mwc_tests {
+    use super::*;
+
+    fn match_state(offerer: Player, crawford_used: bool) -> MatchState {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [6, 4]; // White is 1-away; Black is 3-away.
+        state.crawford_used = crawford_used;
+        state.cube.value = 2;
+        state.cube.offered_by = Some(offerer);
+        state.phase = TurnPhase::CubeOffered;
+        state
+    }
+
+    #[test]
+    fn pre_crawford_one_away_score_does_not_use_post_crawford_table() {
+        let state = match_state(Player::White, false);
+        let (before, after_pass, status, met) =
+            cube_response_match_mwc(&state).expect("pre-Crawford MET should be available");
+
+        // White is 1-away and Black is 3-away before Crawford has been used.
+        // The pre-Crawford table gives White 75.1%, hence Black 24.9%.
+        assert!((before - 0.249).abs() < 0.0001);
+        // Passing awards two points to White, reaching the match target immediately.
+        assert!((after_pass - 0.0).abs() < 0.0001);
+        assert!(status.contains("Exact"));
+        assert!(met.contains("Kazaross-XG2"));
+    }
+
+    #[test]
+    fn actual_post_crawford_position_uses_post_crawford_table() {
+        let state = match_state(Player::Black, true);
+        let (before, after_pass, status, _) =
+            cube_response_match_mwc(&state).expect("post-Crawford MET should be available");
+
+        // White is 1-away and Black is 3-away in a genuine Post-Crawford match.
+        // The Post-Crawford table gives White 81.5%.
+        assert!((before - 0.815).abs() < 0.0001);
+        // Passing awards two points to Black, making White 1-away vs Black 1-away.
+        assert!((after_pass - 0.500).abs() < 0.0001);
+        assert!(status.contains("Exact"));
+    }
+
+    #[test]
+    fn non_match_play_and_missing_cube_offer_have_no_match_mwc() {
+        let mut money = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        money.cube.offered_by = Some(Player::White);
+        assert!(cube_response_match_mwc(&money).is_none());
+
+        let mut match_without_offer = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        assert!(cube_response_match_mwc(&match_without_offer).is_none());
+    }
+}
 
 #[cfg(test)]
 mod gnubg_tutor_mode_tests {

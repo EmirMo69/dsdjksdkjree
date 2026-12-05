@@ -211,6 +211,22 @@ export interface MoveDecisionEvaluation {
   explanation_fa: string;
 }
 
+export interface CubeResponseAdvice {
+  recommended_action: "Take" | "Pass" | "Beaver" | string;
+  take_equity: number;
+  pass_equity: number;
+  beaver_equity: number | null;
+  equity_loss_emg: number;
+  match_mwc_before: number | null;
+  match_mwc_after_pass: number | null;
+  match_mwc_status: string | null;
+  match_mwc_met: string | null;
+  explanation_fa: string;
+  lookahead_rolls: number;
+  elapsed_ms: number;
+  engine_version: string | null;
+}
+
 export interface MatchMwcInfo {
   met_name: string;
   status: string;
