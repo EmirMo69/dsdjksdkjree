@@ -32,6 +32,7 @@ export interface HedgeHogMove {
   emg_anchors?: [number, number];
   cubeless_equity?: number;
   checkers_off?: number;
+  shard_index?: number;
   board_set?: boolean;
   eval: HedgeHogEval;
 }
@@ -281,6 +282,40 @@ export class HedgeHogClient {
       if (!result.success || !result.moves?.length) {
         throw new Error(result.error || "HedgeHog returned no legal moves.");
       }
+      return result.moves;
+    }, priority);
+  }
+
+  async getMovesShard(
+    ogid: string,
+    d1: number,
+    d2: number,
+    ply: number,
+    shard: number,
+    numShards: number,
+    modelId: HedgeHogModelId = "fox",
+    priority: EngineTaskPriority = "normal"
+  ): Promise<HedgeHogMove[]> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
+      throw new Error("Dice values must be integers from 1 to 6.");
+    }
+    if (!Number.isInteger(shard) || !Number.isInteger(numShards) || numShards < 1 || shard < 0 || shard >= numShards) {
+      throw new Error("Shard index must be within the requested shard count.");
+    }
+    return this.enqueueModelTask(modelId, async () => {
+      // The public/community WASM build supports at most 2-ply.
+      const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
+      const result = await this.request<{
+        success: boolean;
+        moves?: HedgeHogMove[];
+        error?: string;
+      }>("getMovesShard", { ogid, d1, d2, ply: safePly, shard, numShards });
+      if (!result.success || !Array.isArray(result.moves)) {
+        throw new Error(result.error || "HedgeHog could not return this move-list shard.");
+      }
+      // Empty shards are valid; the worker's getMovesShard contract explicitly
+      // distinguishes them from a failed whole move-list request.
       return result.moves;
     }, priority);
   }

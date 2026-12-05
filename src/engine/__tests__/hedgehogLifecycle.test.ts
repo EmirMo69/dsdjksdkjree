@@ -114,3 +114,84 @@ describe("HedgeHogClient worker request failures", () => {
     client.dispose();
   });
 });
+
+
+class ShardReplyWorker {
+  static instances: ShardReplyWorker[] = [];
+  static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  terminated = false;
+
+  constructor() {
+    ShardReplyWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
+    ShardReplyWorker.requests.push(message);
+    const result = message.action === "loadModel"
+      ? { success: true }
+      : message.action === "getMovesShard"
+        ? { success: true, moves: [{ resulting_ogid: "shard-result", shard_index: message.params?.shard as number }] }
+        : { success: false, error: "Unexpected action" };
+    queueMicrotask(() => this.onmessage?.({
+      data: { id: message.id, type: "result", result },
+    } as MessageEvent));
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
+describe("HedgeHogClient sharded move-list API", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    ShardReplyWorker.instances = [];
+    ShardReplyWorker.requests = [];
+  });
+
+  it("passes the exact shard coordinates to the public worker and accepts an empty shard", async () => {
+    vi.stubGlobal("Worker", ShardReplyWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogClient();
+
+    const moves = await client.getMovesShard(
+      "valid-ogid",
+      3,
+      1,
+      2,
+      1,
+      2,
+      "fox",
+      "high"
+    );
+
+    expect(moves).toEqual([{ resulting_ogid: "shard-result", shard_index: 1 }]);
+    expect(ShardReplyWorker.requests.map((request) => request.action)).toEqual(["loadModel", "getMovesShard"]);
+    expect(ShardReplyWorker.requests[1].params).toEqual({
+      ogid: "valid-ogid",
+      d1: 3,
+      d2: 1,
+      ply: 2,
+      shard: 1,
+      numShards: 2,
+    });
+
+    client.dispose();
+  });
+
+  it("rejects shard coordinates outside the requested count before starting a worker", async () => {
+    vi.stubGlobal("Worker", ShardReplyWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+
+    await expect(client.getMovesShard("valid-ogid", 3, 1, 2, 2, 2)).rejects.toThrow("Shard index");
+    expect(ShardReplyWorker.instances).toHaveLength(0);
+    client.dispose();
+  });
+});

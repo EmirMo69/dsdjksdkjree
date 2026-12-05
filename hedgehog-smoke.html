@@ -4,11 +4,12 @@
 <body>
   <pre id="result">running</pre>
   <script type="module">
-    import { hedgeHog } from "/src/engine/hedgehog.ts";
+    import { hedgeHog, HedgeHogClient } from "/src/engine/hedgehog.ts";
     import { formatTutorScoreLoss, topTutorCandidates } from "/src/engine/tutorMoves.ts";
 
     const output = document.getElementById("result");
     const diagnostics = { whiteSuccessorSamples: [], blackSuccessorSamples: [] };
+    const shardClient = new HedgeHogClient();
     const validateSuccessorOgids = (moves, label) => {
       const metadata = [];
       for (const move of moves) {
@@ -81,7 +82,41 @@
       // User-provided Study reference: standard opening, 6-2, 0-0 one-point match, Fox v1.0 at 2-ply.
       // In a one-point match MWC is match-winning probability; score differences are percentage points.
       const opening62Ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1";
+      const opening62Start = performance.now();
       const opening62Moves = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2);
+      const opening62SingleWorkerMs = performance.now() - opening62Start;
+
+      // The public worker exposes getMovesShard for splitting one position
+      // across independent engine instances. Benchmark two shards before
+      // deciding whether the application should enable a worker pool.
+      let shardBenchmark = { supported: false, reason: "not tested" };
+      try {
+        await shardClient.loadModel("fox");
+        const shardStart = performance.now();
+        const [shardZero, shardOne] = await Promise.all([
+          hedgeHog.getMovesShard(opening62Ogid, 6, 2, 2, 0, 2, "fox", "high"),
+          shardClient.getMovesShard(opening62Ogid, 6, 2, 2, 1, 2, "fox", "high"),
+        ]);
+        const shardedMoves = [...shardZero, ...shardOne];
+        const shardMs = performance.now() - shardStart;
+        const expected = opening62Moves.map((move) => move.resulting_ogid).sort();
+        const actual = shardedMoves.map((move) => move.resulting_ogid).sort();
+        if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
+          throw new Error("HedgeHog getMovesShard did not reproduce the complete move list.");
+        }
+        shardBenchmark = {
+          supported: true,
+          singleWorkerMs: Math.round(opening62SingleWorkerMs),
+          twoShardMs: Math.round(shardMs),
+          singleWorkerMoveCount: opening62Moves.length,
+          shardedMoveCount: shardedMoves.length,
+          faster: shardMs < opening62SingleWorkerMs,
+        };
+      } catch (error) {
+        const message = String(error?.message || error);
+        if (!message.includes("getMovesShard")) throw error;
+        shardBenchmark = { supported: false, reason: message };
+      }
       const rankedOpening62 = topTutorCandidates(opening62Moves, opening62Moves.length, "mwc");
       diagnostics.opening62Candidates = opening62Moves.map((move) => ({ move: move.move_notation, mwc: move.mwc, equity_nply: move.equity_nply }));
       const referenceBest = rankedOpening62[0];
@@ -149,6 +184,7 @@
           checkers_off: move.checkers_off,
           mwc: move.mwc
         })),
+        shardBenchmark,
         opening62Reference: {
           best: { move: referenceBest.move_notation, mwc: referenceBest.mwc },
           second: { move: referenceSecond.move_notation, mwc: referenceSecond.mwc },
@@ -179,6 +215,7 @@
       throw error;
     } finally {
       hedgeHog.dispose();
+      shardClient.dispose();
     }
   </script>
 </body>
