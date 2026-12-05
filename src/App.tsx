@@ -612,7 +612,62 @@ export function App() {
           // Resignation and cube decisions share one GNUbg session. Both are
           // evaluated before the roll; Rust revalidates the exact position
           // before applying either decision or allowing the atomic roll.
-          const decisionSnap = await invoke<MatchSnapshot>("check_ai_turn_decision");
+          let decisionSnap: MatchSnapshot;
+          const requiresGnuBgCubeRules =
+            snapshot.state.mode === "MoneyGame" &&
+            (snapshot.state.jacoby || snapshot.state.beaver);
+          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules) {
+            try {
+              if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
+              const cubeOwner: "center" | "self" | "opponent" =
+                snapshot.state.cube.owner === null
+                  ? "center"
+                  : snapshot.state.cube.owner === snapshot.state.turn
+                    ? "self"
+                    : "opponent";
+              const scoreIndex = snapshot.state.turn === "White" ? 0 : 1;
+              const matchLength = snapshot.state.mode === "MatchPlay" ? snapshot.state.target_score : 0;
+              const getDecision = (depth: 0 | 2) =>
+                hedgeHogSharded.getCubeDecision(
+                  snapshot.ogid!,
+                  snapshot.state.cube.value,
+                  cubeOwner,
+                  matchLength,
+                  snapshot.state.score[scoreIndex],
+                  snapshot.state.score[1 - scoreIndex],
+                  depth,
+                  snapshot.state.is_crawford,
+                  hedgehogModel,
+                  "high"
+                );
+
+              let cubeDecision = await getDecision(0);
+              if (!cubeDecision.eval) throw new Error("HedgeHog cube analysis returned no probability vector.");
+              if (cubeDecision.eval.win === 0) {
+                cubeDecision = await getDecision(2);
+                if (!cubeDecision.eval) throw new Error("HedgeHog 2-ply confirmation returned no probability vector.");
+              }
+              const evaluation = cubeDecision.eval;
+              decisionSnap = await invoke<MatchSnapshot>("apply_ai_turn_decision_from_hedgehog", {
+                expectedState: snapshot.state,
+                shouldDouble: cubeDecision.shouldDouble,
+                cubeDisabled: cubeDecision.cubeDisabled,
+                probabilities: {
+                  p0_win: evaluation.win,
+                  p1_win_gammon: evaluation.gammon_win,
+                  p2_win_bg: evaluation.bg_win,
+                  p3_lose_gammon: evaluation.gammon_loss,
+                  p4_lose_bg: evaluation.bg_loss,
+                },
+              });
+            } catch (error) {
+              if (cancelled) return;
+              // Jacoby/Beaver and engine/API failures retain the verified GNUbg path.
+              decisionSnap = await invoke<MatchSnapshot>("check_ai_turn_decision");
+            }
+          } else {
+            decisionSnap = await invoke<MatchSnapshot>("check_ai_turn_decision");
+          }
           if (cancelled) return;
           if (decisionSnap.state.phase === "ResignationOffered") {
             setSnapshot(decisionSnap);

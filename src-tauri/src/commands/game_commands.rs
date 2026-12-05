@@ -14,7 +14,7 @@ use crate::core::{
     MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation, choose_xg2_resignation_level, is_resignation_decline_action,
 };
 use crate::engine::{
-    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
+    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
 };
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
@@ -2130,6 +2130,28 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     Ok(snapshot)
 }
 
+fn ai_resignation_level_from_probabilities(
+    state: &MatchState,
+    probabilities: &ProbabilityVector,
+) -> Result<Option<ResignationLevel>, String> {
+    probabilities.validate()?;
+    let single_points = state.cube.value;
+    let gammon_is_meaningless = state.mode == GameMode::MatchPlay
+        && state.target_score > 0
+        && state.score[Player::White.index()].saturating_add(single_points) >= state.target_score;
+    let mut level = choose_xg2_resignation_level(
+        probabilities.p0_win,
+        gammon_is_meaningless,
+        probabilities.p3_lose_gammon,
+    )?;
+    if level == Some(ResignationLevel::Gammon)
+        && state.board.off[Player::Black.index()] > 0
+    {
+        level = Some(ResignationLevel::Single);
+    }
+    Ok(level)
+}
+
 /// Evaluates the computer's legal pre-roll decisions from one shared GNUbg session.
 /// Resignation is considered first; a cube offer is considered only if the cube is
 /// legally available. The final action is applied only if the analysed position is
@@ -2244,6 +2266,59 @@ pub async fn check_ai_turn_decision(app: State<'_, AppState>) -> Result<MatchSna
             guard.offer_resignation(level)?;
             (build_snapshot(&guard), 1_u8)
         } else if should_double && guard.can_double() && can_auto_offer_cube(&guard) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), 2_u8)
+        } else {
+            (build_snapshot(&guard), 0_u8)
+        }
+    };
+
+    match action {
+        1 => persist_autosave_state(&app, false)?,
+        2 => persist_autosave_state(&app, true)?,
+        _ => {}
+    }
+    Ok(snapshot)
+}
+
+/// Applies a pre-roll decision already evaluated by HedgeHog WASM.
+/// The exact MatchState is revalidated before resignation or doubling is committed.
+#[tauri::command]
+pub async fn apply_ai_turn_decision_from_hedgehog(
+    app: State<'_, AppState>,
+    expected_state: MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+    probabilities: ProbabilityVector,
+) -> Result<MatchSnapshot, String> {
+    probabilities.validate()?;
+    let (snapshot, action) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || guard.phase != TurnPhase::NeedRollOrDouble
+            || guard.resignation_offer.is_some()
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+
+        let resignation_declined = guard.move_history.iter().any(|record| {
+            record.game_number == guard.game_number
+                && record.player == Player::White
+                && is_resignation_decline_action(&record.action_type)
+        });
+        let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
+            ai_resignation_level_from_probabilities(&guard, &probabilities)?
+        } else {
+            None
+        };
+
+        if let Some(level) = resignation_level {
+            guard.offer_resignation(level)?;
+            (build_snapshot(&guard), 1_u8)
+        } else if should_double && !cube_disabled && guard.can_double() && can_auto_offer_cube(&guard) {
             guard.offer_double()?;
             (build_snapshot(&guard), 2_u8)
         } else {
@@ -3427,5 +3502,54 @@ mod transcribe_command_tests {
         assert!(after.state.dice.is_none());
         assert_eq!(starting.phase, TurnPhase::NeedRollOrDouble);
         assert!(starting.dice.is_none());
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_pre_roll_decision_tests {
+    use super::*;
+
+    fn probabilities(p0_win: f64, p3_lose_gammon: f64) -> ProbabilityVector {
+        ProbabilityVector {
+            p0_win,
+            p1_win_gammon: 0.0,
+            p2_win_bg: 0.0,
+            p3_lose_gammon,
+            p4_lose_bg: p3_lose_gammon / 2.0,
+        }
+    }
+
+    #[test]
+    fn uses_match_score_to_offer_gammon_resignation_only_when_meaningless() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score[Player::White.index()] = 4;
+        assert_eq!(
+            ai_resignation_level_from_probabilities(&state, &probabilities(0.0, 0.05)).unwrap(),
+            Some(ResignationLevel::Gammon)
+        );
+        assert_eq!(
+            ai_resignation_level_from_probabilities(&state, &probabilities(0.0, 0.049)).unwrap(),
+            Some(ResignationLevel::Single)
+        );
+    }
+
+    #[test]
+    fn does_not_resign_when_any_win_probability_remains() {
+        let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        assert_eq!(
+            ai_resignation_level_from_probabilities(&state, &probabilities(0.0001, 0.8)).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn downgrades_gammon_resignation_after_computer_has_borne_off() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score[Player::White.index()] = 4;
+        state.board.off[Player::Black.index()] = 1;
+        assert_eq!(
+            ai_resignation_level_from_probabilities(&state, &probabilities(0.0, 0.8)).unwrap(),
+            Some(ResignationLevel::Single)
+        );
     }
 }
