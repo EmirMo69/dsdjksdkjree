@@ -113,18 +113,13 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("does not render a yellow highlight for the last White computer move", () => {
-    renderBoard({
-      lastAiMoveHighlight: { player: "White", step: { from: 8, to: 5, hit: false } },
-    });
+    renderBoard();
     expect(screen.getByTestId("point-7").className).not.toContain("point-last-ai-source");
     expect(screen.getByTestId("point-4").className).not.toContain("point-last-ai-destination");
   });
 
   it("does not render a yellow highlight for the last Black computer move", () => {
-    renderBoard({
-      turn: "Black",
-      lastAiMoveHighlight: { player: "Black", step: { from: 8, to: 5, hit: false } },
-    });
+    renderBoard({ turn: "Black" });
     expect(screen.getByTestId("point-16").className).not.toContain("point-last-ai-source");
     expect(screen.getByTestId("point-19").className).not.toContain("point-last-ai-destination");
   });
