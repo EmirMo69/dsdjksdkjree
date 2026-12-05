@@ -7,7 +7,6 @@ export type TurnPhase =
   | "NeedRollOrDouble"
   | "CubeOffered"
   | "BeaverOffered"
-  | "ResignationOffered"
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -32,14 +31,6 @@ export interface Board {
 export interface MoveSequence {
   steps: CheckerStep[];
   resulting_board: Board;
-}
-
-export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
-
-export interface ResignationOffer {
-  offered_by: Player;
-  level: ResignationLevel;
-  resume_phase: TurnPhase;
 }
 
 export interface CubeState {
@@ -90,7 +81,6 @@ export interface MatchState {
   turn_index: number;
   move_history: TurnRecord[];
   last_game_winner: [Player, string, number] | null;
-  resignation_offer: ResignationOffer | null;
 }
 
 export interface MatchSnapshot {

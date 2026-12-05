@@ -18,7 +18,6 @@ pub enum TurnPhase {
     NeedRollOrDouble,
     CubeOffered,
     BeaverOffered,
-    ResignationOffered,
     NeedMove,
     GameOver,
     MatchOver,
@@ -57,7 +56,7 @@ pub struct TurnRecord {
     pub game_number: u32,
     pub turn_index: u32,
     pub player: Player,
-    pub action_type: String, // "move", "no_double", cube responses, or resignation actions
+    pub action_type: String, // "move", "no_double", and cube responses
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
@@ -67,21 +66,6 @@ pub struct TurnRecord {
     #[serde(default)]
     pub cube_context_before: Option<CubeDecisionContext>,
     pub board_after: Board,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ResignationLevel {
-    Single,
-    Gammon,
-    Backgammon,
-    Match,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub struct ResignationOffer {
-    pub offered_by: Player,
-    pub level: ResignationLevel,
-    pub resume_phase: TurnPhase,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,8 +87,6 @@ pub struct MatchState {
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
     pub last_game_winner: Option<(Player, GameOutcomeType, u32)>,
-    #[serde(default)]
-    pub resignation_offer: Option<ResignationOffer>,
 }
 
 impl MatchState {
@@ -127,7 +109,6 @@ impl MatchState {
             turn_index: 0,
             move_history: Vec::new(),
             last_game_winner: None,
-            resignation_offer: None,
         }
     }
 
@@ -455,100 +436,6 @@ impl MatchState {
         Ok(())
     }
 
-    pub fn offer_resignation(&mut self, level: ResignationLevel) -> Result<(), String> {
-        if !matches!(self.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
-            return Err("Resignation can only be offered during an active turn.".into());
-        }
-        let loser = self.turn;
-        if self.resignation_offer.is_some() {
-            return Err("A resignation offer is already pending.".into());
-        }
-        if level == ResignationLevel::Match
-            && (self.mode != GameMode::MatchPlay || self.target_score == 0)
-        {
-            return Err("Whole-match resignation is available only in a match.".into());
-        }
-        if !matches!(level, ResignationLevel::Single | ResignationLevel::Match)
-            && self.board.off[loser.index()] != 0
-        {
-            return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
-        }
-        if level == ResignationLevel::Backgammon {
-            let loser_in_winner_home = self.board.bar[loser.index()] > 0
-                || (19..=24u8).any(|point| self.board.relative_at(loser, point) > 0);
-            if !loser_in_winner_home {
-                return Err("Backgammon resignation is unavailable: no checker is on the bar or in the winner's home board.".into());
-            }
-        }
-
-        let cube_context_before = self.cube_decision_context();
-        let resume_phase = self.phase;
-        self.resignation_offer = Some(ResignationOffer { offered_by: loser, level, resume_phase });
-        self.phase = TurnPhase::ResignationOffered;
-        self.turn_index += 1;
-        self.move_history.push(TurnRecord {
-            game_number: self.game_number,
-            turn_index: self.turn_index,
-            player: loser,
-            action_type: "resignation_offer".into(),
-            dice: self.dice,
-            steps: vec![],
-            board_before: Some(self.board.clone()),
-            cube_context_before: Some(cube_context_before.clone()),
-            board_after: self.board.clone(),
-        });
-        Ok(())
-    }
-
-    pub fn respond_resignation(&mut self, accept: bool) -> Result<(), String> {
-        if self.phase != TurnPhase::ResignationOffered {
-            return Err("No resignation offer is currently pending.".into());
-        }
-        let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
-        let responder = offer.offered_by.opponent();
-        let cube_context_before = self.cube_decision_context();
-        self.turn_index += 1;
-        self.move_history.push(TurnRecord {
-            game_number: self.game_number,
-            turn_index: self.turn_index,
-            player: responder,
-            action_type: match (offer.level, accept) {
-                (ResignationLevel::Match, true) => "match_resignation_accept",
-                (ResignationLevel::Match, false) => "match_resignation_reject",
-                (_, true) => "resignation_accept",
-                (_, false) => "resignation_reject",
-            }.into(),
-            dice: self.dice,
-            steps: vec![],
-            board_before: Some(self.board.clone()),
-            cube_context_before: Some(cube_context_before.clone()),
-            board_after: self.board.clone(),
-        });
-        self.resignation_offer = None;
-        if accept {
-            self.dice = None;
-            if offer.level == ResignationLevel::Match {
-                let points_to_finish_match = self.target_score.saturating_sub(self.score[responder.index()]);
-                self.award_game(responder, GameOutcomeType::Normal, points_to_finish_match);
-            } else {
-                let mut outcome = match offer.level {
-                    ResignationLevel::Single => GameOutcomeType::Normal,
-                    ResignationLevel::Gammon => GameOutcomeType::Gammon,
-                    ResignationLevel::Backgammon => GameOutcomeType::Backgammon,
-                    ResignationLevel::Match => unreachable!("match resignation handled above"),
-                };
-                if self.jacoby && self.cube.value == 1 {
-                    outcome = GameOutcomeType::Normal;
-                }
-                let points = self.cube.value * (outcome as u32);
-                self.award_game(responder, outcome, points);
-            }
-        } else {
-            self.phase = offer.resume_phase;
-        }
-        Ok(())
-    }
-
     fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
         self.score[winner.index()] += pts;
         self.last_game_winner = Some((winner, outcome_type, pts));
@@ -586,7 +473,6 @@ impl MatchState {
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
-        self.resignation_offer = None;
         Ok(())
     }
 }
@@ -674,112 +560,6 @@ mod beaver_tests {
         state.cube.value = 32;
         state.offer_double().unwrap();
         assert!(state.respond_double(true, true).is_err());
-    }
-}
-
-#[cfg(test)]
-mod resignation_tests {
-    use super::*;
-
-    #[test]
-    fn rejected_resignation_restores_the_original_turn_phase_and_dice() {
-        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
-        state.phase = TurnPhase::NeedMove;
-        state.dice = Some(DiceRoll::new(3, 5).unwrap());
-        state.offer_resignation(ResignationLevel::Single).unwrap();
-        assert_eq!(state.phase, TurnPhase::ResignationOffered);
-        state.respond_resignation(false).unwrap();
-        assert_eq!(state.phase, TurnPhase::NeedMove);
-        assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
-        assert!(state.resignation_offer.is_none());
-        assert_eq!(state.move_history.last().unwrap().action_type, "resignation_reject");
-    }
-
-    #[test]
-    fn accepted_resignation_awards_the_offered_points_and_ends_the_game() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
-        state.phase = TurnPhase::NeedRollOrDouble;
-        state.offer_resignation(ResignationLevel::Single).unwrap();
-        state.respond_resignation(true).unwrap();
-        assert_eq!(state.score[Player::Black.index()], 1);
-        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 1)));
-        assert_eq!(state.phase, TurnPhase::GameOver);
-        assert!(state.dice.is_none());
-        assert!(state.resignation_offer.is_none());
-    }
-
-    #[test]
-    fn whole_match_resignation_ends_the_match_and_awards_only_the_points_needed() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 5, true, false);
-        state.score = [4, 2];
-        state.turn = Player::White;
-        state.phase = TurnPhase::NeedMove;
-        state.dice = Some(DiceRoll::new(3, 5).unwrap());
-        state.cube.value = 4;
-
-        state.offer_resignation(ResignationLevel::Match).unwrap();
-        state.respond_resignation(true).unwrap();
-
-        // Match resignation ends the match at the exact target score. It is
-        // independent of the current game cube and the Jacoby rule.
-        assert_eq!(state.score[Player::Black.index()], 5);
-        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 3)));
-        assert_eq!(state.phase, TurnPhase::MatchOver);
-        assert!(state.dice.is_none());
-        assert!(state.resignation_offer.is_none());
-        assert_eq!(state.move_history.last().unwrap().action_type, "match_resignation_accept");
-    }
-
-    #[test]
-    fn declined_match_resignation_from_mid_turn_restores_dice_and_game_phase() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
-        state.score = [2, 4];
-        state.turn = Player::White;
-        state.phase = TurnPhase::NeedMove;
-        state.dice = Some(DiceRoll::new(2, 6).unwrap());
-
-        state.offer_resignation(ResignationLevel::Match).unwrap();
-        state.respond_resignation(false).unwrap();
-
-        assert_eq!(state.score, [2, 4]);
-        assert_eq!(state.turn, Player::White);
-        assert_eq!(state.phase, TurnPhase::NeedMove);
-        assert_eq!(state.dice, Some(DiceRoll::new(2, 6).unwrap()));
-        assert!(state.resignation_offer.is_none());
-        assert_eq!(state.move_history.last().unwrap().action_type, "match_resignation_reject");
-    }
-
-    #[test]
-    fn declined_whole_match_resignation_resumes_the_current_game() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
-        state.score = [3, 4];
-        state.phase = TurnPhase::NeedRollOrDouble;
-        state.offer_resignation(ResignationLevel::Match).unwrap();
-        state.respond_resignation(false).unwrap();
-
-        assert_eq!(state.score, [3, 4]);
-        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
-        assert!(state.resignation_offer.is_none());
-    }
-
-    #[test]
-    fn whole_match_resignation_is_rejected_outside_match_play() {
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        state.phase = TurnPhase::NeedRollOrDouble;
-        assert!(state.offer_resignation(ResignationLevel::Match).is_err());
-    }
-
-    #[test]
-    fn resignation_level_is_validated_against_the_losing_position() {
-        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
-        state.phase = TurnPhase::NeedRollOrDouble;
-        assert!(state.offer_resignation(ResignationLevel::Gammon).is_ok());
-
-        let mut backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
-        backgammon.phase = TurnPhase::NeedRollOrDouble;
-        backgammon.board.bar[Player::White.index()] = 1;
-        backgammon.board.points[23] -= 1;
-        assert!(backgammon.offer_resignation(ResignationLevel::Backgammon).is_ok());
     }
 }
 

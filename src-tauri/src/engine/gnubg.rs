@@ -486,28 +486,6 @@ impl GnuBgAdapter {
         Ok(probabilities)
     }
 
-    /// Evaluates resignation probabilities from the supplied player-on-roll
-    /// perspective. The caller must orient the position to the player whose
-    /// win probabilities it needs before invoking this method.
-    pub fn analyze_resignation_probabilities(
-        &self,
-        state: &MatchState,
-        lookahead_rolls: u8,
-    ) -> Result<ProbabilityVector, String> {
-        let xgid = encode_xgid(state);
-        let plies = lookahead_rolls.min(4);
-        let script = format!(
-            "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
-             set xgid {xgid}\n\
-             eval",
-            plies = plies,
-            xgid = xgid,
-        );
-        let (raw_output, _) = self.run_cli_session(&script)?;
-        Self::parse_static_probability_vector(&raw_output)
-    }
-
     pub fn parse_no_double_equity(raw: &str) -> Result<f64, String> {
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();

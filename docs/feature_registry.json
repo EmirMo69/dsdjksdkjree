@@ -122,13 +122,6 @@
       "phase": 4
     },
     {
-      "id": "B12",
-      "name": "Resignation Analysis",
-      "reference": "XG2",
-      "status": "Not Started",
-      "phase": 3
-    },
-    {
       "id": "C1",
       "name": "Native-Fast Rollout",
       "reference": "XG2 (Independent)",
