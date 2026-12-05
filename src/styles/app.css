@@ -37,20 +37,6 @@ body {
 }
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
-.resign-menu-wrap { position: relative; display: inline-flex; align-items: center; }
-.resign-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding-inline: 12px; font-weight: 600; white-space: nowrap; }
-.resign-menu {
-  position: absolute; z-index: 60; top: calc(100% + 8px); inset-inline-end: 0;
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-  min-width: 205px; padding: 10px; border: 1px solid var(--border);
-  border-radius: 10px; background: var(--panel); box-shadow: 0 12px 32px #0008;
-}
-.resign-menu strong { font-size: 12px; }
-.resign-menu .muted-inline { color: var(--muted); font-size: 11px; }
-.resign-menu button { display: flex; justify-content: space-between; align-items: center; gap: 18px; text-align: right; }
-.resign-menu button span { color: var(--muted); font-size: 11px; white-space: nowrap; }
-
-
 button, select, input {
   background: #2a231e; color: var(--text); border: 1px solid #3f352e;
   padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
@@ -693,19 +679,6 @@ body, button, select, input, textarea {
   border-color: var(--accent);
   background: #493426;
 }
-.resign-trigger-topbar > span { font-size: 13px; line-height: 1; }
-.resign-trigger-topbar .resign-label { font-size: 12px; font-weight: 700; }
-.resign-trigger-topbar kbd {
-  padding: 1px 4px;
-  border: 1px solid #6b5545;
-  border-radius: 4px;
-  background: #211a16;
-  color: #c9b8aa;
-  font-size: 9px;
-  line-height: 1.2;
-}
-
-
 .hint-row-click:focus-visible {
   outline: 2px solid var(--accent, currentColor);
   outline-offset: -2px;
