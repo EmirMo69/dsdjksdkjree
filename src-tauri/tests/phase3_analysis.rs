@@ -140,7 +140,8 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
     let f_w = extract_board_features(&b, Player::White);
     assert_eq!(f_w.blots, 1);
-    assert_eq!(f_w.direct_hit_shots, 11); // Exact 11/36 rolls have a 6!
+    assert_eq!(f_w.direct_hit_shots, 11); // Single-die direct shots remain 11/36.
+    assert_eq!(f_w.total_hit_shots, 17); // Includes legal two-die combinations and doubles.
     assert_eq!(f_w.pip_count, 8 + 14);
 
     // 2. Black blot at White's 20-pt, White on bar. Entry can hit directly or the second die can hit after entry.
@@ -154,7 +155,7 @@ fn test_explainer_exact_numeric_features_both_directions() {
     assert_eq!(f_b.blots, 1);
     assert_eq!(f_b.direct_hit_shots, 0); // A hit made while entering from the bar is classified separately.
     assert_eq!(f_b.bar_entry_hit_shots, 15);
-    assert_eq!(f_b.total_hit_shots, 15);
+    assert_eq!(f_b.total_hit_shots, 15); // Includes every legal sequence after bar entry.
 
     // 3. Prime length, Home board points, and Anchors
     let mut b3 = Board::empty();
@@ -185,9 +186,9 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
 
 #[test]
-fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
-    // Black starts on the bar. Any ordered roll totaling 8 lets Black enter
-    // and use the second die to hit White's blot on point 8 (5 outcomes).
+fn test_tutor_hit_risk_counts_later_legal_hit_after_bar_entry() {
+    // Black starts on the bar. Five rolls are classified as bar-entry hits;
+    // total risk also includes a hit on a later step of a legal sequence.
     let mut board = Board::empty();
     board.set_relative_at(Player::White, 8, 1);
     board.off[Player::White.index()] = 14;
@@ -199,7 +200,7 @@ fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
     assert_eq!(features.blots, 1);
     assert_eq!(features.direct_hit_shots, 0);
     assert_eq!(features.bar_entry_hit_shots, 5);
-    assert_eq!(features.total_hit_shots, 5);
+    assert_eq!(features.total_hit_shots, 6); // Includes every legal hit sequence; the bar-entry subset remains five.
 }
 
 #[test]
