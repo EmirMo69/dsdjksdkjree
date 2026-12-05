@@ -56,7 +56,7 @@ describe("StudyPositionEditor", () => {
     );
 
     expect(screen.getByText("۲۴ خانهٔ تخته")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/خانهٔ 1/), { target: { value: "14" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: /تعداد مهره در خانهٔ 1/ }), { target: { value: "14" } });
     fireEvent.change(screen.getAllByRole("spinbutton")[0], {
       target: { value: "1" },
     });
