@@ -75,7 +75,6 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
-  const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -131,31 +130,6 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
-  const [showResignMenu, setShowResignMenu] = useState(false);
-  const resignMenuRef = useRef<HTMLDivElement>(null);
-  const resignTriggerRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!showResignMenu) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (event.target instanceof Node && !resignMenuRef.current?.contains(event.target)) {
-        setShowResignMenu(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setShowResignMenu(false);
-        resignTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [showResignMenu]);
-
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -163,14 +137,6 @@ export function App() {
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [replayBefore, setReplayBefore] = useState(false);
   const [replayBestSteps, setReplayBestSteps] = useState<CheckerStep[] | null>(null);
-  useEffect(() => {
-    const phase = snapshot?.state.phase;
-    const turn = snapshot?.state.turn;
-    const canOffer = replayIndex === null &&
-      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-      (!vsComputer || turn === "White");
-    if (!canOffer) setShowResignMenu(false);
-  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
@@ -369,15 +335,6 @@ export function App() {
           e.preventDefault();
           runAction("roll_dice");
         }
-      } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
-        const { phase, turn } = snapshot.state;
-        if (
-          (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-          (!vsComputer || turn === "White")
-        ) {
-          e.preventDefault();
-          setShowResignMenu((open) => !open);
-        }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
@@ -500,9 +457,7 @@ export function App() {
     const activeDecisionPlayer =
       phase === "CubeOffered" || phase === "BeaverOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
-        : phase === "ResignationOffered"
-          ? turn === "White" ? "Black" : "White"
-          : turn;
+        : turn;
     if (
       (phase !== "GameOver" && phase !== "MatchOver" &&
         activeDecisionPlayer !== "Black" &&
@@ -555,23 +510,6 @@ export function App() {
           }
           return;
         }
-        if (phase === "ResignationOffered") {
-          await sleep(pace.decision);
-          if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("decide_ai_resignation");
-          if (!cancelled) {
-            setSnapshot(nextSnap);
-            const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
-            if (!cancelled) setMwcInfo(mwc);
-            if (nextSnap.state.last_game_winner) {
-              playGameEndSound(
-                nextSnap.state.last_game_winner[0] === "White",
-                nextSnap.state.phase === "MatchOver"
-              );
-            }
-          }
-          return;
-        }
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
@@ -596,24 +534,6 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
-
-          // XG2-style resignation check: a quick static pre-check runs on
-          // the AI turn only; a 2-ply confirmation is required before offering.
-          const resignationKey = `${snapshot.state.id}:${snapshot.state.game_number}:${snapshot.state.turn_index}`;
-          if (aiResignationCheckRef.current !== resignationKey) {
-            aiResignationCheckRef.current = resignationKey;
-            try {
-              const resignationSnap = await invoke<MatchSnapshot | null>("maybe_offer_ai_resignation");
-              if (cancelled) return;
-              if (resignationSnap) {
-                setSnapshot(resignationSnap);
-                setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
-                return;
-              }
-            } catch {
-              // Resignation is optional; a failed check must never block the AI turn.
-            }
-          }
 
           // Ask GNUbg about a double before the AI commits to rolling.
           const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
@@ -1262,47 +1182,6 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const canOfferResignation =
-    replayIndex === null &&
-    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
-    (!vsComputer || state.turn === "White");
-  const resignationControl = canOfferResignation ? (
-    <div className="resign-menu-wrap" ref={resignMenuRef}>
-      <button
-        type="button"
-        ref={resignTriggerRef}
-        className="resign-trigger resign-trigger-topbar"
-        aria-label="پیشنهاد تسلیم (R)"
-        aria-keyshortcuts="R"
-        aria-expanded={showResignMenu}
-        aria-controls="resign-options-menu"
-        title="پیشنهاد تسلیم (R)"
-        onClick={() => setShowResignMenu((v) => !v)}
-      >
-        <span aria-hidden="true">🏳️</span>
-        <span className="resign-label">تسلیم</span>
-        <kbd>R</kbd>
-      </button>
-      {showResignMenu && (
-        <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
-          <strong>پیشنهاد تسلیم</strong>
-          <span className="muted-inline">نوع تسلیم را انتخاب کنید؛ امتیاز نهایی با ارزش مکعب محاسبه می‌شود.</span>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>تسلیم معمولی <span>۱× ارزش مکعب</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>تسلیم گامون <span>۲× ارزش مکعب</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>تسلیم بک‌گامون <span>۳× ارزش مکعب</span></button>
-          {state.mode === "MatchPlay" && (
-            <button type="button" onClick={() => {
-              if (!window.confirm("با این کار کل مسابقه را واگذار می‌کنید و رقابت فوراً پایان می‌یابد. مطمئن هستید؟")) return;
-              setShowResignMenu(false);
-              void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد.");
-            }}>
-              انصراف از کل مسابقه <span>پایان مسابقه</span>
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  ) : null;
   const activeDecisionPlayer =
     state.phase === "CubeOffered" || state.phase === "BeaverOffered"
       ? state.cube.offered_by === "White"
@@ -1379,7 +1258,6 @@ export function App() {
           >
             {vsComputer ? "vs Computer" : "2-Player"}
           </button>
-          {resignationControl}
           <button
             type="button"
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
@@ -1683,23 +1561,6 @@ export function App() {
               )}
             </div>
           </div>
-
-          {state.phase === "ResignationOffered" && state.resignation_offer && (
-            <div className="alert alert-warn" dir="rtl" role="alert">
-              <strong>پیشنهاد تسلیم</strong>
-              <p>
-                {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
-                {state.resignation_offer.level === "Match" ? " انصراف از کل مسابقه" : state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
-                {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
-              </p>
-              {!(vsComputer && state.resignation_offer.offered_by === "White") && (
-                <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                  <button type="button" className="btn-small btn-warn" onClick={() => void runAction("respond_resignation", { accept: true })}>قبول باخت</button>
-                  <button type="button" className="btn-small" onClick={() => void runAction("respond_resignation", { accept: false })}>رد پیشنهاد</button>
-                </div>
-              )}
-            </div>
-          )}
 
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
