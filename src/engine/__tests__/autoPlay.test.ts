@@ -1,12 +1,45 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AI_STEP_DELAY_MS,
   INSTANT_AI_STEP_DELAY_MS,
   clampAutoPlayDelay,
+  createCancellableSleep,
   getAutoPlayStepWaitMs,
   getAutoPlayTiming,
   shouldAutoPlayStartAnotherGame,
 } from "../autoPlay";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("Cancellable AI pacing", () => {
+  it("releases a pending AI wait immediately when the turn is cancelled", async () => {
+    vi.useFakeTimers();
+    const pacing = createCancellableSleep();
+    let resolved = false;
+    const pending = pacing.sleep(1200).then(() => { resolved = true; });
+
+    expect(vi.getTimerCount()).toBe(1);
+    pacing.cancel();
+    await pending;
+
+    expect(resolved).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("completes normally after the requested delay", async () => {
+    vi.useFakeTimers();
+    const pacing = createCancellableSleep();
+    let resolved = false;
+    const pending = pacing.sleep(250).then(() => { resolved = true; });
+
+    await vi.advanceTimersByTimeAsync(250);
+    await pending;
+    expect(resolved).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe("Auto-play timing", () => {
   it("uses responsive defaults and clamps saved or interactive values", () => {
