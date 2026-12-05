@@ -2032,7 +2032,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
                 .analyze_cube_hint_with_beaver(&analysis_state, 0)
                 .ok()?;
             let beaver_drop_equity =
-                -(original_cube_value.saturating_mul(2) as f64);
+                -(analysis_state.cube.value.saturating_mul(2) as f64);
             should_ai_offer_double_with_beaver(
                 cube_hint.no_double_equity,
                 cube_hint.double_pass_equity,
