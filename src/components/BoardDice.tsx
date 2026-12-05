@@ -10,12 +10,12 @@ const PIP_MAP: Record<number, number[]> = {
   1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8],
   5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
 };
-const DieFace: React.FC<{ value: number }> = ({ value }) => {
+const DieFace = React.memo(({ value }: { value: number }) => {
   const active = PIP_MAP[value] ?? [];
   return <span className="die-grid" aria-hidden="true">
     {Array.from({ length: 9 }).map((_, idx) => <span key={idx} className={active.includes(idx) ? "die-pip" : "die-pip-empty"} />)}
   </span>;
-};
+});
 export const BoardDice: React.FC<BoardDiceProps> = ({
   dice, turn, phase, diceOrder, dieStates, canSwap, canConfirm, onSwapDice, onConfirmMove,
 }) => {
