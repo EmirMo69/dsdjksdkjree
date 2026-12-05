@@ -1871,10 +1871,17 @@ export function App() {
                 ) : cubeResponseAdvice ? (
                   <>
                     <strong>
-                      پیشنهاد مربی: {cubeResponseAdvice.recommended_action === "Take" ? "قبول (Take)" : "رد (Pass)"}
+                      پیشنهاد مربی: {{
+                        Take: "قبول (Take)",
+                        Pass: "رد (Pass)",
+                        Beaver: "بیور (Beaver)",
+                      }[cubeResponseAdvice.recommended_action] ?? cubeResponseAdvice.recommended_action}
                     </strong>
                     <span>ارزش قبول: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
                     <span>ارزش رد: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
+                    {cubeResponseAdvice.beaver_equity !== null && (
+                      <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
+                    )}
                     <span>زیان انتخاب مخالف: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
                     <span className="muted-inline">
                       GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms

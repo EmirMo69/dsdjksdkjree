@@ -687,6 +687,7 @@ pub struct CubeResponseAdvice {
     pub recommended_action: String,
     pub take_equity: f64,
     pub pass_equity: f64,
+    pub beaver_equity: Option<f64>,
     pub equity_loss_emg: f64,
     pub lookahead_rolls: u8,
     pub elapsed_ms: u64,
@@ -706,10 +707,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         if guard.cube.offered_by.is_none() {
             return Err("اطلاعات پیشنهاددهندهٔ کیوب ناقص است.".into());
         }
-        if guard.mode == GameMode::MoneyGame && guard.beaver {
-            return Err("در این دست Beaver فعال است؛ تا زمانی که تحلیل سه‌گزینه‌ای Beaver آماده نشده، توصیهٔ قبول/رد عددی نمایش داده نمی‌شود.".into());
-        }
-        if guard.dice.is_some() {
+            if guard.dice.is_some() {
             return Err("وضعیت تاس برای تحلیل کیوب معتبر نیست.".into());
         }
         guard.clone()
@@ -722,19 +720,51 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     analysis_state.cube.offered_by = None;
     analysis_state.dice = None;
 
+    let beaver_enabled = analysis_state.mode == GameMode::MoneyGame && analysis_state.beaver;
     let gnubg = Arc::clone(&app.gnubg);
-    let analysis = tauri::async_runtime::spawn_blocking(move || {
-        gnubg.analyze_cube_hint(&analysis_state, 0)
+    let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
+        if beaver_enabled {
+            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(&analysis_state, 0)?;
+            Ok::<_, String>((cube, Some(beaver_take)))
+        } else {
+            Ok((gnubg.analyze_cube_hint(&analysis_state, 0)?, None))
+        }
     })
     .await
     .map_err(|error| format!("Cube analysis worker failed: {error}"))??;
 
-    let comparison = compare_cube_decision(
-        "double_take",
-        analysis.no_double_equity,
-        analysis.double_pass_equity,
-        analysis.double_take_equity,
-    )
+    let beaver_equity = if let Some(beaver_take) = beaver_take_equity {
+        // GNUbg's nested analysis is normalized to the 4x Beaver cube.
+        // Match the established game-review path by restoring original-cube units.
+        let beaver_take_original_scale = beaver_take * 4.0;
+        let beaver_drop_equity = -((analysis_state.cube.value.saturating_mul(2)) as f64);
+        if !beaver_take_original_scale.is_finite() {
+            return Err("GNUbg returned an invalid Beaver equity.".into());
+        }
+        Some(-beaver_take_original_scale.max(beaver_drop_equity))
+    } else {
+        None
+    };
+
+    let comparison = if let Some(beaver_take) = beaver_take_equity {
+        let beaver_take_original_scale = beaver_take * 4.0;
+        let beaver_drop_equity = -((analysis_state.cube.value.saturating_mul(2)) as f64);
+        compare_beaver_enabled_cube_decision(
+            "double_take",
+            analysis.no_double_equity,
+            analysis.double_pass_equity,
+            analysis.double_take_equity,
+            beaver_take_original_scale,
+            beaver_drop_equity,
+        )
+    } else {
+        compare_cube_decision(
+            "double_take",
+            analysis.no_double_equity,
+            analysis.double_pass_equity,
+            analysis.double_take_equity,
+        )
+    }
     .ok_or("GNUbg returned invalid cubeful equities; no cube advice was generated.")?;
 
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -746,6 +776,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         recommended_action: comparison.best_action,
         take_equity: -analysis.double_take_equity,
         pass_equity: -analysis.double_pass_equity,
+        beaver_equity,
         equity_loss_emg: comparison.equity_loss_emg,
         lookahead_rolls: analysis.lookahead_rolls,
         elapsed_ms: analysis.elapsed_ms,

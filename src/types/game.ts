@@ -215,6 +215,7 @@ export interface CubeResponseAdvice {
   recommended_action: "Take" | "Pass" | string;
   take_equity: number;
   pass_equity: number;
+  beaver_equity: number | null;
   equity_loss_emg: number;
   lookahead_rolls: number;
   elapsed_ms: number;
