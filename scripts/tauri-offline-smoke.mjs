@@ -186,7 +186,10 @@ try {
       if (openingSnapshot?.state?.phase === "OpeningRoll") {
         throw new Error("Could not resolve the opening roll for installed GNUbg analysis.");
       }
-      await tauriInvoke("set_manual_dice", { d1: 6, d2: 2 });
+      const openingDice = openingSnapshot?.state?.dice;
+      if (!openingDice || openingDice.d1 === openingDice.d2) {
+        throw new Error("Installed app did not retain a valid non-tied opening roll for GNUbg analysis.");
+      }
       await tauriInvoke("set_active_engine_kind", { kind: "gnubg" });
       const gnubgAnalysis = await tauriInvoke("analyze_current_hint", { lookaheadRolls: 0 });
       if (
