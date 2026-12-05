@@ -171,6 +171,7 @@ export function App() {
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [showStudy, setShowStudy] = useState(false);
+  const [studyPreviewSnapshot, setStudyPreviewSnapshot] = useState<MatchSnapshot | null>(null);
   const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
@@ -2223,15 +2224,16 @@ export function App() {
         <StudyPanel
           currentOgid={snapshot?.ogid ?? null}
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
-          onLoadOgid={(value) => {
-            void (async () => {
-              const saved = await handleSave();
-              if (!saved) return;
-              await runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
-              setShowStudy(false);
-            })();
+          previewSnapshot={studyPreviewSnapshot}
+          onPreviewOgid={async (value) => {
+            try {
+              const preview = await invoke<MatchSnapshot>("preview_ogid_position", { ogid: value });
+              setStudyPreviewSnapshot(preview);
+            } catch (error) {
+              setErrorMsg(String(error));
+            }
           }}
-          onClose={() => setShowStudy(false)}
+          onClose={() => { setShowStudy(false); setStudyPreviewSnapshot(null); }}
         />
       )}
       {showTranscribe && (

@@ -8,9 +8,9 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, feat/isolated-study-board ]
   pull_request:
-    branches: [ main, master, release/offline-persian-guide ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle ]
   workflow_dispatch:
     inputs:
       build_installer:

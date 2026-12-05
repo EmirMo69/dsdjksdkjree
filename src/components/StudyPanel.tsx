@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Board } from "./Board";
+import { MatchSnapshot } from "../types/game";
 import {
   addStudyPosition,
   appendStudyNode,
@@ -19,7 +21,8 @@ import {
 interface StudyPanelProps {
   currentOgid: string | null;
   currentDice: [number, number] | null;
-  onLoadOgid: (ogid: string) => void;
+  previewSnapshot: MatchSnapshot | null;
+  onPreviewOgid: (ogid: string) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -67,7 +70,8 @@ function TreeRows({
 export const StudyPanel: React.FC<StudyPanelProps> = ({
   currentOgid,
   currentDice,
-  onLoadOgid,
+  previewSnapshot,
+  onPreviewOgid,
   onClose,
 }) => {
   const [studies, setStudies] = useState<StudyDocument[]>(() => loadStudies(window.localStorage));
@@ -263,7 +267,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                       )}
                       <button type="button" className="btn-small" onClick={saveNote}>ذخیره یادداشت</button>
                       <button type="button" className="btn-small" disabled={!currentOgid} onClick={captureBranch}>ثبت موقعیت فعلی به‌عنوان شاخه</button>
-                      <button type="button" className="btn-small" onClick={() => onLoadOgid(selectedNode.ogid)}>نمایش روی تخته</button>
+                      <button type="button" className="btn-small" onClick={() => void onPreviewOgid(selectedNode.ogid)}>نمایش روی تختهٔ مطالعه</button>
                       {selectedNode.parentId !== null && <button type="button" className="btn-small btn-danger" onClick={deleteSelectedBranch}>حذف شاخه</button>}
                       {selectedNode.parentId === null && selectedStudy.positions.length > 1 && <button type="button" className="btn-small btn-danger" onClick={removeRootPosition}>حذف موقعیت آغازین</button>}
                     </div>
@@ -277,6 +281,34 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
             )}
           </div>
         </div>
+
+        {previewSnapshot && (
+          <section className="study-preview-board" aria-label="تختهٔ مستقل مطالعه">
+            <h3>تختهٔ مطالعه — مستقل از مسابقهٔ زنده</h3>
+            <Board
+              matchId={`study-preview-${previewSnapshot.ogid}`}
+              board={previewSnapshot.state.board}
+              turn={previewSnapshot.state.turn}
+              phase={previewSnapshot.state.phase}
+              dice={previewSnapshot.state.dice}
+              cube={previewSnapshot.state.cube}
+              canDouble={previewSnapshot.can_double}
+              beaverAllowed={false}
+              pipWhite={previewSnapshot.pip_white}
+              pipBlack={previewSnapshot.pip_black}
+              legalMoves={previewSnapshot.legal_moves}
+              interactiveTurn={false}
+              score={previewSnapshot.state.score}
+              targetScore={previewSnapshot.state.target_score}
+              vsComputer={false}
+              onPlayMove={() => false}
+              onRollDice={() => undefined}
+              onOfferDouble={() => undefined}
+              onRespondDouble={() => undefined}
+              onRespondBeaver={() => undefined}
+            />
+          </section>
+        )}
       </section>
     </div>
   );
