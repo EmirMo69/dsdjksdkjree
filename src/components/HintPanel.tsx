@@ -3,7 +3,7 @@ import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResu
 import type { HedgeHogModelId } from "../engine/hedgehog";
 
 interface HintPanelProps {
-  activeموتور: EngineKind;
+  activeEngine: EngineKind;
   hedgehogModel: HedgeHogModelId;
   onHedgehogModelChange: (model: HedgeHogModelId) => void;
   onEngineChange: (engine: EngineKind) => void;
