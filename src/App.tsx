@@ -1882,9 +1882,17 @@ export function App() {
                     {cubeResponseAdvice.beaver_equity !== null && (
                       <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
                     )}
-                    <span>زیان انتخاب مخالف: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
+                    <span>{cubeResponseAdvice.explanation_fa}</span>
+                    <span>اختلاف ارزش تصمیم: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
+                    {cubeResponseAdvice.match_mwc_before !== null && cubeResponseAdvice.match_mwc_after_pass !== null && (
+                      <>
+                        <span>شانس برد مسابقهٔ شما با Take: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
+                        <span>شانس برد مسابقهٔ شما در صورت Pass: <b className="mono">{(cubeResponseAdvice.match_mwc_after_pass * 100).toFixed(1)}٪</b></span>
+                        <span className="muted-inline">{cubeResponseAdvice.match_mwc_met} · {cubeResponseAdvice.match_mwc_status}</span>
+                      </>
+                    )}
                     <span className="muted-inline">
-                      GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
+                      Equityها از دید پاسخ‌دهنده و برحسب EMG هستند؛ MWC جداگانه و بر پایهٔ MET محاسبه می‌شود. GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
                     </span>
                   </>
                 ) : cubeAdviceError ? (

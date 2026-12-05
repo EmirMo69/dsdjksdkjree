@@ -689,9 +689,49 @@ pub struct CubeResponseAdvice {
     pub pass_equity: f64,
     pub beaver_equity: Option<f64>,
     pub equity_loss_emg: f64,
+    pub match_mwc_before: Option<f64>,
+    pub match_mwc_after_pass: Option<f64>,
+    pub match_mwc_status: Option<String>,
+    pub match_mwc_met: Option<String>,
+    pub explanation_fa: String,
     pub lookahead_rolls: u8,
     pub elapsed_ms: u64,
     pub engine_version: Option<String>,
+}
+
+
+/// Returns the responder's match-winning chance before the decision and after
+/// passing. Take leaves the match score unchanged; Pass awards the current cube
+/// value to the original doubler. MWC is context only, not a conversion of GNUbg EMG.
+fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, String)> {
+    if state.mode != GameMode::MatchPlay || state.target_score == 0 {
+        return None;
+    }
+    let offerer = state.cube.offered_by?;
+    let responder = offerer.opponent();
+    let met = MatchEquityTable::kazaross_xg2();
+    let met_name = met.name.clone();
+
+    let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
+        let away_white = state.target_score.saturating_sub(score[0]);
+        let away_black = state.target_score.saturating_sub(score[1]);
+        let post_crawford = !state.is_crawford && (away_white == 1 || away_black == 1);
+        let result = met.lookup(away_white, away_black, post_crawford);
+        let white_mwc = result.mwc?;
+        let value = if responder == Player::White { white_mwc } else { 1.0 - white_mwc };
+        Some((value, format!("{:?}", result.status)))
+    };
+
+    let (before, before_status) = responder_mwc(state.score)?;
+    let mut pass_score = state.score;
+    pass_score[offerer.index()] = pass_score[offerer.index()].saturating_add(state.cube.value);
+    let (after_pass, after_status) = responder_mwc(pass_score)?;
+    let status = if before_status == after_status {
+        before_status
+    } else {
+        format!("قبل: {before_status}؛ پس از Pass: {after_status}")
+    };
+    Some((before, after_pass, status, met_name))
 }
 
 /// Evaluates the human response to a computer cube offer using GNUbg's
@@ -773,12 +813,29 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
     }
 
+    let match_mwc = cube_response_match_mwc(&offered_state);
+    let (match_mwc_before, match_mwc_after_pass, match_mwc_status, match_mwc_met) =
+        match_mwc.map_or((None, None, None, None), |(before, after_pass, status, met)| {
+            (Some(before), Some(after_pass), Some(status), Some(met))
+        });
+    let explanation_fa = match comparison.best_action.to_ascii_lowercase().as_str() {
+        "take" => "طبق ارزیابی cubeful موتور GNUbg، ادامهٔ بازی پس از قبول کیوب ارزش بیشتری از رد کردن پیشنهاد دارد.".to_string(),
+        "pass" => "طبق ارزیابی cubeful موتور GNUbg، گرفتن امتیاز فعلی و پایان دادن به بازی ارزش بیشتری از ادامهٔ موقعیت دارد.".to_string(),
+        "beaver" => "در Money Game با قانون Beaver، ارزیابی سه‌گزینه‌ای GNUbg نشان می‌دهد بیور بهترین پاسخ از نظر ارزش مورد انتظار است.".to_string(),
+        _ => "این پیشنهاد بر پایهٔ مقایسهٔ ارزش‌های cubeful گزینه‌های پاسخ توسط GNUbg تولید شده است.".to_string(),
+    };
+
     Ok(CubeResponseAdvice {
         recommended_action: comparison.best_action,
         take_equity: -analysis.double_take_equity,
         pass_equity: -analysis.double_pass_equity,
         beaver_equity,
         equity_loss_emg: comparison.equity_loss_emg,
+        match_mwc_before,
+        match_mwc_after_pass,
+        match_mwc_status,
+        match_mwc_met,
+        explanation_fa,
         lookahead_rolls: analysis.lookahead_rolls,
         elapsed_ms: analysis.elapsed_ms,
         engine_version: analysis.engine_version,
