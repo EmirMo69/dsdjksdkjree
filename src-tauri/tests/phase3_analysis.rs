@@ -186,9 +186,9 @@ fn test_explainer_exact_numeric_features_both_directions() {
 
 
 #[test]
-fn test_tutor_hit_risk_counts_bar_entry_then_second_die_hit() {
-    // Black starts on the bar. Any ordered roll totaling 8 lets Black enter
-    // and use the second die to hit White's blot on point 8 (5 outcomes).
+fn test_tutor_hit_risk_counts_later_legal_hit_after_bar_entry() {
+    // Black starts on the bar. Five rolls are classified as bar-entry hits;
+    // total risk also includes a hit on a later step of a legal sequence.
     let mut board = Board::empty();
     board.set_relative_at(Player::White, 8, 1);
     board.off[Player::White.index()] = 14;
