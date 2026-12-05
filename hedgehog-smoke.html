@@ -4,12 +4,12 @@
 <body>
   <pre id="result">running</pre>
   <script type="module">
-    import { hedgeHog, HedgeHogClient } from "/src/engine/hedgehog.ts";
+    import { hedgeHog, HedgeHogShardedClient } from "/src/engine/hedgehog.ts";
     import { formatTutorScoreLoss, topTutorCandidates } from "/src/engine/tutorMoves.ts";
 
     const output = document.getElementById("result");
     const diagnostics = { whiteSuccessorSamples: [], blackSuccessorSamples: [] };
-    const shardClient = new HedgeHogClient();
+    const shardClient = new HedgeHogShardedClient(() => true);
     const validateSuccessorOgids = (moves, label) => {
       const metadata = [];
       for (const move of moves) {
@@ -117,30 +117,34 @@
       const opening62Moves = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2);
       const opening62SingleWorkerMs = performance.now() - opening62Start;
 
-      // The public worker exposes getMovesShard for splitting one position
-      // across independent engine instances. Benchmark two shards before
-      // deciding whether the application should enable a worker pool.
+      // Exercise the same two-worker wrapper used by live AI and verify
+      // exact candidate parity with the regular single-worker path.
       let shardBenchmark = { supported: false, reason: "not tested" };
       try {
-        await shardClient.loadModel("fox");
+        const preloadStart = performance.now();
+        await shardClient.preloadModel("fox");
+        const preloadMs = performance.now() - preloadStart;
         const shardStart = performance.now();
-        const [shardZero, shardOne] = await Promise.all([
-          hedgeHog.getMovesShard(opening62Ogid, 6, 2, 2, 0, 2, "fox", "high"),
-          shardClient.getMovesShard(opening62Ogid, 6, 2, 2, 1, 2, "fox", "high"),
-        ]);
-        const shardedMoves = [...shardZero, ...shardOne];
+        const shardedMoves = await shardClient.getMoves(opening62Ogid, 6, 2, 2, undefined, "fox", "high");
         const shardMs = performance.now() - shardStart;
-        const expected = opening62Moves.map((move) => move.resulting_ogid).sort();
-        const actual = shardedMoves.map((move) => move.resulting_ogid).sort();
+        const moveKey = (move) => `${move.move_notation}|${move.resulting_ogid}`;
+        const expected = opening62Moves.map(moveKey).sort();
+        const actual = shardedMoves.map(moveKey).sort();
+        const shardIndexes = shardedMoves.map((move) => move.shard_index);
         if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
-          throw new Error("HedgeHog getMovesShard did not reproduce the complete move list.");
+          throw new Error("HedgeHog sharded client did not reproduce the complete move list.");
+        }
+        if (shardIndexes.some((index) => !Number.isInteger(index)) || new Set(shardIndexes).size !== shardIndexes.length) {
+          throw new Error("HedgeHog sharded client returned missing or duplicate shard indexes.");
         }
         shardBenchmark = {
           supported: true,
+          preloadMs: Math.round(preloadMs),
           singleWorkerMs: Math.round(opening62SingleWorkerMs),
           twoShardMs: Math.round(shardMs),
           singleWorkerMoveCount: opening62Moves.length,
           shardedMoveCount: shardedMoves.length,
+          shardIndexes,
           faster: shardMs < opening62SingleWorkerMs,
         };
       } catch (error) {

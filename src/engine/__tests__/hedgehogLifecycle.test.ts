@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HedgeHogClient } from "../hedgehog";
+import { HedgeHogClient, HedgeHogShardedClient } from "../hedgehog";
 
 class PendingWorker {
   static instances: PendingWorker[] = [];
@@ -284,6 +284,116 @@ describe("HedgeHogClient cube decision API", () => {
     await expect(client.getCubeDecision("valid-ogid", 3, "center", 0, 0, 0, 0)).rejects.toThrow("power of two");
     await expect(client.getCubeDecision("valid-ogid", 2, "center", 0, 0, 0, 3)).rejects.toThrow("depth");
     expect(CubeReplyWorker.instances).toHaveLength(0);
+    client.dispose();
+  });
+});
+
+
+class ParallelMoveWorker {
+  static instances: ParallelMoveWorker[] = [];
+  static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
+  static shardSupported = true;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  terminated = false;
+
+  constructor() {
+    ParallelMoveWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
+    ParallelMoveWorker.requests.push(message);
+    let result: unknown;
+    if (message.action === "loadModel") {
+      result = { success: true };
+    } else if (message.action === "getMovesShard") {
+      if (!ParallelMoveWorker.shardSupported) {
+        result = { success: false, error: "Engine has no getMovesShard" };
+      } else {
+        const shard = message.params?.shard as number;
+        const moves = shard === 0
+          ? [
+              { resulting_ogid: "move-2", move_notation: "13/8", shard_index: 2 },
+              { resulting_ogid: "move-0", move_notation: "24/18", shard_index: 0 },
+            ]
+          : [{ resulting_ogid: "move-1", move_notation: "13/10", shard_index: 1 }];
+        result = { success: true, moves };
+      }
+    } else if (message.action === "getMoves") {
+      result = { success: true, moves: [{ resulting_ogid: "single-fallback", move_notation: "13/8" }] };
+    } else {
+      result = { success: false, error: "Unexpected action" };
+    }
+    queueMicrotask(() => this.onmessage?.({
+      data: { id: message.id, type: "result", result },
+    } as MessageEvent));
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
+describe("HedgeHogShardedClient", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    ParallelMoveWorker.instances = [];
+    ParallelMoveWorker.requests = [];
+    ParallelMoveWorker.shardSupported = true;
+  });
+
+  it("merges and restores the original order of two complete shards for live AI", async () => {
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+
+    expect(moves.map((move) => move.shard_index)).toEqual([0, 1, 2]);
+    expect(moves.map((move) => move.resulting_ogid)).toEqual(["move-0", "move-1", "move-2"]);
+    expect(ParallelMoveWorker.requests.filter((request) => request.action === "getMovesShard")).toHaveLength(2);
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(false);
+    client.dispose();
+    expect(ParallelMoveWorker.instances.every((worker) => worker.terminated)).toBe(true);
+  });
+
+  it("keeps normal-priority Tutor analysis on a single worker", async () => {
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "normal");
+
+    expect(moves[0].resulting_ogid).toBe("single-fallback");
+    expect(ParallelMoveWorker.instances).toHaveLength(1);
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMovesShard")).toBe(false);
+    client.dispose();
+  });
+
+  it("falls back to the full single-worker search if the WASM build lacks sharding", async () => {
+    ParallelMoveWorker.shardSupported = false;
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+    expect(moves[0].resulting_ogid).toBe("single-fallback");
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(true);
+
+    const shardRequests = ParallelMoveWorker.requests.filter((request) => request.action === "getMovesShard").length;
+    await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+    expect(ParallelMoveWorker.requests.filter((request) => request.action === "getMovesShard")).toHaveLength(shardRequests);
     client.dispose();
   });
 });

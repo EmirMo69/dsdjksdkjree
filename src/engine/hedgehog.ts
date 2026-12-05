@@ -410,4 +410,87 @@ export class HedgeHogClient {
   }
 }
 
+const defaultShardedSearchPolicy = (): boolean =>
+  typeof navigator !== "undefined" &&
+  Number.isFinite(navigator.hardwareConcurrency) &&
+  navigator.hardwareConcurrency >= 4;
+
+/**
+ * Uses HedgeHog's published getMovesShard API only for high-priority live AI.
+ * Optional Tutor/analysis work stays on the regular single-worker client.
+ */
+export class HedgeHogShardedClient extends HedgeHogClient {
+  private readonly shardWorker = new HedgeHogClient();
+  private shardingDisabled = false;
+
+  constructor(private readonly shouldUseShards: () => boolean = defaultShardedSearchPolicy) {
+    super();
+  }
+
+  async preloadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
+    if (!this.shouldUseShards() || this.shardingDisabled) {
+      await super.loadModel(modelId);
+      return;
+    }
+    await Promise.all([
+      super.loadModel(modelId),
+      this.shardWorker.loadModel(modelId),
+    ]);
+  }
+
+  override async getMoves(
+    ogid: string,
+    d1: number,
+    d2: number,
+    ply = 2,
+    playedBoard?: string,
+    modelId: HedgeHogModelId = "fox",
+    priority: EngineTaskPriority = "normal"
+  ): Promise<HedgeHogMove[]> {
+    if (priority !== "high" || playedBoard || this.shardingDisabled || !this.shouldUseShards()) {
+      return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
+    }
+
+    try {
+      const [firstShard, secondShard] = await Promise.all([
+        super.getMovesShard(ogid, d1, d2, ply, 0, 2, modelId, priority),
+        this.shardWorker.getMovesShard(ogid, d1, d2, ply, 1, 2, modelId, priority),
+      ]);
+      const moves = [...firstShard, ...secondShard];
+      const indexes = new Set<number>();
+      const hasInvalidIndexes = moves.some((move) => {
+        if (!Number.isInteger(move.shard_index) || indexes.has(move.shard_index!)) return true;
+        indexes.add(move.shard_index!);
+        return false;
+      });
+      if (moves.length === 0 || hasInvalidIndexes) {
+        this.disableSharding();
+        return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
+      }
+      return moves.sort((a, b) => a.shard_index! - b.shard_index!);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes("Engine has no getMovesShard")) throw error;
+      this.disableSharding();
+      return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
+    }
+  }
+
+  override interrupt(): void {
+    this.shardWorker.interrupt();
+    super.dispose();
+  }
+
+  override dispose(): void {
+    this.shardWorker.dispose();
+    super.dispose();
+  }
+
+  private disableSharding(): void {
+    this.shardingDisabled = true;
+    this.shardWorker.dispose();
+  }
+}
+
 export const hedgeHog = new HedgeHogClient();
+export const hedgeHogSharded = new HedgeHogShardedClient();
