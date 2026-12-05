@@ -2130,6 +2130,135 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     Ok(snapshot)
 }
 
+/// Evaluates the computer's legal pre-roll decisions from one shared GNUbg session.
+/// Resignation is considered first; a cube offer is considered only if the cube is
+/// legally available. The final action is applied only if the analysed position is
+/// still the current turn.
+#[tauri::command]
+pub async fn check_ai_turn_decision(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let (state, resignation_allowed) = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || guard.phase != TurnPhase::NeedRollOrDouble
+            || guard.resignation_offer.is_some()
+        {
+            return Ok(build_snapshot(&guard));
+        }
+        let resignation_declined = guard.move_history.iter().any(|record| {
+            record.game_number == guard.game_number
+                && record.player == Player::White
+                && is_resignation_decline_action(&record.action_type)
+        });
+        (guard.clone(), !resignation_declined)
+    };
+
+    let cube_eligible = can_auto_offer_cube(&state);
+    if !resignation_allowed && !cube_eligible {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
+    if app.gnubg.get_path().is_none() || app.gnubg.prepare_analysis().is_err() {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
+
+    let analysis_state = state.clone();
+    let gnubg = Arc::clone(&app.gnubg);
+    let analysis = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_ai_turn_pre_roll(&analysis_state, resignation_allowed, cube_eligible)
+    })
+    .await;
+
+    let (quick_probabilities, cube_hint, beaver_take_equity) = match analysis {
+        Ok(Ok(result)) => result,
+        _ => (None, None, None),
+    };
+
+    let mut resignation_level = None;
+    if resignation_allowed
+        && quick_probabilities.is_some_and(|probabilities| probabilities.p0_win == 0.0)
+        && app.gnubg.prepare_analysis().is_ok()
+    {
+        let confirmation_state = state.clone();
+        let gnubg = Arc::clone(&app.gnubg);
+        if let Ok(Ok(probabilities)) = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_resignation_probabilities(&confirmation_state, 2)
+        })
+        .await
+        {
+            let single_points = state.cube.value;
+            let gammon_is_meaningless = state.mode == GameMode::MatchPlay
+                && state.target_score > 0
+                && state.score[Player::White.index()].saturating_add(single_points)
+                    >= state.target_score;
+            resignation_level = choose_xg2_resignation_level(
+                probabilities.p0_win,
+                gammon_is_meaningless,
+                probabilities.p3_lose_gammon,
+            )
+            .ok()
+            .flatten();
+
+            if resignation_level == Some(ResignationLevel::Gammon)
+                && state.board.off[Player::Black.index()] > 0
+            {
+                resignation_level = Some(ResignationLevel::Single);
+            }
+        }
+    }
+
+    let beaver_enabled = cube_eligible
+        && state.mode == GameMode::MoneyGame
+        && state.beaver
+        && state.cube.value <= 16;
+    let should_double = if beaver_enabled {
+        cube_hint
+            .as_ref()
+            .zip(beaver_take_equity)
+            .and_then(|(hint, take_equity)| {
+                let drop_equity = -(state.cube.value.saturating_mul(2) as f64);
+                should_ai_offer_double_with_beaver(
+                    hint.no_double_equity,
+                    hint.double_pass_equity,
+                    hint.double_take_equity,
+                    take_equity,
+                    drop_equity,
+                )
+            })
+            .unwrap_or(false)
+    } else {
+        cube_hint
+            .as_ref()
+            .is_some_and(|hint| should_ai_offer_double(hint.proper_cube_action.as_deref()))
+    };
+
+    let (snapshot, action) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &state, TurnPhase::NeedRollOrDouble) {
+            return Ok(build_snapshot(&guard));
+        }
+
+        if let Some(level) = resignation_level {
+            guard.offer_resignation(level)?;
+            (build_snapshot(&guard), 1_u8)
+        } else if should_double && guard.can_double() && can_auto_offer_cube(&guard) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), 2_u8)
+        } else {
+            (build_snapshot(&guard), 0_u8)
+        }
+    };
+
+    match action {
+        1 => persist_autosave_state(&app, false)?,
+        2 => persist_autosave_state(&app, true)?,
+        _ => {}
+    }
+    Ok(snapshot)
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
