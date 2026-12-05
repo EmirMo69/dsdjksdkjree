@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
+import { TutorFeedbackDetails } from "./components/TutorFeedbackDetails";
 import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
@@ -1906,16 +1907,14 @@ export function App() {
             {tutorFeedback ? (
               <>
                 <div className="tutor-feedback-line">
-                  <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {formatTutorErrorClass(tutorFeedback.error_class)}</strong>
+                  {tutorFeedback.error_class !== "NotClassified" && (
+                    <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {formatTutorErrorClass(tutorFeedback.error_class)}</strong>
+                  )}
                   <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
                   <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
                   <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
                 </div>
-                <details className="tutor-feedback-details">
-                  <summary>توضیح آموزشی و عمق تحلیل</summary>
-                  <p>{tutorFeedback.explanation_fa}</p>
-                  <p className="muted-inline">عمق تحلیل: {tutorFeedback.depth_label}</p>
-                </details>
+                <TutorFeedbackDetails feedback={tutorFeedback} uiMode={uiMode} />
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
