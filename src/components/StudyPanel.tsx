@@ -379,7 +379,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                       <span>{index === 0 ? "پیشنهاد برتر" : "گزینهٔ " + (index + 1)} · {move.move_notation}</span>
                       <strong>{move.equity_kind === "Heuristic" ? "بدون Equity معتبر" : move.engine_equity.toFixed(3)}</strong>
                       <div className="study-analysis-actions">
-                        <button type="button" className="btn-small" aria-label={`ارزیابی حرکت ${move.move_notation} در برابر بهترین حرکت`} title="فقط با پوشش کامل حرکت‌های قانونی و امتیاز معتبر" disabled={!move.steps?.length || decisionBusy} onClick={() => move.steps && void evaluateSelectedStudyMove(move.steps)}>{decisionBusy ? "در حال ارزیابی…" : "ارزیابی این حرکت"}</button>
+                        <button type="button" className="btn-small" aria-label={`ارزیابی حرکت ${move.move_notation} در برابر بهترین حرکت`} title="درجه‌بندی فقط با پوشش کامل حرکت‌های قانونی و Equity معتبر انجام می‌شود" disabled={!move.steps?.length || decisionBusy} onClick={() => move.steps && void evaluateSelectedStudyMove(move.steps)}>{decisionBusy ? "در حال ارزیابی…" : "ارزیابی این حرکت"}</button>
                         <button type="button" className="btn-small" disabled={!move.steps?.length} onClick={() => void saveAnalyzedMoveAsBranch(move)}>ثبت به‌عنوان شاخه</button>
                       </div>
                     </div>
