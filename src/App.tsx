@@ -11,7 +11,8 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
   countDuePracticeCards,
@@ -194,12 +195,16 @@ export function App() {
   const [aiStepDelayMs, setAiStepDelayMs] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_ai_step_delay_ms"));
-      if (Number.isFinite(saved) && saved >= 250 && saved <= 2500) return saved;
+      if (Number.isFinite(saved) && saved >= 80 && saved <= 2500) return saved;
       const legacy = window.localStorage?.getItem("bg_ai_pace");
       if (legacy === "normal") return 1000;
       if (legacy === "instant") return INSTANT_AI_STEP_DELAY_MS;
     } catch { /* use the learning-friendly default */ }
     return DEFAULT_AI_STEP_DELAY_MS;
+  });
+  const [checkerAnimationDurationMs, setCheckerAnimationDurationMs] = useState(() => {
+    try { return parseCheckerAnimationDuration(window.localStorage?.getItem("bg_checker_animation_ms") ?? null); }
+    catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
   const [autoPlay, setAutoPlay] = useState(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
@@ -208,8 +213,10 @@ export function App() {
     } catch { return "one_game"; }
   });
   const aiStepDelayRef = useRef(aiStepDelayMs);
+  const checkerAnimationDurationRef = useRef(checkerAnimationDurationMs);
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationDurationMs; }, [checkerAnimationDurationMs]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
@@ -697,8 +704,10 @@ export function App() {
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
+            const animationDurationForStep = checkerAnimationDurationRef.current;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(pace.step);
+            // Let the mounted checker animation finish and its cleanup run before starting the next step.
+            await sleep(getAutoPlayStepWaitMs(aiStepDelayRef.current, animationDurationForStep));
           }
           await sleep(pace.end);
           if (cancelled) return;
@@ -1517,10 +1526,11 @@ export function App() {
                   type="range"
                   min={INSTANT_AI_STEP_DELAY_MS}
                   max={2500}
-                  step={100}
+                  step={20}
                   value={aiStepDelayMs}
                   onChange={(e) => {
                     const next = Number(e.target.value);
+                    aiStepDelayRef.current = next;
                     setAiStepDelayMs(next);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
                   }}
@@ -1530,6 +1540,7 @@ export function App() {
                   className="btn-small"
                   aria-pressed={aiStepDelayMs === INSTANT_AI_STEP_DELAY_MS}
                   onClick={() => {
+                    aiStepDelayRef.current = INSTANT_AI_STEP_DELAY_MS;
                     setAiStepDelayMs(INSTANT_AI_STEP_DELAY_MS);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(INSTANT_AI_STEP_DELAY_MS)); } catch { /* session choice still applies */ }
                   }}
@@ -1538,6 +1549,24 @@ export function App() {
                 </button>
               </div>
               <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
+            </div>
+            <div className="settings-field">
+              <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
+              <input
+                type="range"
+                aria-label="سرعت انیمیشن مهره‌ها"
+                min={80}
+                max={600}
+                step={5}
+                value={checkerAnimationDurationMs}
+                onChange={(e) => {
+                  const next = clampCheckerAnimationDuration(Number(e.target.value));
+                  checkerAnimationDurationRef.current = next;
+                  setCheckerAnimationDurationMs(next);
+                  try { window.localStorage?.setItem("bg_checker_animation_ms", String(next)); } catch { /* session choice still applies */ }
+                }}
+              />
+              <small>کمتر = سریع‌تر؛ بیشتر = آهسته‌تر</small>
             </div>
             <label className="settings-field">
               <span>محدودهٔ اجرای خودکار</span>
@@ -1745,6 +1774,7 @@ export function App() {
                 : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
+            checkerAnimationDurationMs={checkerAnimationDurationMs}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={

@@ -24,7 +24,7 @@ interface FlyingItem {
   key: string;
 }
 
-const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
+const FlyingChecker = React.memo(({ item, durationMs }: { item: FlyingItem; durationMs: number }) => {
   const elRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -33,13 +33,9 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
     const anim = el.animate(
       [
         { transform: `translate3d(${item.fromX - 22}px, ${item.fromY - 22}px, 0) scale(1.02)`, offset: 0 },
-        {
-          transform: `translate3d(${(item.fromX + item.toX) / 2 - 22}px, ${(item.fromY + item.toY) / 2 - 30}px, 0) scale(1.12)`,
-          offset: 0.52,
-        },
         { transform: `translate3d(${item.toX - 22}px, ${item.toY - 22}px, 0) scale(1)`, offset: 1 },
       ],
-      { duration: 280, easing: "cubic-bezier(0.22, 0.75, 0.25, 1)", fill: "forwards" }
+      { duration: durationMs, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)", fill: "forwards" }
     );
     return () => anim.cancel();
     // Run strictly once on mount so parent re-renders never restart mid-flight animation.
@@ -54,7 +50,7 @@ const FlyingChecker: React.FC<{ item: FlyingItem }> = ({ item }) => {
       }`}
     />
   );
-};
+});
 
 interface BoardProps {
   matchId?: string;
@@ -72,6 +68,7 @@ interface BoardProps {
   externalPendingSteps?: CheckerStep[];
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
+  checkerAnimationDurationMs?: number;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
   score?: [number, number];
@@ -176,6 +173,7 @@ export const Board: React.FC<BoardProps> = ({
   externalPendingSteps,
   initialPendingSteps,
   initialDiceSwapped = false,
+  checkerAnimationDurationMs = 145,
   interactiveTurn = true,
   lastGameWinner,
   score,
@@ -251,6 +249,21 @@ export const Board: React.FC<BoardProps> = ({
     () => applyStepsPreview(board, turn, activePendingSteps),
     [board, turn, activePendingSteps]
   );
+
+  // Build landing counts once per animation update instead of rescanning every
+  // flying checker for each of the board's 24 points.
+  const inFlightLandingCounts = useMemo(() => {
+    const counts = new Map<Player, Map<number, number>>();
+    for (const flying of flyingList) {
+      let playerCounts = counts.get(flying.player);
+      if (!playerCounts) {
+        playerCounts = new Map<number, number>();
+        counts.set(flying.player, playerCounts);
+      }
+      playerCounts.set(flying.relTo, (playerCounts.get(flying.relTo) ?? 0) + 1);
+    }
+    return counts;
+  }, [flyingList]);
 
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
@@ -387,7 +400,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList((cur) => [...cur, ...items]);
     setTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, 300);
+    }, checkerAnimationDurationMs + 20);
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -440,7 +453,7 @@ export const Board: React.FC<BoardProps> = ({
             setPendingSteps([]);
             onPendingStateChange?.([], false);
           }
-        }, 240);
+        }, checkerAnimationDurationMs + 40);
         return;
       }
     }
@@ -515,6 +528,19 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
 
+    // Cache geometry for this layout pass so repeated arrow endpoints do not
+    // trigger duplicate selector lookups and layout reads.
+    const rectCache = new Map<string, DOMRect>();
+    const getCachedRect = (selector: string): DOMRect | null => {
+      const cached = rectCache.get(selector);
+      if (cached) return cached;
+      const element = frame.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      rectCache.set(selector, rect);
+      return rect;
+    };
+
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
       simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
@@ -526,9 +552,8 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
-        const barEl = frame.querySelector('[data-testid="bar"]');
-        if (barEl) {
-          const r = barEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bar"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
@@ -536,9 +561,8 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       if (relPt === 0) {
-        const trayEl = frame.querySelector('[data-testid="bearoff-tray"]');
-        if (trayEl) {
-          const r = trayEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bearoff-tray"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
@@ -546,12 +570,11 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       const cIdx = relToCanonical(turn, relPt);
-      const ptEl = frame.querySelector(`[data-testid="point-${cIdx}"]`);
-      if (!ptEl) {
+      const r = getCachedRect(`[data-testid="point-${cIdx}"]`);
+      if (!r) {
         const pct = getPointPercentXY(turn, relPt);
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
-      const r = ptEl.getBoundingClientRect();
       const isTop = cIdx >= 12;
       const chipR = Math.min(r.width * 0.42, 22);
       const stepY = chipR * 1.85;
@@ -602,7 +625,7 @@ export const Board: React.FC<BoardProps> = ({
     const relPt = canonicalToRel(turn, idx);
     const ownerRelPt = owner ? canonicalToRel(owner, idx) : 0;
     const inFlightLanding = owner
-      ? flyingList.filter((f) => f.player === owner && f.relTo === ownerRelPt).length
+      ? inFlightLandingCounts.get(owner)?.get(ownerRelPt) ?? 0
       : 0;
     const count = Math.max(0, rawCount - inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
@@ -734,7 +757,7 @@ export const Board: React.FC<BoardProps> = ({
         </div>
 
         {flyingList.map((flying) => (
-          <FlyingChecker key={flying.key} item={flying} />
+          <FlyingChecker key={flying.key} item={flying} durationMs={checkerAnimationDurationMs} />
         ))}
 
         {arrowLayout && arrowLayout.items.length > 0 && (

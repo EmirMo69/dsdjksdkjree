@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
-
 :root {
   --bg: #141210;
   --panel: #1d1916;
@@ -15,7 +13,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -405,7 +403,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   flex-direction: column;
   justify-content: center;
   gap: 5px;
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
 }
 .tutor-feedback-header,
 .tutor-feedback-line {
@@ -445,7 +443,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   line-height: 1.7;
 }
 body, button, select, input, textarea {
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
 }
 
 
