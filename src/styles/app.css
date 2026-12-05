@@ -712,3 +712,43 @@ body, button, select, input, textarea {
   outline: 2px solid var(--accent, currentColor);
   outline-offset: -2px;
 }
+
+
+.tutor-feedback-detail-content {
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.tutor-feedback-detail-content h4 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tutor-feedback-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+}
+.tutor-feedback-metric {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tutor-feedback-metric dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+.tutor-feedback-metric dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.tutor-feedback-detail-content .tutor-feedback-explanation {
+  margin: 8px 0 0;
+  line-height: 1.8;
+}
+@media (max-width: 520px) {
+  .tutor-feedback-metrics { grid-template-columns: 1fr; }
+}
