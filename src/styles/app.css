@@ -724,7 +724,7 @@ body, button, select, input, textarea {
 }
 
 
-.hint-row-click[role="button"]:focus-visible {
+.hint-row-click:focus-visible {
   outline: 2px solid var(--accent, currentColor);
   outline-offset: -2px;
 }

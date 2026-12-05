@@ -204,7 +204,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                       ? "رتبهٔ حرکت"
                       : hintResult.moves[0]?.equity_kind === "MWC"
                         ? "MWC / اختلاف"
-                        : `${hintResult.moves[0]?.equity_kind ?? "Equity"} / Diff`}
+                        : hintResult.moves[0]?.equity_kind === "Cubeless"
+                          ? "بدون کیوب / اختلاف"
+                          : "Equity / اختلاف"}
                   </th>
                 </tr>
               </thead>
@@ -220,9 +222,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         onSelectMoveIdx(idx);
                       }
                     }}
-                    role={onSelectMoveIdx ? "button" : undefined}
                     tabIndex={onSelectMoveIdx ? 0 : undefined}
-                    aria-pressed={onSelectMoveIdx ? idx === selectedMoveIdx : undefined}
+                    aria-label={onSelectMoveIdx ? `پیش‌نمایش حرکت ${idx + 1}` : undefined}
                     title="برای پیش‌نمایش فلش حرکت روی صفحه کلیک کنید"
                   >
                     <td>{m.rank}</td>
