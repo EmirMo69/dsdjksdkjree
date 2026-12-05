@@ -29,10 +29,10 @@ describe("TutorFeedbackDetails", () => {
 
     fireEvent.click(screen.getByText("جزئیات ارزش و توضیح آموزشی"));
     expect((details as HTMLDetailsElement).open).toBe(true);
-    expect(screen.getByText("ارزش حرکت ثبت‌شده")).toBeInTheDocument();
-    expect(screen.getByText("-0.125 EMG")).toBeInTheDocument();
-    expect(screen.getByText("0.045 EMG")).toBeInTheDocument();
-    expect(screen.getByText("HedgeHog Fox v1.0")).toBeInTheDocument();
+    expect(screen.getByText("ارزش حرکت ثبت‌شده")).toBeTruthy();
+    expect(screen.getByText("-0.125 EMG")).toBeTruthy();
+    expect(screen.getByText("0.045 EMG")).toBeTruthy();
+    expect(screen.getByText("HedgeHog Fox v1.0")).toBeTruthy();
   });
 
   it("shows detailed Match Play values in expert mode using MWC units", () => {
@@ -42,10 +42,10 @@ describe("TutorFeedbackDetails", () => {
         uiMode="expert"
       />
     );
-    expect(screen.getByLabelText("جزئیات ارزیابی حرکت")).toBeInTheDocument();
-    expect(screen.getByText("0.412 MWC")).toBeInTheDocument();
-    expect(screen.getByText("0.438 MWC")).toBeInTheDocument();
-    expect(screen.getByText("0.026 MWC")).toBeInTheDocument();
-    expect(screen.getByText("2-ply")).toBeInTheDocument();
+    expect(screen.getByLabelText("جزئیات ارزیابی حرکت")).toBeTruthy();
+    expect(screen.getByText("0.412 MWC")).toBeTruthy();
+    expect(screen.getByText("0.438 MWC")).toBeTruthy();
+    expect(screen.getByText("0.026 MWC")).toBeTruthy();
+    expect(screen.getByText("2-ply")).toBeTruthy();
   });
 });
