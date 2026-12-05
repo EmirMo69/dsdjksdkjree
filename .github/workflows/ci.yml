@@ -1,0 +1,240 @@
+name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
+run-name: Backgammon validation (${{ github.event_name }})
+# Feature branches run the same regression and Windows installer checks as releases.
+
+concurrency:
+  group: backgammon-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance ]
+  pull_request:
+    branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, docs/verified-feature-status-debt ]
+  workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "Build and test the Windows installer (release validation only)"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  windows-build-and-regression:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
+
+      - name: Install frontend dependencies, TypeScript check, Vitest & Vite build
+        shell: powershell
+        run: |
+          npm install
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
+
+      # Executes the actual bundled Worker/WASM/model against a standard opening OGID.
+      - name: Report npm dependency security advisories
+        shell: powershell
+        run: |
+          cmd /c "npm audit --json > npm-audit.json"
+          $auditExit = $LASTEXITCODE
+          $audit = Get-Content "npm-audit.json" -Raw | ConvertFrom-Json
+          Write-Host ("npm audit totals: " + ($audit.metadata.vulnerabilities | ConvertTo-Json -Compress))
+          foreach ($entry in $audit.vulnerabilities.PSObject.Properties) {
+            $v = $entry.Value
+            $via = @($v.via | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.title } })
+            [pscustomobject]@{ name = $entry.Name; severity = $v.severity; range = $v.range; fixAvailable = ($v.fixAvailable | ConvertTo-Json -Compress); via = ($via -join "; ") } | Format-List
+          }
+          if ($auditExit -ne 0) { Write-Host "npm audit reported advisories; details are listed above." }
+
+      - name: Run real HedgeHog WASM worker smoke test in Chromium
+        shell: powershell
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+          $server = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npx vite --host 127.0.0.1 --port 4173 --strictPort" -PassThru -RedirectStandardOutput vite-smoke.log -RedirectStandardError vite-smoke-error.log
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try {
+                Invoke-WebRequest "http://127.0.0.1:4173/hedgehog-smoke.html" -UseBasicParsing | Out-Null
+                $ready = $true
+                break
+              } catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+            if (!$ready) {
+              Get-Content vite-smoke.log -ErrorAction SilentlyContinue
+              Get-Content vite-smoke-error.log -ErrorAction SilentlyContinue
+              throw "Vite smoke-test server did not start."
+            }
+            node scripts/hedgehog-browser-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog browser smoke test failed." }
+          } finally {
+            if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Verify sidebar has no horizontal overflow at desktop widths
+        shell: powershell
+        run: |
+          node scripts/sidebar-overflow-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Sidebar horizontal-overflow Playwright check failed." }
+
+      - name: Install GNU Backgammon temporarily for Windows integration tests
+        shell: powershell
+        run: ./scripts/stage-gnubg.ps1
+
+      - name: Setup Python for independent move-generation oracle
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Rust regression tests (Phase 0, 1, 2 & 3.1 offline)
+        working-directory: src-tauri
+        shell: powershell
+        run: |
+          $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
+          if (!$env:GNUBG_TEST_EXECUTABLE -or !(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "CI-only GNUbg CLI is missing." }
+          cargo test --verbose
+          if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
+          python ../scripts/verify_movegen.py
+          if ($LASTEXITCODE -ne 0) { throw "Independent 36-roll move-generation oracle failed." }
+
+      # Build and smoke-test the installer on this feature branch; other branches remain opt-in.
+      - name: Build Windows NSIS Installer & Verify Output
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
+        shell: powershell
+        run: |
+          npx tauri build --bundles nsis
+          $exePath = "src-tauri\target\release\backgammon-studio.exe"
+          if (!(Test-Path $exePath)) {
+            Write-Error "Compiled Windows executable not found!"
+            exit 1
+          }
+          $nsis = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" -ErrorAction SilentlyContinue
+          if (!$nsis) {
+            Write-Error "NSIS installer executable not found!"
+            exit 1
+          }
+          $nsis | Select-Object Name, Length
+
+      - name: Install, launch, and uninstall Windows app smoke test
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
+        shell: powershell
+        run: |
+          # WebView2 Runtime 150+ ignores environment-supplied browser flags for
+          # elevated host processes. Run the installed app at medium integrity.
+          winget install --id gerardog.gsudo --exact --silent --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE -ne 0) { throw "Could not install gsudo for the de-elevated smoke test." }
+          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /T | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Could not grant the medium-integrity smoke process access to the workspace." }
+
+          $installer = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" | Select-Object -First 1
+          if (!$installer) { throw "Built NSIS installer not found for installation smoke test." }
+          $offlineRule = "Backgammon Studio offline CI $PID"
+          New-NetFirewallRule -DisplayName $offlineRule -Direction Outbound -Action Block -Profile Any | Out-Null
+          try {
+            # WinGet installs gsudo, not a sudo.exe alias. The current PowerShell
+            # process may have a stale PATH, so resolve the installed executable.
+            $gsudo = Get-Command gsudo.exe -ErrorAction SilentlyContinue
+            if (!$gsudo) {
+              $gsudoCandidates = @(
+                "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe",
+                "$env:ProgramFiles\gsudo\Current\gsudo.exe",
+                "$env:ProgramFiles\gsudo\gsudo.exe"
+              )
+              foreach ($candidate in $gsudoCandidates) {
+                if (Test-Path $candidate) { $gsudo = Get-Item $candidate; break }
+              }
+            }
+            if (!$gsudo) {
+              $wingetPackage = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter "gerardog.gsudo*" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($wingetPackage) {
+                $gsudo = Get-ChildItem $wingetPackage.FullName -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              }
+            }
+            if (!$gsudo) { throw "gsudo.exe was installed by WinGet but could not be located." }
+
+            & $gsudo.FullName --integrity Medium powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\windows-installed-app-smoke.ps1" -InstallerPath "$($installer.FullName)"
+            if ($LASTEXITCODE -ne 0) { throw "De-elevated installed-app offline smoke test failed with exit code $LASTEXITCODE." }
+          } finally {
+            Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue |
+              Remove-NetFirewallRule -ErrorAction SilentlyContinue
+          }
+
+      - name: Restore runner network after offline smoke and verify artifact endpoint
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.build_installer == true
+        shell: powershell
+        run: |
+          # The installed-app smoke deliberately blocks all outbound traffic.
+          # Remove any leftover rule even if the smoke script exits unexpectedly.
+          $rules = Get-NetFirewallRule -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
+          if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }
+          $remaining = Get-NetFirewallRule -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
+          if ($remaining) { throw "Offline smoke firewall rules remain enabled; refusing artifact upload." }
+
+          # Wait for the GitHub Actions artifact service DNS to recover before upload.
+          $resolved = $false
+          for ($attempt = 0; $attempt -lt 12; $attempt++) {
+            try {
+              Resolve-DnsName "pipelines.actions.githubusercontent.com" -ErrorAction Stop | Out-Null
+              $resolved = $true
+              break
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (!$resolved) { throw "GitHub Actions artifact service DNS is still unavailable after firewall cleanup." }
+
+      - name: Upload Windows NSIS Installer Artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: backgammon-studio-windows-mvp-installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  gnubg-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install GNU Backgammon CLI & WebKit/Tauri build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnubg libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          gnubg --version
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run GNU Backgammon integration tests against real CLI
+        working-directory: src-tauri
+        run: cargo test --test gnubg_integration -- --ignored --nocapture
+

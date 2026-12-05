@@ -1,0 +1,531 @@
+use std::path::Path;
+use chrono::Utc;
+use rusqlite::{params, Connection, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+
+use crate::core::{CheckerStep, GameMode, MatchState, TurnPhase};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoSaveRecord {
+    pub state: MatchState,
+    pub pending_steps: Vec<CheckerStep>,
+    pub dice_swapped: bool,
+    pub vs_computer: bool,
+    pub updated_at: String,
+}
+
+/// Returns `true` when `state` represents a valid, unfinished game worth offering to resume.
+pub fn is_unfinished_resumable(state: &MatchState, pending_steps: &[CheckerStep]) -> bool {
+    if !state.board.is_valid() {
+        return false;
+    }
+    match state.phase {
+        TurnPhase::MatchOver => false,
+        TurnPhase::GameOver if state.mode != GameMode::MatchPlay => false,
+        _ => {
+            state.game_number > 1
+                || state.score[0] > 0
+                || state.score[1] > 0
+                || state.turn_index > 0
+                || !matches!(
+                    state.phase,
+                    TurnPhase::OpeningRoll | TurnPhase::NeedRollOrDouble
+                )
+                || state.dice.is_some()
+                || !pending_steps.is_empty()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedMatchSummary {
+    pub id: String,
+    pub mode: String,
+    pub target_score: u32,
+    pub score_white: u32,
+    pub score_black: u32,
+    pub game_number: u32,
+    pub updated_at: String,
+}
+
+pub struct Database {
+    conn: Connection,
+}
+
+impl Database {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, String> {
+        let conn = Connection::open(path).map_err(|e| format!("Failed to open SQLite DB: {}", e))?;
+        let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    pub fn open_in_memory() -> Result<Self, String> {
+        let conn = Connection::open_in_memory()
+            .map_err(|e| format!("Failed to open in-memory SQLite DB: {}", e))?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    fn init_schema(&self) -> Result<(), String> {
+        self.conn
+            .execute_batch(
+                "
+                PRAGMA foreign_keys = ON;
+
+                CREATE TABLE IF NOT EXISTS profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS matches (
+                    id TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL,
+                    target_score INTEGER NOT NULL,
+                    score_white INTEGER NOT NULL,
+                    score_black INTEGER NOT NULL,
+                    game_number INTEGER NOT NULL,
+                    is_ironman INTEGER NOT NULL DEFAULT 0,
+                    state_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS feature_registry (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    reference_app TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    phase INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS rollout_checkpoints (
+                    job_id TEXT PRIMARY KEY,
+                    xgid TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS active_autosave (
+                    id TEXT PRIMARY KEY,
+                    match_id TEXT NOT NULL,
+                    state_json TEXT NOT NULL,
+                    pending_steps_json TEXT NOT NULL,
+                    dice_swapped INTEGER NOT NULL DEFAULT 0,
+                    vs_computer INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL
+                );
+                ",
+            )
+            .map_err(|e| format!("Failed to initialize SQLite schema: {}", e))?;
+        Ok(())
+    }
+
+    pub fn save_match(&self, state: &MatchState) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        let state_json = serde_json::to_string(state)
+            .map_err(|e| format!("Failed to serialize MatchState: {}", e))?;
+        let mode_str = format!("{:?}", state.mode);
+
+        self.conn
+            .execute(
+                "
+                INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)
+                ON CONFLICT(id) DO UPDATE SET
+                    mode = excluded.mode,
+                    target_score = excluded.target_score,
+                    score_white = excluded.score_white,
+                    score_black = excluded.score_black,
+                    game_number = excluded.game_number,
+                    state_json = excluded.state_json,
+                    updated_at = excluded.updated_at
+                ",
+                params![
+                    state.id,
+                    mode_str,
+                    state.target_score,
+                    state.score[0],
+                    state.score[1],
+                    state.game_number,
+                    state_json,
+                    now
+                ],
+            )
+            .map_err(|e| format!("Failed to save match: {}", e))?;
+        Ok(())
+    }
+
+    pub fn load_match(&self, id: &str) -> Result<MatchState, String> {
+        let json_str: String = self
+            .conn
+            .query_row(
+                "SELECT state_json FROM matches WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Match '{}' not found: {}", id, e))?;
+
+        serde_json::from_str(&json_str)
+            .map_err(|e| format!("Failed to deserialize MatchState: {}", e))
+    }
+
+    pub fn delete_match(&self, id: &str) -> Result<(), String> {
+        let deleted = self.conn
+            .execute("DELETE FROM matches WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed to delete saved match: {}", e))?;
+        if deleted == 0 {
+            return Err(format!("Saved match '{}' was not found.", id));
+        }
+        Ok(())
+    }
+
+    pub fn list_matches(&self) -> Result<Vec<SavedMatchSummary>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, mode, target_score, score_white, score_black, game_number, updated_at
+                 FROM matches ORDER BY updated_at DESC",
+            )
+            .map_err(|e| format!("Failed to prepare list_matches: {}", e))?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(SavedMatchSummary {
+                    id: row.get(0)?,
+                    mode: row.get(1)?,
+                    target_score: row.get(2)?,
+                    score_white: row.get(3)?,
+                    score_black: row.get(4)?,
+                    game_number: row.get(5)?,
+                    updated_at: row.get(6)?,
+                })
+            })
+            .map_err(|e| format!("Failed to query matches: {}", e))?;
+
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item.map_err(|e| format!("Row read error: {}", e))?);
+        }
+        Ok(list)
+    }
+
+    pub fn upsert_feature(&self, id: &str, name: &str, reference_app: &str, status: &str, phase: u32) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "
+                INSERT INTO feature_registry (id, name, reference_app, status, phase, updated_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    reference_app = excluded.reference_app,
+                    status = excluded.status,
+                    phase = excluded.phase,
+                    updated_at = excluded.updated_at
+                ",
+                params![id, name, reference_app, status, phase, now],
+            )
+            .map_err(|e| format!("Failed to upsert feature_registry: {}", e))?;
+        Ok(())
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
+        let res = self.conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get::<_, String>(0),
+        );
+        match res {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to read setting '{}': {}", key, e)),
+        }
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![key, value, now],
+            )
+            .map_err(|e| format!("Failed to save setting '{}': {}", key, e))?;
+        Ok(())
+    }
+
+    pub fn save_rollout_checkpoint(&self, job_id: &str, xgid: &str, checkpoint_json: &str) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO rollout_checkpoints (job_id, xgid, checkpoint_json, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(job_id) DO UPDATE SET xgid = excluded.xgid, checkpoint_json = excluded.checkpoint_json, updated_at = excluded.updated_at",
+                params![job_id, xgid, checkpoint_json, now],
+            )
+            .map_err(|e| format!("Failed to save rollout checkpoint: {}", e))?;
+        Ok(())
+    }
+
+    pub fn delete_rollout_checkpoint(&self, job_id: &str) -> Result<(), String> {
+        self.conn.execute(
+            "DELETE FROM rollout_checkpoints WHERE job_id = ?1",
+            params![job_id],
+        ).map_err(|e| format!("Failed to reset rollout checkpoint: {}", e))?;
+        Ok(())
+    }
+
+    pub fn load_rollout_checkpoint(&self, job_id: &str) -> Result<Option<String>, String> {
+        let res = self.conn.query_row(
+            "SELECT checkpoint_json FROM rollout_checkpoints WHERE job_id = ?1",
+            params![job_id],
+            |row| row.get::<_, String>(0),
+        );
+        match res {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to load rollout checkpoint: {}", e)),
+        }
+    }
+
+    pub fn save_autosave(
+        &mut self,
+        state: &MatchState,
+        pending_steps: &[CheckerStep],
+        dice_swapped: bool,
+        vs_computer: bool,
+    ) -> Result<(), String> {
+        if !state.board.is_valid() {
+            return Err("Refusing to autosave an invalid board state.".into());
+        }
+        let now = Utc::now().to_rfc3339();
+        let state_json = serde_json::to_string(state)
+            .map_err(|e| format!("Failed to serialize autosave MatchState: {}", e))?;
+        let pending_json = serde_json::to_string(pending_steps)
+            .map_err(|e| format!("Failed to serialize autosave pending_steps: {}", e))?;
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start autosave transaction: {}", e))?;
+        tx.execute(
+            "
+            INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)
+            VALUES ('current', ?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(id) DO UPDATE SET
+                match_id = excluded.match_id,
+                state_json = excluded.state_json,
+                pending_steps_json = excluded.pending_steps_json,
+                dice_swapped = excluded.dice_swapped,
+                vs_computer = excluded.vs_computer,
+                updated_at = excluded.updated_at
+            ",
+            params![
+                state.id,
+                state_json,
+                pending_json,
+                if dice_swapped { 1i64 } else { 0i64 },
+                if vs_computer { 1i64 } else { 0i64 },
+                now
+            ],
+        )
+        .map_err(|e| format!("Failed to write autosave record: {}", e))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit autosave transaction: {}", e))?;
+        Ok(())
+    }
+
+    pub fn load_autosave(&self) -> Result<Option<AutoSaveRecord>, String> {
+        let res = self.conn.query_row(
+            "SELECT state_json, pending_steps_json, dice_swapped, vs_computer, updated_at
+             FROM active_autosave WHERE id = 'current'",
+            [],
+            |row| {
+                let state_json: String = row.get(0)?;
+                let pending_json: String = row.get(1)?;
+                let swapped_int: i64 = row.get(2)?;
+                let vs_comp_int: i64 = row.get(3)?;
+                let updated_at: String = row.get(4)?;
+                Ok((state_json, pending_json, swapped_int != 0, vs_comp_int != 0, updated_at))
+            },
+        );
+        match res {
+            Ok((state_json, pending_json, dice_swapped, vs_computer, updated_at)) => {
+                let state: MatchState = serde_json::from_str(&state_json)
+                    .map_err(|e| format!("Corrupted autosave MatchState: {}", e))?;
+                let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
+                    .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
+                Ok(Some(AutoSaveRecord {
+                    state,
+                    pending_steps,
+                    dice_swapped,
+                    vs_computer,
+                    updated_at,
+                }))
+            }
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to load autosave: {}", e)),
+        }
+    }
+
+    pub fn clear_autosave(&self) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM active_autosave WHERE id = 'current'", [])
+            .map_err(|e| format!("Failed to clear autosave: {}", e))?;
+        Ok(())
+    }
+
+    /// Preserves the current unfinished autosave in the `matches` table so starting a new game
+    /// never deletes the user's previous game.
+    pub fn archive_autosave_to_matches(&self) -> Result<Option<String>, String> {
+        if let Some(rec) = self.load_autosave()? {
+            if is_unfinished_resumable(&rec.state, &rec.pending_steps) {
+                self.save_match(&rec.state)?;
+                return Ok(Some(rec.state.id));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::GameMode;
+
+    #[test]
+    fn test_legacy_db_migration_adds_autosave_and_preserves_matches() {
+        let dir = std::env::temp_dir();
+        let db_path = dir.join(format!("bg_legacy_test_{}.db", uuid::Uuid::new_v4()));
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "
+                CREATE TABLE matches (
+                    id TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL,
+                    target_score INTEGER NOT NULL,
+                    score_white INTEGER NOT NULL,
+                    score_black INTEGER NOT NULL,
+                    game_number INTEGER NOT NULL,
+                    is_ironman INTEGER NOT NULL DEFAULT 0,
+                    state_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                ",
+            )
+            .unwrap();
+            let legacy_match = MatchState::new(GameMode::MatchPlay, 5, false, false);
+            let json = serde_json::to_string(&legacy_match).unwrap();
+            conn.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)
+                 VALUES (?1, 'MatchPlay', 5, 0, 0, 1, 0, ?2, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                params![legacy_match.id, json],
+            )
+            .unwrap();
+        }
+
+        let mut db = Database::open(&db_path).unwrap();
+        let legacy_list = db.list_matches().unwrap();
+        assert_eq!(legacy_list.len(), 1);
+        assert!(db.load_autosave().unwrap().is_none());
+
+        let mut m = MatchState::new(GameMode::FreePlay, 0, false, false);
+        m.phase = TurnPhase::NeedRollOrDouble;
+        m.roll_dice(Some(crate::core::DiceRoll::new(4, 2).unwrap())).unwrap();
+        db.save_autosave(&m, &[], false, true).unwrap();
+        assert!(db.load_autosave().unwrap().is_some());
+        assert_eq!(db.list_matches().unwrap().len(), 1);
+
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn pending_beaver_offer_survives_autosave_and_is_resumable() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert!(is_unfinished_resumable(&state, &[]));
+        db.save_autosave(&state, &[], false, true).unwrap();
+
+        let restored = db.load_autosave().unwrap().unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.state.cube.value, 4);
+        assert_eq!(restored.state.cube.offered_by, Some(crate::core::Player::Black));
+        assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
+    }
+
+    #[test]
+    fn rollout_checkpoint_can_be_reset_for_a_fresh_run() {
+        let db = Database::open_in_memory().unwrap();
+        db.save_rollout_checkpoint("job-1", "XGID=test", "{\"completed_trials\":42}").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_some());
+        db.delete_rollout_checkpoint("job-1").unwrap();
+        assert!(db.load_rollout_checkpoint("job-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn deleting_saved_match_removes_only_the_requested_entry() {
+        let db = Database::open_in_memory().unwrap();
+        let first = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        let second = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&first).unwrap();
+        db.save_match(&second).unwrap();
+
+        db.delete_match(&first.id).unwrap();
+        let remaining = db.list_matches().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second.id);
+        assert!(db.load_match(&first.id).is_err());
+        assert!(db.delete_match(&first.id).is_err());
+    }
+
+    #[test]
+    fn test_corrupted_autosave_returns_error_without_losing_matches_and_recovers() {
+        let mut db = Database::open_in_memory().unwrap();
+        let saved = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        db.save_match(&saved).unwrap();
+
+        db.conn
+            .execute(
+                "INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)
+                 VALUES ('current', 'bad-id', '{corrupted_json', '[]', 0, 1, '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+
+        let err = db.load_autosave().unwrap_err();
+        assert!(err.contains("Corrupted autosave"));
+        assert!(crate::commands::game_commands::archive_before_new_match(&db, &saved, &[]).is_err());
+        assert!(crate::commands::game_commands::prepare_new_match_and_persist(
+            &mut db,
+            &saved,
+            &[],
+            true,
+            GameMode::MatchPlay,
+            5,
+            false,
+            false,
+        )
+        .is_err());
+        assert_eq!(db.list_matches().unwrap().len(), 1);
+
+        db.clear_autosave().unwrap();
+        assert!(db.load_autosave().unwrap().is_none());
+    }
+}
