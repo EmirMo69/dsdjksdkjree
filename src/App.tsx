@@ -1530,6 +1530,7 @@ export function App() {
                   value={aiStepDelayMs}
                   onChange={(e) => {
                     const next = Number(e.target.value);
+                    aiStepDelayRef.current = next;
                     setAiStepDelayMs(next);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
                   }}
@@ -1539,6 +1540,7 @@ export function App() {
                   className="btn-small"
                   aria-pressed={aiStepDelayMs === INSTANT_AI_STEP_DELAY_MS}
                   onClick={() => {
+                    aiStepDelayRef.current = INSTANT_AI_STEP_DELAY_MS;
                     setAiStepDelayMs(INSTANT_AI_STEP_DELAY_MS);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(INSTANT_AI_STEP_DELAY_MS)); } catch { /* session choice still applies */ }
                   }}
@@ -1559,6 +1561,7 @@ export function App() {
                 value={checkerAnimationDurationMs}
                 onChange={(e) => {
                   const next = clampCheckerAnimationDuration(Number(e.target.value));
+                  checkerAnimationDurationRef.current = next;
                   setCheckerAnimationDurationMs(next);
                   try { window.localStorage?.setItem("bg_checker_animation_ms", String(next)); } catch { /* session choice still applies */ }
                 }}
