@@ -214,6 +214,15 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                     key={m.rank}
                     className={`hint-row-click ${idx === selectedMoveIdx ? "hint-row-active" : ""}`}
                     onClick={() => onSelectMoveIdx?.(idx)}
+                    onKeyDown={(event) => {
+                      if (onSelectMoveIdx && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        onSelectMoveIdx(idx);
+                      }
+                    }}
+                    role={onSelectMoveIdx ? "button" : undefined}
+                    tabIndex={onSelectMoveIdx ? 0 : undefined}
+                    aria-pressed={onSelectMoveIdx ? idx === selectedMoveIdx : undefined}
                     title="برای پیش‌نمایش فلش حرکت روی صفحه کلیک کنید"
                   >
                     <td>{m.rank}</td>
