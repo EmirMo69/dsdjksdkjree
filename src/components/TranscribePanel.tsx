@@ -138,7 +138,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
         ? all.map((doc) => doc.id === imported.id ? imported : doc)
         : [...all, imported]);
       setActiveId(imported.id);
-    invalidateMoveValidation();
+      invalidateMoveValidation();
       boardLoadIdRef.current += 1;
       analysisIdRef.current += 1;
       setAnalysis(null);
@@ -215,6 +215,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
 
   const handleTranscribeBoardMove = async (steps: CheckerStep[]): Promise<boolean> => {
     if (!active || !boardSnapshot?.state.dice) return false;
+    invalidateMoveValidation();
     const before = boardSnapshot;
     const dice = before.state.dice;
     if (!dice) return false;
@@ -343,6 +344,7 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
               {documents.map((doc) => (
                 <button key={doc.id} type="button" className={activeId === doc.id ? "study-list-item study-list-item-active" : "study-list-item"} onClick={() => {
                   setActiveId(doc.id);
+                  invalidateMoveValidation();
                   boardLoadIdRef.current += 1;
                   analysisIdRef.current += 1;
                   setAnalysis(null);
