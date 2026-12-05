@@ -24,7 +24,7 @@ interface FlyingItem {
   key: string;
 }
 
-const FlyingChecker: React.FC<{ item: FlyingItem; durationMs: number }> = ({ item, durationMs }) => {
+const FlyingChecker = React.memo(({ item, durationMs }: { item: FlyingItem; durationMs: number }) => {
   const elRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -50,7 +50,7 @@ const FlyingChecker: React.FC<{ item: FlyingItem; durationMs: number }> = ({ ite
       }`}
     />
   );
-};
+});
 
 interface BoardProps {
   matchId?: string;
