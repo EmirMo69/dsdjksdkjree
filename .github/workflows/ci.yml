@@ -97,7 +97,7 @@ jobs:
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
-      - name: Stage verified offline GNU Backgammon engine and license sources
+      - name: Install GNU Backgammon temporarily for Windows integration tests
         shell: powershell
         run: ./scripts/stage-gnubg.ps1
 
@@ -111,8 +111,7 @@ jobs:
         shell: powershell
         run: |
           $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
-          $env:GNUBG_TEST_EXECUTABLE = "resources/gnubg/gnubg-cli.exe"
-          if (!(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "Staged GNUbg CLI is missing." }
+          if (!$env:GNUBG_TEST_EXECUTABLE -or !(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "CI-only GNUbg CLI is missing." }
           cargo test --verbose
           if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
           python ../scripts/verify_movegen.py

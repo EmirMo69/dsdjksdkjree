@@ -89,24 +89,39 @@ impl GnuBgAdapter {
     }
 
     pub fn auto_detect_path() -> Option<String> {
-        let candidates = [
-            "gnubg-cli.exe",
-            "gnubg.exe",
-            "gnubg",
-            r"C:\Program Files (x86)\gnubg\gnubg-cli.exe",
-            r"C:\Program Files\gnubg\gnubg-cli.exe",
-            r"C:\Program Files (x86)\gnubg\gnubg.exe",
-            r"C:\Program Files\gnubg\gnubg.exe",
-        ];
-        for cand in candidates {
-            let p = PathBuf::from(cand);
-            if p.is_absolute() && p.exists() {
-                return Some(cand.to_string());
+        // First honor normal PATH resolution. This also supports portable installs
+        // and CI's temporary test-only installation.
+        for executable in ["gnubg-cli.exe", "gnubg.exe", "gnubg"] {
+            if let Ok(out) = build_background_command(executable).arg("--version").output() {
+                if out.status.success() {
+                    return Some(executable.to_string());
+                }
             }
-            if !p.is_absolute() {
-                if let Ok(out) = build_background_command(cand).arg("--version").output() {
-                    if out.status.success() {
-                        return Some(cand.to_string());
+        }
+
+        #[cfg(windows)]
+        {
+            // Inno Setup's default installation directory is under Program Files.
+            // Check both native and 32-bit locations, using the actual Windows
+            // environment rather than assuming the system drive is C:.
+            let mut roots = Vec::new();
+            for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+                if let Some(root) = std::env::var_os(variable) {
+                    roots.push(PathBuf::from(root));
+                }
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                roots.push(PathBuf::from(local).join("Programs"));
+            }
+
+            for root in roots {
+                for folder in ["GNU Backgammon", "gnubg"] {
+                    let directory = root.join(folder);
+                    for executable in ["gnubg-cli.exe", "gnubg.exe"] {
+                        let candidate = directory.join(executable);
+                        if candidate.is_file() {
+                            return Some(candidate.to_string_lossy().into_owned());
+                        }
                     }
                 }
             }
