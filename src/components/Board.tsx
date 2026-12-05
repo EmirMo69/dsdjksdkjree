@@ -528,6 +528,19 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
 
+    // Cache geometry for this layout pass so repeated arrow endpoints do not
+    // trigger duplicate selector lookups and layout reads.
+    const rectCache = new Map<string, DOMRect>();
+    const getCachedRect = (selector: string): DOMRect | null => {
+      const cached = rectCache.get(selector);
+      if (cached) return cached;
+      const element = frame.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      rectCache.set(selector, rect);
+      return rect;
+    };
+
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
       simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
@@ -539,9 +552,8 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
-        const barEl = frame.querySelector('[data-testid="bar"]');
-        if (barEl) {
-          const r = barEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bar"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
@@ -549,9 +561,8 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       if (relPt === 0) {
-        const trayEl = frame.querySelector('[data-testid="bearoff-tray"]');
-        if (trayEl) {
-          const r = trayEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bearoff-tray"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
@@ -559,12 +570,11 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       const cIdx = relToCanonical(turn, relPt);
-      const ptEl = frame.querySelector(`[data-testid="point-${cIdx}"]`);
-      if (!ptEl) {
+      const r = getCachedRect(`[data-testid="point-${cIdx}"]`);
+      if (!r) {
         const pct = getPointPercentXY(turn, relPt);
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
-      const r = ptEl.getBoundingClientRect();
       const isTop = cIdx >= 12;
       const chipR = Math.min(r.width * 0.42, 22);
       const stepY = chipR * 1.85;
