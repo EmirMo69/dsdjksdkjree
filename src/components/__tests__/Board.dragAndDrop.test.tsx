@@ -112,21 +112,16 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
 }
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
-  it("highlights the source and destination of the last White computer move", () => {
-    renderBoard({
-      lastAiMoveHighlight: { player: "White", step: { from: 8, to: 5, hit: false } },
-    });
-    expect(screen.getByTestId("point-7").className).toContain("point-last-ai-source");
-    expect(screen.getByTestId("point-4").className).toContain("point-last-ai-destination");
+  it("does not render a yellow highlight for the last White computer move", () => {
+    renderBoard();
+    expect(screen.getByTestId("point-7").className).not.toContain("point-last-ai-source");
+    expect(screen.getByTestId("point-4").className).not.toContain("point-last-ai-destination");
   });
 
-  it("maps the last Black computer move to canonical board points", () => {
-    renderBoard({
-      turn: "Black",
-      lastAiMoveHighlight: { player: "Black", step: { from: 8, to: 5, hit: false } },
-    });
-    expect(screen.getByTestId("point-16").className).toContain("point-last-ai-source");
-    expect(screen.getByTestId("point-19").className).toContain("point-last-ai-destination");
+  it("does not render a yellow highlight for the last Black computer move", () => {
+    renderBoard({ turn: "Black" });
+    expect(screen.getByTestId("point-16").className).not.toContain("point-last-ai-source");
+    expect(screen.getByTestId("point-19").className).not.toContain("point-last-ai-destination");
   });
   it("keeps the board coordinate grid left-to-right inside the Persian RTL layout", () => {
     const { container } = renderBoard();
@@ -254,8 +249,8 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("moves both checkers from 8 and 9 to point 3 on 5-6 click-to-move", () => {
     const b = emptyBoard();
-    b.points[8] = 2; // White 9-pt
-    b.points[7] = 2; // White 8-pt
+    b.points[8] = 2;
+    b.points[7] = 2;
     b.points[5] = 11;
     b.points[0] = -15;
 
@@ -267,10 +262,10 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       legalMoves: [makeSeq([s8to3, s9to3], b)],
     });
 
-    fireEvent.click(screen.getByTestId("point-7")); // 8 -> 3 (die 5)
+    fireEvent.click(screen.getByTestId("point-7"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to3], false);
 
-    fireEvent.click(screen.getByTestId("point-8")); // 9 -> 3 (die 6)
+    fireEvent.click(screen.getByTestId("point-8"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to3, s9to3], false);
   });
 
@@ -307,9 +302,9 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("supports hitting a blot and bearing off via bearoff-tray click", () => {
     const b = emptyBoard();
-    b.points[5] = 1; // White 6-pt
+    b.points[5] = 1;
     b.off[0] = 14;
-    b.points[2] = -1; // Black blot on White 3-pt (idx 2)
+    b.points[2] = -1;
     b.points[0] = -14;
 
     const hit6to3: CheckerStep = { from: 6, to: 3, hit: true };
@@ -324,7 +319,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([hit6to3], false);
 
     fireEvent.click(screen.getByTestId("bearoff-tray"));
-    expect(onPlayMove).not.toHaveBeenCalled(); // fires after 240ms animation settle
+    expect(onPlayMove).not.toHaveBeenCalled();
   });
 
   it("supports doubles (4 moves) and undo after partial click-based moves", () => {
@@ -350,9 +345,9 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("allows alternative step paths even when legalMoves deduplicated by resulting_board", () => {
     const b = emptyBoard();
-    b.points[12] = 4; // White 13-pt
-    b.points[11] = 1; // White 12-pt
-    b.points[5] = 10; // White 6-pt
+    b.points[12] = 4;
+    b.points[11] = 1;
+    b.points[5] = 10;
     b.points[0] = -15;
 
     const dedupSeq = makeSeq(
@@ -371,13 +366,13 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       onPlayMove,
     });
 
-    fireEvent.click(screen.getByTestId("point-11")); // 12 -> 9
+    fireEvent.click(screen.getByTestId("point-11"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith(
       [{ from: 12, to: 9, hit: false }],
       false
     );
 
-    fireEvent.click(screen.getByTestId("point-12")); // 13 -> 12
+    fireEvent.click(screen.getByTestId("point-12"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith(
       [
         { from: 12, to: 9, hit: false },

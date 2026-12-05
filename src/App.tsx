@@ -76,7 +76,6 @@ export function App() {
   const aiRunIdRef = useRef(0);
   const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
-  const [lastAiMoveHighlight, setLastAiMoveHighlight] = useState<{ player: Player; step: CheckerStep } | null>(null);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
@@ -535,7 +534,6 @@ export function App() {
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("start_next_game");
           if (!cancelled) {
-            setLastAiMoveHighlight(null);
             setSnapshot(nextSnap);
           }
           return;
@@ -717,7 +715,6 @@ export function App() {
               );
             }
             setAiPendingSteps([]);
-            setLastAiMoveHighlight(aiSteps.length > 0 ? { player: turn, step: aiSteps[aiSteps.length - 1] } : null);
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
@@ -752,9 +749,6 @@ export function App() {
     try {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
-      if (cmd === "new_match" || cmd === "start_next_game" || cmd === "load_saved_match" || cmd === "import_ogxm" || cmd === "load_xgid_position" || cmd === "load_ogid_position" || cmd === "apply_move") {
-        setLastAiMoveHighlight(null);
-      }
       if (cmd === "new_match") {
         setPendingHint(null);
         aiRunIdRef.current += 1;
@@ -1751,7 +1745,6 @@ export function App() {
                 : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
-            lastAiMoveHighlight={replayIndex !== null ? null : lastAiMoveHighlight}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={

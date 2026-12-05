@@ -1,23 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { shouldMeasureBestMoveArrows } from "./boardPerformance";
+import { CheckerStep } from "../types/game";
+import { getRemainingBestMoveSteps } from "./boardPerformance";
 
-describe("shouldMeasureBestMoveArrows", () => {
-  it("measures arrows for a stable position when guidance exists", () => {
-    expect(shouldMeasureBestMoveArrows(true, true, 0)).toBe(true);
-    expect(shouldMeasureBestMoveArrows(true, false, 0)).toBe(true);
+const step = (from: number, to: number, hit = false): CheckerStep => ({ from, to, hit });
+
+describe("getRemainingBestMoveSteps", () => {
+  it("keeps the unplayed recommendation when the user chooses the other die first", () => {
+    const best = [step(13, 10), step(8, 5)];
+
+    expect(getRemainingBestMoveSteps(best, [step(8, 5)])).toEqual([step(13, 10)]);
   });
 
-  it("skips synchronous geometry work while the player is assembling a move", () => {
-    expect(shouldMeasureBestMoveArrows(true, true, 1)).toBe(false);
-    expect(shouldMeasureBestMoveArrows(true, true, 4)).toBe(false);
+  it("supports consuming a dependent route step before another recommended step", () => {
+    const best = [step(8, 5), step(5, 3)];
+
+    expect(getRemainingBestMoveSteps(best, [step(5, 3)])).toEqual([step(8, 5)]);
   });
 
-  it("does not measure when there is no best-move guidance", () => {
-    expect(shouldMeasureBestMoveArrows(false, true, 0)).toBe(false);
-    expect(shouldMeasureBestMoveArrows(false, false, 0)).toBe(false);
+  it("removes each matching step once and returns an empty list when all are played", () => {
+    const best = [step(13, 10), step(8, 5)];
+
+    expect(getRemainingBestMoveSteps(best, [step(8, 5), step(13, 10)])).toEqual([]);
   });
 
-  it("keeps analysis arrows available in non-interactive/replay views", () => {
-    expect(shouldMeasureBestMoveArrows(true, false, 3)).toBe(true);
+  it("hides the remaining arrows when the played move leaves the recommended line", () => {
+    expect(getRemainingBestMoveSteps([step(13, 10), step(8, 5)], [step(13, 9)])).toBeNull();
+  });
+
+  it("keeps the recommended route when reversing two moves changes which step records the hit", () => {
+    const best = [step(8, 5, true), step(6, 5, false)];
+
+    expect(getRemainingBestMoveSteps(best, [step(6, 5, true)])).toEqual([
+      step(8, 5, true),
+    ]);
+  });
+
+  it("handles repeated identical recommendations one at a time", () => {
+    const repeated = [step(13, 10), step(13, 10)];
+
+    expect(getRemainingBestMoveSteps(repeated, [step(13, 10)])).toEqual([step(13, 10)]);
+  });
+
+  it("returns null when no recommendation is available", () => {
+    expect(getRemainingBestMoveSteps(null, [])).toBeNull();
+    expect(getRemainingBestMoveSteps([], [])).toBeNull();
   });
 });
