@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HedgeHogClient } from "../hedgehog";
+import { HedgeHogClient, HedgeHogShardedClient } from "../hedgehog";
 
 class PendingWorker {
   static instances: PendingWorker[] = [];
