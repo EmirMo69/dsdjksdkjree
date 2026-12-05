@@ -108,6 +108,25 @@ pub struct MatchState {
 }
 
 impl MatchState {
+    /// Converts a pending resignation from older saves into its original playable turn.
+    /// Historical move records are retained; new games no longer expose resignation.
+    pub fn normalize_legacy_resignation(&mut self) -> bool {
+        if self.phase != TurnPhase::ResignationOffered {
+            return false;
+        }
+        if let Some(offer) = self.resignation_offer.take() {
+            self.turn = offer.offered_by;
+            self.phase = offer.resume_phase;
+        } else {
+            self.phase = if self.dice.is_some() {
+                TurnPhase::NeedMove
+            } else {
+                TurnPhase::NeedRollOrDouble
+            };
+        }
+        true
+    }
+
     pub fn new(mode: GameMode, target_score: u32, jacoby: bool, beaver: bool) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
