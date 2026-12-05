@@ -21,7 +21,7 @@ interface HintPanelProps {
   lookaheadRolls: number;
   onLookaheadChange: (val: number) => void;
   onAnalyze: () => void;
-  onلغو: () => void;
+  onCancel: () => void;
   analysisError: string | null;
   rolloutResult: RolloutResult | null;
   isRollingOut: boolean;
@@ -30,7 +30,7 @@ interface HintPanelProps {
   onRolloutTrialsChange?: (trials: number) => void;
   onResetRollout?: () => void;
   rolloutLastProfile?: RolloutProfile | null;
-  onلغوRollout: () => void;
+  onCancelRollout: () => void;
 }
 
 export const HintPanel: React.FC<HintPanelProps> = ({
@@ -52,12 +52,12 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   lookaheadRolls,
   onLookaheadChange,
   onAnalyze,
-  onلغو,
+  onCancel,
   analysisError,
   rolloutResult,
   isRollingOut,
   onRunRollout,
-  onلغوRollout,
+  onCancelRollout,
   rolloutTrials = 1000,
   onRolloutTrialsChange = () => {},
   onResetRollout = () => {},
@@ -65,7 +65,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
-  const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / لغوled"));
+  const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
 
   return (
     <div className="panel hint-panel">
@@ -78,10 +78,10 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       <label className="analysis-engine-select">
         موتور تحلیل
         <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
-          <option value="auto">Auto (GNUbg / Heuristic)</option>
+          <option value="auto">خودکار (GNUbg / ابتکاری)</option>
           <option value="gnubg">GNU Backgammon</option>
-          <option value="heuristic">Built-in Heuristic</option>
-          <option value="hedgehog">HedgeHog Local (FOX / Aureus · ۲-ply)</option>
+          <option value="heuristic">موتور ابتکاری داخلی</option>
+          <option value="hedgehog">HedgeHog محلی (FOX / Aureus · ۲-ply)</option>
         </select>
       </label>
 
@@ -126,13 +126,13 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         </p>
       )}
 
-      {isHedgeHog && <p className="muted">HedgeHog runs locally from the bundled WebAssembly files. Public build depth is limited to ۲-ply.</p>}
+      {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
 
       <div className="analyze-controls">
         {isHedgeHog ? (
           <span className="muted">عمق ثابت: HedgeHog {hedgehogModel === "aureus" ? "Aureus" : "Fox"} · ۲-ply</span>
         ) : (
-          <label title="GNUbg: 0-ply = static NN; ۱-ply and ۲-ply add lookahead">
+          <label title="GNUbg: صفر-ply = شبکهٔ عصبی ثابت؛ ۱ و ۲-ply با نگاه به حرکت‌های بعدی همراه‌اند">
             عمق:
             <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing || engineBusy}>
               <option value={0}>۰-ply (شبکهٔ عصبی ثابت)</option>
@@ -151,7 +151,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             تحلیل حرکت
           </button>
         ) : (
-          <button className="btn-danger" onClick={onلغو}>
+          <button className="btn-danger" onClick={onCancel}>
             لغو
           </button>
         )}
@@ -184,11 +184,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               if (!active) return null;
               return (
               <div className="hh-prob-grid">
-                <div><span>Win</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}%</strong></div>
-                <div><span>W g</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}%</strong></div>
-                <div><span>W bg</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}%</strong></div>
-                <div><span>L g</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}%</strong></div>
-                <div><span>L bg</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}%</strong></div>
+                <div><span>برد</span><strong>{(active.probabilities.p0_win * 100).toFixed(1)}%</strong></div>
+                <div><span>برد گامون</span><strong>{(active.probabilities.p1_win_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>برد بک‌گامون</span><strong>{(active.probabilities.p2_win_bg * 100).toFixed(1)}%</strong></div>
+                <div><span>باخت گامون</span><strong>{(active.probabilities.p3_lose_gammon * 100).toFixed(1)}%</strong></div>
+                <div><span>باخت بک‌گامون</span><strong>{(active.probabilities.p4_lose_bg * 100).toFixed(1)}%</strong></div>
               </div>
               );
             })()}
@@ -198,7 +198,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Move</th>
+                  <th>حرکت</th>
                   <th>
                     {hintResult.moves[0]?.equity_kind === "Heuristic"
                       ? "رتبهٔ حرکت"
@@ -240,7 +240,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       {uiMode === "expert" && (
         <div className="rollout-box">
           <div className="rollout-actions">
-            <strong title="Monte Carlo simulation using heuristic-playout-v1 (not a trained neural network)">
+            <strong title="شبیه‌سازی مونت‌کارلو با heuristic-playout-v1 (نه شبکهٔ عصبی آموزش‌دیده)">
               شبیه‌سازی (موتور ابتکاری):
             </strong>
             {!isRollingOut ? (
@@ -269,22 +269,22 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 </label>
               </>
             ) : (
-              <button className="btn-small btn-danger" onClick={onلغوRollout}>
-                Pause / Save
+              <button className="btn-small btn-danger" onClick={onCancelRollout}>
+                توقف و ذخیره
               </button>
             )}
           </div>
           {rolloutResult && (
             <div className="rollout-stats muted">
               <div className="rollout-result-actions">
-                <strong>{rolloutResult.stopped_reason.includes("Paused / لغوled") ? "نقطهٔ بازیابی ذخیره شد؛ برای ادامه دوباره اجرا کنید" : "نتیجهٔ شبیه‌سازی"}</strong>
-                <button type="button" className="btn-small" onClick={onResetRollout}>شروع دوباره از صفر</button>
+                <strong>{rolloutResult.stopped_reason.includes("Paused / Cancelled") ? "نقطهٔ بازیابی ذخیره شد؛ برای ادامه دوباره اجرا کنید" : "نتیجهٔ شبیه‌سازی"}</strong>
+                <button type="button" className="btn-small" onClick={onResetRollout}>شروع دوباره از ابتدا</button>
               </div>
               <div>
-                <strong>Policy:</strong> {rolloutResult.policy_name}
+                <strong>سیاست بازی:</strong> {rolloutResult.policy_name}
               </div>
               <div>
-                <strong>Cubeful / Doubling Cube:</strong>{" "}
+                <strong>ارزیابی با کیوب:</strong>{" "}
                 {rolloutResult.cubeful_supported ? "پشتیبانی می‌شود" : "پشتیبانی نمی‌شود (فقط بدون کیوب)"}
               </div>
               <div>
