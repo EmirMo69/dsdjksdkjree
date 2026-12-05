@@ -10,6 +10,8 @@ interface StudyPositionEditorProps {
 
 const CUBE_VALUES = [1, 2, 4, 8, 16, 32, 64];
 
+interface PositionDraftSnapshot { draft: MatchState; hasDice: boolean; }
+
 function cloneState(state: MatchState): MatchState {
   return {
     ...state,
@@ -36,6 +38,41 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
   const [preview, setPreview] = useState<MatchSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<PositionDraftSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<PositionDraftSnapshot[]>([]);
+
+  const commitDraft = (update: (current: MatchState) => MatchState, nextHasDice = hasDice) => {
+    const nextDraft = update(draft);
+    if (JSON.stringify(nextDraft) === JSON.stringify(draft) && nextHasDice === hasDice) return;
+    setUndoStack((stack) => [...stack, { draft: cloneState(draft), hasDice }].slice(-40));
+    setRedoStack([]);
+    setDraft(nextDraft);
+    setHasDice(nextHasDice);
+    setPreview(null);
+    setError(null);
+  };
+
+  const undoDraft = () => {
+    const previous = undoStack[undoStack.length - 1];
+    if (!previous) return;
+    setRedoStack((stack) => [...stack, { draft: cloneState(draft), hasDice }].slice(-40));
+    setUndoStack((stack) => stack.slice(0, -1));
+    setDraft(cloneState(previous.draft));
+    setHasDice(previous.hasDice);
+    setPreview(null);
+    setError(null);
+  };
+
+  const redoDraft = () => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    setUndoStack((stack) => [...stack, { draft: cloneState(draft), hasDice }].slice(-40));
+    setRedoStack((stack) => stack.slice(0, -1));
+    setDraft(cloneState(next.draft));
+    setHasDice(next.hasDice);
+    setPreview(null);
+    setError(null);
+  };
 
   const totals = useMemo(() => {
     const whiteOnPoints = draft.board.points.reduce((sum, count) => sum + Math.max(0, count), 0);
@@ -47,9 +84,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
   }, [draft.board]);
 
   const changeBoard = (update: (board: Board) => Board) => {
-    setDraft((current) => ({ ...current, board: update(current.board) }));
-    setPreview(null);
-    setError(null);
+    commitDraft((current) => ({ ...current, board: update(current.board) }));
   };
 
   const updatePoint = (index: number, value: string) => {
@@ -75,12 +110,10 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
   const updateDice = (key: "d1" | "d2", value: string) => {
     const die = Number(value);
     if (!Number.isInteger(die) || die < 1 || die > 6) return;
-    setDraft((current) => ({
+    commitDraft((current) => ({
       ...current,
       dice: { d1: current.dice?.d1 ?? 1, d2: current.dice?.d2 ?? 1, [key]: die },
     }));
-    setPreview(null);
-    setError(null);
   };
 
   const preparePosition = (): MatchState => ({
@@ -109,23 +142,20 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
   };
 
   const setPlayer = (player: Player) => {
-    setDraft((current) => ({ ...current, turn: player }));
-    setPreview(null);
+    commitDraft((current) => ({ ...current, turn: player }));
   };
 
   const setCubeOwner = (value: string) => {
-    setDraft((current) => ({
+    commitDraft((current) => ({
       ...current,
-      cube: { ...current.cube, owner: value === "center" ? null : value as Player },
+      cube: { ...current.cube, owner: value === "center" ? null : value as Player, offered_by: null },
     }));
-    setPreview(null);
   };
 
   const setCubeValue = (value: string) => {
     const cubeValue = Number(value);
     if (!CUBE_VALUES.includes(cubeValue)) return;
-    setDraft((current) => ({ ...current, cube: { ...current.cube, value: cubeValue, offered_by: null } }));
-    setPreview(null);
+    commitDraft((current) => ({ ...current, cube: { ...current.cube, value: cubeValue, offered_by: null } }));
   };
 
   const playerLabel = (player: Player) => player === "White" ? "سفید" : "سیاه";
@@ -137,7 +167,11 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
           <h3>ویرایش موقعیت آموزشی</h3>
           <p>مهره‌ها را در خانه‌ها، بار و خانهٔ خارج تنظیم کنید؛ موقعیت زندهٔ مسابقه تغییر نمی‌کند.</p>
         </div>
-        <button type="button" className="btn-small" onClick={onCancel} disabled={busy}>انصراف</button>
+        <div className="study-position-editor-actions">
+          <button type="button" className="btn-small" aria-label="واگرد تغییر موقعیت" onClick={undoDraft} disabled={busy || undoStack.length === 0}>واگرد</button>
+          <button type="button" className="btn-small" aria-label="ازنو تغییر موقعیت" onClick={redoDraft} disabled={busy || redoStack.length === 0}>ازنو</button>
+          <button type="button" className="btn-small" onClick={onCancel} disabled={busy}>انصراف</button>
+        </div>
       </header>
 
       <div className="study-position-editor-meta">
@@ -165,7 +199,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
       </div>
 
       <label className="study-position-dice-toggle">
-        <input type="checkbox" checked={hasDice} onChange={(event) => { setHasDice(event.target.checked); setPreview(null); }} />
+        <input type="checkbox" checked={hasDice} onChange={(event) => commitDraft((current) => current, event.target.checked)} />
         تاس برای این موقعیت تعیین شده است
       </label>
       {hasDice && (
