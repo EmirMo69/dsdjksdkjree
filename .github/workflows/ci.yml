@@ -97,6 +97,12 @@ jobs:
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
+      - name: Verify sidebar has no horizontal overflow at desktop widths
+        shell: powershell
+        run: |
+          node scripts/sidebar-overflow-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Sidebar horizontal-overflow Playwright check failed." }
+
       - name: Install GNU Backgammon temporarily for Windows integration tests
         shell: powershell
         run: ./scripts/stage-gnubg.ps1
@@ -231,3 +237,4 @@ jobs:
       - name: Run GNU Backgammon integration tests against real CLI
         working-directory: src-tauri
         run: cargo test --test gnubg_integration -- --ignored --nocapture
+
