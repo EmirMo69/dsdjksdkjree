@@ -52,6 +52,41 @@ const FlyingChecker = React.memo(({ item, durationMs }: { item: FlyingItem; dura
   );
 });
 
+interface BoardPointProps {
+  idx: number;
+  isTop: boolean;
+  owner: Player | null;
+  count: number;
+  isSource: boolean;
+  isDark: boolean;
+}
+
+const BoardPoint = React.memo(({ idx, isTop, owner, count, isSource, isDark }: BoardPointProps) => (
+  <div
+    data-testid={`point-${idx}`}
+    className={`point ${isTop ? "point-top" : "point-bottom"} ${isDark ? "point-dark" : "point-light"} ${isSource ? "point-source" : ""}`}
+    title={`Point ${idx + 1}`}
+  >
+    <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
+      {isTop ? (
+        <polygon points="4,0 96,0 50,210" className={isDark ? "tri-dark" : "tri-light"} />
+      ) : (
+        <polygon points="4,220 96,220 50,10" className={isDark ? "tri-dark" : "tri-light"} />
+      )}
+    </svg>
+    <div className={`checkers-stack ${isTop ? "stack-top" : "stack-bottom"}`}>
+      {Array.from({ length: Math.min(count, 5) }).map((_, i) => (
+        <div
+          key={i}
+          className={`checker ${owner === "White" ? "checker-white" : "checker-black"}`}
+        >
+          {i === 4 && count > 5 ? count : ""}
+        </div>
+      ))}
+    </div>
+  </div>
+));
+
 interface BoardProps {
   matchId?: string;
   board: BoardType;
@@ -472,6 +507,17 @@ export const Board: React.FC<BoardProps> = ({
     }
   };
 
+  const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    if (!point) return;
+    const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+    if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+      handlePointClick(canonicalIdx);
+    }
+  };
+
   const handleBarClick = () => {
     if (!canInteract || matchedCompleteMove) return;
     if (availableSources.has(25)) {
@@ -632,33 +678,15 @@ export const Board: React.FC<BoardProps> = ({
     const isDark = idx % 2 === 0;
 
     return (
-      <div
+      <BoardPoint
         key={idx}
-        data-testid={`point-${idx}`}
-        onClick={() => handlePointClick(idx)}
-        className={`point ${isTop ? "point-top" : "point-bottom"} ${
-          isDark ? "point-dark" : "point-light"
-        } ${isSource ? "point-source" : ""}`}
-        title={`Point ${idx + 1}`}
-      >
-        <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
-          {isTop ? (
-            <polygon points="4,0 96,0 50,210" className={isDark ? "tri-dark" : "tri-light"} />
-          ) : (
-            <polygon points="4,220 96,220 50,10" className={isDark ? "tri-dark" : "tri-light"} />
-          )}
-        </svg>
-        <div className={`checkers-stack ${isTop ? "stack-top" : "stack-bottom"}`}>
-          {Array.from({ length: Math.min(count, 5) }).map((_, i) => (
-            <div
-              key={i}
-              className={`checker ${owner === "White" ? "checker-white" : "checker-black"}`}
-            >
-              {i === 4 && count > 5 ? count : ""}
-            </div>
-          ))}
-        </div>
-      </div>
+        idx={idx}
+        isTop={isTop}
+        owner={owner}
+        count={count}
+        isSource={isSource}
+        isDark={isDark}
+      />
     );
   };
 
@@ -689,6 +717,7 @@ export const Board: React.FC<BoardProps> = ({
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
+        onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
