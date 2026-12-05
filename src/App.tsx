@@ -119,6 +119,7 @@ export function App() {
     : null;
   const clearHintResult = () => {
     analysisRunIdRef.current += 1;
+    setIsAnalyzing(false);
     setHintResult(null);
     setHintResultPositionKey(null);
   };
