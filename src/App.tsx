@@ -213,8 +213,10 @@ export function App() {
     } catch { return "one_game"; }
   });
   const aiStepDelayRef = useRef(aiStepDelayMs);
+  const checkerAnimationDurationRef = useRef(checkerAnimationDurationMs);
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationDurationMs; }, [checkerAnimationDurationMs]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
@@ -702,8 +704,11 @@ export function App() {
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
+            const animationDurationForStep = checkerAnimationDurationRef.current;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(pace.step);
+            // Let the mounted checker animation finish and its cleanup run before starting the next step.
+            const currentStepDelay = getAutoPlayTiming(aiStepDelayRef.current).step;
+            await sleep(Math.max(currentStepDelay, animationDurationForStep + 40));
           }
           await sleep(pace.end);
           if (cancelled) return;
