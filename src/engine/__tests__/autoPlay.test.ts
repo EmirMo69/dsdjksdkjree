@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clampAutoPlayDelay, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "../autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, clampAutoPlayDelay, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "../autoPlay";
 
 describe("Auto-play timing", () => {
   it("clamps the requested step delay to a safe learning range", () => {
+    expect(DEFAULT_AI_STEP_DELAY_MS).toBe(400);
+    expect(INSTANT_AI_STEP_DELAY_MS).toBe(250);
     expect(clampAutoPlayDelay(100)).toBe(250);
     expect(clampAutoPlayDelay(1100)).toBe(1100);
     expect(clampAutoPlayDelay(9999)).toBe(2500);
-    expect(clampAutoPlayDelay(Number.NaN)).toBe(1100);
+    expect(clampAutoPlayDelay(Number.NaN)).toBe(DEFAULT_AI_STEP_DELAY_MS);
   });
 
   it("keeps every visible stage slower when the learner asks for more time", () => {

@@ -130,6 +130,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tri-light { fill: var(--pt-light); }
 .point-source .point-triangle { filter: brightness(1.18); }
 .point-selected .point-triangle { filter: brightness(1.35) drop-shadow(0 0 6px rgba(250, 204, 21, 0.5)); }
+.point-last-ai-source::after,
+.point-last-ai-destination::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: 1;
+  border: 3px solid rgba(250, 204, 21, 0.92);
+  border-radius: 8px;
+  box-shadow: inset 0 0 12px rgba(250, 204, 21, 0.2), 0 0 10px rgba(250, 204, 21, 0.55);
+  pointer-events: none;
+}
+.board-bar.point-last-ai-source,
+.bearoff-tray.point-last-ai-destination {
+  outline: 3px solid rgba(250, 204, 21, 0.92);
+  outline-offset: -4px;
+}
 .checkers-stack { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 0; align-items: center; margin: 0; }
 .stack-bottom { flex-direction: column-reverse; margin-top: auto; margin-bottom: 0; }
 
@@ -360,6 +376,8 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .rollout-custom-control { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
 .rollout-custom-control input { width: 76px; min-width: 0; padding: 5px; }
 .rollout-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
+.ai-speed-controls { display: flex; align-items: center; gap: 10px; }
+.ai-speed-controls input[type="range"] { flex: 1; min-width: 0; }
 .btn-small { padding: 3px 8px; font-size: 11px; }
 
 .resume-modal-backdrop {

@@ -11,7 +11,7 @@ import { formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import {
   answerPracticeCard,
   countDuePracticeCards,
@@ -75,6 +75,7 @@ export function App() {
   const aiRunIdRef = useRef(0);
   const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
+  const [lastAiMoveHighlight, setLastAiMoveHighlight] = useState<{ player: Player; step: CheckerStep } | null>(null);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
@@ -195,7 +196,7 @@ export function App() {
       if (legacy === "normal") return 1000;
       if (legacy === "instant") return 250;
     } catch { /* use the learning-friendly default */ }
-    return 1100;
+    return DEFAULT_AI_STEP_DELAY_MS;
   });
   const [autoPlay, setAutoPlay] = useState(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
@@ -492,7 +493,10 @@ export function App() {
           await sleep(Math.max(500, pace.step));
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("start_next_game");
-          if (!cancelled) setSnapshot(nextSnap);
+          if (!cancelled) {
+            setLastAiMoveHighlight(null);
+            setSnapshot(nextSnap);
+          }
           return;
         }
         if (phase === "OpeningRoll") {
@@ -672,6 +676,7 @@ export function App() {
               );
             }
             setAiPendingSteps([]);
+            setLastAiMoveHighlight(aiSteps.length > 0 ? { player: turn, step: aiSteps[aiSteps.length - 1] } : null);
             setSnapshot(finalSnap);
             const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
             if (!cancelled) setMwcInfo(mwc);
@@ -706,6 +711,9 @@ export function App() {
     try {
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
+      if (cmd === "new_match" || cmd === "start_next_game" || cmd === "load_saved_match" || cmd === "import_ogxm" || cmd === "load_xgid_position" || cmd === "load_ogid_position" || cmd === "apply_move") {
+        setLastAiMoveHighlight(null);
+      }
       if (cmd === "new_match") {
         setPendingHint(null);
         aiRunIdRef.current += 1;
@@ -1466,22 +1474,36 @@ export function App() {
                 syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
               }} />
             </label>
-            <label className="settings-field">
+            <div className="settings-field">
               <span>سرعت حرکت کامپیوتر: {aiStepDelayMs.toLocaleString("fa-IR")} میلی‌ثانیه برای هر مهره</span>
-              <input
-                type="range"
-                min={250}
-                max={2500}
-                step={100}
-                value={aiStepDelayMs}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setAiStepDelayMs(next);
-                  try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
-                }}
-              />
-              <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت</small>
-            </label>
+              <div className="ai-speed-controls">
+                <input
+                  aria-label="سرعت حرکت کامپیوتر"
+                  type="range"
+                  min={250}
+                  max={2500}
+                  step={100}
+                  value={aiStepDelayMs}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setAiStepDelayMs(next);
+                    try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-small"
+                  aria-pressed={aiStepDelayMs === 250}
+                  onClick={() => {
+                    setAiStepDelayMs(250);
+                    try { window.localStorage?.setItem("bg_ai_step_delay_ms", "250"); } catch { /* session choice still applies */ }
+                  }}
+                >
+                  فوری
+                </button>
+              </div>
+              <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
+            </div>
             <label className="settings-field">
               <span>محدودهٔ Auto-play</span>
               <select value={autoPlayScope} onChange={(e) => {
@@ -1688,6 +1710,7 @@ export function App() {
                 : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
+            lastAiMoveHighlight={replayIndex !== null ? null : lastAiMoveHighlight}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={

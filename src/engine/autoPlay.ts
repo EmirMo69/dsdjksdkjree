@@ -1,3 +1,6 @@
+export const DEFAULT_AI_STEP_DELAY_MS = 400;
+export const INSTANT_AI_STEP_DELAY_MS = 250;
+
 export interface AutoPlayTiming {
   roll: number;
   think: number;
@@ -7,7 +10,7 @@ export interface AutoPlayTiming {
 }
 
 export function clampAutoPlayDelay(value: number): number {
-  if (!Number.isFinite(value)) return 1100;
+  if (!Number.isFinite(value)) return DEFAULT_AI_STEP_DELAY_MS;
   return Math.min(2500, Math.max(250, Math.round(value / 100) * 100));
 }
 
