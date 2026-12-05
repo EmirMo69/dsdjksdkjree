@@ -269,6 +269,18 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to3, s9to3], false);
   });
 
+  it("delegates clicks from nested point artwork to the board frame handler", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      legalMoves: [makeSeq([step])],
+    });
+    const triangle = screen.getByTestId("point-7").querySelector(".point-triangle");
+    expect(triangle).not.toBeNull();
+
+    fireEvent.click(triangle as Element);
+    expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
+  });
+
   it("ignores clicks on points without legal moves", () => {
     const step8to5: CheckerStep = { from: 8, to: 5, hit: false };
     const step6to5: CheckerStep = { from: 6, to: 5, hit: false };
