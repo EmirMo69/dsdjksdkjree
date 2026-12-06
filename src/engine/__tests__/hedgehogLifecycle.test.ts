@@ -293,6 +293,7 @@ class ParallelMoveWorker {
   static instances: ParallelMoveWorker[] = [];
   static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
   static shardSupported = true;
+  static omitMiddleIndex = false;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   onmessageerror: ((event: MessageEvent) => void) | null = null;
@@ -318,7 +319,9 @@ class ParallelMoveWorker {
               { resulting_ogid: "move-2", move_notation: "13/8", shard_index: 2 },
               { resulting_ogid: "move-0", move_notation: "24/18", shard_index: 0 },
             ]
-          : [{ resulting_ogid: "move-1", move_notation: "13/10", shard_index: 1 }];
+          : ParallelMoveWorker.omitMiddleIndex
+            ? [{ resulting_ogid: "move-2", move_notation: "13/8", shard_index: 2 }]
+            : [{ resulting_ogid: "move-1", move_notation: "13/10", shard_index: 1 }];
         result = { success: true, moves };
       }
     } else if (message.action === "getMoves") {
@@ -342,6 +345,7 @@ describe("HedgeHogShardedClient", () => {
     ParallelMoveWorker.instances = [];
     ParallelMoveWorker.requests = [];
     ParallelMoveWorker.shardSupported = true;
+    ParallelMoveWorker.omitMiddleIndex = false;
   });
 
   it("merges and restores the original order of two complete shards for live AI", async () => {
@@ -360,6 +364,22 @@ describe("HedgeHogShardedClient", () => {
     expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(false);
     client.dispose();
     expect(ParallelMoveWorker.instances.every((worker) => worker.terminated)).toBe(true);
+  });
+
+  it("falls back when shard results contain a missing candidate index", async () => {
+    ParallelMoveWorker.omitMiddleIndex = true;
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+
+    expect(moves).toEqual([{ resulting_ogid: "single-fallback", move_notation: "13/8" }]);
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(true);
+    client.dispose();
   });
 
   it("keeps normal-priority Tutor analysis on a single worker", async () => {

@@ -463,11 +463,13 @@ export class HedgeHogShardedClient extends HedgeHogClient {
         indexes.add(move.shard_index!);
         return false;
       });
-      if (moves.length === 0 || hasInvalidIndexes) {
+      const orderedMoves = moves.sort((a, b) => a.shard_index! - b.shard_index!);
+      const hasMissingIndexes = orderedMoves.some((move, index) => move.shard_index !== index);
+      if (moves.length === 0 || hasInvalidIndexes || hasMissingIndexes) {
         this.disableSharding();
         return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
       }
-      return moves.sort((a, b) => a.shard_index! - b.shard_index!);
+      return orderedMoves;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!message.includes("Engine has no getMovesShard")) throw error;
