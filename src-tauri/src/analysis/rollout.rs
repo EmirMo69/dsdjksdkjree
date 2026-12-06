@@ -176,7 +176,9 @@ fn score_heuristic_board(board: &Board, player: Player) -> i32 {
 
     for point in 1..=24u8 {
         let own = board.relative_at(player, point);
-        let theirs = board.relative_at(opponent, point);
+        // Opponent-relative coordinates run in the opposite direction.
+        let opponent_point = 25 - point;
+        let theirs = board.relative_at(opponent, opponent_point);
         if own > 0 {
             own_pips += (own as u32) * (point as u32);
             if own == 1 {
@@ -186,7 +188,7 @@ fn score_heuristic_board(board: &Board, player: Player) -> i32 {
             }
         }
         if theirs > 0 {
-            opponent_pips += (theirs as u32) * (point as u32);
+            opponent_pips += (theirs as u32) * (opponent_point as u32);
         }
     }
 
