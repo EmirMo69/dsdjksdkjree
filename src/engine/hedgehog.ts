@@ -425,7 +425,7 @@ export class HedgeHogClient {
       if (result.success === false || !roll || typeof roll.startingColor !== "string" ||
           !Array.isArray(roll.dice) || roll.dice.length !== 2 ||
           !roll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
-        throw new Error(result.error || "HedgeHog returned an invalid opening roll.");
+        throw new Error(result.error || `HedgeHog returned an invalid opening roll: ${JSON.stringify(roll)}`);
       }
       return { startingColor: roll.startingColor, dice: [roll.dice[0], roll.dice[1]] };
     });
