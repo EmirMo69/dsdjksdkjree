@@ -333,7 +333,7 @@ impl GnuBgAdapter {
         let script = format!(
             "set confirm new off\n\
              set evaluation chequerplay evaluation plies {plies}\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              set dice {d1} {d2}\n\
              hint {max_moves}",
@@ -384,7 +384,7 @@ impl GnuBgAdapter {
         let version = self.detect_version().ok();
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              hint",
             plies = plies,
@@ -392,7 +392,12 @@ impl GnuBgAdapter {
         );
         let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
         let mut analysis = Self::parse_cube_hint_output(&raw_output)?;
-        analysis.lookahead_rolls = plies;
+        if analysis.lookahead_rolls != plies {
+            return Err(format!(
+                "GNU Backgammon evaluated cube hint at {}-ply; requested {}-ply. Raw output:\n{}",
+                analysis.lookahead_rolls, plies, raw_output
+            ));
+        }
         analysis.elapsed_ms = elapsed_ms;
         analysis.engine_version = version;
         analysis.raw_output = raw_output;
@@ -437,7 +442,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {base_xgid}\n\
              hint\n\
              set xgid {beaver_xgid}\n\
@@ -460,8 +465,13 @@ impl GnuBgAdapter {
             )
         })?;
         let mut cube = Self::parse_cube_hint_output(&raw_output)?;
+        if cube.lookahead_rolls != plies {
+            return Err(format!(
+                "GNU Backgammon evaluated Beaver cube hint at {}-ply; requested {}-ply. Raw output:\n{}",
+                cube.lookahead_rolls, plies, raw_output
+            ));
+        }
         let beaver_take_equity = Self::parse_no_double_equity(&raw_output[static_eval..])?;
-        cube.lookahead_rolls = plies;
         cube.elapsed_ms = elapsed_ms;
         cube.engine_version = version;
         cube.raw_output = raw_output;
@@ -483,7 +493,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              eval",
             plies = plies,
@@ -539,7 +549,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              eval",
             plies = plies,
@@ -693,9 +703,25 @@ impl GnuBgAdapter {
         let mut double_pass = None;
         let mut double_take = None;
         let mut proper_action = None;
+        let mut reported_plies = None;
 
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();
+            // GNUbg's cube hint reports the actual configured depth in its
+            // "Cubeless N-ply equity" header. Never infer it from our request.
+            for label in ["cubeless", "cubeful"] {
+                if let Some(index) = lower.find(label) {
+                    if let Some(token) = lower[index + label.len()..].split_whitespace().next() {
+                        if let Some(value) = token
+                            .strip_suffix("-ply")
+                            .and_then(|digits| digits.parse::<u8>().ok())
+                        {
+                            reported_plies = Some(value);
+                            break;
+                        }
+                    }
+                }
+            }
             let action_line = ["proper cube action:", "correct cube action:", "best cube action:"]
                 .iter()
                 .any(|label| lower.contains(label));
@@ -746,7 +772,7 @@ impl GnuBgAdapter {
             double_pass_equity,
             double_take_equity,
             proper_cube_action: proper_action,
-            lookahead_rolls: 0,
+            lookahead_rolls: reported_plies.unwrap_or(0),
             elapsed_ms: 0,
             engine_version: None,
             raw_output: String::new(),
@@ -1033,6 +1059,7 @@ Proper cube action: No double, take (24.2%)";
         assert!((parsed.no_double_equity - 0.123).abs() < 0.0001);
         assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
         assert!((parsed.double_take_equity + 0.157).abs() < 0.0001);
+        assert_eq!(parsed.lookahead_rolls, 2, "depth must come from GNUbg output, not the requested setting");
         assert_eq!(parsed.proper_cube_action.as_deref(), Some("No double, take (24.2%)"));
     }
 
