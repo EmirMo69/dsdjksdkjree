@@ -32,6 +32,7 @@ pub struct GnuBgAdapter {
     is_busy: AtomicBool,
     cancel_requested: Arc<AtomicBool>,
     timeout_ms: Mutex<u64>,
+    version_cache: Mutex<Option<String>>,
 }
 
 impl GnuBgAdapter {
@@ -54,6 +55,7 @@ impl GnuBgAdapter {
             is_busy: AtomicBool::new(false),
             cancel_requested: Arc::new(AtomicBool::new(false)),
             timeout_ms: Mutex::new(15_000),
+            version_cache: Mutex::new(None),
         }
     }
 
@@ -66,6 +68,9 @@ impl GnuBgAdapter {
                 .filter(|s| !s.trim().is_empty())
                 .filter(|candidate| Self::executable_responds(candidate))
                 .or_else(Self::auto_detect_path);
+        }
+        if let Ok(mut cache) = self.version_cache.lock() {
+            *cache = None;
         }
         Ok(())
     }
@@ -245,7 +250,8 @@ impl GnuBgAdapter {
             }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
-                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                // Short polling keeps process-exit latency low without busy-spinning.
+                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -279,9 +285,17 @@ impl GnuBgAdapter {
     }
 
     pub fn detect_version(&self) -> Result<String, String> {
-        let exe = self
-            .get_path()
+        // Keep the executable-path lock while resolving/caching its version so a
+        // concurrent set_path cannot associate an old binary's version with a new path.
+        let path_guard = self.executable_path.lock().map_err(|_| "GNUbg path lock poisoned")?;
+        let exe = path_guard
+            .as_ref()
+            .cloned()
             .ok_or_else(|| "GNU Backgammon is not installed or path not set.".to_string())?;
+        let mut cache = self.version_cache.lock().map_err(|_| "GNUbg version cache lock poisoned")?;
+        if let Some(version) = cache.as_ref() {
+            return Ok(version.clone());
+        }
         let out = build_background_command(&exe)
             .arg("--version")
             .output()
@@ -290,11 +304,13 @@ impl GnuBgAdapter {
             return Err("GNU Backgammon --version returned non-zero status.".into());
         }
         let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if text.is_empty() {
-            Ok("GNU Backgammon (version string empty)".into())
+        let version = if text.is_empty() {
+            "GNU Backgammon (version string empty)".to_string()
         } else {
-            Ok(text.lines().next().unwrap_or(&text).to_string())
-        }
+            text.lines().next().unwrap_or(&text).to_string()
+        };
+        *cache = Some(version.clone());
+        Ok(version)
     }
 
     pub fn info(&self) -> EngineInfo {
