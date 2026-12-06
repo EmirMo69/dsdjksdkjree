@@ -488,7 +488,8 @@ export class HedgeHogClient {
     });
   }
 
-  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox", priority: EngineTaskPriority = "normal"): Promise<HedgeHogMove[]> {
+  /** Public OGXEngine getMoves: direct neural evaluation with no lookahead (1-ply). */
+  async getMoves(ogid: string, d1: number, d2: number, ply = 1, playedBoard?: string, modelId: HedgeHogModelId = "fox", priority: EngineTaskPriority = "normal"): Promise<HedgeHogMove[]> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
