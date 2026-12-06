@@ -28,6 +28,7 @@ interface StudyEditorSnapshot {
 interface StudyPanelProps {
   currentOgid: string | null;
   currentDice: [number, number] | null;
+  analysisModelId: "fox" | "aureus";
   previewSnapshot: MatchSnapshot | null;
   onPreviewOgid: (ogid: string) => void | Promise<void>;
   onPreviewState: (position: MatchState) => Promise<MatchSnapshot>;
@@ -81,6 +82,7 @@ function TreeRows({
 export const StudyPanel: React.FC<StudyPanelProps> = ({
   currentOgid,
   currentDice,
+  analysisModelId,
   previewSnapshot,
   onPreviewOgid,
   onPreviewState,
@@ -106,6 +108,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [bestMoveQuiz, setBestMoveQuiz] = useState<{
     bestOgid: string;
+    engineModel: "fox" | "aureus";
     bestSteps: CheckerStep[];
     pendingSteps: CheckerStep[];
     result: { correct: boolean; playedOgid: string; decision: MoveDecisionEvaluation } | null;
@@ -130,6 +133,16 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   useEffect(() => {
     saveStudies(window.localStorage, studies);
   }, [studies]);
+
+  // A quiz must be graded with the same HedgeHog model that produced its reference move.
+  useEffect(() => {
+    selectionVersionRef.current += 1;
+    setBestMoveQuiz(null);
+    setStudyAnalysis(null);
+    setStudyMoveDecision(null);
+    setAnalysisBusy(false);
+    setDecisionBusy(false);
+  }, [analysisModelId]);
 
   const currentEditorSnapshot = (): StudyEditorSnapshot => ({
     studies,
@@ -310,7 +323,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     try {
       const bestOgid = await onAppendStudyMove(previewSnapshot.state, bestSteps);
       if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return;
-      setBestMoveQuiz({ bestOgid, bestSteps, pendingSteps: [], result: null, attempt: 0 });
+      setBestMoveQuiz({ bestOgid, engineModel: analysisModelId, bestSteps, pendingSteps: [], result: null, attempt: 0 });
     } catch (error) {
       if (selectionVersionRef.current === requestVersion) setAnalysisError(`ساخت پاسخ مرجع کوییز ناموفق بود: ${String(error)}`);
     } finally {
@@ -320,6 +333,12 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
 
   const submitBestMoveQuiz = async (steps: CheckerStep[]) => {
     if (!previewSnapshot || !bestMoveQuiz || bestMoveQuiz.result || decisionBusy || steps.length === 0) return false;
+    if (bestMoveQuiz.engineModel !== analysisModelId) {
+      setBestMoveQuiz(null);
+      setStudyAnalysis(null);
+      setAnalysisError("مدل HedgeHog تغییر کرده است؛ برای امتیازدهی معتبر، موقعیت را دوباره تحلیل و کوییز را از نو شروع کنید.");
+      return false;
+    }
     const requestVersion = selectionVersionRef.current;
     const requestOgid = previewSnapshot.ogid;
     const expectedOgid = bestMoveQuiz.bestOgid;
