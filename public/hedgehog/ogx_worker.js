@@ -209,7 +209,9 @@ onmessage = async function(e) {
 
 
             case 'isEnsemble':
-                result = { isEnsemble: typeof engine.isEnsemble === 'function' ? engine.isEnsemble() : false };
+                result = typeof engine.isEnsemble === 'function'
+                    ? { success: true, isEnsemble: engine.isEnsemble() }
+                    : { success: false, error: 'Engine has no isEnsemble' };
                 break;
 
             case 'getOpeningRoll':
