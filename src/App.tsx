@@ -179,6 +179,7 @@ export function App() {
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [showStudy, setShowStudy] = useState(false);
   const [studyPreviewSnapshot, setStudyPreviewSnapshot] = useState<MatchSnapshot | null>(null);
+  const studyPreviewRequestRef = useRef(0);
   const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
@@ -2486,11 +2487,12 @@ export function App() {
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
           previewSnapshot={studyPreviewSnapshot}
           onPreviewOgid={async (value) => {
+            const requestId = ++studyPreviewRequestRef.current;
             try {
               const preview = await invoke<MatchSnapshot>("preview_ogid_position", { ogid: value });
-              setStudyPreviewSnapshot(preview);
+              if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
             } catch (error) {
-              setErrorMsg(String(error));
+              if (requestId === studyPreviewRequestRef.current) setErrorMsg(String(error));
             }
           }}
           onAnalyzePosition={handleAnalyzeStudyPosition}
@@ -2499,11 +2501,12 @@ export function App() {
             invoke<string>("get_ogid_after_move", { positionBefore: position, playedSteps: steps })
           }
           onPreviewState={async (position) => {
+            const requestId = ++studyPreviewRequestRef.current;
             const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
-            setStudyPreviewSnapshot(preview);
+            if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
             return preview;
           }}
-          onClose={() => { setShowStudy(false); setStudyPreviewSnapshot(null); }}
+          onClose={() => { studyPreviewRequestRef.current += 1; setShowStudy(false); setStudyPreviewSnapshot(null); }}
         />
       )}
       {showTranscribe && (

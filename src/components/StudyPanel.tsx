@@ -104,6 +104,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     setAnalysisBusy(false);
     setDecisionBusy(false);
     setAnalysisError(null);
+    setEditingPosition(false);
   };
   const selectedPath = useMemo(
     () => selectedStudy && selectedNode ? getStudyPath(selectedStudy, selectedNode.id) : [],
