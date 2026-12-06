@@ -23,3 +23,23 @@ export function getTutorPolicyAction(
 export function isTutorEvaluationCurrent(startRunId: number, currentRunId: number): boolean {
   return currentRunId === startRunId + 1;
 }
+
+/** Match Play Tutor grading must use MET-aware HedgeHog MWC, never GNUbg money-game Equity. */
+export function getTutorAnalysisEngine(
+  mode: "MatchPlay" | "MoneyGame" | "FreePlay",
+  preferredEngine: "auto" | "gnubg" | "heuristic" | "hedgehog",
+): "auto" | "gnubg" | "heuristic" | "hedgehog" {
+  return mode === "MatchPlay" ? "hedgehog" : preferredEngine;
+}
+
+/** Reject Tutor results if the live board or its canonical position changed during analysis. */
+export function isTutorPositionCurrent(
+  currentOgid: string | null | undefined,
+  currentState: unknown,
+  expectedOgid: string,
+  expectedState: unknown,
+): boolean {
+  return Boolean(currentOgid) &&
+    currentOgid === expectedOgid &&
+    JSON.stringify(currentState) === JSON.stringify(expectedState);
+}
