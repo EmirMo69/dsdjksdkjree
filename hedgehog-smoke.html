@@ -202,6 +202,80 @@
         throw new Error("Tutor ranking did not preserve descending match-winning chance.");
       }
 
+      // Capture raw HedgeHog Match Play currencies and independently evaluate
+      // both possible anchor orderings. This is diagnostic only: no grading
+      // thresholds or product behavior are changed by this fixture.
+      const matchCurrencyCases = [
+        {
+          id: "opening_one_point_match",
+          ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1",
+          d1: 6, d2: 2,
+        },
+        {
+          id: "three_away_all",
+          ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:3:2",
+          d1: 6, d2: 2,
+        },
+        {
+          id: "double_match_point_post_crawford",
+          ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:6:6:7:3",
+          d1: 6, d2: 2,
+        },
+        {
+          id: "crawford_one_away",
+          ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:4:3:5C:4",
+          d1: 6, d2: 2,
+        },
+        {
+          id: "centered_cube_value_two",
+          ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N:62:B:R:2:2:5:5",
+          d1: 6, d2: 2,
+        },
+      ];
+      const matchCurrencyDiagnostics = [];
+      for (const scenario of matchCurrencyCases) {
+        const candidates = await hedgeHog.getMoves(scenario.ogid, scenario.d1, scenario.d2, 1);
+        if (!candidates.length) throw new Error(`No candidates for ${scenario.id}`);
+        const rows = candidates.map((move) => {
+          const anchors = move.emg_anchors;
+          const hasAnchors = Array.isArray(anchors) && anchors.length === 2 &&
+            anchors.every(Number.isFinite) && Math.abs(anchors[0] - anchors[1]) > 1e-12;
+          const formulaAnchor0IsLoss = hasAnchors && Number.isFinite(move.mwc)
+            ? 2 * (move.mwc - anchors[0]) / (anchors[1] - anchors[0]) - 1
+            : null;
+          const formulaAnchor0IsWin = hasAnchors && Number.isFinite(move.mwc)
+            ? 2 * (move.mwc - anchors[1]) / (anchors[0] - anchors[1]) - 1
+            : null;
+          return {
+            move: move.move_notation,
+            mwc: move.mwc ?? null,
+            cubeless_mwc: move.cubeless_mwc ?? null,
+            equity_nply: move.equity_nply,
+            cubeful_equity_nply: move.cubeful_equity_nply ?? null,
+            emg_anchors: anchors ?? null,
+            emg_if_anchor0_is_loss: formulaAnchor0IsLoss,
+            emg_if_anchor0_is_win: formulaAnchor0IsWin,
+            abs_error_anchor0_loss: Number.isFinite(formulaAnchor0IsLoss) && Number.isFinite(move.equity_nply)
+              ? Math.abs(formulaAnchor0IsLoss - move.equity_nply) : null,
+            abs_error_anchor0_win: Number.isFinite(formulaAnchor0IsWin) && Number.isFinite(move.equity_nply)
+              ? Math.abs(formulaAnchor0IsWin - move.equity_nply) : null,
+          };
+        });
+        if (rows.some((row) => !Number.isFinite(row.mwc) || !Number.isFinite(row.equity_nply) ||
+            !Array.isArray(row.emg_anchors) || row.emg_anchors.length !== 2 ||
+            !row.emg_anchors.every(Number.isFinite))) {
+          throw new Error(`HedgeHog omitted MWC, equity_nply, or emg_anchors for ${scenario.id}`);
+        }
+        matchCurrencyDiagnostics.push({
+          id: scenario.id,
+          ogid: scenario.ogid,
+          dice: [scenario.d1, scenario.d2],
+          candidate_count: rows.length,
+          anchors_unique: [...new Set(rows.map((row) => JSON.stringify(row.emg_anchors)))],
+          candidates: rows,
+        });
+      }
+
       window.__hedgehogSmokeResult = {
         success: true,
         evaluation,
@@ -253,7 +327,8 @@
           opening53: {
             d1: 5, d2: 3, played_move: opening53Worst.move_notation,
             candidates: opening53Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
-          }
+          },
+          matchCurrencyDiagnostics
         }
       };
       output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
