@@ -1054,6 +1054,7 @@ export function App() {
       positionBefore: preview.state,
       playedSteps: steps,
       depthLabel: "2-ply",
+      engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
       candidates: candidates.map((candidate) => ({
         resulting_ogid: candidate.resulting_ogid,
         move_notation: candidate.move_notation,
@@ -1140,6 +1141,7 @@ export function App() {
           positionBefore,
           playedSteps: steps,
           depthLabel: `${tutorPly}-ply`,
+          engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
           candidates: candidates.map((candidate) => ({
             resulting_ogid: candidate.resulting_ogid,
             move_notation: candidate.move_notation,

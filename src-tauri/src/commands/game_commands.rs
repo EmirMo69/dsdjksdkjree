@@ -347,13 +347,18 @@ pub async fn analyze_hedgehog_move_decision(
     played_steps: Vec<CheckerStep>,
     candidates: Vec<HedgeHogTutorCandidate>,
     depth_label: String,
+    engine_id: String,
 ) -> Result<MoveDecisionEvaluation, String> {
+    if engine_id != "HedgeHog Fox v1.0" && engine_id != "HedgeHog Aureus v0.12" {
+        return Err("Unsupported HedgeHog engine identity.".into());
+    }
     if depth_label != "1-ply" && depth_label != "2-ply" {
         return Err("HedgeHog Tutor depth must be 1-ply or 2-ply.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let mut result = evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)?;
         result.depth_label = depth_label;
+        result.engine_id = engine_id;
         Ok(result)
     }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
 }

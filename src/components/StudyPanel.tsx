@@ -550,6 +550,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                               </strong>
                               {bestMoveQuiz.result.decision.score_label === "افت Equity" ? " EMG" : ""}
                             </div>
+                            <small>موتور: {bestMoveQuiz.result.decision.engine_id} · عمق: {bestMoveQuiz.result.decision.depth_label}</small>
                             <small>{bestMoveQuiz.result.decision.explanation_fa}</small>
                             <small>مقایسهٔ درستی پاسخ بر اساس OGID موقعیت نهایی انجام شد؛ امتیازدهی با معیار معتبر موتور برای نوع بازی صورت گرفت.</small>
                             <button type="button" className="btn-small" onClick={() => setBestMoveQuiz((current) => current ? { ...current, pendingSteps: [], result: null, attempt: current.attempt + 1 } : null)}>تلاش دوباره</button>
