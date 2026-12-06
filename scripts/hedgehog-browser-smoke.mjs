@@ -1,10 +1,12 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const ogxmFixture = await readFile("tests/fixtures/hedgehog/analysis.ogxm");
+  await page.addInitScript((base64) => { window.__ogxmFixtureBase64 = base64; }, ogxmFixture.toString("base64"));
   const origin = "http://127.0.0.1:4173";
   const requested = new Set();
   const externalRequests = [];
