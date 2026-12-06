@@ -175,10 +175,15 @@ fn score_heuristic_board(board: &Board, player: Player) -> i32 {
         - (board.bar[player.index()] as i32) * 20;
 
     for point in 1..=24u8 {
-        let own = board.relative_at(player, point);
-        // Opponent-relative coordinates run in the opposite direction.
-        let opponent_point = 25 - point;
-        let theirs = board.relative_at(opponent, opponent_point);
+        // Both players' relative points map to the same physical array slot
+        // after mirroring. Read it once and derive both sides from its sign.
+        let physical_index = match player {
+            Player::White => (point - 1) as usize,
+            Player::Black => (24 - point) as usize,
+        };
+        let raw = board.points[physical_index];
+        let own = if player == Player::White { raw } else { -raw };
+        let theirs = if own < 0 { -own } else { 0 };
         if own > 0 {
             own_pips += (own as u32) * (point as u32);
             if own == 1 {
@@ -188,6 +193,7 @@ fn score_heuristic_board(board: &Board, player: Player) -> i32 {
             }
         }
         if theirs > 0 {
+            let opponent_point = 25 - point;
             opponent_pips += (theirs as u32) * (opponent_point as u32);
         }
     }
