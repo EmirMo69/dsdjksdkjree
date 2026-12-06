@@ -16,6 +16,7 @@ class PublicApiWorker {
     PublicApiWorker.requests.push(message);
     const responses: Record<string, unknown> = {
       loadModel: { success: true },
+      getLastLoadError: { error: "" },
       isModelLoaded: { loaded: true },
       isEnsemble: { success: true, isEnsemble: true },
       getNetworkConfig: { config: { input_size: 200, h1_size: 128 } },
@@ -54,6 +55,7 @@ describe("HedgeHog published public API surface", () => {
     const ogxmDocument = { version: 2, games: [] };
     expect(await client.parseOgxm(new Uint8Array([1, 2, 3]).buffer)).toEqual(ogxmDocument);
     expect(new Uint8Array(await client.serializeOgxm(ogxmDocument))).toEqual(new Uint8Array([79, 71, 88, 77]));
+    expect(await client.getLastLoadError()).toBe("");
     expect(await client.isModelLoaded()).toBe(true);
     expect(await client.isEnsemble()).toBe(true);
     expect(await client.getNetworkConfig()).toEqual({ input_size: 200, h1_size: 128 });
@@ -72,6 +74,7 @@ describe("HedgeHog published public API surface", () => {
     const actions = PublicApiWorker.requests.map((request) => request.action);
     expect(actions).toContain("ogxmParse");
     expect(actions).toContain("ogxmSerialize");
+    expect(actions).toContain("getLastLoadError");
     expect(actions).toContain("getOpeningRoll");
     expect(actions).toContain("getActivations");
     expect(actions).toContain("shouldDouble");
