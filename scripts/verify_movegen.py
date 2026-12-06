@@ -174,9 +174,13 @@ def main():
         # opponent sequence hits this player's blot at any step. A hit moves
         # one of this player's checkers to their bar and remains visible in
         # every final board, so this oracle needs no Rust feature logic.
+        risk_attacker = "Black" if result["player"] == "White" else "White"
+        risk_expected = reference_boards(
+            position["board"], risk_attacker, *result["dice"]
+        )
         own_bar = 0 if result["player"] == "White" else 1
         starting_bar = position["board"]["bar"][own_bar]
-        if any(board[1][own_bar] > starting_bar for board in expected):
+        if any(board[1][own_bar] > starting_bar for board in risk_expected):
             risk_hit_rolls[result["position"]] += 1
 
         if result["position"].startswith(("contact-blot-", "contact-block-")):
