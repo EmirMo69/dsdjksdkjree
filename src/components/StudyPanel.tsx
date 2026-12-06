@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "./Board";
 import { StudyPositionEditor } from "./StudyPositionEditor";
 import { CheckerStep, HintAnalysisResult, MatchSnapshot, MatchState, MoveDecisionEvaluation } from "../types/game";
@@ -98,6 +98,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const selectedStudy = studies.find((study) => study.id === selectedStudyId) ?? null;
   const selectedNode = selectedStudy && selectedNodeId ? selectedStudy.nodes[selectedNodeId] ?? null : null;
+  const selectionVersionRef = useRef(0);
+  const invalidatePendingStudyRequests = () => {
+    selectionVersionRef.current += 1;
+    setAnalysisBusy(false);
+    setDecisionBusy(false);
+    setAnalysisError(null);
+  };
   const selectedPath = useMemo(
     () => selectedStudy && selectedNode ? getStudyPath(selectedStudy, selectedNode.id) : [],
     [selectedStudy, selectedNode],
@@ -108,11 +115,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   }, [studies]);
 
   const updateStudy = (updated: StudyDocument) => {
+    invalidatePendingStudyRequests();
     setStudies((current) => current.map((study) => study.id === updated.id ? updated : study));
   };
 
   const createFromCurrent = () => {
     if (!currentOgid) return;
+    invalidatePendingStudyRequests();
     const study = createStudy(studyName, currentOgid);
     setStudies((current) => [...current, study]);
     setSelectedStudyId(study.id);
@@ -194,37 +203,52 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
 
   const analyzeSelectedStudyPosition = async () => {
     if (!previewSnapshot || previewSnapshot.state.phase !== "NeedMove") return;
+    const requestVersion = selectionVersionRef.current;
+    const requestStudyId = selectedStudyId;
+    const requestNodeId = selectedNodeId;
+    const requestOgid = previewSnapshot.ogid;
     setAnalysisBusy(true);
     setAnalysisError(null);
     setStudyAnalysis(null);
     setStudyMoveDecision(null);
     try {
-      setStudyAnalysis(await onAnalyzePosition(previewSnapshot.state));
+      const result = await onAnalyzePosition(previewSnapshot.state);
+      if (selectionVersionRef.current === requestVersion && selectedStudyId === requestStudyId && selectedNodeId === requestNodeId && previewSnapshot?.ogid === requestOgid) setStudyAnalysis(result);
     } catch (error) {
-      setAnalysisError(String(error));
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(String(error));
     } finally {
-      setAnalysisBusy(false);
+      if (selectionVersionRef.current === requestVersion) setAnalysisBusy(false);
     }
   };
 
   const evaluateSelectedStudyMove = async (steps: CheckerStep[]) => {
     if (!previewSnapshot) return;
+    const requestVersion = selectionVersionRef.current;
+    const requestStudyId = selectedStudyId;
+    const requestNodeId = selectedNodeId;
+    const requestOgid = previewSnapshot.ogid;
     setDecisionBusy(true);
     setAnalysisError(null);
     setStudyMoveDecision(null);
     try {
-      setStudyMoveDecision(await onEvaluateMove(previewSnapshot.state, steps));
+      const result = await onEvaluateMove(previewSnapshot.state, steps);
+      if (selectionVersionRef.current === requestVersion && selectedStudyId === requestStudyId && selectedNodeId === requestNodeId && previewSnapshot?.ogid === requestOgid) setStudyMoveDecision(result);
     } catch (error) {
-      setAnalysisError(String(error));
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(String(error));
     } finally {
-      setDecisionBusy(false);
+      if (selectionVersionRef.current === requestVersion) setDecisionBusy(false);
     }
   };
 
   const saveAnalyzedMoveAsBranch = async (move: HintAnalysisResult["moves"][number]) => {
     if (!selectedStudy || !selectedNode || !previewSnapshot || !move.steps?.length) return;
+    const requestVersion = selectionVersionRef.current;
+    const requestStudyId = selectedStudy.id;
+    const requestNodeId = selectedNode.id;
+    const requestOgid = previewSnapshot.ogid;
     try {
       const ogid = await onAppendStudyMove(previewSnapshot.state, move.steps);
+      if (selectionVersionRef.current !== requestVersion || selectedStudyId !== requestStudyId || selectedNodeId !== requestNodeId || previewSnapshot?.ogid !== requestOgid) return;
       const dice = previewSnapshot.state.dice;
       const next = appendStudyNode(selectedStudy, selectedNode.id, {
         kind: "move",
@@ -240,12 +264,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
       await onPreviewOgid(ogid);
       setStudyAnalysis(null);
     } catch (error) {
-      setAnalysisError(String(error));
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(String(error));
     }
   };
 
   const deleteSelectedStudy = () => {
     if (!selectedStudy || !window.confirm("تمام این مطالعه و شاخه‌های آن حذف شود؟")) return;
+    invalidatePendingStudyRequests();
     setStudies((current) => current.filter((study) => study.id !== selectedStudy.id));
     setSelectedStudyId(null);
     setSelectedNodeId(null);
@@ -285,6 +310,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                 key={study.id}
                 className={selectedStudyId === study.id ? "study-list-item study-list-item-active" : "study-list-item"}
                 onClick={() => {
+                  invalidatePendingStudyRequests();
                   setSelectedStudyId(study.id);
                   const rootNode = study.positions[0] ? study.nodes[study.positions[0].rootNodeId] : null;
                   setSelectedNodeId(rootNode?.id ?? null);
@@ -320,7 +346,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                         study={selectedStudy}
                         nodeId={position.rootNodeId}
                         selectedNodeId={selectedNodeId ?? ""}
-                        onSelect={(node) => { setSelectedNodeId(node.id); setNodeNote(node.note); setStudyAnalysis(null); setStudyMoveDecision(null); void onPreviewOgid(node.ogid); }}
+                        onSelect={(node) => { invalidatePendingStudyRequests(); setSelectedNodeId(node.id); setNodeNote(node.note); setStudyAnalysis(null); setStudyMoveDecision(null); void onPreviewOgid(node.ogid); }}
                       />
                     </div>
                   ))}
@@ -338,7 +364,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                       )}
                       <button type="button" className="btn-small" onClick={saveNote}>ذخیره یادداشت</button>
                       <button type="button" className="btn-small" disabled={!currentOgid} onClick={captureBranch}>ثبت موقعیت فعلی به‌عنوان شاخه</button>
-                      <button type="button" className="btn-small" onClick={() => void onPreviewOgid(selectedNode.ogid)}>نمایش روی تختهٔ مطالعه</button>
+                      <button type="button" className="btn-small" onClick={() => { invalidatePendingStudyRequests(); void onPreviewOgid(selectedNode.ogid); }}>نمایش روی تختهٔ مطالعه</button>
                       {selectedNode.parentId !== null && <button type="button" className="btn-small btn-danger" onClick={deleteSelectedBranch}>حذف شاخه</button>}
                       {selectedNode.parentId === null && selectedStudy.positions.length > 1 && <button type="button" className="btn-small btn-danger" onClick={removeRootPosition}>حذف موقعیت آغازین</button>}
                     </div>

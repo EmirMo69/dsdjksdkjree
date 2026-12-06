@@ -143,20 +143,20 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
       <div className="study-position-editor-meta">
         <label>
           نوبت حرکت
-          <select value={draft.turn} onChange={(event) => setPlayer(event.target.value as Player)}>
+          <select disabled={busy} value={draft.turn} onChange={(event) => setPlayer(event.target.value as Player)}>
             <option value="White">سفید</option>
             <option value="Black">سیاه</option>
           </select>
         </label>
         <label>
           مقدار Cube
-          <select value={draft.cube.value} onChange={(event) => setCubeValue(event.target.value)}>
+          <select disabled={busy} value={draft.cube.value} onChange={(event) => setCubeValue(event.target.value)}>
             {CUBE_VALUES.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
         <label>
           مالک Cube
-          <select value={draft.cube.owner ?? "center"} onChange={(event) => setCubeOwner(event.target.value)}>
+          <select disabled={busy} value={draft.cube.owner ?? "center"} onChange={(event) => setCubeOwner(event.target.value)}>
             <option value="center">وسط</option>
             <option value="White">سفید</option>
             <option value="Black">سیاه</option>
@@ -165,18 +165,18 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
       </div>
 
       <label className="study-position-dice-toggle">
-        <input type="checkbox" checked={hasDice} onChange={(event) => { setHasDice(event.target.checked); setPreview(null); }} />
+        <input type="checkbox" disabled={busy} checked={hasDice} onChange={(event) => { setHasDice(event.target.checked); setPreview(null); }} />
         تاس برای این موقعیت تعیین شده است
       </label>
       {hasDice && (
         <div className="study-position-editor-meta">
           <label>تاس اول
-            <select value={draft.dice?.d1 ?? 1} onChange={(event) => updateDice("d1", event.target.value)}>
+            <select disabled={busy} value={draft.dice?.d1 ?? 1} onChange={(event) => updateDice("d1", event.target.value)}>
               {[1, 2, 3, 4, 5, 6].map((value) => <option key={value}>{value}</option>)}
             </select>
           </label>
           <label>تاس دوم
-            <select value={draft.dice?.d2 ?? 1} onChange={(event) => updateDice("d2", event.target.value)}>
+            <select disabled={busy} value={draft.dice?.d2 ?? 1} onChange={(event) => updateDice("d2", event.target.value)}>
               {[1, 2, 3, 4, 5, 6].map((value) => <option key={value}>{value}</option>)}
             </select>
           </label>
@@ -191,7 +191,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
 
       <div className="study-position-counters">
         {(["bar", "off"] as const).map((kind) => (
-          <fieldset key={kind}>
+          <fieldset key={kind} disabled={busy}>
             <legend>{kind === "bar" ? "مهره‌های بار" : "مهره‌های خارج‌شده"}</legend>
             {([0, 1] as const).map((playerIndex) => (
               <label key={playerIndex}>
@@ -210,7 +210,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
         ))}
       </div>
 
-      <fieldset className="study-position-points">
+      <fieldset className="study-position-points" disabled={busy}>
         <legend>۲۴ خانهٔ تخته</legend>
         <div className="study-position-points-grid">
           {draft.board.points.map((count, index) => (

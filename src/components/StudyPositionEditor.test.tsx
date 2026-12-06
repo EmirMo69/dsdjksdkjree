@@ -104,4 +104,32 @@ describe("StudyPositionEditor", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", { name: "ذخیره به‌عنوان موقعیت مطالعه" })).toHaveProperty("disabled", true);
   });
+
+  it("locks position inputs while backend validation is pending", async () => {
+    let resolvePreview!: (snapshot: MatchSnapshot) => void;
+    const onPreview = vi.fn(() => new Promise<MatchSnapshot>((resolve) => {
+      resolvePreview = resolve;
+    }));
+    render(
+      <StudyPositionEditor
+        initialState={makeState()}
+        onCancel={vi.fn()}
+        onPreview={onPreview}
+        onSave={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "اعتبارسنجی موقعیت" }));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByLabelText("نوبت حرکت")).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("تاس برای این موقعیت تعیین شده است")).toHaveProperty("disabled", true);
+    expect(screen.getByRole("spinbutton", { name: /خانهٔ 1/ })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "ذخیره به‌عنوان موقعیت مطالعه" })).toHaveProperty("disabled", true);
+
+    resolvePreview(makeSnapshot(makeState()));
+    await screen.findByText(/موقعیت معتبر است/);
+    expect(screen.getByLabelText("نوبت حرکت")).toHaveProperty("disabled", false);
+  });
+
 });
