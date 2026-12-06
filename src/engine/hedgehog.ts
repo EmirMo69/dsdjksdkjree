@@ -37,6 +37,7 @@ export interface HedgeHogCubeContext {
   ogid: string; cubeValue?: number; cubeOwner?: HedgeHogCubeOwner;
   matchLength?: number; myScore?: number; oppScore?: number; isCrawford?: boolean;
 }
+export interface HedgeHogOpeningRoll { startingColor: string; dice: [number, number]; }
 export interface HedgeHogActivations {
   arch: Record<string, number>;
   input: { indices: number[]; counts: number[]; num_active: number };
@@ -360,11 +361,16 @@ export class HedgeHogClient {
     });
   }
 
-  async getOpeningRoll(modelId: HedgeHogModelId = "fox"): Promise<unknown> {
+  async getOpeningRoll(modelId: HedgeHogModelId = "fox"): Promise<HedgeHogOpeningRoll> {
     return this.enqueueModelTask(modelId, async () => {
-      const result = await this.request<{ openingRoll?: unknown; success?: boolean; error?: string }>("getOpeningRoll");
-      if (result.success === false || result.openingRoll === undefined) throw new Error(result.error || "This HedgeHog WASM build does not expose getOpeningRoll.");
-      return result.openingRoll;
+      const result = await this.request<{ openingRoll?: HedgeHogOpeningRoll; success?: boolean; error?: string }>("getOpeningRoll");
+      const roll = result.openingRoll;
+      if (result.success === false || !roll || typeof roll.startingColor !== "string" ||
+          !Array.isArray(roll.dice) || roll.dice.length !== 2 ||
+          !roll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
+        throw new Error(result.error || "HedgeHog returned an invalid opening roll.");
+      }
+      return { startingColor: roll.startingColor, dice: [roll.dice[0], roll.dice[1]] };
     });
   }
 
@@ -443,6 +449,22 @@ export class HedgeHogClient {
       }
       return result.moves;
     }, priority);
+  }
+
+
+  /** Exact public API alias for getMovesNPly. */
+  async getMovesNPly(ogid: string, d1: number, d2: number, ply: 1 | 2 = 2, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogMove[]> {
+    return this.getMoves(ogid, d1, d2, ply, undefined, modelId);
+  }
+
+  /** Exact public API alias for findBestMove2Ply. */
+  async findBestMove2Ply(ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogBestMove> {
+    return this.findBestMove(ogid, d1, d2, 2, modelId);
+  }
+
+  /** Exact public API alias for findBestMoveNPly (community build clamps to 2-ply). */
+  async findBestMoveNPly(ogid: string, d1: number, d2: number, ply: 1 | 2 = 2, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogBestMove> {
+    return this.findBestMove(ogid, d1, d2, ply, modelId);
   }
 
   async getMovesShard(
