@@ -286,6 +286,17 @@
           anchors_unique: [...new Set(rows.map((row) => JSON.stringify(row.emg_anchors)))],
           candidates: rows,
         });
+        // Persist each completed scenario immediately. If a later scenario or
+        // unrelated smoke assertion fails, Chromium's catch payload still
+        // contains the raw currencies and identifies precisely which fields
+        // were absent for every scenario already executed.
+        diagnostics.matchCurrencyDiagnostics = matchCurrencyDiagnostics;
+        output.textContent = JSON.stringify({
+          success: false,
+          phase: "match-currency-diagnostics",
+          diagnostics: { matchCurrencyDiagnostics }
+        });
+        console.log("HEDGEHOG_MATCH_CURRENCY_DIAGNOSTICS", JSON.stringify(matchCurrencyDiagnostics));
       }
 
       window.__hedgehogSmokeResult = {
