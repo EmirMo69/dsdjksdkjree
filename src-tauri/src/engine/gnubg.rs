@@ -63,15 +63,15 @@ impl GnuBgAdapter {
         if self.is_busy.load(Ordering::SeqCst) {
             return Err("Cannot change engine path while analysis is running.".into());
         }
-        if let Ok(mut guard) = self.executable_path.lock() {
-            *guard = path
-                .filter(|s| !s.trim().is_empty())
-                .filter(|candidate| Self::executable_responds(candidate))
-                .or_else(Self::auto_detect_path);
-        }
-        if let Ok(mut cache) = self.version_cache.lock() {
-            *cache = None;
-        }
+        // Keep path and version-cache updates atomic; detect_version uses the same
+        // lock order so a concurrent analysis cannot observe a stale binary version.
+        let mut path_guard = self.executable_path.lock().map_err(|_| "GNUbg path lock poisoned")?;
+        *path_guard = path
+            .filter(|s| !s.trim().is_empty())
+            .filter(|candidate| Self::executable_responds(candidate))
+            .or_else(Self::auto_detect_path);
+        let mut cache = self.version_cache.lock().map_err(|_| "GNUbg version cache lock poisoned")?;
+        *cache = None;
         Ok(())
     }
 
