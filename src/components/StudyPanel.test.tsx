@@ -49,7 +49,7 @@ describe("StudyPanel history", () => {
     }));
     const previewSnapshot = {
       ogid: "study-test-position",
-      state: { phase: "NeedMove" } as MatchState,
+      state: { phase: "NeedMove", board: { points: Array.from({ length: 24 }, () => 0), bar: [0, 0], off: [0, 0] }, turn: "White", dice: { d1: 1, d2: 2 }, cube: { value: 1, owner: null }, score: [0, 0], target_score: 0 } as MatchState,
       legal_moves: [],
     } as MatchSnapshot;
     render(
