@@ -834,18 +834,17 @@ export const Board: React.FC<BoardProps> = ({
             {arrowLayout.items.map((it, idx) => {
               const mx = (it.x1 + it.x2) / 2;
               const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
+              // Stop at the near edge of the destination checker instead of
+              // drawing the arrowhead and target ring over the checker itself.
+              const tangentX = it.x2 - mx;
+              const tangentY = it.y2 - my;
+              const tangentLength = Math.hypot(tangentX, tangentY) || 1;
+              const endX = it.x2 - (tangentX / tangentLength) * 26;
+              const endY = it.y2 - (tangentY / tangentLength) * 26;
               return (
                 <g key={idx}>
-                  <circle
-                    cx={it.x2}
-                    cy={it.y2}
-                    r={it.r}
-                    fill="rgba(244, 239, 233, 0.25)"
-                    stroke="rgba(210, 158, 120, 0.65)"
-                    strokeWidth="2"
-                  />
                   <path
-                    d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
+                    d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${endX} ${endY}`}
                     fill="none"
                     stroke="rgba(210, 158, 120, 0.82)"
                     strokeWidth="4.5"
