@@ -111,6 +111,7 @@ export function App() {
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const analysisRunIdRef = useRef(0);
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -694,6 +695,12 @@ export function App() {
     preserveTutorState = false
   ): Promise<boolean> => {
     try {
+      if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
+        analysisRunIdRef.current += 1;
+        setHintResult(null);
+        setSelectedHintIdx(0);
+        setIsAnalyzing(false);
+      }
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
@@ -909,6 +916,9 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
+    const analysisRunId = ++analysisRunIdRef.current;
+    setHintResult(null);
+    setSelectedHintIdx(0);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -974,13 +984,17 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
-      setHintResult(res);
-      setSelectedHintIdx(0);
+      // A completed search may only publish while its originating request is current.
+      // Board-changing actions increment this token before React renders the new position.
+      if (analysisRunIdRef.current === analysisRunId) {
+        setHintResult(res);
+        setSelectedHintIdx(0);
+      }
     } catch (e) {
-      // A live AI turn intentionally interrupts optional HedgeHog analysis.
-      if (!aiRunningRef.current) setAnalysisError(String(e));
+      // A live AI turn or a board change intentionally interrupts optional analysis.
+      if (analysisRunIdRef.current === analysisRunId && !aiRunningRef.current) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRunIdRef.current === analysisRunId) setIsAnalyzing(false);
     }
   };
 
@@ -1168,6 +1182,11 @@ export function App() {
   };
 
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
+    // Remove old-position arrows immediately, before Tutor evaluation or move commit.
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
