@@ -205,6 +205,7 @@ export function App() {
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
+  const [hedgehogOgxmProjection, setHedgehogOgxmProjection] = useState<string | null>(null);
   const ogxmFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const computePipCount = (b: BoardType, p: Player): number => {
@@ -817,6 +818,7 @@ export function App() {
         setHistoryGameFilter("all");
       }
       setOgxmExport(null);
+      setHedgehogOgxmProjection(null);
       if (cmd === "new_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
@@ -2306,7 +2308,8 @@ export function App() {
                   <input ref={ogxmFileInputRef} type="file" accept=".ogxm,application/octet-stream" style={{ display: "none" }} onChange={async (event) => {
                     const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!file) return;
                     try { const bytes = await file.arrayBuffer(); const document = await hedgeHog.parseOgxm(bytes);
-                      await runAction("import_ogxm_projection", { projection: JSON.stringify(document) }, `Imported HedgeHog OGXM: ${file.name}`);
+                      const imported = await runAction("import_ogxm_projection", { projection: JSON.stringify(document) }, `Imported HedgeHog OGXM: ${file.name}`);
+      if (imported) setHedgehogOgxmProjection(JSON.stringify(document));
                     } catch (error) { setErrorMsg(`OGXM import failed: ${String(error)}`); }
                   }} />
                   <button type="button" className="btn-small" onClick={() => ogxmFileInputRef.current?.click()}>Import HedgeHog .ogxm</button>
@@ -2353,6 +2356,18 @@ export function App() {
                     Export OGXM
                   </button>
                 </div>
+
+                {hedgehogOgxmProjection && (
+                  <div className="settings-row">
+                    <button type="button" className="btn-small" onClick={async () => {
+                      try {
+                        const bytes = await hedgeHog.serializeOgxm(JSON.parse(hedgehogOgxmProjection));
+                        const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+                        const link = document.createElement("a"); link.href = url; link.download = "backgammon-match.ogxm"; link.click(); URL.revokeObjectURL(url);
+                      } catch (error) { setErrorMsg(`OGXM export failed: ${String(error)}`); }
+                    }}>Export original HedgeHog .ogxm</button>
+                  </div>
+                )}
 
                 {ogxmExport && (
                   <textarea

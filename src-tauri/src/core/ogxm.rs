@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::board::Board;
+use super::board::{Board, GameOutcomeType};
 use super::dice::DiceRoll;
 use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationOffer, TurnPhase, TurnRecord};
 use super::movegen::CheckerStep;
@@ -126,6 +126,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     use super::movegen::generate_legal_moves;
     use serde_json::Value;
     let doc: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid HedgeHog OGXM projection: {e}"))?;
+    if doc.get("replay_complete").and_then(Value::as_bool) == Some(false) { return Err("HedgeHog OGXM reports an incomplete match replay.".into()); }
     let games = doc.get("games").and_then(Value::as_array).ok_or("HedgeHog OGXM projection has no games array.")?;
     if games.is_empty() { return Err("OGXM match contains no games.".into()); }
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -191,8 +192,60 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.crawford_used = crawford_used;
     state.game_number = games.last().and_then(|g| g.get("game_index")).and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
     state.move_history = history;
+    if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
+        if let Some(last_game) = games.last() {
+            if let Some(winner_code) = last_game.get("winner").and_then(Value::as_u64) {
+                let winner = match winner_code { 1 => Player::White, 0 => Player::Black, _ => return Err("OGXM final game has an invalid winner code.".into()) };
+                let outcome = state.board.outcome().map(|(_, kind)| kind).unwrap_or(GameOutcomeType::Normal);
+                let points = last_game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32;
+                state.last_game_winner = Some((winner, outcome, points));
+            }
+        }
+    }
     state.normalize_legacy_resignation();
     Ok(state)
+}
+
+
+#[cfg(test)]
+mod hedgehog_projection_tests {
+    use super::*;
+
+    #[test]
+    fn imports_real_hedgehog_projection_ply_and_reconstructs_legal_steps() {
+        let projection = r#"{
+            "match_length":3,"white_score":0,"black_score":0,"jacoby":false,"replay_complete":true,
+            "games":[{"game_index":0,"is_crawford":false,"plies":[{
+                "action_id":17,"color":1,"d1":4,"d2":6,
+                "moves":[{"from":12,"pips":4},{"from":1,"pips":6}],
+                "ogid_before":"11ccccchhhjjjjj:66666888dddddoo:N0N:46:B:IB:0:0:3:0",
+                "ogid_after":"17ccccghhhjjjjj:66666888dddddoo:N0N::W:C:0:0:3:1"
+            }]}]
+        }"#;
+        let state = decode_hedgehog_ogxm_projection(projection).unwrap();
+        assert_eq!(state.move_history.len(), 1);
+        assert_eq!(state.move_history[0].player, Player::White);
+        assert_eq!(state.move_history[0].dice, Some(DiceRoll::new(4, 6).unwrap()));
+        assert_eq!(state.move_history[0].board_after, state.board);
+        assert!(!state.move_history[0].steps.is_empty());
+    }
+
+    #[test]
+    fn imports_hedgehog_forced_pass_as_a_real_empty_checker_turn() {
+        let projection = r#"{
+            "match_length":3,"white_score":0,"black_score":0,"replay_complete":true,
+            "games":[{"game_index":0,"plies":[{
+                "action_id":5,"color":1,"d1":1,"d2":6,"moves":[],
+                "ogid_before":"0cccccghhhjjjjj:11223366dddddoo:N0N:16:B:R:0:0:3:4",
+                "ogid_after":"0cccccghhhjjjjj:11223366dddddoo:N0N::W:C:0:0:3:5"
+            }]}]
+        }"#;
+        let state = decode_hedgehog_ogxm_projection(projection).unwrap();
+        assert_eq!(state.move_history.len(), 1);
+        assert_eq!(state.move_history[0].action_type, "move");
+        assert!(state.move_history[0].steps.is_empty());
+        assert_eq!(state.move_history[0].board_before, Some(state.move_history[0].board_after.clone()));
+    }
 }
 
 
