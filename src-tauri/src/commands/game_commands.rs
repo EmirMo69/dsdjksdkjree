@@ -3069,7 +3069,7 @@ mod ai_cube_response_tests {
             .analyze_cube_hint(&analysis_state, 2)
             .expect("GNUbg should analyze the reconstructed pre-offer position at Tutor depth");
         assert_eq!(hint.lookahead_rolls, 2, "GNUbg must report the requested 2-ply depth");
-        assert!(hint.raw_output.to_ascii_lowercase().contains("cubeless 2-ply"));
+        assert!(hint.raw_output.to_ascii_lowercase().contains("2-ply cubeless"));
         assert!(hint.double_take_equity.is_finite());
         assert!(hint.double_pass_equity.is_finite());
 
