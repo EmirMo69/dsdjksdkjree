@@ -30,6 +30,45 @@ export function getAutoPlayTiming(stepDelayMs: number): AutoPlayTiming {
   };
 }
 
+export interface CancellableSleep {
+  sleep: (durationMs: number) => Promise<void>;
+  cancel: () => void;
+}
+
+/** A single pending AI pacing delay that can be released immediately on turn cancellation. */
+export function createCancellableSleep(): CancellableSleep {
+  let cancelPending: (() => void) | null = null;
+  return {
+    sleep(durationMs: number) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          cancelPending = null;
+          resolve();
+        }, Math.max(0, durationMs));
+        cancelPending = () => {
+          clearTimeout(timer);
+          cancelPending = null;
+          resolve();
+        };
+      });
+    },
+    cancel() {
+      cancelPending?.();
+    },
+  };
+}
+
+export const CHECKER_ANIMATION_SETTLE_MARGIN_MS = 40;
+
+/** Wait for both the requested AI pace and the current checker animation to settle. */
+export function getAutoPlayStepWaitMs(stepDelayMs: number, checkerAnimationDurationMs: number): number {
+  const stepDelay = clampAutoPlayDelay(stepDelayMs);
+  const animationDuration = Number.isFinite(checkerAnimationDurationMs)
+    ? Math.max(0, checkerAnimationDurationMs)
+    : 145;
+  return Math.max(stepDelay, animationDuration + CHECKER_ANIMATION_SETTLE_MARGIN_MS);
+}
+
 export type AutoPlayScope = "one_game" | "whole_match";
 export type AutoPlayTerminalPhase = "GameOver" | "MatchOver" | string;
 

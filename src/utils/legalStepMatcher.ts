@@ -1,5 +1,8 @@
 import { Board, CheckerStep, DiceRoll, MoveSequence, Player } from "../types/game";
 
+const RELATIVE_POINTS_DESC = Array.from({ length: 24 }, (_, index) => 24 - index);
+const legalBoardHashCache = new WeakMap<MoveSequence[], Set<string>>();
+
 function relToCanonical(player: Player, relPt: number): number {
   return player === "White" ? relPt - 1 : 24 - relPt;
 }
@@ -40,6 +43,20 @@ function highestHomePoint(board: Board, player: Player): number {
 
 export function boardHash(board: Board): string {
   return `${board.points.join(",")}|${board.bar[0]},${board.bar[1]}|${board.off[0]},${board.off[1]}`;
+}
+
+function getLegalBoardHashes(legalMoves: MoveSequence[]): Set<string> {
+  const cached = legalBoardHashCache.get(legalMoves);
+  if (cached) return cached;
+  const hashes = new Set(legalMoves.map((move) => boardHash(move.resulting_board)));
+  legalBoardHashCache.set(legalMoves, hashes);
+  return hashes;
+}
+
+function getAvailableSources(board: Board, player: Player): number[] {
+  const playerIndex = player === "White" ? 0 : 1;
+  if (board.bar[playerIndex] > 0) return [25];
+  return RELATIVE_POINTS_DESC.filter((point) => relativeAt(board, player, point) > 0);
 }
 
 export function boardsEqual(a: Board, b: Board): boolean {
@@ -184,7 +201,7 @@ export function computePlayableNextSteps(
     curBoard = nextBoard;
   }
 
-  const legalHashes = new Set<string>(legalMoves.map((m) => boardHash(m.resulting_board)));
+  const legalHashes = getLegalBoardHashes(legalMoves);
   const curHash = boardHash(curBoard);
   const stepsRemaining = targetLen - pendingSteps.length;
 
@@ -206,11 +223,7 @@ export function computePlayableNextSteps(
     if (cached !== undefined) return cached;
 
     const triedDice = new Set<number>();
-    const pIdx = player === "White" ? 0 : 1;
-    const sources: number[] =
-      b.bar[pIdx] > 0
-        ? [25]
-        : Array.from({ length: 24 }, (_, i) => 24 - i).filter((pt) => relativeAt(b, player, pt) > 0);
+    const sources = getAvailableSources(b, player);
 
     for (let i = 0; i < remDice.length; i++) {
       const die = remDice[i];
@@ -236,13 +249,7 @@ export function computePlayableNextSteps(
   const playableSteps: CheckerStep[] = [];
   const seenStepKey = new Set<string>();
   const triedFirstDice = new Set<number>();
-  const pIdx = player === "White" ? 0 : 1;
-  const sources: number[] =
-    curBoard.bar[pIdx] > 0
-      ? [25]
-      : Array.from({ length: 24 }, (_, i) => 24 - i).filter(
-          (pt) => relativeAt(curBoard, player, pt) > 0
-        );
+  const sources = getAvailableSources(curBoard, player);
 
   for (let i = 0; i < available.length; i++) {
     const die = available[i];

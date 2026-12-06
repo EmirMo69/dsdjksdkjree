@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
-
 :root {
   --bg: #141210;
   --panel: #1d1916;
@@ -15,7 +13,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -39,18 +37,6 @@ body {
 }
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
-.resign-menu-wrap { position: relative; display: inline-flex; align-items: center; }
-.resign-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding-inline: 12px; font-weight: 600; white-space: nowrap; }
-.resign-menu {
-  position: absolute; z-index: 60; top: calc(100% + 8px); inset-inline-end: 0;
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-  min-width: 205px; padding: 10px; border: 1px solid var(--border);
-  border-radius: 10px; background: var(--panel); box-shadow: 0 12px 32px #0008;
-}
-.resign-menu strong { font-size: 12px; }
-.resign-menu .muted-inline { color: var(--muted); font-size: 11px; }
-.resign-menu button { display: flex; justify-content: space-between; align-items: center; gap: 18px; text-align: right; }
-.resign-menu button span { color: var(--muted); font-size: 11px; white-space: nowrap; }
 
 
 button, select, input {
@@ -84,29 +70,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   display: block;
   min-width: 0;
   direction: rtl;
-}
-.resign-trigger {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  place-items: center;
-  width: 38px;
-  min-width: 38px;
-  height: 42px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font-weight: 700;
-}
-.resign-trigger > span { font-size: 20px; line-height: 1; }
-.resign-trigger kbd {
-  padding: 0 3px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 9px;
-  line-height: 1;
 }
 @media (max-width: 700px) {
 }
@@ -405,7 +368,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   flex-direction: column;
   justify-content: center;
   gap: 5px;
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
 }
 .tutor-feedback-header,
 .tutor-feedback-line {
@@ -445,7 +408,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   line-height: 1.7;
 }
 body, button, select, input, textarea {
-  font-family: "Vazirmatn", Tahoma, sans-serif;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
 }
 
 
@@ -674,38 +637,6 @@ body, button, select, input, textarea {
 }
 
 
-/* Resignation belongs with the main game actions, not in a narrow strip beside the board. */
-.resign-trigger-topbar {
-  display: inline-flex;
-  flex-direction: row;
-  grid-template-rows: none;
-  place-items: center;
-  width: auto;
-  min-width: 0;
-  height: 34px;
-  min-height: 34px;
-  padding: 5px 10px;
-  gap: 7px;
-  border-radius: 7px;
-  border-color: #76533c;
-  background: #30241d;
-  color: #f0d7c5;
-}
-.resign-trigger-topbar:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: #493426;
-}
-.resign-trigger-topbar > span { font-size: 13px; line-height: 1; }
-.resign-trigger-topbar .resign-label { font-size: 12px; font-weight: 700; }
-.resign-trigger-topbar kbd {
-  padding: 1px 4px;
-  border: 1px solid #6b5545;
-  border-radius: 4px;
-  background: #211a16;
-  color: #c9b8aa;
-  font-size: 9px;
-  line-height: 1.2;
-}
 
 
 .hint-row-click:focus-visible {

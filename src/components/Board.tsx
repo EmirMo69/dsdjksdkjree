@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Board as BoardType,
   CheckerStep,
@@ -24,7 +24,7 @@ interface FlyingItem {
   key: string;
 }
 
-const FlyingChecker: React.FC<{ item: FlyingItem; durationMs: number }> = ({ item, durationMs }) => {
+const FlyingChecker = React.memo(({ item, durationMs }: { item: FlyingItem; durationMs: number }) => {
   const elRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -50,7 +50,42 @@ const FlyingChecker: React.FC<{ item: FlyingItem; durationMs: number }> = ({ ite
       }`}
     />
   );
-};
+});
+
+interface BoardPointProps {
+  idx: number;
+  isTop: boolean;
+  owner: Player | null;
+  count: number;
+  isSource: boolean;
+  isDark: boolean;
+}
+
+const BoardPoint = React.memo(({ idx, isTop, owner, count, isSource, isDark }: BoardPointProps) => (
+  <div
+    data-testid={`point-${idx}`}
+    className={`point ${isTop ? "point-top" : "point-bottom"} ${isDark ? "point-dark" : "point-light"} ${isSource ? "point-source" : ""}`}
+    title={`Point ${idx + 1}`}
+  >
+    <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
+      {isTop ? (
+        <polygon points="4,0 96,0 50,210" className={isDark ? "tri-dark" : "tri-light"} />
+      ) : (
+        <polygon points="4,220 96,220 50,10" className={isDark ? "tri-dark" : "tri-light"} />
+      )}
+    </svg>
+    <div className={`checkers-stack ${isTop ? "stack-top" : "stack-bottom"}`}>
+      {Array.from({ length: Math.min(count, 5) }).map((_, i) => (
+        <div
+          key={i}
+          className={`checker ${owner === "White" ? "checker-white" : "checker-black"}`}
+        >
+          {i === 4 && count > 5 ? count : ""}
+        </div>
+      ))}
+    </div>
+  </div>
+));
 
 interface BoardProps {
   matchId?: string;
@@ -195,6 +230,21 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
+  const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
+    const timer = setTimeout(() => {
+      pendingTimersRef.current.delete(timer);
+      callback();
+    }, delayMs);
+    pendingTimersRef.current.add(timer);
+    return timer;
+  };
+
+  useEffect(() => () => {
+    for (const timer of pendingTimersRef.current) clearTimeout(timer);
+    pendingTimersRef.current.clear();
+  }, []);
   const [arrowLayout, setArrowLayout] = useState<{
     w: number;
     h: number;
@@ -202,11 +252,11 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
-  const swapDiceOrder = () => setSwapped((current) => {
+  const swapDiceOrder = useCallback(() => setSwapped((current) => {
     const next = !current;
     onPendingStateChange?.(pendingSteps, next);
     return next;
-  });
+  }), [onPendingStateChange, pendingSteps]);
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -250,6 +300,21 @@ export const Board: React.FC<BoardProps> = ({
     [board, turn, activePendingSteps]
   );
 
+  // Build landing counts once per animation update instead of rescanning every
+  // flying checker for each of the board's 24 points.
+  const inFlightLandingCounts = useMemo(() => {
+    const counts = new Map<Player, Map<number, number>>();
+    for (const flying of flyingList) {
+      let playerCounts = counts.get(flying.player);
+      if (!playerCounts) {
+        playerCounts = new Map<number, number>();
+        counts.set(flying.player, playerCounts);
+      }
+      playerCounts.set(flying.relTo, (playerCounts.get(flying.relTo) ?? 0) + 1);
+    }
+    return counts;
+  }, [flyingList]);
+
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
   const remainingBestArrowSteps = useMemo(() => {
@@ -273,7 +338,7 @@ export const Board: React.FC<BoardProps> = ({
     [canInteract, matchedCompleteMove, rawPlayableSteps]
   );
 
-  const logMoveDiag = (reason: string, fromPt: number | null, toPt: number | null) => {
+  const logMoveDiag = useCallback((reason: string, fromPt: number | null, toPt: number | null) => {
     const payload = {
       reason,
       turn,
@@ -298,7 +363,7 @@ export const Board: React.FC<BoardProps> = ({
     } catch {
       // Ignore storage access errors in restricted webviews
     }
-  };
+  }, [turn, phase, dice, remainingDice, legalMoves.length, pendingSteps, canInteract, interactiveTurn]);
 
   const availableSources = useMemo(() => {
     const s = new Set<number>();
@@ -377,13 +442,13 @@ export const Board: React.FC<BoardProps> = ({
         relTo: 25,
         key: `${batchId}-hit`,
       });
-      setTimeout(() => playHitSound(), 125);
+      scheduleBoardTimeout(() => playHitSound(), 125);
     } else {
-      setTimeout(() => playMoveSound(st.to === 0), 125);
+      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125);
     }
 
     setFlyingList((cur) => [...cur, ...items]);
-    setTimeout(() => {
+    scheduleBoardTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
     }, checkerAnimationDurationMs + 20);
   };
@@ -432,13 +497,15 @@ export const Board: React.FC<BoardProps> = ({
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
-        setTimeout(async () => {
-          const ok = await onPlayMove(nextSteps);
-          if (ok !== false) {
-            setPendingSteps([]);
-            onPendingStateChange?.([], false);
-          }
-        }, 240);
+        scheduleBoardTimeout(() => {
+          void (async () => {
+            const ok = await onPlayMove(nextSteps);
+            if (ok !== false) {
+              setPendingSteps([]);
+              onPendingStateChange?.([], false);
+            }
+          })();
+        }, checkerAnimationDurationMs + 40);
         return;
       }
     }
@@ -454,6 +521,17 @@ export const Board: React.FC<BoardProps> = ({
       playOneClickFrom(relPt);
     } else {
       logMoveDiag("point_click_not_available_source", relPt, null);
+    }
+  };
+
+  const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    if (!point) return;
+    const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+    if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+      handlePointClick(canonicalIdx);
     }
   };
 
@@ -513,6 +591,19 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
 
+    // Cache geometry for this layout pass so repeated arrow endpoints do not
+    // trigger duplicate selector lookups and layout reads.
+    const rectCache = new Map<string, DOMRect>();
+    const getCachedRect = (selector: string): DOMRect | null => {
+      const cached = rectCache.get(selector);
+      if (cached) return cached;
+      const element = frame.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      rectCache.set(selector, rect);
+      return rect;
+    };
+
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
       simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
@@ -524,9 +615,8 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
-        const barEl = frame.querySelector('[data-testid="bar"]');
-        if (barEl) {
-          const r = barEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bar"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
@@ -534,9 +624,8 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       if (relPt === 0) {
-        const trayEl = frame.querySelector('[data-testid="bearoff-tray"]');
-        if (trayEl) {
-          const r = trayEl.getBoundingClientRect();
+        const r = getCachedRect('[data-testid="bearoff-tray"]');
+        if (r) {
           return {
             x: r.left - fRect.left + r.width / 2,
             y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
@@ -544,12 +633,11 @@ export const Board: React.FC<BoardProps> = ({
         }
       }
       const cIdx = relToCanonical(turn, relPt);
-      const ptEl = frame.querySelector(`[data-testid="point-${cIdx}"]`);
-      if (!ptEl) {
+      const r = getCachedRect(`[data-testid="point-${cIdx}"]`);
+      if (!r) {
         const pct = getPointPercentXY(turn, relPt);
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
-      const r = ptEl.getBoundingClientRect();
       const isTop = cIdx >= 12;
       const chipR = Math.min(r.width * 0.42, 22);
       const stepY = chipR * 1.85;
@@ -577,7 +665,7 @@ export const Board: React.FC<BoardProps> = ({
     setArrowLayout({ w: fRect.width, h: fRect.height, items });
   }, [remainingBestArrowSteps, previewBoard, turn]);
 
-  const handleConfirmPendingMove = async () => {
+  const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove) return;
     const ok = await onPlayMove(matchedCompleteMove.steps);
     if (ok !== false) {
@@ -586,7 +674,7 @@ export const Board: React.FC<BoardProps> = ({
     } else {
       logMoveDiag("confirm_move_rejected_or_paused", null, null);
     }
-  };
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
@@ -600,40 +688,22 @@ export const Board: React.FC<BoardProps> = ({
     const relPt = canonicalToRel(turn, idx);
     const ownerRelPt = owner ? canonicalToRel(owner, idx) : 0;
     const inFlightLanding = owner
-      ? flyingList.filter((f) => f.player === owner && f.relTo === ownerRelPt).length
+      ? inFlightLandingCounts.get(owner)?.get(ownerRelPt) ?? 0
       : 0;
     const count = Math.max(0, rawCount - inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
     const isDark = idx % 2 === 0;
 
     return (
-      <div
+      <BoardPoint
         key={idx}
-        data-testid={`point-${idx}`}
-        onClick={() => handlePointClick(idx)}
-        className={`point ${isTop ? "point-top" : "point-bottom"} ${
-          isDark ? "point-dark" : "point-light"
-        } ${isSource ? "point-source" : ""}`}
-        title={`Point ${idx + 1}`}
-      >
-        <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
-          {isTop ? (
-            <polygon points="4,0 96,0 50,210" className={isDark ? "tri-dark" : "tri-light"} />
-          ) : (
-            <polygon points="4,220 96,220 50,10" className={isDark ? "tri-dark" : "tri-light"} />
-          )}
-        </svg>
-        <div className={`checkers-stack ${isTop ? "stack-top" : "stack-bottom"}`}>
-          {Array.from({ length: Math.min(count, 5) }).map((_, i) => (
-            <div
-              key={i}
-              className={`checker ${owner === "White" ? "checker-white" : "checker-black"}`}
-            >
-              {i === 4 && count > 5 ? count : ""}
-            </div>
-          ))}
-        </div>
-      </div>
+        idx={idx}
+        isTop={isTop}
+        owner={owner}
+        count={count}
+        isSource={isSource}
+        isDark={isDark}
+      />
     );
   };
 
@@ -664,6 +734,7 @@ export const Board: React.FC<BoardProps> = ({
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
+        onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;

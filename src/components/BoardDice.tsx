@@ -10,15 +10,16 @@ const PIP_MAP: Record<number, number[]> = {
   1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8],
   5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
 };
-const DieFace: React.FC<{ value: number }> = ({ value }) => {
+const DieFace = React.memo(({ value }: { value: number }) => {
   const active = PIP_MAP[value] ?? [];
   return <span className="die-grid" aria-hidden="true">
     {Array.from({ length: 9 }).map((_, idx) => <span key={idx} className={active.includes(idx) ? "die-pip" : "die-pip-empty"} />)}
   </span>;
-};
-export const BoardDice: React.FC<BoardDiceProps> = ({
+});
+export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   dice, turn, phase, diceOrder, dieStates, canSwap, canConfirm, onSwapDice, onConfirmMove,
 }) => {
+  const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
   if (!dice) return null;
   if (phase === "OpeningRoll") return <>
     <div className="board-dice-overlay dice-side-left"><div className="board-dice-group">
@@ -30,7 +31,6 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   </>;
   const [leftVal, rightVal] = diceOrder;
   const [leftState, rightState] = dieStates;
-  const handleDieClick = () => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); };
   const ownerDieClass = turn === "White" ? "die-btn-white" : "die-btn-black";
   const dieClass = (state: number, idx: 0 | 1) => [
     "die-btn", ownerDieClass,
@@ -49,4 +49,4 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>
   </div>;
-};
+});

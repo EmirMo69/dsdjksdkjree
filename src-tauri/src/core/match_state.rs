@@ -18,7 +18,7 @@ pub enum TurnPhase {
     NeedRollOrDouble,
     CubeOffered,
     BeaverOffered,
-    ResignationOffered,
+    ResignationOffered, // Legacy serialized phase; normalized before gameplay resumes.
     NeedMove,
     GameOver,
     MatchOver,
@@ -70,6 +70,7 @@ pub struct TurnRecord {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Legacy OGXM/autosave value retained only so older files remain readable.
 pub enum ResignationLevel {
     Single,
     Gammon,
@@ -78,6 +79,7 @@ pub enum ResignationLevel {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+/// Legacy pending-offer payload retained for backward-compatible deserialization.
 pub struct ResignationOffer {
     pub offered_by: Player,
     pub level: ResignationLevel,
@@ -103,11 +105,31 @@ pub struct MatchState {
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
     pub last_game_winner: Option<(Player, GameOutcomeType, u32)>,
+    /// Legacy-only field; load paths clear it and restore the original turn phase.
     #[serde(default)]
     pub resignation_offer: Option<ResignationOffer>,
 }
 
 impl MatchState {
+    /// Converts a pending resignation from older saves into its original playable turn.
+    /// Historical move records are retained; new games no longer expose resignation.
+    pub fn normalize_legacy_resignation(&mut self) -> bool {
+        if self.phase != TurnPhase::ResignationOffered {
+            return false;
+        }
+        if let Some(offer) = self.resignation_offer.take() {
+            self.turn = offer.offered_by;
+            self.phase = offer.resume_phase;
+        } else {
+            self.phase = if self.dice.is_some() {
+                TurnPhase::NeedMove
+            } else {
+                TurnPhase::NeedRollOrDouble
+            };
+        }
+        true
+    }
+
     pub fn new(mode: GameMode, target_score: u32, jacoby: bool, beaver: bool) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
@@ -680,6 +702,33 @@ mod beaver_tests {
 #[cfg(test)]
 mod resignation_tests {
     use super::*;
+
+    #[test]
+    fn legacy_pending_resignation_normalizes_to_original_playable_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 5).unwrap());
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+
+        assert!(state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
+        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
+    }
+
+    #[test]
+    fn legacy_pending_resignation_without_metadata_uses_dice_to_restore_phase() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::ResignationOffered;
+        state.resignation_offer = None;
+        state.dice = None;
+
+        assert!(state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(state.resignation_offer.is_none());
+    }
 
     #[test]
     fn rejected_resignation_restores_the_original_turn_phase_and_dice() {
