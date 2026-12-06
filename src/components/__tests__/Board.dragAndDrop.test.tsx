@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Board } from "../Board";
+import { Board, getVisibleCheckerCount } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
 import "../../styles/app.css";
 
@@ -111,6 +111,68 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const utils = render(<Board {...props} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
 }
+
+describe("Animated checker destination visibility", () => {
+  it("keeps a checker hidden at its destination until the flight completes", () => {
+    expect(getVisibleCheckerCount(3, 1)).toBe(2);
+  });
+
+  it("hides multiple in-flight checkers landing on the same destination", () => {
+    expect(getVisibleCheckerCount(4, 2)).toBe(2);
+  });
+
+  it("never renders a negative checker count when animation state is ahead", () => {
+    expect(getVisibleCheckerCount(0, 1)).toBe(0);
+  });
+
+  it("preserves the full destination count after the animation finishes", () => {
+    expect(getVisibleCheckerCount(3, 0)).toBe(3);
+  });
+});
+
+describe("In-flight destination rendering", () => {
+  it("keeps a hit checker hidden on the opponent bar until the hit animation lands", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[2] = -1;
+    b.points[0] = -14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 2 },
+      legalMoves: [makeSeq([hit], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-5"));
+
+    const bar = screen.getByTestId("bar");
+    expect(bar.querySelectorAll(".bar-checkers-top .checker-black")).toHaveLength(0);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
+  });
+
+  it("keeps the bear-off count and chips unchanged until the checker lands", () => {
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const bearOff: CheckerStep = { from: 1, to: 0, hit: false };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([bearOff], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+
+    const tray = screen.getByTestId("bearoff-tray");
+    const whiteCount = tray.querySelector(".tray-half-bottom .tray-count");
+    expect(whiteCount?.textContent).toBe("14");
+    expect(tray.querySelectorAll(".bearoff-chip-white")).toHaveLength(14);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(1);
+  });
+});
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("does not render a yellow highlight for the last White computer move", () => {
