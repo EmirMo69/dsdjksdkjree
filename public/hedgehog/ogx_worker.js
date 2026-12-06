@@ -208,6 +208,13 @@ onmessage = async function(e) {
                 break;
 
 
+            case 'getLastLoadError':
+                result = {
+                    error: typeof engine.getLastLoadError === 'function'
+                        ? engine.getLastLoadError() : ''
+                };
+                break;
+
             case 'isEnsemble':
                 result = typeof engine.isEnsemble === 'function'
                     ? { success: true, isEnsemble: engine.isEnsemble() }
@@ -218,7 +225,10 @@ onmessage = async function(e) {
                 if (typeof engine.getOpeningRoll !== 'function') {
                     result = { success: false, error: 'Engine has no getOpeningRoll' };
                 } else {
-                    result = { openingRoll: engine.getOpeningRoll() };
+                    const roll = engine.getOpeningRoll();
+                    result = roll
+                        ? { openingRoll: { startingColor: roll.startingColor, dice: [roll.dice[0], roll.dice[1]] } }
+                        : { success: false, error: 'Engine returned no opening roll' };
                 }
                 break;
 
