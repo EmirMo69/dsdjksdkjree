@@ -373,6 +373,14 @@ export class HedgeHogClient {
   }
 
   /** Published OGXEngine model metadata and introspection APIs. */
+
+  async getLastLoadError(): Promise<string> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ error?: string }>("getLastLoadError");
+      return typeof result.error === "string" ? result.error : "";
+    });
+  }
+
   async isModelLoaded(): Promise<boolean> {
     return this.enqueueWorkerTask(async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
   }
@@ -465,7 +473,7 @@ export class HedgeHogClient {
   async shouldDouble(context: HedgeHogCubeContext, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogShouldDouble> {
     if (!context.ogid) throw new Error("A valid OGID position is required.");
     return this.enqueueModelTask(modelId, async () => {
-      const result = await this.request<{ success: boolean; shouldDouble?: boolean; action?: string; error?: string }>("shouldDouble", context);
+      const result = await this.request<{ success: boolean; shouldDouble?: boolean; action?: string; error?: string }>("shouldDouble", { ...context });
       if (!result.success || typeof result.shouldDouble !== "boolean" || typeof result.action !== "string") throw new Error(result.error || "HedgeHog could not determine the double decision.");
       return { shouldDouble: result.shouldDouble, action: result.action };
     });
@@ -474,7 +482,7 @@ export class HedgeHogClient {
   async shouldTake(context: HedgeHogCubeContext, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogShouldTake> {
     if (!context.ogid) throw new Error("A valid OGID position is required.");
     return this.enqueueModelTask(modelId, async () => {
-      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogShouldTake>>("shouldTake", context);
+      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogShouldTake>>("shouldTake", { ...context });
       if (!result.success || typeof result.shouldTake !== "boolean" || typeof result.cubeDisabled !== "boolean") throw new Error(result.error || "HedgeHog could not determine the take decision.");
       return result as HedgeHogShouldTake;
     });
