@@ -198,6 +198,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
                 {playerLabel(playerIndex === 0 ? "White" : "Black")}
                 <input
                   type="number"
+                  disabled={busy}
                   min={0}
                   max={15}
                   step={1}
@@ -218,6 +219,7 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
               <span>خانهٔ {index + 1}</span>
               <input
                 type="number"
+                disabled={busy}
                 min={-15}
                 max={15}
                 step={1}
