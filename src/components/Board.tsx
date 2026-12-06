@@ -192,6 +192,11 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
   return st.from <= die;
 }
 
+/** Hides destination checkers until their flying animation has actually landed. */
+export function getVisibleCheckerCount(totalCount: number, inFlightLandingCount: number): number {
+  return Math.max(0, totalCount - inFlightLandingCount);
+}
+
 export const Board: React.FC<BoardProps> = ({
   matchId = "",
   board,
@@ -690,7 +695,7 @@ export const Board: React.FC<BoardProps> = ({
     const inFlightLanding = owner
       ? inFlightLandingCounts.get(owner)?.get(ownerRelPt) ?? 0
       : 0;
-    const count = Math.max(0, rawCount - inFlightLanding);
+    const count = getVisibleCheckerCount(rawCount, inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
     const isDark = idx % 2 === 0;
 
@@ -757,7 +762,11 @@ export const Board: React.FC<BoardProps> = ({
         >
           <div className="bar-pip">{pipBlack}</div>
           <div className="bar-checkers-top">
-            {previewBoard.bar[1] > 0 && <div className="checker checker-black">{previewBoard.bar[1]}</div>}
+            {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
+              <div className="checker checker-black">
+                {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
+              </div>
+            )}
           </div>
           <div
             className={`cube-badge ${
@@ -768,7 +777,11 @@ export const Board: React.FC<BoardProps> = ({
             {cubeDisplay}
           </div>
           <div className="bar-checkers-bottom">
-            {previewBoard.bar[0] > 0 && <div className="checker checker-white">{previewBoard.bar[0]}</div>}
+            {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
+              <div className="checker checker-white">
+                {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
+              </div>
+            )}
           </div>
           <div className="bar-pip">{pipWhite}</div>
         </div>
@@ -786,7 +799,7 @@ export const Board: React.FC<BoardProps> = ({
         >
           <div className="tray-half tray-half-top">
             <div className="tray-chips-stack tray-chips-top">
-              {Array.from({ length: Math.min(previewBoard.off[1], 15) }).map((_, i) => (
+              {Array.from({ length: Math.min(getVisibleCheckerCount(previewBoard.off[1], inFlightLandingCounts.get("Black")?.get(0) ?? 0), 15) }).map((_, i) => (
                 <div key={i} className="bearoff-chip bearoff-chip-black" />
               ))}
             </div>
@@ -795,7 +808,7 @@ export const Board: React.FC<BoardProps> = ({
           <div className="tray-half tray-half-bottom">
             <span className="tray-count">{previewBoard.off[0]}</span>
             <div className="tray-chips-stack tray-chips-bottom">
-              {Array.from({ length: Math.min(previewBoard.off[0], 15) }).map((_, i) => (
+              {Array.from({ length: Math.min(getVisibleCheckerCount(previewBoard.off[0], inFlightLandingCounts.get("White")?.get(0) ?? 0), 15) }).map((_, i) => (
                 <div key={i} className="bearoff-chip bearoff-chip-white" />
               ))}
             </div>
