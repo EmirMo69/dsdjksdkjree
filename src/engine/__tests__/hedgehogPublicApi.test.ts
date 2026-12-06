@@ -23,7 +23,7 @@ class PublicApiWorker {
       getModelMetadata: { metadata: { supports_probabilities: true, supports_cube: true } },
       isValidOgid: { valid: true },
       getStartingPosition: { ogid: "opening-ogid" },
-      getOpeningRoll: { openingRoll: { startingColor: "white", dice: [6, 3] } },
+      getOpeningRoll: { openingRoll: { startingColor: 1, dice: [6, 3] } },
       countMoves: { count: 7 },
       getExpertFeatures: { success: true, features: { pip_count_us: 167, contact: true } },
       getActivations: { success: true, arch: { input_size: 200 }, input: { indices: [1], counts: [1], num_active: 1 }, hidden1: [0.1], hidden2: [0.2], expert_features: [0.3], expert_names: ["race"], expert_hidden: [0.4], output: [0.5] },
@@ -62,7 +62,7 @@ describe("HedgeHog published public API surface", () => {
     expect(await client.getModelMetadata()).toEqual({ supports_probabilities: true, supports_cube: true });
     expect(await client.isValidOgid("valid")).toBe(true);
     expect(await client.getStartingPosition()).toBe("opening-ogid");
-    expect(await client.getOpeningRoll()).toEqual({ startingColor: "white", dice: [6, 3] });
+    expect(await client.getOpeningRoll()).toEqual({ startingColor: 1, dice: [6, 3] });
     expect(await client.countMoves("valid", 6, 3)).toBe(7);
     expect(await client.getExpertFeatures("valid")).toEqual({ pip_count_us: 167, contact: true });
     expect((await client.getActivations("valid")).output).toEqual([0.5]);
@@ -90,7 +90,7 @@ describe("HedgeHog published public API surface", () => {
     vi.stubGlobal("Worker", class extends PublicApiWorker {
       postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
         PublicApiWorker.requests.push(message);
-        const result = message.action === "loadModel" ? { success: true } : { openingRoll: { startingColor: "white", dice: [6, 9] } };
+        const result = message.action === "loadModel" ? { success: true } : { openingRoll: { startingColor: 1, dice: [6, 9] } };
         queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: "result", result } } as MessageEvent));
       }
     } as unknown as typeof Worker);
