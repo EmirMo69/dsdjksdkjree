@@ -45,22 +45,47 @@ try {
     window.__boardAnimationSamples = samples;
   });
 
-  await page.getByTestId("point-7").click();
-  await page.waitForFunction(() => window.__boardAnimationSamples?.some(sample => sample.type === "started"));
+  await page.getByTestId("point-7").first().click();
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 1);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 1, null, { timeout: 1500 });
-  const result = await page.evaluate(() => {
+  const playerResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
     const start = samples.find(sample => sample.type === "started");
     const end = samples.find(sample => sample.type === "removed");
-    return { start, end, elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100 : null,
-      visibleFlyingCheckersAfter: document.querySelectorAll(".flying-checker").length };
+    return { start, end, elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100 : null };
   });
-  if (!result.start || !result.end || result.start.animationCount !== 1 ||
-      !result.start.durations.includes(145) || result.elapsedMs < 145 || result.elapsedMs > 500 ||
-      result.visibleFlyingCheckersAfter !== 0 || errors.length) {
-    throw new Error(`Board animation lifecycle failed: ${JSON.stringify({ result, errors })}`);
+  if (!playerResult.start || !playerResult.end || playerResult.start.animationCount !== 1 ||
+      !playerResult.start.durations.includes(145) || playerResult.elapsedMs < 145 || playerResult.elapsedMs > 500) {
+    throw new Error(`Player checker animation lifecycle failed: ${JSON.stringify(playerResult)}`);
   }
-  console.log(`PASS board checker animation: Web Animations API duration 145ms; DOM flight lifetime ${result.elapsedMs}ms; checker removed after landing.`);
+
+  await page.evaluate(() => {
+    window.__aiTriggerAt = performance.now();
+    document.querySelector("#trigger-ai-move")?.click();
+  });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 2, null, { timeout: 1500 });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 2, null, { timeout: 1500 });
+  const aiResult = await page.evaluate(() => {
+    const samples = window.__boardAnimationSamples;
+    const starts = samples.filter(sample => sample.type === "started");
+    const ends = samples.filter(sample => sample.type === "removed");
+    const start = starts[1];
+    const end = ends[1];
+    return {
+      start,
+      end,
+      propToFlightMs: Math.round((start.at - window.__aiTriggerAt) * 100) / 100,
+      elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100,
+      visibleFlyingCheckersAfter: document.querySelectorAll(".flying-checker").length,
+    };
+  });
+  if (!aiResult.start || !aiResult.end || aiResult.start.animationCount !== 1 ||
+      !aiResult.start.durations.includes(145) || aiResult.propToFlightMs < 0 || aiResult.propToFlightMs > 250 ||
+      aiResult.elapsedMs < 145 || aiResult.elapsedMs > 500 || aiResult.visibleFlyingCheckersAfter !== 0 ||
+      errors.length) {
+    throw new Error(`External AI checker animation lifecycle failed: ${JSON.stringify({ playerResult, aiResult, errors })}`);
+  }
+  console.log(`PASS player and external-AI checker animations: 145ms duration; player flight ${playerResult.elapsedMs}ms; AI prop-to-flight ${aiResult.propToFlightMs}ms; AI flight ${aiResult.elapsedMs}ms; both checkers removed.`);
   await page.close();
 } finally {
   if (browser) await browser.close();

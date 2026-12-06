@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Board } from "../src/components/Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../src/types/game";
@@ -16,28 +16,56 @@ const resultingBoard: BoardType = {
   off: [0, 0],
 };
 const legalMoves: MoveSequence[] = [{ steps, resulting_board: resultingBoard }];
-const root = createRoot(document.getElementById("root")!);
-root.render(
-  <div style={{ maxWidth: 1000, margin: "24px auto", padding: 16 }}>
-    <h1>Board animation smoke</h1>
-    <p>Click point 8 to animate one checker to point 5.</p>
-    <Board
-      board={board}
-      turn="White"
-      phase="NeedMove"
-      dice={{ d1: 3, d2: 1 }}
-      cube={{ value: 1, owner: null, offered_by: null }}
-      canDouble={false}
-      beaverAllowed={false}
-      pipWhite={8}
-      pipBlack={0}
-      legalMoves={legalMoves}
-      checkerAnimationDurationMs={145}
-      onPlayMove={() => true}
-      onRollDice={() => {}}
-      onOfferDouble={() => {}}
-      onRespondDouble={() => {}}
-      onRespondBeaver={() => {}}
-    />
-  </div>
-);
+
+function AnimationFixture() {
+  const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
+  return (
+    <div style={{ maxWidth: 1000, margin: "24px auto", padding: 16 }}>
+      <h1>Board animation smoke</h1>
+      <p>Click point 8 to animate a player move, or trigger the external AI move.</p>
+      <Board
+        board={board}
+        turn="White"
+        phase="NeedMove"
+        dice={{ d1: 3, d2: 1 }}
+        cube={{ value: 1, owner: null, offered_by: null }}
+        canDouble={false}
+        beaverAllowed={false}
+        pipWhite={8}
+        pipBlack={0}
+        legalMoves={legalMoves}
+        checkerAnimationDurationMs={145}
+        onPlayMove={() => true}
+        onRollDice={() => {}}
+        onOfferDouble={() => {}}
+        onRespondDouble={() => {}}
+        onRespondBeaver={() => {}}
+      />
+      <button id="trigger-ai-move" type="button" onClick={() => setAiPendingSteps(steps)}>
+        Trigger AI move
+      </button>
+      <Board
+        board={board}
+        turn="White"
+        phase="NeedMove"
+        dice={{ d1: 3, d2: 1 }}
+        cube={{ value: 1, owner: null, offered_by: null }}
+        canDouble={false}
+        beaverAllowed={false}
+        pipWhite={8}
+        pipBlack={0}
+        legalMoves={legalMoves}
+        externalPendingSteps={aiPendingSteps}
+        interactiveTurn={false}
+        checkerAnimationDurationMs={145}
+        onPlayMove={() => true}
+        onRollDice={() => {}}
+        onOfferDouble={() => {}}
+        onRespondDouble={() => {}}
+        onRespondBeaver={() => {}}
+      />
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<AnimationFixture />);
