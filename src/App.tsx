@@ -1940,9 +1940,13 @@ export function App() {
             <p className="tutor-mode-description">
               {tutorMode === "hands_off"
                 ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
-                : tutorMode === "hints"
-                  ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
-                  : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
+                : state.mode === "MatchPlay"
+                  ? tutorMode === "hints"
+                    ? "در Match Play، حرکت پس از ثبت با معیار MWC بررسی می‌شود؛ چون درجه‌بندی خطا فعال نیست، هشدار درجه‌بندی‌شده نمایش داده نمی‌شود."
+                    : "در Match Play، حرکت پیش از ثبت با HedgeHog و معیار MWC بررسی می‌شود؛ اما متوقف نمی‌شود و فقط اختلاف MWC نمایش داده می‌شود."
+                  : tutorMode === "hints"
+                    ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
+                    : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
             </p>
             {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
               <p className="muted" role="status" data-testid="match-play-tutor-engine">
