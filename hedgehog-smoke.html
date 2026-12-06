@@ -79,6 +79,49 @@
         throw new Error("HedgeHog OGXM binary → JSON → binary → JSON round-trip changed the match document.");
       }
 
+      // Capture bounded real record values from the fixture so the native
+      // MatchState importer can be mapped to the published JSON projection,
+      // rather than guessing action ids or step coordinate conventions.
+      const ogxmActionCounts = {};
+      const ogxmGameSamples = (Array.isArray(ogxmDocument.games) ? ogxmDocument.games : []).map((game) => {
+        const plies = Array.isArray(game.plies) ? game.plies : [];
+        for (const ply of plies) {
+          const key = String(ply.action_id);
+          ogxmActionCounts[key] = (ogxmActionCounts[key] || 0) + 1;
+        }
+        return {
+          game_index: game.game_index,
+          first_to_move: game.first_to_move,
+          is_crawford: game.is_crawford,
+          is_default_board: game.is_default_board,
+          is_lastgame: game.is_lastgame,
+          winner: game.winner,
+          points_won: game.points_won,
+          ply_count: plies.length,
+          plies: plies.slice(0, 8).map((ply) => ({
+            action_id: ply.action_id,
+            color: ply.color,
+            d1: ply.d1,
+            d2: ply.d2,
+            moves: Array.isArray(ply.moves) ? ply.moves.slice(0, 4) : ply.moves,
+            ogid_before: ply.ogid_before,
+            ogid_after: ply.ogid_after,
+            analysis_keys: ply.analysis && typeof ply.analysis === "object" ? Object.keys(ply.analysis).sort() : []
+          }))
+        };
+      });
+      const ogxmMetadataSample = Object.fromEntries(
+        ["ogxm", "variant", "match_length", "white_score", "black_score", "player_white", "player_black",
+          "jacoby", "crawford", "cube_limit", "result", "source", "started_at", "timestamp",
+          "replay_complete", "analysis_info", "match_signatures"]
+          .filter((key) => Object.prototype.hasOwnProperty.call(ogxmDocument, key))
+          .map((key) => {
+            const value = ogxmDocument[key];
+            return [key, Array.isArray(value) ? { length: value.length, first: value[0] } :
+              value && typeof value === "object" ? { keys: Object.keys(value).sort() } : value];
+          })
+      );
+
       const modelLoaded = await hedgeHog.isModelLoaded();
       const ensemble = await hedgeHog.isEnsemble();
       const networkConfig = await hedgeHog.getNetworkConfig();
@@ -289,7 +332,10 @@
           inputBytes: fixtureBytes.byteLength,
           outputBytes: ogxmBinaryRoundTrip.byteLength,
           rootKeys: Object.keys(ogxmDocument).sort(),
-          documentShape: summarizeJsonShape(ogxmDocument)
+          documentShape: summarizeJsonShape(ogxmDocument),
+          metadataSample: ogxmMetadataSample,
+          actionCounts: ogxmActionCounts,
+          gameSamples: ogxmGameSamples
         },
         publicApi: {
           modelLoaded, ensemble, networkConfig, modelMetadata, loadError,
