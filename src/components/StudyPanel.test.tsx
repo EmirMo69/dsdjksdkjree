@@ -123,7 +123,7 @@ describe("StudyPanel history", () => {
       engine_id: "hedgehog-fox",
       native_ply_label: "HedgeHog Fox · 2-ply",
       elapsed_ms: 1,
-      moves: [{ rank: 1, move_notation: "24/23 13/11", steps: [{ from: 24, to: 23, hit: false }, { from: 13, to: 11, hit: false }] }],
+      moves: [{ rank: 1, move_notation: "24/23 13/11", equity_kind: "EMG", engine_equity: 0.2, steps: [{ from: 24, to: 23, hit: false }, { from: 13, to: 11, hit: false }] }],
     } as unknown as HintAnalysisResult));
     const props = {
       currentOgid: "study-test-position",
