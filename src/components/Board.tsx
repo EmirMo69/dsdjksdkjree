@@ -435,7 +435,6 @@ export const Board: React.FC<BoardProps> = ({
       const pointRect = point.getBoundingClientRect();
       const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
       const checkerRect = checker?.getBoundingClientRect();
-      const checkerWidth = checkerRect?.width || 44;
       const checkerHeight = checkerRect?.height || 44;
       const isTop = canonicalIdx >= 12;
       return {
@@ -447,12 +446,11 @@ export const Board: React.FC<BoardProps> = ({
     };
     const sourceCenter = getCheckerCenter(st.from, turn, 0);
     const destinationCount = st.to > 0 && !st.hit
-      ? Math.max(0, relativeAt(board, turn, st.to))
+      ? Math.max(0, relativeAt(previewBoard, turn, st.to))
       : 0;
     const destinationCenter = getCheckerCenter(st.to, turn, destinationCount);
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
     const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
-    const frameRect = frameEl?.getBoundingClientRect();
     const batchId = animCounterRef.current++;
 
     const items: FlyingItem[] = [
