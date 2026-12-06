@@ -145,6 +145,8 @@ export function App() {
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [showStudy, setShowStudy] = useState(false);
+  const [studyPreviewSnapshot, setStudyPreviewSnapshot] = useState<MatchSnapshot | null>(null);
+  const studyPreviewRequestRef = useRef(0);
   const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
@@ -980,6 +982,85 @@ export function App() {
     } finally {
       setIsAnalyzing(false);
     }
+  };
+
+  const handleAnalyzeStudyPosition = async (position: MatchState): Promise<HintAnalysisResult> => {
+    const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+    const dice = preview.state.dice;
+    if (!preview.ogid || !dice) {
+      throw new Error("برای تحلیل مطالعه باید موقعیت دارای OGID و دو تاس معتبر باشد.");
+    }
+    const startedAt = performance.now();
+    const candidates = await hedgeHog.getMoves(preview.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+    const showMatchMwc = position.mode === "MatchPlay";
+    if (showMatchMwc && candidates.some((candidate) =>
+      !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+    )) {
+      throw new Error("HedgeHog برای این موقعیت Match Play مقدار معتبر ۰ تا ۱ برای MWC برنگرداند.");
+    }
+    const rankedCandidates = topTutorCandidates(candidates, 12, showMatchMwc ? "mwc" : "equity");
+    if (rankedCandidates.length === 0) {
+      throw new Error("HedgeHog هیچ حرکت معتبری برای تحلیل این موقعیت برنگرداند.");
+    }
+    const bestValue = showMatchMwc ? (rankedCandidates[0]?.mwc ?? 0) * 100 : rankedCandidates[0]?.equity_nply ?? 0;
+    const moves = await Promise.all(rankedCandidates.map(async (candidate, index) => {
+      const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+        positionBefore: preview.state,
+        resultingOgid: candidate.resulting_ogid,
+      });
+      const value = showMatchMwc ? (candidate.mwc as number) * 100 : candidate.equity_nply;
+      return {
+        rank: index + 1,
+        move_notation: candidate.move_notation,
+        steps,
+        probabilities: {
+          p0_win: candidate.eval.win,
+          p1_win_gammon: candidate.eval.gammon_win,
+          p2_win_bg: candidate.eval.bg_win,
+          p3_lose_gammon: candidate.eval.gammon_loss,
+          p4_lose_bg: candidate.eval.bg_loss,
+        },
+        equity_kind: showMatchMwc ? "MWC" : "EMG",
+        engine_equity: value,
+        equity_diff: index === 0 ? null : bestValue - value,
+        cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
+        mwc: candidate.mwc ?? null,
+        cubeless_mwc: candidate.cubeless_mwc ?? null,
+        depth_label: "2-ply",
+      };
+    }));
+    return {
+      engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
+      engine_version: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
+      lookahead_rolls: 2,
+      native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
+      elapsed_ms: Math.round(performance.now() - startedAt),
+      moves,
+      raw_output: "",
+    };
+  };
+
+  const handleEvaluateStudyMove = async (
+    position: MatchState,
+    steps: CheckerStep[]
+  ): Promise<MoveDecisionEvaluation> => {
+    const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+    const dice = preview.state.dice;
+    if (!preview.ogid || !dice) {
+      throw new Error("برای ارزیابی حرکت مطالعه باید موقعیت و تاس معتبر باشند.");
+    }
+    const candidates = await hedgeHog.getMoves(preview.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+    return invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
+      positionBefore: preview.state,
+      playedSteps: steps,
+      depthLabel: "2-ply",
+      candidates: candidates.map((candidate) => ({
+        resulting_ogid: candidate.resulting_ogid,
+        move_notation: candidate.move_notation,
+        equity: candidate.equity_nply,
+        mwc: candidate.mwc ?? null,
+      })),
+    });
   };
 
   const handleCancelAnalysis = async () => {
@@ -2231,15 +2312,28 @@ export function App() {
         <StudyPanel
           currentOgid={snapshot?.ogid ?? null}
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
-          onLoadOgid={(value) => {
-            void (async () => {
-              const saved = await handleSave();
-              if (!saved) return;
-              await runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
-              setShowStudy(false);
-            })();
+          previewSnapshot={studyPreviewSnapshot}
+          onPreviewOgid={async (value) => {
+            const requestId = ++studyPreviewRequestRef.current;
+            try {
+              const preview = await invoke<MatchSnapshot>("preview_ogid_position", { ogid: value });
+              if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
+            } catch (error) {
+              if (requestId === studyPreviewRequestRef.current) setErrorMsg(String(error));
+            }
           }}
-          onClose={() => setShowStudy(false)}
+          onAnalyzePosition={handleAnalyzeStudyPosition}
+          onEvaluateMove={handleEvaluateStudyMove}
+          onAppendStudyMove={async (position, steps) =>
+            invoke<string>("get_ogid_after_move", { positionBefore: position, playedSteps: steps })
+          }
+          onPreviewState={async (position) => {
+            const requestId = ++studyPreviewRequestRef.current;
+            const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+            if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
+            return preview;
+          }}
+          onClose={() => { studyPreviewRequestRef.current += 1; setShowStudy(false); setStudyPreviewSnapshot(null); }}
         />
       )}
       {showTranscribe && (
