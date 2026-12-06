@@ -11,7 +11,8 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
   countDuePracticeCards,
@@ -74,7 +75,6 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
-  const aiResignationCheckRef = useRef<string | null>(null);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -130,31 +130,6 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
-  const [showResignMenu, setShowResignMenu] = useState(false);
-  const resignMenuRef = useRef<HTMLDivElement>(null);
-  const resignTriggerRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!showResignMenu) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (event.target instanceof Node && !resignMenuRef.current?.contains(event.target)) {
-        setShowResignMenu(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setShowResignMenu(false);
-        resignTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [showResignMenu]);
-
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -162,14 +137,6 @@ export function App() {
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [replayBefore, setReplayBefore] = useState(false);
   const [replayBestSteps, setReplayBestSteps] = useState<CheckerStep[] | null>(null);
-  useEffect(() => {
-    const phase = snapshot?.state.phase;
-    const turn = snapshot?.state.turn;
-    const canOffer = replayIndex === null &&
-      (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-      (!vsComputer || turn === "White");
-    if (!canOffer) setShowResignMenu(false);
-  }, [snapshot?.state.phase, snapshot?.state.turn, replayIndex, vsComputer]);
   const [gameSummary, setGameSummary] = useState<GameSummary | null>(null);
   const [gameSummaryGame, setGameSummaryGame] = useState<number | null>(null);
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
@@ -194,12 +161,16 @@ export function App() {
   const [aiStepDelayMs, setAiStepDelayMs] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_ai_step_delay_ms"));
-      if (Number.isFinite(saved) && saved >= 250 && saved <= 2500) return saved;
+      if (Number.isFinite(saved) && saved >= 80 && saved <= 2500) return saved;
       const legacy = window.localStorage?.getItem("bg_ai_pace");
       if (legacy === "normal") return 1000;
       if (legacy === "instant") return INSTANT_AI_STEP_DELAY_MS;
     } catch { /* use the learning-friendly default */ }
     return DEFAULT_AI_STEP_DELAY_MS;
+  });
+  const [checkerAnimationDurationMs, setCheckerAnimationDurationMs] = useState(() => {
+    try { return parseCheckerAnimationDuration(window.localStorage?.getItem("bg_checker_animation_ms") ?? null); }
+    catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
   const [autoPlay, setAutoPlay] = useState(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
@@ -208,8 +179,10 @@ export function App() {
     } catch { return "one_game"; }
   });
   const aiStepDelayRef = useRef(aiStepDelayMs);
+  const checkerAnimationDurationRef = useRef(checkerAnimationDurationMs);
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
+  useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationDurationMs; }, [checkerAnimationDurationMs]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
@@ -362,15 +335,6 @@ export function App() {
           e.preventDefault();
           runAction("roll_dice");
         }
-      } else if ((e.key === "r" || e.key === "R") && replayIndex === null) {
-        const { phase, turn } = snapshot.state;
-        if (
-          (phase === "NeedRollOrDouble" || phase === "NeedMove") &&
-          (!vsComputer || turn === "White")
-        ) {
-          e.preventDefault();
-          setShowResignMenu((open) => !open);
-        }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
@@ -493,9 +457,7 @@ export function App() {
     const activeDecisionPlayer =
       phase === "CubeOffered" || phase === "BeaverOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
-        : phase === "ResignationOffered"
-          ? turn === "White" ? "Black" : "White"
-          : turn;
+        : turn;
     if (
       (phase !== "GameOver" && phase !== "MatchOver" &&
         activeDecisionPlayer !== "Black" &&
@@ -514,7 +476,8 @@ export function App() {
 
     let cancelled = false;
     const myRunId = ++aiRunIdRef.current;
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const aiSleep = createCancellableSleep();
+    const sleep = aiSleep.sleep;
 
     const runStepByStepAi = async () => {
       aiRunningRef.current = true;
@@ -548,23 +511,6 @@ export function App() {
           }
           return;
         }
-        if (phase === "ResignationOffered") {
-          await sleep(pace.decision);
-          if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("decide_ai_resignation");
-          if (!cancelled) {
-            setSnapshot(nextSnap);
-            const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
-            if (!cancelled) setMwcInfo(mwc);
-            if (nextSnap.state.last_game_winner) {
-              playGameEndSound(
-                nextSnap.state.last_game_winner[0] === "White",
-                nextSnap.state.phase === "MatchOver"
-              );
-            }
-          }
-          return;
-        }
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
@@ -589,24 +535,6 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
-
-          // XG2-style resignation check: a quick static pre-check runs on
-          // the AI turn only; a 2-ply confirmation is required before offering.
-          const resignationKey = `${snapshot.state.id}:${snapshot.state.game_number}:${snapshot.state.turn_index}`;
-          if (aiResignationCheckRef.current !== resignationKey) {
-            aiResignationCheckRef.current = resignationKey;
-            try {
-              const resignationSnap = await invoke<MatchSnapshot | null>("maybe_offer_ai_resignation");
-              if (cancelled) return;
-              if (resignationSnap) {
-                setSnapshot(resignationSnap);
-                setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
-                return;
-              }
-            } catch {
-              // Resignation is optional; a failed check must never block the AI turn.
-            }
-          }
 
           // Ask GNUbg about a double before the AI commits to rolling.
           const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
@@ -697,8 +625,10 @@ export function App() {
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
             if (cancelled) return;
+            const animationDurationForStep = checkerAnimationDurationRef.current;
             setAiPendingSteps(aiSteps.slice(0, i + 1));
-            await sleep(pace.step);
+            // Let the mounted checker animation finish and its cleanup run before starting the next step.
+            await sleep(getAutoPlayStepWaitMs(aiStepDelayRef.current, animationDurationForStep));
           }
           await sleep(pace.end);
           if (cancelled) return;
@@ -734,6 +664,7 @@ export function App() {
     runStepByStepAi();
     return () => {
       cancelled = true;
+      aiSleep.cancel();
       if (aiRunIdRef.current === myRunId) {
         aiRunningRef.current = false;
       }
@@ -1253,47 +1184,6 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const canOfferResignation =
-    replayIndex === null &&
-    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
-    (!vsComputer || state.turn === "White");
-  const resignationControl = canOfferResignation ? (
-    <div className="resign-menu-wrap" ref={resignMenuRef}>
-      <button
-        type="button"
-        ref={resignTriggerRef}
-        className="resign-trigger resign-trigger-topbar"
-        aria-label="پیشنهاد تسلیم (R)"
-        aria-keyshortcuts="R"
-        aria-expanded={showResignMenu}
-        aria-controls="resign-options-menu"
-        title="پیشنهاد تسلیم (R)"
-        onClick={() => setShowResignMenu((v) => !v)}
-      >
-        <span aria-hidden="true">🏳️</span>
-        <span className="resign-label">تسلیم</span>
-        <kbd>R</kbd>
-      </button>
-      {showResignMenu && (
-        <div id="resign-options-menu" className="resign-menu" dir="rtl" role="group" aria-label="پیشنهاد تسلیم">
-          <strong>پیشنهاد تسلیم</strong>
-          <span className="muted-inline">نوع تسلیم را انتخاب کنید؛ امتیاز نهایی با ارزش مکعب محاسبه می‌شود.</span>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Single" }, "پیشنهاد تسلیم معمولی ارسال شد."); }}>تسلیم معمولی <span>۱× ارزش مکعب</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Gammon" }, "پیشنهاد تسلیم گامون ارسال شد."); }}>تسلیم گامون <span>۲× ارزش مکعب</span></button>
-          <button type="button" onClick={() => { setShowResignMenu(false); void runAction("offer_resignation", { level: "Backgammon" }, "پیشنهاد تسلیم بک‌گامون ارسال شد."); }}>تسلیم بک‌گامون <span>۳× ارزش مکعب</span></button>
-          {state.mode === "MatchPlay" && (
-            <button type="button" onClick={() => {
-              if (!window.confirm("با این کار کل مسابقه را واگذار می‌کنید و رقابت فوراً پایان می‌یابد. مطمئن هستید؟")) return;
-              setShowResignMenu(false);
-              void runAction("offer_resignation", { level: "Match" }, "درخواست انصراف از کل مسابقه ارسال شد.");
-            }}>
-              انصراف از کل مسابقه <span>پایان مسابقه</span>
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  ) : null;
   const activeDecisionPlayer =
     state.phase === "CubeOffered" || state.phase === "BeaverOffered"
       ? state.cube.offered_by === "White"
@@ -1370,7 +1260,6 @@ export function App() {
           >
             {vsComputer ? "vs Computer" : "2-Player"}
           </button>
-          {resignationControl}
           <button
             type="button"
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
@@ -1517,10 +1406,11 @@ export function App() {
                   type="range"
                   min={INSTANT_AI_STEP_DELAY_MS}
                   max={2500}
-                  step={100}
+                  step={20}
                   value={aiStepDelayMs}
                   onChange={(e) => {
                     const next = Number(e.target.value);
+                    aiStepDelayRef.current = next;
                     setAiStepDelayMs(next);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(next)); } catch { /* session choice still applies */ }
                   }}
@@ -1530,6 +1420,7 @@ export function App() {
                   className="btn-small"
                   aria-pressed={aiStepDelayMs === INSTANT_AI_STEP_DELAY_MS}
                   onClick={() => {
+                    aiStepDelayRef.current = INSTANT_AI_STEP_DELAY_MS;
                     setAiStepDelayMs(INSTANT_AI_STEP_DELAY_MS);
                     try { window.localStorage?.setItem("bg_ai_step_delay_ms", String(INSTANT_AI_STEP_DELAY_MS)); } catch { /* session choice still applies */ }
                   }}
@@ -1538,6 +1429,24 @@ export function App() {
                 </button>
               </div>
               <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
+            </div>
+            <div className="settings-field">
+              <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
+              <input
+                type="range"
+                aria-label="سرعت انیمیشن مهره‌ها"
+                min={80}
+                max={600}
+                step={5}
+                value={checkerAnimationDurationMs}
+                onChange={(e) => {
+                  const next = clampCheckerAnimationDuration(Number(e.target.value));
+                  checkerAnimationDurationRef.current = next;
+                  setCheckerAnimationDurationMs(next);
+                  try { window.localStorage?.setItem("bg_checker_animation_ms", String(next)); } catch { /* session choice still applies */ }
+                }}
+              />
+              <small>کمتر = سریع‌تر؛ بیشتر = آهسته‌تر</small>
             </div>
             <label className="settings-field">
               <span>محدودهٔ اجرای خودکار</span>
@@ -1655,23 +1564,6 @@ export function App() {
             </div>
           </div>
 
-          {state.phase === "ResignationOffered" && state.resignation_offer && (
-            <div className="alert alert-warn" dir="rtl" role="alert">
-              <strong>پیشنهاد تسلیم</strong>
-              <p>
-                {state.resignation_offer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد
-                {state.resignation_offer.level === "Match" ? " انصراف از کل مسابقه" : state.resignation_offer.level === "Single" ? " باخت معمولی" : state.resignation_offer.level === "Gammon" ? " باخت گامون" : " باخت بک‌گامون"} داده است.
-                {vsComputer && state.resignation_offer.offered_by === "White" ? " رایانه در حال پاسخ‌گویی است." : " آیا این پیشنهاد را می‌پذیرید؟"}
-              </p>
-              {!(vsComputer && state.resignation_offer.offered_by === "White") && (
-                <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
-                  <button type="button" className="btn-small btn-warn" onClick={() => void runAction("respond_resignation", { accept: true })}>قبول باخت</button>
-                  <button type="button" className="btn-small" onClick={() => void runAction("respond_resignation", { accept: false })}>رد پیشنهاد</button>
-                </div>
-              )}
-            </div>
-          )}
-
           {tutorWarning && (
             <div className="alert alert-warn" dir="rtl">
               <strong>{tutorWarning.committed && tutorMode === "hints" ? "هشدار حرکت:" : "هشدار Tutor:"}</strong> {tutorWarning.messageFa}
@@ -1745,6 +1637,7 @@ export function App() {
                 : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
+            checkerAnimationDurationMs={checkerAnimationDurationMs}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={

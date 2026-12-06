@@ -115,6 +115,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             board_after: m.board_after,
         })
         .collect();
+    state.normalize_legacy_resignation();
     Ok(state)
 }
 
@@ -149,14 +150,18 @@ mod pre_action_board_ogxm_tests {
     }
 
     #[test]
-    fn ogxm_round_trip_preserves_resignation_offer_metadata() {
+    fn legacy_ogxm_pending_resignation_restores_playable_turn_and_keeps_history() {
         let mut state = sample_match();
         state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 5).unwrap());
         state.offer_resignation(crate::core::match_state::ResignationLevel::Gammon).unwrap();
 
         let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
-        assert_eq!(decoded.phase, TurnPhase::ResignationOffered);
-        assert_eq!(decoded.resignation_offer.unwrap().level, crate::core::match_state::ResignationLevel::Gammon);
+        assert_eq!(decoded.phase, TurnPhase::NeedMove);
+        assert_eq!(decoded.turn, state.turn);
+        assert!(decoded.resignation_offer.is_none());
+        assert_eq!(decoded.move_history.len(), state.move_history.len());
+        assert_eq!(decoded.move_history.last().unwrap().action_type, "resignation_offer");
     }
 
     #[test]
