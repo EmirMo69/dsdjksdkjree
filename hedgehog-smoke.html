@@ -234,7 +234,9 @@
       ];
       const matchCurrencyDiagnostics = [];
       for (const scenario of matchCurrencyCases) {
-        const candidates = await hedgeHog.getMoves(scenario.ogid, scenario.d1, scenario.d2, 1);
+        // Match the production Tutor path: 2-ply routes through OGXEngine.getMovesNPly.
+        // A 1-ply getMoves call is direct NN evaluation, not N-ply search.
+        const candidates = await hedgeHog.getMoves(scenario.ogid, scenario.d1, scenario.d2, 2);
         if (!candidates.length) throw new Error(`No candidates for ${scenario.id}`);
         // Diagnostic capture must never stop at the first missing optional
         // currency. Preserve every raw field (including explicit nulls) so the
