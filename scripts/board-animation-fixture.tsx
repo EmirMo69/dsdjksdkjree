@@ -1,0 +1,43 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { Board } from "../src/components/Board";
+import type { Board as BoardType, CheckerStep, MoveSequence } from "../src/types/game";
+import "../src/styles/app.css";
+
+const board: BoardType = {
+  points: Array.from({ length: 24 }, (_, index) => index === 7 ? 1 : 0),
+  bar: [0, 0],
+  off: [0, 0],
+};
+const steps: CheckerStep[] = [{ from: 8, to: 5, hit: false }];
+const resultingBoard: BoardType = {
+  points: board.points.map((count, index) => index === 7 ? 0 : index === 4 ? 1 : count),
+  bar: [0, 0],
+  off: [0, 0],
+};
+const legalMoves: MoveSequence[] = [{ steps, resulting_board: resultingBoard }];
+const root = createRoot(document.getElementById("root")!);
+root.render(
+  <div style={{ maxWidth: 1000, margin: "24px auto", padding: 16 }}>
+    <h1>Board animation smoke</h1>
+    <p>Click point 8 to animate one checker to point 5.</p>
+    <Board
+      board={board}
+      turn="White"
+      phase="NeedMove"
+      dice={{ d1: 3, d2: 1 }}
+      cube={{ value: 1, owner: null, offered_by: null }}
+      canDouble={false}
+      beaverAllowed={false}
+      pipWhite={8}
+      pipBlack={0}
+      legalMoves={legalMoves}
+      checkerAnimationDurationMs={145}
+      onPlayMove={() => true}
+      onRollDice={() => {}}
+      onOfferDouble={() => {}}
+      onRespondDouble={() => {}}
+      onRespondBeaver={() => {}}
+    />
+  </div>
+);
