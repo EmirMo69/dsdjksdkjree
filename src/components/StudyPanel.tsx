@@ -108,7 +108,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     bestOgid: string;
     bestSteps: CheckerStep[];
     pendingSteps: CheckerStep[];
-    result: { correct: boolean; playedOgid: string } | null;
+    result: { correct: boolean; playedOgid: string; decision: MoveDecisionEvaluation } | null;
     attempt: number;
   } | null>(null);
   const selectedStudy = studies.find((study) => study.id === selectedStudyId) ?? null;
@@ -319,18 +319,27 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   };
 
   const submitBestMoveQuiz = async (steps: CheckerStep[]) => {
-    if (!previewSnapshot || !bestMoveQuiz || bestMoveQuiz.result || steps.length === 0) return false;
+    if (!previewSnapshot || !bestMoveQuiz || bestMoveQuiz.result || decisionBusy || steps.length === 0) return false;
     const requestVersion = selectionVersionRef.current;
     const requestOgid = previewSnapshot.ogid;
     const expectedOgid = bestMoveQuiz.bestOgid;
+    setDecisionBusy(true);
+    setAnalysisError(null);
     try {
-      const playedOgid = await onAppendStudyMove(previewSnapshot.state, steps);
+      // The exact resulting OGID determines correctness; HedgeHog separately supplies
+      // the best-vs-played score and Persian explanation for the same source position.
+      const [playedOgid, decision] = await Promise.all([
+        onAppendStudyMove(previewSnapshot.state, steps),
+        onEvaluateMove(previewSnapshot.state, steps),
+      ]);
       if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return false;
       setBestMoveQuiz((current) => current && current.bestOgid === expectedOgid
-        ? { ...current, pendingSteps: steps, result: { correct: playedOgid === expectedOgid, playedOgid } }
+        ? { ...current, pendingSteps: steps, result: { correct: playedOgid === expectedOgid, playedOgid, decision } }
         : current);
     } catch (error) {
       if (selectionVersionRef.current === requestVersion) setAnalysisError(`ارزیابی پاسخ ناموفق بود: ${String(error)}`);
+    } finally {
+      if (selectionVersionRef.current === requestVersion) setDecisionBusy(false);
     }
     return false;
   };
@@ -530,7 +539,19 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                         ) : (
                           <>
                             <div>{bestMoveQuiz.result.correct ? "آفرین؛ موقعیت نهایی شما با نتیجهٔ حرکت برتر یکسان است." : "این حرکت قانونی بود، اما موقعیت نهایی با نتیجهٔ حرکت برتر تفاوت دارد."}</div>
-                            <small>مقایسه بر اساس OGID موقعیت نهایی انجام شد، نه صرفاً قانونی بودن حرکت.</small>
+                            <div>حرکت شما: <strong>{bestMoveQuiz.result.decision.played_move}</strong></div>
+                            <div>حرکت برتر: <strong>{bestMoveQuiz.result.decision.best_move}</strong></div>
+                            <div>
+                              {bestMoveQuiz.result.decision.score_label}:{" "}
+                              <strong>
+                                {bestMoveQuiz.result.decision.score_label === "افت MWC"
+                                  ? `${(bestMoveQuiz.result.decision.equity_loss * 100).toFixed(2)} واحد درصد`
+                                  : bestMoveQuiz.result.decision.equity_loss.toFixed(3)}
+                              </strong>
+                              {bestMoveQuiz.result.decision.score_label === "افت Equity" ? " EMG" : ""}
+                            </div>
+                            <small>{bestMoveQuiz.result.decision.explanation_fa}</small>
+                            <small>مقایسهٔ درستی پاسخ بر اساس OGID موقعیت نهایی انجام شد؛ امتیازدهی با معیار معتبر موتور برای نوع بازی صورت گرفت.</small>
                             <button type="button" className="btn-small" onClick={() => setBestMoveQuiz((current) => current ? { ...current, pendingSteps: [], result: null, attempt: current.attempt + 1 } : null)}>تلاش دوباره</button>
                           </>
                         )}
@@ -590,7 +611,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               pipWhite={previewSnapshot.pip_white}
               pipBlack={previewSnapshot.pip_black}
               legalMoves={previewSnapshot.legal_moves}
-              interactiveTurn={Boolean(bestMoveQuiz && !bestMoveQuiz.result)}
+              interactiveTurn={Boolean(bestMoveQuiz && !bestMoveQuiz.result && !decisionBusy)}
               bestArrowSteps={bestMoveQuiz?.result ? bestMoveQuiz.bestSteps : null}
               externalPendingSteps={bestMoveQuiz?.result ? bestMoveQuiz.pendingSteps : []}
               onPendingStateChange={(steps) => setBestMoveQuiz((current) => current && !current.result ? { ...current, pendingSteps: steps } : current)}
