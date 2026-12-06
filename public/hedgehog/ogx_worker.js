@@ -207,6 +207,19 @@ onmessage = async function(e) {
                 result = { loaded: engine.isModelLoaded() };
                 break;
 
+
+            case 'isEnsemble':
+                result = { isEnsemble: typeof engine.isEnsemble === 'function' ? engine.isEnsemble() : false };
+                break;
+
+            case 'getOpeningRoll':
+                if (typeof engine.getOpeningRoll !== 'function') {
+                    result = { success: false, error: 'Engine has no getOpeningRoll' };
+                } else {
+                    result = { openingRoll: engine.getOpeningRoll() };
+                }
+                break;
+
             case 'getNetworkConfig':
                 result = { config: engine.getNetworkConfig() };
                 break;
