@@ -122,6 +122,13 @@ export function App() {
   });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot) ? hintResult : null;
+  const clearHintResult = () => {
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
+  };
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(() => {
@@ -1084,10 +1091,7 @@ export function App() {
   };
 
   const handleCancelAnalysis = async () => {
-    analysisRunIdRef.current += 1;
-    setIsAnalyzing(false);
-    setHintResult(null);
-    setHintResultPositionKey(null);
+    clearHintResult();
     try {
       await invoke("cancel_engine_analysis");
     } catch (e) {
@@ -1478,7 +1482,7 @@ export function App() {
                   const next = e.target.value as HedgeHogModelId;
                   setHedgehogModel(next);
                   try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                  setHintResult(null);
+                  clearHintResult();
                 }}>
                   <option value="fox">FOX v1.0 · سریع‌تر</option>
                   <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
@@ -1935,11 +1939,12 @@ export function App() {
             onHedgehogModelChange={(model) => {
               setHedgehogModel(model);
               try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-              setHintResult(null);
+              clearHintResult();
               setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
             }}
             onEngineChange={async (next) => {
               setActiveEngine(next);
+              clearHintResult();
               try {
                 window.localStorage?.setItem("bg_active_engine", next);
               } catch {
