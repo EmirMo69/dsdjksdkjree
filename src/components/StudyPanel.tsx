@@ -104,6 +104,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [bestMoveQuiz, setBestMoveQuiz] = useState<{
+    bestOgid: string;
+    bestSteps: CheckerStep[];
+    pendingSteps: CheckerStep[];
+    result: { correct: boolean; playedOgid: string } | null;
+    attempt: number;
+  } | null>(null);
   const selectedStudy = studies.find((study) => study.id === selectedStudyId) ?? null;
   const selectedNode = selectedStudy && selectedNodeId ? selectedStudy.nodes[selectedNodeId] ?? null : null;
   const selectionVersionRef = useRef(0);
@@ -291,6 +298,41 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     }
   };
 
+  const startBestMoveQuiz = async () => {
+    if (!previewSnapshot || !studyAnalysis?.moves[0]?.steps?.length) return;
+    const requestVersion = selectionVersionRef.current;
+    const requestOgid = previewSnapshot.ogid;
+    const bestSteps = studyAnalysis.moves[0].steps;
+    setAnalysisError(null);
+    setDecisionBusy(true);
+    try {
+      const bestOgid = await onAppendStudyMove(previewSnapshot.state, bestSteps);
+      if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return;
+      setBestMoveQuiz({ bestOgid, bestSteps, pendingSteps: [], result: null, attempt: 0 });
+    } catch (error) {
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(`ساخت پاسخ مرجع کوییز ناموفق بود: ${String(error)}`);
+    } finally {
+      if (selectionVersionRef.current === requestVersion) setDecisionBusy(false);
+    }
+  };
+
+  const submitBestMoveQuiz = async (steps: CheckerStep[]) => {
+    if (!previewSnapshot || !bestMoveQuiz || bestMoveQuiz.result || steps.length === 0) return false;
+    const requestVersion = selectionVersionRef.current;
+    const requestOgid = previewSnapshot.ogid;
+    const expectedOgid = bestMoveQuiz.bestOgid;
+    try {
+      const playedOgid = await onAppendStudyMove(previewSnapshot.state, steps);
+      if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return false;
+      setBestMoveQuiz((current) => current && current.bestOgid === expectedOgid
+        ? { ...current, pendingSteps: steps, result: { correct: playedOgid === expectedOgid, playedOgid } }
+        : current);
+    } catch (error) {
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(`ارزیابی پاسخ ناموفق بود: ${String(error)}`);
+    }
+    return false;
+  };
+
   const evaluateSelectedStudyMove = async (steps: CheckerStep[]) => {
     if (!previewSnapshot) return;
     const requestVersion = selectionVersionRef.current;
@@ -472,6 +514,28 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                     <small>موتور: {studyMoveDecision.engine_id} · عمق: {studyMoveDecision.depth_label}</small>
                   </div>
                 )}
+                {studyAnalysis.moves[0]?.steps?.length > 0 && (
+                  <div className="study-quiz-actions">
+                    {!bestMoveQuiz ? (
+                      <button type="button" className="btn-primary" disabled={decisionBusy} onClick={() => void startBestMoveQuiz()}>
+                        {decisionBusy ? "در حال آماده‌سازی…" : "شروع کوییز حرکت بهتر"}
+                      </button>
+                    ) : (
+                      <div className="study-move-decision" role="status">
+                        <strong>کوییز حرکت بهتر</strong>
+                        {!bestMoveQuiz.result ? (
+                          <small>با همین تاس‌ها حرکت خودت را روی تخته انجام بده. پاسخ تا پایان حرکت ثبت نمی‌شود و بازی اصلی و تاریخچه را تغییر نمی‌دهد.</small>
+                        ) : (
+                          <>
+                            <div>{bestMoveQuiz.result.correct ? "آفرین؛ موقعیت نهایی شما با نتیجهٔ حرکت برتر یکسان است." : "این حرکت قانونی بود، اما موقعیت نهایی با نتیجهٔ حرکت برتر تفاوت دارد."}</div>
+                            <small>مقایسه بر اساس OGID موقعیت نهایی انجام شد، نه صرفاً قانونی بودن حرکت.</small>
+                            <button type="button" className="btn-small" onClick={() => setBestMoveQuiz((current) => current ? { ...current, pendingSteps: [], result: null, attempt: current.attempt + 1 } : null)}>تلاش دوباره</button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="study-analysis-moves">
                   {studyAnalysis.moves.slice(0, 5).map((move, index) => (
                     <div className="study-analysis-move" key={move.rank}>
@@ -513,7 +577,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
           <section className="study-preview-board" aria-label="تختهٔ مستقل مطالعه">
             <h3>تختهٔ مطالعه — مستقل از مسابقهٔ زنده</h3>
             <Board
-              matchId={`study-preview-${previewSnapshot.ogid}`}
+              matchId={`study-preview-${previewSnapshot.ogid}-quiz-${bestMoveQuiz?.attempt ?? 0}`}
               board={previewSnapshot.state.board}
               turn={previewSnapshot.state.turn}
               phase={previewSnapshot.state.phase}
@@ -524,11 +588,14 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               pipWhite={previewSnapshot.pip_white}
               pipBlack={previewSnapshot.pip_black}
               legalMoves={previewSnapshot.legal_moves}
-              interactiveTurn={false}
+              interactiveTurn={Boolean(bestMoveQuiz && !bestMoveQuiz.result)}
+              bestArrowSteps={bestMoveQuiz?.result ? bestMoveQuiz.bestSteps : null}
+              externalPendingSteps={bestMoveQuiz?.result ? bestMoveQuiz.pendingSteps : []}
+              onPendingStateChange={(steps) => setBestMoveQuiz((current) => current && !current.result ? { ...current, pendingSteps: steps } : current)}
               score={previewSnapshot.state.score}
               targetScore={previewSnapshot.state.target_score}
               vsComputer={false}
-              onPlayMove={() => false}
+              onPlayMove={(steps) => bestMoveQuiz ? submitBestMoveQuiz(steps) : false}
               onRollDice={() => undefined}
               onOfferDouble={() => undefined}
               onRespondDouble={() => undefined}
