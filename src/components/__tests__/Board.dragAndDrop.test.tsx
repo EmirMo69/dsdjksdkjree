@@ -131,6 +131,26 @@ describe("Animated checker destination visibility", () => {
 });
 
 describe("In-flight destination rendering", () => {
+  it("keeps a hit checker hidden on the opponent bar until the hit animation lands", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[2] = -1;
+    b.points[0] = -14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 2 },
+      legalMoves: [makeSeq([hit], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-5"));
+
+    const bar = screen.getByTestId("bar");
+    expect(bar.querySelectorAll(".bar-checkers-top .checker-black")).toHaveLength(0);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
+  });
+
   it("keeps the bear-off count and chips unchanged until the checker lands", () => {
     const b = emptyBoard();
     b.points[0] = 1;
