@@ -2314,6 +2314,7 @@ export function App() {
         <StudyPanel
           currentOgid={snapshot?.ogid ?? null}
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
+          analysisModelId={hedgehogModel}
           previewSnapshot={studyPreviewSnapshot}
           onPreviewOgid={async (value) => {
             const requestId = ++studyPreviewRequestRef.current;
