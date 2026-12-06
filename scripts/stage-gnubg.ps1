@@ -13,7 +13,26 @@ $installDir = Join-Path $tempRoot "installed"
 New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
 
 Write-Host "Downloading official GNU Backgammon $version Windows installer for CI tests only..."
-Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath
+$downloadAttempts = 4
+for ($attempt = 1; $attempt -le $downloadAttempts; $attempt++) {
+  try {
+    if (Test-Path $installerPath) {
+      Remove-Item -Force $installerPath
+    }
+    Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath -TimeoutSec 90
+    if (!(Test-Path $installerPath -PathType Leaf) -or (Get-Item $installerPath).Length -le 0) {
+      throw "GNUbg installer download produced no file."
+    }
+    break
+  } catch {
+    if ($attempt -ge $downloadAttempts) {
+      throw "Unable to download official GNUbg installer after $downloadAttempts attempts: $($_.Exception.Message)"
+    }
+    $delaySeconds = [Math]::Min(30, 5 * [Math]::Pow(2, $attempt - 1))
+    Write-Warning "GNUbg download attempt $attempt/$downloadAttempts failed: $($_.Exception.Message). Retrying in $delaySeconds seconds..."
+    Start-Sleep -Seconds $delaySeconds
+  }
+}
 $actualHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash
 if ($actualHash -ne $installerSha256) {
   throw "GNUbg installer SHA256 mismatch. Expected $installerSha256, got $actualHash."
