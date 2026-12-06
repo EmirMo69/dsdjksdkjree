@@ -156,138 +156,19 @@ jobs:
           $certificatePath = Join-Path $env:RUNNER_TEMP "backgammon-code-signing.pfx"
           try {
             [System.IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
-            $signTool = Get-ChildItem "$env:ProgramFiles(x86)\\Windows Kits\\10\\bin" -Filter "signtool.exe" -File -Recurse -ErrorAction SilentlyContinue |
-              Where-Object { $_.FullName -match '\\\\x64\\\\signtool\\.exe        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
-        shell: powershell
-        run: |
-          # WebView2 Runtime 150+ ignores environment-supplied browser flags for
-          # elevated host processes. Run the installed app at medium integrity.
-          winget install --id gerardog.gsudo --exact --silent --accept-source-agreements --accept-package-agreements
-          if ($LASTEXITCODE -ne 0) { throw "Could not install gsudo for the de-elevated smoke test." }
-          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /T | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Could not grant the medium-integrity smoke process access to the workspace." }
-
-          $installer = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" | Select-Object -First 1
-          if (!$installer) { throw "Built NSIS installer not found for installation smoke test." }
-          $offlineRule = "Backgammon Studio offline CI $PID"
-          New-NetFirewallRule -DisplayName $offlineRule -Direction Outbound -Action Block -Profile Any | Out-Null
-          try {
-            # WinGet installs gsudo, not a sudo.exe alias. The current PowerShell
-            # process may have a stale PATH, so resolve the installed executable.
-            $gsudo = Get-Command gsudo.exe -ErrorAction SilentlyContinue
-            if (!$gsudo) {
-              $gsudoCandidates = @(
-                "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe",
-                "$env:ProgramFiles\gsudo\Current\gsudo.exe",
-                "$env:ProgramFiles\gsudo\gsudo.exe"
-              )
-              foreach ($candidate in $gsudoCandidates) {
-                if (Test-Path $candidate) { $gsudo = Get-Item $candidate; break }
-              }
-            }
-            if (!$gsudo) {
-              $wingetPackage = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter "gerardog.gsudo*" -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($wingetPackage) {
-                $gsudo = Get-ChildItem $wingetPackage.FullName -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-              }
-            }
-            if (!$gsudo) { throw "gsudo.exe was installed by WinGet but could not be located." }
-
-            & $gsudo.FullName --integrity Medium powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\windows-installed-app-smoke.ps1" -InstallerPath "$($installer.FullName)"
-            if ($LASTEXITCODE -ne 0) { throw "De-elevated installed-app offline smoke test failed with exit code $LASTEXITCODE." }
-          } finally {
-            Get-NetFirewallRule -DisplayName $offlineRule -ErrorAction SilentlyContinue |
-              Remove-NetFirewallRule -ErrorAction SilentlyContinue
-          }
-
-      - name: Restore runner network after offline smoke and verify artifact endpoint
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.build_installer == true
-        shell: powershell
-        run: |
-          # The installed-app smoke deliberately blocks all outbound traffic.
-          # Remove any leftover rule even if the smoke script exits unexpectedly.
-          $rules = Get-NetFirewallRule -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
-          if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }
-          $remaining = Get-NetFirewallRule -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like "Backgammon Studio offline CI *" }
-          if ($remaining) { throw "Offline smoke firewall rules remain enabled; refusing artifact upload." }
-
-          # Wait for the GitHub Actions artifact service DNS to recover before upload.
-          $resolved = $false
-          for ($attempt = 0; $attempt -lt 12; $attempt++) {
-            try {
-              Resolve-DnsName "pipelines.actions.githubusercontent.com" -ErrorAction Stop | Out-Null
-              $resolved = $true
-              break
-            } catch {
-              Start-Sleep -Seconds 5
-            }
-          }
-          if (!$resolved) { throw "GitHub Actions artifact service DNS is still unavailable after firewall cleanup." }
-
-      - name: Record installer SHA-256 and Authenticode status
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
-        shell: powershell
-        run: |
-          $installer = Get-ChildItem (Join-Path $PWD "src-tauri\target\release\bundle\nsis\*.exe") | Select-Object -First 1
-          if (!$installer) { throw "Built NSIS installer not found for integrity report." }
-          $hash = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256
-          $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
-          $metadata = [ordered]@{
-            file = $installer.Name
-            size_bytes = $installer.Length
-            sha256 = $hash.Hash.ToLowerInvariant()
-            authenticode_status = $signature.Status.ToString()
-            signer_subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { $null }
-            signer_thumbprint = if ($signature.SignerCertificate) { $signature.SignerCertificate.Thumbprint } else { $null }
-            timestamp_subject = if ($signature.TimeStamperCertificate) { $signature.TimeStamperCertificate.Subject } else { $null }
-            repository = "${{ github.repository }}"
-            commit = "${{ github.sha }}"
-            workflow_run_id = "${{ github.run_id }}"
-          }
-          $metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "installer-integrity.json" -Encoding utf8
-          Write-Host ("Installer SHA-256: " + $hash.Hash)
-          Write-Host ("Authenticode status: " + $signature.Status)
-          if ($signature.Status.ToString() -ne "Valid") {
-            Write-Warning "Installer is not signed with a currently valid Authenticode signature; do not treat this report as publisher verification."
-          }
-
-      - name: Upload Windows NSIS Installer Artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: backgammon-studio-windows-mvp-installer
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            installer-integrity.json
-          if-no-files-found: error
-
-  gnubg-integration:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install GNU Backgammon CLI & WebKit/Tauri build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gnubg libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-          gnubg --version
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Run GNU Backgammon integration tests against real CLI
-        working-directory: src-tauri
-        run: cargo test --test gnubg_integration -- --ignored --nocapture
-
- } |
+            $sdkRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+            $sdkRoot = Join-Path $sdkRoot "Windows Kits"
+            $sdkRoot = Join-Path $sdkRoot "10"
+            $sdkRoot = Join-Path $sdkRoot "bin"
+            $signTool = Get-ChildItem -Path $sdkRoot -Filter "signtool.exe" -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.Directory.Name -eq "x64" } |
               Sort-Object FullName -Descending |
               Select-Object -First 1
             if (!$signTool) { throw "Windows SDK signtool.exe was not found on the runner." }
 
-            $installer = Get-ChildItem (Join-Path $PWD "src-tauri\\target\\release\\bundle\\nsis\\*.exe") | Select-Object -First 1
+            $installerDir = Join-Path $PWD "src-tauri"
+            foreach ($part in @("target", "release", "bundle", "nsis")) { $installerDir = Join-Path $installerDir $part }
+            $installer = Get-ChildItem -Path $installerDir -Filter "*.exe" -File | Select-Object -First 1
             if (!$installer) { throw "Built NSIS installer not found for signing." }
             & $signTool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $certificatePath /p $env:WINDOWS_CERTIFICATE_PASSWORD $installer.FullName
             if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with exit code $LASTEXITCODE." }
