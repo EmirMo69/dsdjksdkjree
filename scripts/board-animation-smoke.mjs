@@ -52,7 +52,7 @@ try {
     const samples = window.__boardAnimationSamples;
     const start = samples.find(sample => sample.type === "started");
     const end = samples.find(sample => sample.type === "removed");
-    return { start, end, elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100,
+    return { start, end, elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100 : null,
       visibleFlyingCheckersAfter: document.querySelectorAll(".flying-checker").length };
   });
   if (!result.start || !result.end || result.start.animationCount !== 1 ||
