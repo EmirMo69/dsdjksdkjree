@@ -1448,6 +1448,7 @@ export function App() {
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
                 setActiveEngine(next);
+                clearHintResult();
                 try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
                 if (next !== "hedgehog") {
                   try { await invoke("set_active_engine_kind", { kind: next }); }
