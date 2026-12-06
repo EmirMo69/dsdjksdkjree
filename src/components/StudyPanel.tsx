@@ -19,6 +19,12 @@ import {
   updateStudyNodeNote,
 } from "../engine/study";
 
+interface StudyEditorSnapshot {
+  studies: StudyDocument[];
+  selectedStudyId: string | null;
+  selectedNodeId: string | null;
+}
+
 interface StudyPanelProps {
   currentOgid: string | null;
   currentDice: [number, number] | null;
@@ -90,6 +96,8 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [nodeLabel, setNodeLabel] = useState("");
   const [nodeNote, setNodeNote] = useState("");
   const [studyError, setStudyError] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<StudyEditorSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<StudyEditorSnapshot[]>([]);
   const [editingPosition, setEditingPosition] = useState(false);
   const [studyAnalysis, setStudyAnalysis] = useState<HintAnalysisResult | null>(null);
   const [studyMoveDecision, setStudyMoveDecision] = useState<MoveDecisionEvaluation | null>(null);
@@ -115,18 +123,77 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     saveStudies(window.localStorage, studies);
   }, [studies]);
 
-  const updateStudy = (updated: StudyDocument) => {
+  const currentEditorSnapshot = (): StudyEditorSnapshot => ({
+    studies,
+    selectedStudyId,
+    selectedNodeId,
+  });
+
+  const previewSnapshotNode = (snapshot: StudyEditorSnapshot) => {
+    const study = snapshot.studies.find((item) => item.id === snapshot.selectedStudyId);
+    const node = study && snapshot.selectedNodeId ? study.nodes[snapshot.selectedNodeId] : null;
+    if (node) void onPreviewOgid(node.ogid);
+    else if (currentOgid) void onPreviewOgid(currentOgid);
+  };
+
+  const commitEditorSnapshot = (next: StudyEditorSnapshot) => {
+    const previous = currentEditorSnapshot();
+    if (JSON.stringify(previous) === JSON.stringify(next)) return;
     invalidatePendingStudyRequests();
-    setStudies((current) => current.map((study) => study.id === updated.id ? updated : study));
+    setUndoStack((stack) => [...stack, previous].slice(-50));
+    setRedoStack([]);
+    setStudies(next.studies);
+    setSelectedStudyId(next.selectedStudyId);
+    setSelectedNodeId(next.selectedNodeId);
+    setStudyAnalysis(null);
+    setStudyMoveDecision(null);
+    previewSnapshotNode(next);
+  };
+
+  const restoreEditorSnapshot = (snapshot: StudyEditorSnapshot) => {
+    invalidatePendingStudyRequests();
+    setStudies(snapshot.studies);
+    setSelectedStudyId(snapshot.selectedStudyId);
+    setSelectedNodeId(snapshot.selectedNodeId);
+    setStudyAnalysis(null);
+    setStudyMoveDecision(null);
+    setEditingPosition(false);
+    setAnalysisError(null);
+    previewSnapshotNode(snapshot);
+  };
+
+  const undoStudyChange = () => {
+    const previous = undoStack[undoStack.length - 1];
+    if (!previous) return;
+    setRedoStack((stack) => [...stack, currentEditorSnapshot()].slice(-50));
+    setUndoStack((stack) => stack.slice(0, -1));
+    restoreEditorSnapshot(previous);
+  };
+
+  const redoStudyChange = () => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    setUndoStack((stack) => [...stack, currentEditorSnapshot()].slice(-50));
+    setRedoStack((stack) => stack.slice(0, -1));
+    restoreEditorSnapshot(next);
+  };
+
+  const updateStudy = (updated: StudyDocument, nextSelectedNodeId: string | null = selectedNodeId) => {
+    commitEditorSnapshot({
+      studies: studies.map((study) => study.id === updated.id ? updated : study),
+      selectedStudyId,
+      selectedNodeId: nextSelectedNodeId,
+    });
   };
 
   const createFromCurrent = () => {
     if (!currentOgid) return;
-    invalidatePendingStudyRequests();
     const study = createStudy(studyName, currentOgid);
-    setStudies((current) => [...current, study]);
-    setSelectedStudyId(study.id);
-    setSelectedNodeId(study.positions[0].rootNodeId);
+    commitEditorSnapshot({
+      studies: [...studies, study],
+      selectedStudyId: study.id,
+      selectedNodeId: study.positions[0].rootNodeId,
+    });
     setStudyName("");
   };
 
@@ -140,9 +207,8 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
       dice: currentDice,
       note: "",
     });
-    updateStudy(next);
     const child = Object.values(next.nodes).find((node) => node.parentId === selectedNode.id && node.ogid === currentOgid);
-    if (child) setSelectedNodeId(child.id);
+    updateStudy(next, child?.id ?? selectedNode.id);
     setNodeLabel("");
   };
 
@@ -155,15 +221,13 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     if (!selectedStudy || !selectedNode || selectedNode.parentId === null) return;
     if (!window.confirm("این شاخه و تمام ادامه‌های آن حذف شود؟")) return;
     const parentId = selectedNode.parentId;
-    updateStudy(deleteStudyBranch(selectedStudy, selectedNode.id));
-    setSelectedNodeId(parentId);
+    updateStudy(deleteStudyBranch(selectedStudy, selectedNode.id), parentId);
   };
 
   const addRootPosition = () => {
     if (!selectedStudy || !currentOgid) return;
     const next = addStudyPosition(selectedStudy, nodeLabel.trim() || `Position ${selectedStudy.positions.length + 1}`, currentOgid);
-    updateStudy(next);
-    setSelectedNodeId(next.positions[next.positions.length - 1].rootNodeId);
+    updateStudy(next, next.positions[next.positions.length - 1].rootNodeId);
     setNodeLabel("");
   };
 
@@ -187,13 +251,18 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const importStudyFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const requestVersion = selectionVersionRef.current;
     try {
       const imported = parseStudy(await file.text());
-      setStudies((current) => current.some((study) => study.id === imported.id)
-        ? current.map((study) => study.id === imported.id ? imported : study)
-        : [...current, imported]);
-      setSelectedStudyId(imported.id);
-      setSelectedNodeId(imported.positions[0]?.rootNodeId ?? null);
+      if (selectionVersionRef.current !== requestVersion) return;
+      const nextStudies = studies.some((study) => study.id === imported.id)
+        ? studies.map((study) => study.id === imported.id ? imported : study)
+        : [...studies, imported];
+      commitEditorSnapshot({
+        studies: nextStudies,
+        selectedStudyId: imported.id,
+        selectedNodeId: imported.positions[0]?.rootNodeId ?? null,
+      });
       setStudyError(null);
     } catch (error) {
       setStudyError(`فایل مطالعه معتبر نیست: ${String(error)}`);
@@ -259,10 +328,8 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
         dice: dice ? [dice.d1, dice.d2] : null,
         note: "حرکت پیشنهادی موتور در تحلیل فضای مطالعه",
       });
-      updateStudy(next);
       const child = Object.values(next.nodes).find((node) => node.parentId === selectedNode.id && node.ogid === ogid);
-      if (child) setSelectedNodeId(child.id);
-      await onPreviewOgid(ogid);
+      updateStudy(next, child?.id ?? selectedNode.id);
       setStudyAnalysis(null);
     } catch (error) {
       if (selectionVersionRef.current === requestVersion) setAnalysisError(String(error));
@@ -271,10 +338,11 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
 
   const deleteSelectedStudy = () => {
     if (!selectedStudy || !window.confirm("تمام این مطالعه و شاخه‌های آن حذف شود؟")) return;
-    invalidatePendingStudyRequests();
-    setStudies((current) => current.filter((study) => study.id !== selectedStudy.id));
-    setSelectedStudyId(null);
-    setSelectedNodeId(null);
+    commitEditorSnapshot({
+      studies: studies.filter((study) => study.id !== selectedStudy.id),
+      selectedStudyId: null,
+      selectedNodeId: null,
+    });
   };
 
   const exportStudy = () => {
@@ -299,6 +367,10 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
         <div className="study-create-row">
           <input value={studyName} onChange={(event) => setStudyName(event.target.value)} placeholder="نام مطالعهٔ جدید" />
           <button type="button" className="btn-primary" disabled={!currentOgid} onClick={createFromCurrent}>ساخت از موقعیت فعلی</button>
+          <div className="study-history-actions">
+            <button type="button" className="btn-small" aria-label="واگرد تغییر مطالعه" disabled={undoStack.length === 0} onClick={undoStudyChange}>واگرد</button>
+            <button type="button" className="btn-small" aria-label="ازنو تغییر مطالعه" disabled={redoStack.length === 0} onClick={redoStudyChange}>ازنو</button>
+          </div>
         </div>
 
         <div className="study-layout">
@@ -386,7 +458,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               <strong>تحلیل و پیشنهاد مربی</strong>
               <button type="button" className="btn-primary" disabled={analysisBusy} onClick={() => void analyzeSelectedStudyPosition()}>{analysisBusy ? "در حال تحلیل…" : "تحلیل این موقعیت"}</button>
             </div>
-            <small className="muted-inline">تحلیل روی موقعیت جداگانهٔ مطالعه اجرا می‌شود؛ هیچ حرکتی در مسابقهٔ زنده ثبت نمی‌شود. ارزیابی خطا فقط با پوشش کامل حرکت‌های قانونی و Equity معتبر انجام می‌شود؛ در Match Play فعلاً فقط پیشنهاد موتور در دسترس است.</small>
+            <small className="muted-inline">تحلیل روی موقعیت جداگانهٔ مطالعه اجرا می‌شود؛ هیچ حرکتی در مسابقهٔ زنده ثبت نمی‌شود. ارزیابی خطا با پوشش کامل حرکت‌های قانونی انجام می‌شود؛ در Match Play مقایسه با MWC معتبر است.</small>
             {analysisError && <div className="alert alert-error">{analysisError}</div>}
             {studyAnalysis && (
               <>
@@ -395,7 +467,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                   <div className="study-move-decision" role="status">
                     <strong>نتیجهٔ ارزیابی حرکت</strong>
                     <div>حرکت شما: {studyMoveDecision.played_move} · حرکت برتر: {studyMoveDecision.best_move}</div>
-                    <div>افت Equity: {studyMoveDecision.equity_loss.toFixed(3)} · {studyMoveDecision.error_class}</div>
+                    <div>افت {studyMoveDecision.score_label}: {studyMoveDecision.equity_loss.toFixed(4)} · {studyMoveDecision.error_class}</div>
                     <small>{studyMoveDecision.explanation_fa}</small>
                     <small>موتور: {studyMoveDecision.engine_id} · عمق: {studyMoveDecision.depth_label}</small>
                   </div>
@@ -404,9 +476,9 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                   {studyAnalysis.moves.slice(0, 5).map((move, index) => (
                     <div className="study-analysis-move" key={move.rank}>
                       <span>{index === 0 ? "پیشنهاد برتر" : "گزینهٔ " + (index + 1)} · {move.move_notation}</span>
-                      <strong>{previewSnapshot.state.mode === "MatchPlay" ? "MWC معتبر در دسترس نیست" : move.equity_kind === "Heuristic" ? "بدون Equity معتبر" : move.engine_equity.toFixed(3)}</strong>
+                      <strong>{move.equity_kind === "MWC" ? `${move.engine_equity.toFixed(2)}٪ MWC` : move.equity_kind === "Heuristic" ? "بدون Equity معتبر" : `${move.engine_equity.toFixed(3)} EMG`}</strong>
                       <div className="study-analysis-actions">
-                        <button type="button" className="btn-small" aria-label={`ارزیابی حرکت ${move.move_notation} در برابر بهترین حرکت`} title="درجه‌بندی فقط با پوشش کامل حرکت‌های قانونی و Equity معتبر انجام می‌شود" disabled={!move.steps?.length || decisionBusy || move.equity_kind === "Heuristic" || previewSnapshot.state.mode === "MatchPlay"} onClick={() => move.steps && void evaluateSelectedStudyMove(move.steps)}>{decisionBusy ? "در حال ارزیابی…" : previewSnapshot.state.mode === "MatchPlay" ? "نیازمند MWC" : move.equity_kind === "Heuristic" ? "نیازمند GNUbg" : "ارزیابی این حرکت"}</button>
+                        <button type="button" className="btn-small" aria-label={`ارزیابی حرکت ${move.move_notation} در برابر بهترین حرکت`} title="ارزیابی با Equity یا MWC معتبر و پوشش کامل حرکت‌های قانونی انجام می‌شود" disabled={!move.steps?.length || decisionBusy || move.equity_kind === "Heuristic"} onClick={() => move.steps && void evaluateSelectedStudyMove(move.steps)}>{decisionBusy ? "در حال ارزیابی…" : move.equity_kind === "Heuristic" ? "نیازمند Equity معتبر" : "ارزیابی این حرکت"}</button>
                         <button type="button" className="btn-small" disabled={!move.steps?.length} onClick={() => void saveAnalyzedMoveAsBranch(move)}>ثبت به‌عنوان شاخه</button>
                       </div>
                     </div>
@@ -424,8 +496,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
             onSave={(validated) => {
               if (!validated.ogid) { setStudyError("شناسهٔ OGID موقعیت معتبر نیست."); return; }
               const next = addStudyPosition(selectedStudy, nodeLabel.trim() || "موقعیت ویرایش‌شده", validated.ogid);
-              updateStudy(next);
-              setSelectedNodeId(next.positions[next.positions.length - 1].rootNodeId);
+              updateStudy(next, next.positions[next.positions.length - 1].rootNodeId);
               setNodeLabel("");
               setStudyAnalysis(null);
               setStudyMoveDecision(null);

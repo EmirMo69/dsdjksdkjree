@@ -785,3 +785,8 @@ body, button, select, input, textarea {
 @media (max-width: 620px) { .study-analysis-move { grid-template-columns: 1fr auto; } .study-analysis-move button { grid-column: 1 / -1; } }
 .study-move-decision { display: grid; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .study-analysis-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+
+
+/* Study Space undo/redo controls */
+.study-history-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.study-position-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
