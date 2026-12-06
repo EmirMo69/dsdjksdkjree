@@ -355,11 +355,12 @@ export class HedgeHogClient {
   async serializeOgxm(document: unknown): Promise<ArrayBuffer> {
     let json: string;
     try {
-      json = JSON.stringify(document);
+      const serialized = JSON.stringify(document);
+      if (typeof serialized !== "string") throw new Error("OGXM document must be a JSON value.");
+      json = serialized;
     } catch (error) {
       throw new Error(`OGXM document is not serializable: ${String(error)}`);
     }
-    if (typeof json !== "string") throw new Error("OGXM document must be a JSON value.");
     return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ success: boolean; data?: ArrayBuffer; error?: string }>(
         "ogxmSerialize", { json }
