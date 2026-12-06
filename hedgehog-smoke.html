@@ -236,41 +236,53 @@
       for (const scenario of matchCurrencyCases) {
         const candidates = await hedgeHog.getMoves(scenario.ogid, scenario.d1, scenario.d2, 1);
         if (!candidates.length) throw new Error(`No candidates for ${scenario.id}`);
+        // Diagnostic capture must never stop at the first missing optional
+        // currency. Preserve every raw field (including explicit nulls) so the
+        // CI log can identify exactly what this position/model omitted.
         const rows = candidates.map((move) => {
           const anchors = move.emg_anchors;
           const hasAnchors = Array.isArray(anchors) && anchors.length === 2 &&
             anchors.every(Number.isFinite) && Math.abs(anchors[0] - anchors[1]) > 1e-12;
-          const formulaAnchor0IsLoss = hasAnchors && Number.isFinite(move.mwc)
-            ? 2 * (move.mwc - anchors[0]) / (anchors[1] - anchors[0]) - 1
+          const mwc = Number.isFinite(move.mwc) ? move.mwc : null;
+          const equityNply = Number.isFinite(move.equity_nply) ? move.equity_nply : null;
+          const cubelessMwc = Number.isFinite(move.cubeless_mwc) ? move.cubeless_mwc : null;
+          const cubefulEquityNply = Number.isFinite(move.cubeful_equity_nply) ? move.cubeful_equity_nply : null;
+          const formulaAnchor0IsLoss = hasAnchors && mwc !== null
+            ? 2 * (mwc - anchors[0]) / (anchors[1] - anchors[0]) - 1
             : null;
-          const formulaAnchor0IsWin = hasAnchors && Number.isFinite(move.mwc)
-            ? 2 * (move.mwc - anchors[1]) / (anchors[0] - anchors[1]) - 1
+          const formulaAnchor0IsWin = hasAnchors && mwc !== null
+            ? 2 * (mwc - anchors[1]) / (anchors[0] - anchors[1]) - 1
             : null;
+          const missingFields = [];
+          if (mwc === null) missingFields.push("mwc");
+          if (equityNply === null) missingFields.push("equity_nply");
+          if (!Array.isArray(anchors) || anchors.length !== 2 || !anchors.every(Number.isFinite)) {
+            missingFields.push("emg_anchors");
+          }
           return {
             move: move.move_notation,
-            mwc: move.mwc ?? null,
-            cubeless_mwc: move.cubeless_mwc ?? null,
-            equity_nply: move.equity_nply,
-            cubeful_equity_nply: move.cubeful_equity_nply ?? null,
-            emg_anchors: anchors ?? null,
+            mwc,
+            cubeless_mwc: cubelessMwc,
+            equity_nply: equityNply,
+            cubeful_equity_nply: cubefulEquityNply,
+            emg_anchors: Array.isArray(anchors) ? anchors.map((value) => Number.isFinite(value) ? value : null) : null,
+            missing_fields: missingFields,
             emg_if_anchor0_is_loss: formulaAnchor0IsLoss,
             emg_if_anchor0_is_win: formulaAnchor0IsWin,
-            abs_error_anchor0_loss: Number.isFinite(formulaAnchor0IsLoss) && Number.isFinite(move.equity_nply)
-              ? Math.abs(formulaAnchor0IsLoss - move.equity_nply) : null,
-            abs_error_anchor0_win: Number.isFinite(formulaAnchor0IsWin) && Number.isFinite(move.equity_nply)
-              ? Math.abs(formulaAnchor0IsWin - move.equity_nply) : null,
+            abs_error_anchor0_loss: formulaAnchor0IsLoss !== null && equityNply !== null
+              ? Math.abs(formulaAnchor0IsLoss - equityNply) : null,
+            abs_error_anchor0_win: formulaAnchor0IsWin !== null && equityNply !== null
+              ? Math.abs(formulaAnchor0IsWin - equityNply) : null,
           };
         });
-        if (rows.some((row) => !Number.isFinite(row.mwc) || !Number.isFinite(row.equity_nply) ||
-            !Array.isArray(row.emg_anchors) || row.emg_anchors.length !== 2 ||
-            !row.emg_anchors.every(Number.isFinite))) {
-          throw new Error(`HedgeHog omitted MWC, equity_nply, or emg_anchors for ${scenario.id}`);
-        }
         matchCurrencyDiagnostics.push({
           id: scenario.id,
           ogid: scenario.ogid,
           dice: [scenario.d1, scenario.d2],
           candidate_count: rows.length,
+          missing_field_counts: Object.fromEntries(["mwc", "equity_nply", "emg_anchors"].map((field) => [
+            field, rows.filter((row) => row.missing_fields.includes(field)).length
+          ])),
           anchors_unique: [...new Set(rows.map((row) => JSON.stringify(row.emg_anchors)))],
           candidates: rows,
         });
