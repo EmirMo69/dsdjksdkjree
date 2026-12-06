@@ -38,6 +38,21 @@
 
       // Exercise the documented public model/position/feature API against the
       // actual bundled WASM, not only the TypeScript mock-worker contract.
+      // Exercise the real bundled OGXM codec with a licensed HedgeHog-exported match fixture.
+      const fixtureBytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), (ch) => ch.charCodeAt(0));
+      const ogxmDocument = await hedgeHog.parseOgxm(fixtureBytes.buffer);
+      const ogxmBinaryRoundTrip = await hedgeHog.serializeOgxm(ogxmDocument);
+      const ogxmReparsed = await hedgeHog.parseOgxm(ogxmBinaryRoundTrip);
+      const stableJson = (value) => Array.isArray(value)
+        ? value.map(stableJson)
+        : value && typeof value === "object"
+          ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
+          : value;
+      if (!ogxmDocument || typeof ogxmDocument !== "object" || Array.isArray(ogxmDocument) ||
+          JSON.stringify(stableJson(ogxmDocument)) !== JSON.stringify(stableJson(ogxmReparsed))) {
+        throw new Error("HedgeHog OGXM binary → JSON → binary → JSON round-trip changed the match document.");
+      }
+
       const modelLoaded = await hedgeHog.isModelLoaded();
       const ensemble = await hedgeHog.isEnsemble();
       const networkConfig = await hedgeHog.getNetworkConfig();
@@ -244,6 +259,7 @@
       window.__hedgehogSmokeResult = {
         success: true,
         evaluation,
+        ogxmInterop: { inputBytes: fixtureBytes.byteLength, outputBytes: ogxmBinaryRoundTrip.byteLength, rootKeys: Object.keys(ogxmDocument).sort() },
         publicApi: {
           modelLoaded, ensemble, networkConfig, modelMetadata, loadError,
           startingPosition, openingRoll, legalMoveCount,
