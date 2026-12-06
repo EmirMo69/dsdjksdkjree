@@ -165,7 +165,7 @@ export function appendStudyNode(
 ): StudyDocument {
   const parent = study.nodes[parentId];
   if (!parent) throw new Error("Parent study node does not exist.");
-  if (input.kind === "root") throw new Error("A root node must be created as a starting position.");
+  if ((input.kind as StudyNodeKind) === "root") throw new Error("A root node must be created as a starting position.");
   if (input.positionId !== parent.positionId) {
     throw new Error("A study variation must belong to its parent starting position.");
   }
