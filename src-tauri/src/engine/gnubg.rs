@@ -707,18 +707,28 @@ impl GnuBgAdapter {
 
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();
-            // GNUbg's cube hint reports the actual configured depth in its
-            // "Cubeless N-ply equity" header. Never infer it from our request.
-            for label in ["cubeless", "cubeful"] {
-                if let Some(index) = lower.find(label) {
-                    if let Some(token) = lower[index + label.len()..].split_whitespace().next() {
-                        if let Some(value) = token
-                            .strip_suffix("-ply")
-                            .and_then(|digits| digits.parse::<u8>().ok())
-                        {
-                            reported_plies = Some(value);
-                            break;
-                        }
+            // GNUbg versions format this header in either order:
+            // "Cubeless 2-ply equity" or "2-ply cubeless equity".
+            // Extract the reported depth; never infer it from our request.
+            let words = lower.split_whitespace().collect::<Vec<_>>();
+            for (index, word) in words.iter().enumerate() {
+                if *word == "cubeless" || *word == "cubeful" {
+                    if let Some(value) = words
+                        .get(index + 1)
+                        .and_then(|token| token.strip_suffix("-ply"))
+                        .and_then(|digits| digits.parse::<u8>().ok())
+                    {
+                        reported_plies = Some(value);
+                        break;
+                    }
+                    if let Some(value) = index
+                        .checked_sub(1)
+                        .and_then(|previous| words.get(previous))
+                        .and_then(|token| token.strip_suffix("-ply"))
+                        .and_then(|digits| digits.parse::<u8>().ok())
+                    {
+                        reported_plies = Some(value);
+                        break;
                     }
                 }
             }
@@ -1074,6 +1084,24 @@ Proper cube action: No double, take (24.2%)";
     fn no_double_parser_reads_static_cubeful_equity_when_cube_is_unavailable() {
         let raw = "static: 0.456 0.244 0.014 0.318 0.019 (-0.168 (-0.219))";
         assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 0.219).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cube_hint_parser_reads_depth_before_cubeless_label() {
+        let raw = "2-ply cubeless equity +0.076\\n\\
+Cubeful equities:\\n\\
+1. No double +0.105\\n\\
+2. Double, pass +1.000 (+0.895)\\n\\
+3. Double, take -0.171 (-0.276)\\n\\
+Proper cube action: No double, take (23.6%)";
+
+        let parsed = GnubgEngine::parse_cube_hint_output(raw)
+            .expect("GNUbg's alternate depth header should parse");
+
+        assert_eq!(parsed.lookahead_rolls, 2);
+        assert!((parsed.no_double_equity - 0.105).abs() < 0.0001);
+        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
+        assert!((parsed.double_take_equity + 0.171).abs() < 0.0001);
     }
 
     #[test]
