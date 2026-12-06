@@ -448,7 +448,7 @@ export const Board: React.FC<BoardProps> = ({
     const destinationCount = st.to > 0 && !st.hit
       ? Math.max(0, relativeAt(previewBoard, turn, st.to))
       : 0;
-    const destinationCenter = getCheckerCenter(st.to, turn, destinationCount);
+    const destinationCenter = getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
     const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;
