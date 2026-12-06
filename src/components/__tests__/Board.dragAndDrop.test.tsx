@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Board } from "../Board";
+import { Board, getVisibleCheckerCount } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
 import "../../styles/app.css";
 
@@ -111,6 +111,24 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const utils = render(<Board {...props} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
 }
+
+describe("Animated checker destination visibility", () => {
+  it("keeps a checker hidden at its destination until the flight completes", () => {
+    expect(getVisibleCheckerCount(3, 1)).toBe(2);
+  });
+
+  it("hides multiple in-flight checkers landing on the same destination", () => {
+    expect(getVisibleCheckerCount(4, 2)).toBe(2);
+  });
+
+  it("never renders a negative checker count when animation state is ahead", () => {
+    expect(getVisibleCheckerCount(0, 1)).toBe(0);
+  });
+
+  it("preserves the full destination count after the animation finishes", () => {
+    expect(getVisibleCheckerCount(3, 0)).toBe(3);
+  });
+});
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("does not render a yellow highlight for the last White computer move", () => {
