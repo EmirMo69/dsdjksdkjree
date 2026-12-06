@@ -124,7 +124,7 @@ describe("StudyPositionEditor", () => {
 
     expect(screen.getByLabelText("نوبت حرکت")).toHaveProperty("disabled", true);
     expect(screen.getByLabelText("تاس برای این موقعیت تعیین شده است")).toHaveProperty("disabled", true);
-    expect(screen.getByRole("spinbutton", { name: /^تعداد مهره در خانهٔ 1/ })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("spinbutton", { name: /^تعداد مهره در خانهٔ 1؛ مثبت سفید و منفی سیاه$/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "ذخیره به‌عنوان موقعیت مطالعه" })).toHaveProperty("disabled", true);
 
     resolvePreview(makeSnapshot(makeState()));
