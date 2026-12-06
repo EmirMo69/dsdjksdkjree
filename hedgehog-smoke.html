@@ -117,6 +117,40 @@
       const opening62Moves = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2);
       const opening62SingleWorkerMs = performance.now() - opening62Start;
 
+      // Repeat warm searches to separate one-off startup effects from steady-state
+      // engine latency. Keep the same position, dice and depth for both models.
+      const sampleWarmSearch = async (modelId, count = 3) => {
+        const samples = [];
+        for (let index = 0; index < count; index += 1) {
+          const started = performance.now();
+          const candidates = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2, undefined, modelId);
+          const elapsed = performance.now() - started;
+          if (!candidates.length) throw new Error(`Latency benchmark returned no candidates for ${modelId}.`);
+          samples.push(elapsed);
+        }
+        const sorted = [...samples].sort((a, b) => a - b);
+        return {
+          samplesMs: samples.map((value) => Math.round(value * 100) / 100),
+          minMs: Math.round(sorted[0] * 100) / 100,
+          medianMs: Math.round(sorted[Math.floor(sorted.length / 2)] * 100) / 100,
+          maxMs: Math.round(sorted[sorted.length - 1] * 100) / 100,
+        };
+      };
+      const foxWarmLatency = await sampleWarmSearch("fox");
+      const aureusLoadStart = performance.now();
+      await hedgeHog.loadModel("aureus");
+      const aureusModelLoadMs = performance.now() - aureusLoadStart;
+      const aureusWarmLatency = await sampleWarmSearch("aureus");
+      const engineLatencyBenchmark = {
+        position: "standard opening 6-2",
+        ply: 2,
+        warmSamplesPerModel: 3,
+        hardwareConcurrency: navigator.hardwareConcurrency || null,
+        fox: foxWarmLatency,
+        aureus: aureusWarmLatency,
+        aureusModelLoadMs: Math.round(aureusModelLoadMs * 100) / 100,
+      };
+
       // Exercise the same two-worker wrapper used by live AI and verify
       // exact candidate parity with the regular single-worker path.
       let shardBenchmark = { supported: false, reason: "not tested" };
@@ -220,6 +254,7 @@
           mwc: move.mwc
         })),
         shardBenchmark,
+        engineLatencyBenchmark,
         cubeBenchmark,
         opening62Reference: {
           best: { move: referenceBest.move_notation, mwc: referenceBest.mwc },
