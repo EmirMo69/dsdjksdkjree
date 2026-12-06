@@ -560,7 +560,7 @@ export function App() {
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
           let cubeSnap: MatchSnapshot;
-          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules) {
+          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
             try {
               if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
               const cubeOwner: "center" | "self" | "opponent" =
