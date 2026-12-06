@@ -130,6 +130,30 @@ describe("Animated checker destination visibility", () => {
   });
 });
 
+describe("In-flight destination rendering", () => {
+  it("keeps the bear-off count and chips unchanged until the checker lands", () => {
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const bearOff: CheckerStep = { from: 1, to: 0, hit: false };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([bearOff], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+
+    const tray = screen.getByTestId("bearoff-tray");
+    const whiteCount = tray.querySelector(".tray-half-bottom .tray-count");
+    expect(whiteCount?.textContent).toBe("14");
+    expect(tray.querySelectorAll(".bearoff-chip-white")).toHaveLength(14);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(1);
+  });
+});
+
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("does not render a yellow highlight for the last White computer move", () => {
     renderBoard();
