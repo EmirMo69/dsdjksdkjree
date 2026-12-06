@@ -87,6 +87,45 @@ export function createPracticeCard(input: Omit<
   };
 }
 
+
+/** Build a non-revealing, shuffled set of up to five distinct answers.
+ * Candidate alternatives are expected in ascending equity-loss order when available.
+ * The best and the actual match play are always retained.
+ */
+export function getPracticeChoices(
+  card: PracticeCard,
+  random: () => number = Math.random,
+): PracticeAlternative[] {
+  const byAction = new Map<string, PracticeAlternative>();
+  for (const option of card.alternatives ?? []) {
+    if (option.action && Number.isFinite(option.equityLoss)) byAction.set(option.action, option);
+  }
+  byAction.set(card.bestAction, { action: card.bestAction, equityLoss: 0 });
+  byAction.set(card.playedAction, { action: card.playedAction, equityLoss: card.equityLoss });
+
+  const candidates = [...byAction.values()].sort((a, b) => a.equityLoss - b.equityLoss);
+  if (candidates.length <= 5) {
+    // Keep every available candidate when the engine returned five or fewer.
+  } else {
+    const required = new Set([card.bestAction, card.playedAction]);
+    const remaining = candidates.filter((item) => !required.has(item.action));
+    const slots = 5 - required.size;
+    for (let index = 0; index < slots; index++) {
+      const selectedIndex = Math.round(index * (remaining.length - 1) / Math.max(1, slots - 1));
+      required.add(remaining[selectedIndex].action);
+    }
+    const selected = candidates.filter((item) => required.has(item.action));
+    candidates.splice(0, candidates.length, ...selected);
+  }
+
+  for (let index = candidates.length - 1; index > 0; index--) {
+    const sample = Math.min(0.999999999, Math.max(0, random()));
+    const swapIndex = Math.floor(sample * (index + 1));
+    [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
+  }
+  return candidates;
+}
+
 export function answerPracticeCard(
   card: PracticeCard,
   selectedAction: string,

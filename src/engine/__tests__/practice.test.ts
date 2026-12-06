@@ -4,6 +4,7 @@ import {
   countDuePracticeCards,
   createPracticeCard,
   getPracticeQueue,
+  getPracticeChoices,
   getPracticeErrorLabel,
   mergePracticeCards,
   loadPracticeCards,
@@ -67,6 +68,43 @@ describe("practice cards", () => {
     const mastered = { ...card(1_000), id: "mastered", mastered: true };
     expect(getPracticeQueue([due, later, mastered], 2_000, 10).map((item) => item.id)).toEqual([due.id]);
     expect(countDuePracticeCards([due, later, mastered], 2_000)).toBe(1);
+  });
+});
+
+describe("HedgeHog-style practice choices", () => {
+  it("shuffles answers without revealing the best move in a fixed first position", () => {
+    const source = {
+      ...card(),
+      alternatives: [
+        { action: "best", equityLoss: 0 },
+        { action: "fine", equityLoss: 0.01 },
+        { action: "inaccuracy", equityLoss: 0.03 },
+        { action: "mistake", equityLoss: 0.08 },
+        { action: "played", equityLoss: 0.12 },
+      ],
+      bestAction: "best",
+      playedAction: "played",
+    };
+    const choices = getPracticeChoices(source, () => 0.99);
+    expect(choices).toHaveLength(5);
+    expect(choices.map((choice) => choice.action)).toEqual(["best", "fine", "inaccuracy", "mistake", "played"]);
+    expect(choices[0].action).not.toBe("best");
+  });
+
+  it("keeps the best and played actions and caps larger candidate sets at five", () => {
+    const source = {
+      ...card(),
+      alternatives: Array.from({ length: 8 }, (_, index) => ({
+        action: `move-${index}`,
+        equityLoss: index / 100,
+      })),
+      bestAction: "move-0",
+      playedAction: "move-7",
+    };
+    const choices = getPracticeChoices(source, () => 0);
+    expect(choices).toHaveLength(5);
+    expect(choices.some((choice) => choice.action === "move-0")).toBe(true);
+    expect(choices.some((choice) => choice.action === "move-7")).toBe(true);
   });
 });
 
