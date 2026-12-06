@@ -51,6 +51,29 @@
         : value && typeof value === "object"
           ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
           : value;
+      const summarizeJsonShape = (value, depth = 0) => {
+        if (Array.isArray(value)) {
+          return {
+            type: "array",
+            length: value.length,
+            sample: depth < 4 ? value.slice(0, 2).map((item) => summarizeJsonShape(item, depth + 1)) : undefined
+          };
+        }
+        if (value && typeof value === "object") {
+          const keys = Object.keys(value).sort();
+          return {
+            type: "object",
+            keys,
+            fields: depth < 4
+              ? Object.fromEntries(keys.map((key) => [key, summarizeJsonShape(value[key], depth + 1)]))
+              : undefined
+          };
+        }
+        return {
+          type: value === null ? "null" : typeof value,
+          sample: typeof value === "string" ? value.slice(0, 100) : value
+        };
+      };
       if (!ogxmDocument || typeof ogxmDocument !== "object" || Array.isArray(ogxmDocument) ||
           JSON.stringify(stableJson(ogxmDocument)) !== JSON.stringify(stableJson(ogxmReparsed))) {
         throw new Error("HedgeHog OGXM binary → JSON → binary → JSON round-trip changed the match document.");
@@ -262,7 +285,12 @@
       window.__hedgehogSmokeResult = {
         success: true,
         evaluation,
-        ogxmInterop: { inputBytes: fixtureBytes.byteLength, outputBytes: ogxmBinaryRoundTrip.byteLength, rootKeys: Object.keys(ogxmDocument).sort() },
+        ogxmInterop: {
+          inputBytes: fixtureBytes.byteLength,
+          outputBytes: ogxmBinaryRoundTrip.byteLength,
+          rootKeys: Object.keys(ogxmDocument).sort(),
+          documentShape: summarizeJsonShape(ogxmDocument)
+        },
         publicApi: {
           modelLoaded, ensemble, networkConfig, modelMetadata, loadError,
           startingPosition, openingRoll, legalMoveCount,
