@@ -1966,6 +1966,47 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     Ok(snapshot)
 }
 
+fn should_apply_hedgehog_cube_offer(
+    state: &MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+) -> bool {
+    should_double && !cube_disabled && state.can_double() && can_auto_offer_cube(state)
+}
+
+/// Applies a HedgeHog pre-roll cube decision only if the exact analyzed position is still live.
+/// This command intentionally does not evaluate or offer resignation.
+#[tauri::command]
+pub fn apply_ai_cube_decision_from_hedgehog(
+    app: State<AppState>,
+    expected_state: MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+) -> Result<MatchSnapshot, String> {
+    let (snapshot, offered) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+
+        if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if offered {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
@@ -3188,5 +3229,24 @@ mod study_position_preview_tests {
         let dice_error = preview_study_state(invalid_dice)
             .expect_err("dice outside 1..=6 must be rejected");
         assert!(dice_error.contains("بین ۱ تا ۶"));
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_cube_offer_guard_tests {
+    use super::*;
+
+    #[test]
+    fn hedge_cube_offer_requires_engine_recommendation_and_legal_cube() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::Black;
+
+        assert!(should_apply_hedgehog_cube_offer(&state, true, false));
+        assert!(!should_apply_hedgehog_cube_offer(&state, false, false));
+        assert!(!should_apply_hedgehog_cube_offer(&state, true, true));
+
+        state.is_crawford = true;
+        assert!(!should_apply_hedgehog_cube_offer(&state, true, false));
     }
 }
