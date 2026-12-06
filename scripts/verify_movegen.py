@@ -4,6 +4,8 @@
 The Rust example emits production legal boards plus its Tutor hit-risk count.
 This module independently enumerates legal moves and derives hit rolls from
 the resulting bar counts, then compares both outputs against the oracle.
+The corpus includes standard, bar-entry, bear-off, single/multiple blot,
+blocked-point, and prime-contact positions for both player orientations.
 """
 from __future__ import annotations
 
@@ -212,9 +214,10 @@ def main():
             )
 
     print(f"Independent move-generation and Tutor hit-risk oracle passed: "
-          f"{checked} position/side/roll cases; {len(position_by_name)} independent "
-          f"risk totals matched; contact hit coverage verified at 17/36 for blots "
-          f"and 0/36 for blocked points; bar-entry hits and forced passes verified.")
+          f"{checked} position/side/roll cases across {len(position_by_name)} positions; "
+          f"{len(position_by_name)} independent risk totals matched; single-blot contact "
+          f"coverage verified at 17/36 and blocked-point coverage at 0/36; "
+          f"bar-entry hits and forced passes verified.")
     return 0
 
 
