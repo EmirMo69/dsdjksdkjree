@@ -250,7 +250,18 @@ export const Board: React.FC<BoardProps> = ({
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
   }, []);
+  const arrowLayoutKey = useMemo(
+    () => JSON.stringify([
+      remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
+      previewBoard.points,
+      previewBoard.bar,
+      previewBoard.off,
+      turn,
+    ]),
+    [remainingBestArrowSteps, previewBoard, turn]
+  );
   const [arrowLayout, setArrowLayout] = useState<{
+    key: string;
     w: number;
     h: number;
     items: { x1: number; y1: number; x2: number; y2: number; r: number }[];
@@ -415,17 +426,41 @@ export const Board: React.FC<BoardProps> = ({
     const frameEl = boardFrameRef.current;
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
-    const p1 = getPointPercentXY(turn, st.from);
-    const p2 = getPointPercentXY(turn, st.to);
+    const getCheckerCenter = (relPt: number, player: Player, slot: number): { x: number; y: number } | null => {
+      if (relPt < 1 || relPt > 24) return null;
+      const canonicalIdx = relToCanonical(player, relPt);
+      const point = frameEl?.querySelector<HTMLElement>(`[data-testid="point-${canonicalIdx}"]`);
+      if (!frameEl || !point) return null;
+      const pointRect = point.getBoundingClientRect();
+      const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
+      const checkerRect = checker?.getBoundingClientRect();
+      const checkerWidth = checkerRect?.width || 44;
+      const checkerHeight = checkerRect?.height || 44;
+      const isTop = canonicalIdx >= 12;
+      return {
+        x: pointRect.left - frameEl.getBoundingClientRect().left + pointRect.width / 2,
+        y: isTop
+          ? pointRect.top - frameEl.getBoundingClientRect().top + checkerHeight / 2 + slot * checkerHeight
+          : pointRect.bottom - frameEl.getBoundingClientRect().top - checkerHeight / 2 - slot * checkerHeight,
+      };
+    };
+    const sourceCenter = getCheckerCenter(st.from, turn, 0);
+    const destinationCount = st.to > 0 && !st.hit
+      ? Math.max(0, relativeAt(board, turn, st.to))
+      : 0;
+    const destinationCenter = getCheckerCenter(st.to, turn, destinationCount);
+    const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
+    const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
+    const frameRect = frameEl?.getBoundingClientRect();
     const batchId = animCounterRef.current++;
 
     const items: FlyingItem[] = [
       {
         batchId,
-        fromX: (p1.x / 100) * width,
-        fromY: (p1.y / 100) * height,
-        toX: (p2.x / 100) * width,
-        toY: (p2.y / 100) * height,
+        fromX: sourceCenter?.x ?? (p1.x / 100) * width,
+        fromY: sourceCenter?.y ?? (p1.y / 100) * height,
+        toX: destinationCenter?.x ?? (p2.x / 100) * width,
+        toY: destinationCenter?.y ?? (p2.y / 100) * height,
         player: turn,
         relTo: st.to,
         key: `${batchId}-main`,
@@ -584,7 +619,7 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = boardFrameRef.current;
     if (!frame || remainingBestArrowSteps.length === 0) {
       setArrowLayout(null);
@@ -667,8 +702,8 @@ export const Board: React.FC<BoardProps> = ({
       return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
     });
 
-    setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [remainingBestArrowSteps, previewBoard, turn]);
+    setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
+  }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove) return;
@@ -819,7 +854,7 @@ export const Board: React.FC<BoardProps> = ({
           <FlyingChecker key={flying.key} item={flying} durationMs={checkerAnimationDurationMs} />
         ))}
 
-        {arrowLayout && arrowLayout.items.length > 0 && (
+        {arrowLayout?.key === arrowLayoutKey && arrowLayout.items.length > 0 && (
           <svg
             className="board-arrows-svg"
             viewBox={`0 0 ${arrowLayout.w} ${arrowLayout.h}`}
@@ -834,17 +869,12 @@ export const Board: React.FC<BoardProps> = ({
             {arrowLayout.items.map((it, idx) => {
               const mx = (it.x1 + it.x2) / 2;
               const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
-              // Stop at the near edge of the destination checker instead of
-              // drawing the arrowhead and target ring over the checker itself.
-              const tangentX = it.x2 - mx;
-              const tangentY = it.y2 - my;
-              const tangentLength = Math.hypot(tangentX, tangentY) || 1;
-              const endX = it.x2 - (tangentX / tangentLength) * 26;
-              const endY = it.y2 - (tangentY / tangentLength) * 26;
+              // The destination is the exact center of the live checker slot.
+              // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
                 <g key={idx}>
                   <path
-                    d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${endX} ${endY}`}
+                    d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"
                     stroke="rgba(210, 158, 120, 0.82)"
                     strokeWidth="4.5"
