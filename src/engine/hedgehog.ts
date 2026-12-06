@@ -37,7 +37,7 @@ export interface HedgeHogCubeContext {
   ogid: string; cubeValue?: number; cubeOwner?: HedgeHogCubeOwner;
   matchLength?: number; myScore?: number; oppScore?: number; isCrawford?: boolean;
 }
-export interface HedgeHogOpeningRoll { startingColor: string; dice: [number, number]; }
+export interface HedgeHogOpeningRoll { startingColor: 0 | 1; dice: [number, number]; }
 export interface HedgeHogActivations {
   arch: Record<string, number>;
   input: { indices: number[]; counts: number[]; num_active: number };
@@ -422,12 +422,12 @@ export class HedgeHogClient {
     return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ openingRoll?: HedgeHogOpeningRoll; success?: boolean; error?: string }>("getOpeningRoll");
       const roll = result.openingRoll;
-      if (result.success === false || !roll || typeof roll.startingColor !== "string" ||
+      if (result.success === false || !roll || ![0, 1].includes(roll.startingColor) ||
           !Array.isArray(roll.dice) || roll.dice.length !== 2 ||
           !roll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
         throw new Error(result.error || `HedgeHog returned an invalid opening roll: ${JSON.stringify(roll)}`);
       }
-      return { startingColor: roll.startingColor, dice: [roll.dice[0], roll.dice[1]] };
+      return { startingColor: roll.startingColor as 0 | 1, dice: [roll.dice[0], roll.dice[1]] };
     });
   }
 
