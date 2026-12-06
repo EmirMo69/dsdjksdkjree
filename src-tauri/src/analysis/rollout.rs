@@ -410,7 +410,7 @@ mod rollout_scoring_regressions {
 
     #[test]
     fn single_pass_candidate_score_matches_previous_heuristic_exactly() {
-        let mut boards = vec![Board::starting_position(), Board::empty()];
+        let mut boards = vec![Board::standard(), Board::empty()];
         boards[1].bar[Player::White.index()] = 2;
         boards[1].bar[Player::Black.index()] = 1;
         boards[1].off[Player::White.index()] = 10;
