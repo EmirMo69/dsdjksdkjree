@@ -715,6 +715,9 @@ body, button, select, input, textarea {
 .study-analysis-move { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px; border-bottom: 1px solid var(--border); }
 @media (max-width: 620px) { .study-analysis-move { grid-template-columns: 1fr auto; } .study-analysis-move button { grid-column: 1 / -1; } }
 .study-move-decision { display: grid; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.study-quiz-actions { display: grid; gap: 8px; margin-block: 8px; }
+.study-quiz-actions > .btn-primary { justify-self: start; }
+.study-quiz-actions .study-move-decision { background: var(--panel); }
 .study-analysis-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
 
 
