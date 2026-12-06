@@ -736,16 +736,16 @@ export class HedgeHogClient {
   async setCubefulFused(on: boolean, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
     return this.enqueueModelTask(modelId, async () => {
       const result = await this.request<{ success: boolean; cubefulFused?: boolean; error?: string }>("setCubefulFused", { on });
-      if (!result.success || typeof result.cubefulFused !== "boolean") throw new Error(result.error || "HedgeHog could not set fused cubeful evaluation.");
-      return result.cubefulFused;
+      if (!result.success || ![true, false, 0, 1].includes(result.cubefulFused as boolean | number)) throw new Error(result.error || "HedgeHog could not set fused cubeful evaluation.");
+      return Boolean(result.cubefulFused);
     });
   }
 
   async setJacoby(jacoby: boolean, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
     return this.enqueueModelTask(modelId, async () => {
       const result = await this.request<{ success: boolean; jacoby?: boolean; error?: string }>("setJacoby", { jacoby });
-      if (!result.success || typeof result.jacoby !== "boolean") throw new Error(result.error || "HedgeHog could not set the Jacoby rule.");
-      return result.jacoby;
+      if (!result.success || ![true, false, 0, 1].includes(result.jacoby as boolean | number)) throw new Error(result.error || "HedgeHog could not set the Jacoby rule.");
+      return Boolean(result.jacoby);
     });
   }
 
