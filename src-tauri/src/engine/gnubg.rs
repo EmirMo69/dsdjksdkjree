@@ -1095,7 +1095,7 @@ Cubeful equities:\\n\\
 3. Double, take -0.171 (-0.276)\\n\\
 Proper cube action: No double, take (23.6%)";
 
-        let parsed = GnubgEngine::parse_cube_hint_output(raw)
+        let parsed = GnuBgAdapter::parse_cube_hint_output(raw)
             .expect("GNUbg's alternate depth header should parse");
 
         assert_eq!(parsed.lookahead_rolls, 2);
