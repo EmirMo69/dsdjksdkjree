@@ -1202,7 +1202,7 @@ export function App() {
       const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class, evaluation?.score_label);
       if (policy === "block_unclassified") {
         setTutorWarning({
-          messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
+          messageFa: "موتور نتوانست کیفیت این حرکت را با اطمینان ارزیابی کند؛ این به معنی اشتباه بودن حرکت نیست. حرکت فعلاً ثبت نشده و برای جلوگیری از ثبت بدون ارزیابی معتبر متوقف مانده است.",
           pendingSteps: steps,
           committed: false,
         });
@@ -1212,8 +1212,8 @@ export function App() {
         const label = "اشتباه جدی (Blunder)";
         setTutorWarning({
           messageFa: evaluation
-            ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
-            : label,
+            ? `حرکت هنوز ثبت نشده است. ${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
+            : `حرکت هنوز ثبت نشده است. ${label}`,
           pendingSteps: steps,
           committed: false,
         });
@@ -1670,8 +1670,18 @@ export function App() {
           </div>
 
           {tutorWarning && (
-            <div className="alert alert-warn" dir="rtl">
-              <strong>{tutorWarning.committed && tutorMode === "hints" ? "هشدار حرکت:" : "هشدار Tutor:"}</strong> {tutorWarning.messageFa}
+            <div className="alert alert-warn" dir="rtl" role="status" aria-live="polite">
+              <strong>
+                {tutorWarning.committed
+                  ? "هشدار حرکت (ثبت شده):"
+                  : "حرکت متوقف شده و هنوز ثبت نشده است:"}
+              </strong>{" "}
+              {tutorWarning.messageFa}
+              {!tutorWarning.committed && (
+                <p className="muted" style={{ margin: "6px 0 0" }}>
+                  حرکت روی تخته فعلاً پیش‌نمایش است و وارد بازی نشده. می‌توانی آن را روی تخته اصلاح کنی یا آگاهانه همین حرکت را ثبت کنی.
+                </p>
+              )}
               <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
                 {tutorWarning.committed ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
@@ -1680,14 +1690,17 @@ export function App() {
                 ) : (
                   <>
                     <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                      بازگشت و اصلاح حرکت
+                      برگشت به تخته و اصلاح حرکت
                     </button>
                     <button
                       type="button"
                       className="btn-small btn-warn"
-                      onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                      onClick={async () => {
+                        const committed = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
+                        if (committed) setTutorWarning(null);
+                      }}
                     >
-                      با مسئولیت خودم ثبت کن
+                      همین حرکت را با مسئولیت خودم ثبت کن
                     </button>
                   </>
                 )}
