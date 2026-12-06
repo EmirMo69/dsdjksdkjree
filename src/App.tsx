@@ -205,6 +205,7 @@ export function App() {
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
+  const ogxmFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const computePipCount = (b: BoardType, p: Player): number => {
     const pIdx = p === "White" ? 0 : 1;
@@ -2301,6 +2302,15 @@ export function App() {
               <div className="saved-xgid-box">
                 <code className="xgid-box">{xgid}</code>
                 {ogid && <code className="xgid-box">OGID: {ogid}</code>}
+                <div className="settings-row">
+                  <input ref={ogxmFileInputRef} type="file" accept=".ogxm,application/octet-stream" style={{ display: "none" }} onChange={async (event) => {
+                    const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!file) return;
+                    try { const bytes = await file.arrayBuffer(); const document = await hedgeHog.parseOgxm(bytes);
+                      await runAction("import_ogxm_projection", { projection: JSON.stringify(document) }, `Imported HedgeHog OGXM: ${file.name}`);
+                    } catch (error) { setErrorMsg(`OGXM import failed: ${String(error)}`); }
+                  }} />
+                  <button type="button" className="btn-small" onClick={() => ogxmFileInputRef.current?.click()}>Import HedgeHog .ogxm</button>
+                </div>
                 <div className="xgid-load">
                   <input
                     type="text"

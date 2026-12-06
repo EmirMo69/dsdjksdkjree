@@ -9,7 +9,7 @@ use crate::analysis::{
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
 use crate::core::{
-    decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
+    decode_ogid, decode_ogxm, decode_hedgehog_ogxm_projection, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, TurnPhase,
 };
@@ -857,6 +857,19 @@ pub fn export_ogxm(app: State<AppState>) -> Result<String, String> {
 #[tauri::command]
 pub fn import_ogxm(app: State<AppState>, ogxm: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_ogxm(&ogxm)?;
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        *guard = parsed;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+
+#[tauri::command]
+pub fn import_ogxm_projection(app: State<AppState>, projection: String) -> Result<MatchSnapshot, String> {
+    let parsed = decode_hedgehog_ogxm_projection(&projection)?;
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         *guard = parsed;

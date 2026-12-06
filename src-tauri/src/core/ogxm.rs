@@ -120,6 +120,82 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 }
 
 
+/// Imports HedgeHog's official OGXM JSON projection. Boards are reconstructed from
+/// the codec's OGIDs and every checker play is matched against native legal moves.
+pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> {
+    use super::movegen::generate_legal_moves;
+    use serde_json::Value;
+    let doc: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid HedgeHog OGXM projection: {e}"))?;
+    let games = doc.get("games").and_then(Value::as_array).ok_or("HedgeHog OGXM projection has no games array.")?;
+    if games.is_empty() { return Err("OGXM match contains no games.".into()); }
+    let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
+    let mut history: Vec<TurnRecord> = Vec::new();
+    let mut final_state: Option<MatchState> = None;
+    let mut crawford_used = false;
+    for (game_offset, game) in games.iter().enumerate() {
+        let plies = game.get("plies").and_then(Value::as_array).ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
+        if plies.is_empty() { return Err(format!("OGXM game {} has no plies.", game_offset + 1)); }
+        let game_number = game.get("game_index").and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
+        let is_crawford = game.get("is_crawford").and_then(Value::as_bool).unwrap_or(false);
+        crawford_used |= is_crawford;
+        for (ply_offset, ply) in plies.iter().enumerate() {
+            let before_id = ply.get("ogid_before").and_then(Value::as_str).ok_or_else(|| format!("Game {game_number}, ply {} has no ogid_before.", ply_offset + 1))?;
+            let after_id = ply.get("ogid_after").and_then(Value::as_str).ok_or_else(|| format!("Game {game_number}, ply {} has no ogid_after.", ply_offset + 1))?;
+            let before = decode_ogid(before_id).map_err(|e| format!("Game {game_number}, ply {}: invalid pre-move OGID: {e}", ply_offset + 1))?;
+            let after = decode_ogid(after_id).map_err(|e| format!("Game {game_number}, ply {}: invalid post-move OGID: {e}", ply_offset + 1))?;
+            if !before.board.is_valid() || !after.board.is_valid() { return Err(format!("Game {game_number}, ply {} contains an invalid checker count.", ply_offset + 1)); }
+            // HedgeHog's projection uses color 1 for White and 0 for Black.
+            let color = ply.get("color").and_then(Value::as_u64).ok_or_else(|| format!("Game {game_number}, ply {} has no player color.", ply_offset + 1))?;
+            let player = match color { 1 => Player::White, 0 => Player::Black, _ => return Err(format!("Game {game_number}, ply {} has invalid color {color}.", ply_offset + 1)) };
+            if before.turn != player { return Err(format!("Game {game_number}, ply {} player/color disagrees with ogid_before (expected {:?}, got {:?}).", ply_offset + 1, before.turn, player)); }
+            let d1 = ply.get("d1").and_then(Value::as_u64).unwrap_or(0) as u8;
+            let d2 = ply.get("d2").and_then(Value::as_u64).unwrap_or(0) as u8;
+            let (action_type, dice, steps) = if (1..=6).contains(&d1) && (1..=6).contains(&d2) {
+                let roll = DiceRoll::new(d1, d2)?;
+                let legal = generate_legal_moves(&before.board, player, roll);
+                let matched = legal.into_iter().find(|candidate| candidate.resulting_board == after.board)
+                    .ok_or_else(|| format!("Game {game_number}, ply {} is not a legal {d1}-{d2} play or its resulting OGID does not match.", ply_offset + 1))?;
+                ("move".to_string(), Some(roll), matched.steps)
+            } else {
+                if before.board != after.board { return Err(format!("Game {game_number}, ply {} changes the board without checker dice.", ply_offset + 1)); }
+                let action = match (before.phase, after.phase) {
+                    (TurnPhase::NeedRollOrDouble, TurnPhase::CubeOffered) => "double_offer",
+                    (TurnPhase::CubeOffered, TurnPhase::NeedRollOrDouble) if after.cube.value == before.cube.value => "beaver_take",
+                    (TurnPhase::CubeOffered, TurnPhase::NeedRollOrDouble) => "double_take",
+                    (TurnPhase::CubeOffered, TurnPhase::GameOver | TurnPhase::MatchOver) if before.cube.value > 1 => "beaver_pass",
+                    (TurnPhase::CubeOffered, TurnPhase::GameOver | TurnPhase::MatchOver) => "double_pass",
+                    (TurnPhase::CubeOffered, TurnPhase::CubeOffered) => "beaver_offer",
+                    _ => return Err(format!("Game {game_number}, ply {} is an unsupported non-checker OGXM action.", ply_offset + 1)),
+                };
+                (action.to_string(), None, Vec::new())
+            };
+            history.push(TurnRecord {
+                game_number, turn_index: before.turn_index.saturating_add(1), player, action_type, dice, steps,
+                board_before: Some(before.board.clone()), cube_context_before: Some(before.cube_decision_context()),
+                board_after: after.board.clone(),
+            });
+            final_state = Some(after);
+        }
+    }
+    let mut state = final_state.ok_or("OGXM match has no replayable plies.")?;
+    state.mode = mode;
+    state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
+    state.score = [
+        doc.get("white_score").and_then(Value::as_u64).unwrap_or(state.score[0] as u64) as u32,
+        doc.get("black_score").and_then(Value::as_u64).unwrap_or(state.score[1] as u64) as u32,
+    ];
+    state.jacoby = doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
+    state.beaver = doc.get("beaver").and_then(Value::as_bool).unwrap_or(false);
+    state.is_crawford = games.last().and_then(|g| g.get("is_crawford")).and_then(Value::as_bool).unwrap_or(false);
+    state.crawford_used = crawford_used;
+    state.game_number = games.last().and_then(|g| g.get("game_index")).and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
+    state.move_history = history;
+    state.normalize_legacy_resignation();
+    Ok(state)
+}
+
+
 #[cfg(test)]
 mod pre_action_board_ogxm_tests {
     use super::*;

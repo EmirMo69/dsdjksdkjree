@@ -14,6 +14,6 @@ pub use movegen::{
     generate_legal_moves, validate_and_apply_step_sequence, CheckerStep, MoveSequence,
 };
 pub use ogid::{decode_ogid, encode_ogid};
-pub use ogxm::{decode_ogxm, encode_ogxm};
+pub use ogxm::{decode_hedgehog_ogxm_projection, decode_ogxm, encode_ogxm};
 pub use xgid::{decode_xgid, encode_xgid};
 pub use resignation_policy::{choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation};
