@@ -139,6 +139,16 @@ def main():
         return proc.returncode
     fixture = json.loads(proc.stdout)
     position_by_name = {item["name"]: item for item in fixture["positions"]}
+    if len(position_by_name) != 18:
+        raise AssertionError(
+            f"Reference corpus size changed unexpectedly: {len(position_by_name)} positions, expected 18"
+        )
+    expected_cases = len(position_by_name) * 36
+    if len(fixture["results"]) != expected_cases:
+        raise AssertionError(
+            f"Fixture roll coverage is incomplete: {len(fixture['results'])} cases, "
+            f"expected {expected_cases}"
+        )
     checked = 0
     contact_hit_rolls = {}
     risk_hit_rolls = {name: 0 for name in position_by_name}
