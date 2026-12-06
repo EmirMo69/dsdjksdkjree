@@ -11,7 +11,7 @@ import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
-import { getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
+import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
@@ -1120,7 +1120,7 @@ export function App() {
     positionOgid: string,
   ): Promise<MoveDecisionEvaluation | null> => {
     const runId = ++tutorRunIdRef.current;
-    const tutorEngine = positionBefore.mode === "MatchPlay" ? "hedgehog" : activeEngine;
+    const tutorEngine = getTutorAnalysisEngine(positionBefore.mode, activeEngine);
     const requiresUnchangedPosition = tutorMode === "tutor";
     const isCurrentContext = () => runId === tutorRunIdRef.current && (!requiresUnchangedPosition || isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore));
     setTutorFeedback(null);
