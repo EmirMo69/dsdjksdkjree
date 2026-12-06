@@ -335,7 +335,7 @@ export class HedgeHogClient {
 
 
   /** Published OGXEngine model metadata and introspection APIs. */
-  async isModelLoaded(modelId: HedgeHogModelId = "fox"): Promise<boolean> {
+  async isModelLoaded(): Promise<boolean> {
     return this.enqueueWorkerTask(async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
   }
 
@@ -359,12 +359,12 @@ export class HedgeHogClient {
     });
   }
 
-  async isValidOgid(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
+  async isValidOgid(ogid: string): Promise<boolean> {
     if (!ogid) return false;
     return this.enqueueWorkerTask(async () => (await this.request<{ valid: boolean }>("isValidOgid", { ogid })).valid === true);
   }
 
-  async getStartingPosition(modelId: HedgeHogModelId = "fox"): Promise<string> {
+  async getStartingPosition(): Promise<string> {
     return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ ogid?: string }>("getStartingPosition");
       if (typeof result.ogid !== "string" || !result.ogid) throw new Error("HedgeHog did not return its starting position.");
@@ -372,7 +372,7 @@ export class HedgeHogClient {
     });
   }
 
-  async getOpeningRoll(modelId: HedgeHogModelId = "fox"): Promise<HedgeHogOpeningRoll> {
+  async getOpeningRoll(): Promise<HedgeHogOpeningRoll> {
     return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ openingRoll?: HedgeHogOpeningRoll; success?: boolean; error?: string }>("getOpeningRoll");
       const roll = result.openingRoll;
@@ -385,7 +385,7 @@ export class HedgeHogClient {
     });
   }
 
-  async countMoves(ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"): Promise<number> {
+  async countMoves(ogid: string, d1: number, d2: number): Promise<number> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) throw new Error("Dice values must be integers from 1 to 6.");
     return this.enqueueWorkerTask(async () => {
