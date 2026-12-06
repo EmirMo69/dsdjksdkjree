@@ -85,9 +85,9 @@ describe("HedgeHog-style practice choices", () => {
       bestAction: "best",
       playedAction: "played",
     };
-    const choices = getPracticeChoices(source, () => 0.99);
+    const choices = getPracticeChoices(source, () => 0);
     expect(choices).toHaveLength(5);
-    expect(choices.map((choice) => choice.action)).toEqual(["best", "fine", "inaccuracy", "mistake", "played"]);
+    expect(choices.map((choice) => choice.action)).toEqual(["fine", "inaccuracy", "mistake", "played", "best"]);
     expect(choices[0].action).not.toBe("best");
   });
 

@@ -233,7 +233,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             {options.map((option, optionIndex) => (
               <button
                 type="button"
-                key={option}
+                key={option.action}
                 disabled={Boolean(answer)}
                 className={answer && option.action === card.bestAction ? "practice-option practice-option-correct" : "practice-option"}
                 onClick={() => choose(option.action)}
