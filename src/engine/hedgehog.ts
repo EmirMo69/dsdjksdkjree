@@ -334,6 +334,43 @@ export class HedgeHogClient {
   }
 
 
+
+  /** Decode an OGXM binary match using the bundled public libogxm WASM bindings. */
+  async parseOgxm(data: ArrayBuffer): Promise<unknown> {
+    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) throw new Error("A non-empty OGXM binary buffer is required.");
+    return this.enqueueWorkerTask(async () => {
+      const transferable = data.slice(0);
+      const result = await this.request<{ success: boolean; json?: unknown; error?: string; code?: string }>(
+        "ogxmParse", { data: transferable }, [transferable]
+      );
+      if (!result.success || result.json === undefined) {
+        const version = result.code === "VERSION_MISMATCH" ? " (engine reader is older than this OGXM file)" : "";
+        throw new Error((result.error || "HedgeHog could not parse the OGXM match.") + version);
+      }
+      return result.json;
+    });
+  }
+
+  /** Encode an OGXM JSON match into the binary format. */
+  async serializeOgxm(document: unknown): Promise<ArrayBuffer> {
+    let json: string;
+    try {
+      json = JSON.stringify(document);
+    } catch (error) {
+      throw new Error(`OGXM document is not serializable: ${String(error)}`);
+    }
+    if (typeof json !== "string") throw new Error("OGXM document must be a JSON value.");
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ success: boolean; data?: ArrayBuffer; error?: string }>(
+        "ogxmSerialize", { json }
+      );
+      if (!result.success || !(result.data instanceof ArrayBuffer) || result.data.byteLength === 0) {
+        throw new Error(result.error || "HedgeHog could not serialize the OGXM match.");
+      }
+      return result.data;
+    });
+  }
+
   /** Published OGXEngine model metadata and introspection APIs. */
   async isModelLoaded(): Promise<boolean> {
     return this.enqueueWorkerTask(async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
