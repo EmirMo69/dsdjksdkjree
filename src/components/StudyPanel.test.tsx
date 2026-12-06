@@ -49,6 +49,10 @@ describe("StudyPanel history", () => {
     }));
     const previewSnapshot = {
       ogid: "study-test-position",
+      xgid: "test-xgid",
+      pip_white: 15,
+      pip_black: 15,
+      can_double: false,
       state: { id: "study-test", mode: "FreePlay", target_score: 0, score: [0, 0], is_crawford: false, crawford_used: false, jacoby: false, beaver: false, phase: "NeedMove", turn: "White", dice: { d1: 1, d2: 2 }, board: { points: Array.from({ length: 24 }, () => 0), bar: [0, 0], off: [0, 0] }, cube: { value: 1, owner: null, offered_by: null }, game_number: 1, turn_index: 0, move_history: [], last_game_winner: null, resignation_offer: null } as MatchState,
       legal_moves: [],
     } as MatchSnapshot;
@@ -91,6 +95,10 @@ describe("StudyPanel history", () => {
     }));
     const previewSnapshot = {
       ogid: "study-test-position",
+      xgid: "test-xgid",
+      pip_white: 15,
+      pip_black: 15,
+      can_double: false,
       state: {
         id: "study-test",
         mode: "FreePlay",
