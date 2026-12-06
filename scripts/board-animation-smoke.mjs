@@ -75,7 +75,7 @@ try {
       start,
       end,
       propToFlightMs: Math.round((start.at - window.__aiTriggerAt) * 100) / 100,
-      elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100,
+      elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100 : null,
       visibleFlyingCheckersAfter: document.querySelectorAll(".flying-checker").length,
     };
   });
