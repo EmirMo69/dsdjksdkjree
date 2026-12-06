@@ -151,6 +151,32 @@ describe("In-flight destination rendering", () => {
     expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
   });
 
+  it("anchors checker flights to measured point geometry instead of percentage estimates", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { container } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const frame = container.querySelector(".board-frame") as HTMLDivElement;
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rect(100, 200, 800, 540) as DOMRect);
+    vi.spyOn(source, "getBoundingClientRect").mockReturnValue(rect(200, 300, 60, 244) as DOMRect);
+    vi.spyOn(destination, "getBoundingClientRect").mockReturnValue(rect(500, 300, 60, 244) as DOMRect);
+    Object.defineProperty(frame, "clientLeft", { configurable: true, value: 4 });
+    Object.defineProperty(frame, "clientTop", { configurable: true, value: 4 });
+    const animate = vi.spyOn(Element.prototype, "animate");
+
+    fireEvent.click(source);
+
+    expect(animate).toHaveBeenCalled();
+    const keyframes = animate.mock.calls[0][0] as Keyframe[];
+    expect(keyframes[0].transform).toContain("translate3d(104px, 296px, 0)");
+    expect(keyframes[1].transform).toContain("translate3d(404px, 296px, 0)");
+    animate.mockRestore();
+  });
+
   it("keeps the bear-off count and chips unchanged until the checker lands", () => {
     const b = emptyBoard();
     b.points[0] = 1;

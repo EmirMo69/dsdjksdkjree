@@ -185,6 +185,53 @@ function getPointPercentXY(player: Player, relPt: number): { x: number; y: numbe
   return { x, y };
 }
 
+/**
+ * Resolve flight endpoints from the rendered board geometry, not estimated
+ * percentages. This keeps the flying checker centered on the actual point
+ * stack at every responsive board size.
+ */
+function getBoardFlightAnchor(
+  frameEl: HTMLDivElement,
+  relPt: number,
+  player: Player
+): { x: number; y: number } | null {
+  const frameRect = frameEl.getBoundingClientRect();
+  const originX = frameRect.left + frameEl.clientLeft;
+  const originY = frameRect.top + frameEl.clientTop;
+
+  if (relPt === 25) {
+    const bar = frameEl.querySelector<HTMLElement>(".board-bar");
+    if (!bar) return null;
+    const rect = bar.getBoundingClientRect();
+    return {
+      x: rect.left - originX + rect.width / 2,
+      y: rect.top - originY + rect.height * (player === "White" ? 0.75 : 0.25),
+    };
+  }
+
+  if (relPt === 0) {
+    const half = frameEl.querySelector<HTMLElement>(
+      player === "White" ? ".tray-half-bottom" : ".tray-half-top"
+    );
+    if (!half) return null;
+    const rect = half.getBoundingClientRect();
+    return {
+      x: rect.left - originX + rect.width / 2,
+      y: rect.top - originY + rect.height / 2,
+    };
+  }
+
+  const canonicalIdx = relToCanonical(player, relPt);
+  const point = frameEl.querySelector<HTMLElement>(`[data-testid="point-${canonicalIdx}"]`);
+  if (!point) return null;
+  const rect = point.getBoundingClientRect();
+  const isTop = point.classList.contains("point-top");
+  return {
+    x: rect.left - originX + rect.width / 2,
+    y: (isTop ? rect.top + 22 : rect.bottom - 22) - originY,
+  };
+}
+
 function stepMatchesDie(st: CheckerStep, die: number): boolean {
   if (st.to > 0) {
     return st.from - st.to === die;
@@ -415,17 +462,23 @@ export const Board: React.FC<BoardProps> = ({
     const frameEl = boardFrameRef.current;
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
-    const p1 = getPointPercentXY(turn, st.from);
-    const p2 = getPointPercentXY(turn, st.to);
+    const resolveAnchor = (relPt: number, player: Player) => {
+      const measured = frameEl ? getBoardFlightAnchor(frameEl, relPt, player) : null;
+      if (measured) return measured;
+      const fallback = getPointPercentXY(player, relPt);
+      return { x: (fallback.x / 100) * width, y: (fallback.y / 100) * height };
+    };
+    const from = resolveAnchor(st.from, turn);
+    const to = resolveAnchor(st.to, turn);
     const batchId = animCounterRef.current++;
 
     const items: FlyingItem[] = [
       {
         batchId,
-        fromX: (p1.x / 100) * width,
-        fromY: (p1.y / 100) * height,
-        toX: (p2.x / 100) * width,
-        toY: (p2.y / 100) * height,
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
         player: turn,
         relTo: st.to,
         key: `${batchId}-main`,
@@ -435,14 +488,14 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getPointPercentXY(opp, oppFromRel);
-      const hitBar = getPointPercentXY(opp, 25);
+      const hitStart = resolveAnchor(oppFromRel, opp);
+      const hitBar = resolveAnchor(25, opp);
       items.push({
         batchId,
-        fromX: (hitStart.x / 100) * width,
-        fromY: (hitStart.y / 100) * height,
-        toX: (hitBar.x / 100) * width,
-        toY: (hitBar.y / 100) * height,
+        fromX: hitStart.x,
+        fromY: hitStart.y,
+        toX: hitBar.x,
+        toY: hitBar.y,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
