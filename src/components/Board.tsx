@@ -251,6 +251,7 @@ export const Board: React.FC<BoardProps> = ({
     pendingTimersRef.current.clear();
   }, []);
   const [arrowLayout, setArrowLayout] = useState<{
+    key: string;
     w: number;
     h: number;
     items: { x1: number; y1: number; x2: number; y2: number; r: number }[];
@@ -327,6 +328,19 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
     return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
   }, [bestArrowSteps, canInteract, activePendingSteps]);
+
+  // A previously measured SVG layout must never be shown for a new position
+  // or recommendation while the next layout pass is being calculated.
+  const arrowLayoutKey = useMemo(
+    () => [
+      turn,
+      previewBoard.points.join(","),
+      previewBoard.bar.join(","),
+      previewBoard.off.join(","),
+      remainingBestArrowSteps.map((step) => `${step.from}>${step.to}:${step.hit ? 1 : 0}`).join("|"),
+    ].join(";"),
+    [turn, previewBoard, remainingBestArrowSteps]
+  );
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
     () => computePlayableNextSteps(board, turn, dice, activePendingSteps, legalMoves),
@@ -584,7 +598,7 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = boardFrameRef.current;
     if (!frame || remainingBestArrowSteps.length === 0) {
       setArrowLayout(null);
@@ -667,8 +681,8 @@ export const Board: React.FC<BoardProps> = ({
       return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
     });
 
-    setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [remainingBestArrowSteps, previewBoard, turn]);
+    setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
+  }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove) return;
@@ -819,7 +833,7 @@ export const Board: React.FC<BoardProps> = ({
           <FlyingChecker key={flying.key} item={flying} durationMs={checkerAnimationDurationMs} />
         ))}
 
-        {arrowLayout && arrowLayout.items.length > 0 && (
+        {arrowLayout && arrowLayout.key === arrowLayoutKey && arrowLayout.items.length > 0 && (
           <svg
             className="board-arrows-svg"
             viewBox={`0 0 ${arrowLayout.w} ${arrowLayout.h}`}
