@@ -554,7 +554,49 @@ export function App() {
           if (cancelled) return;
 
           // Check the cube only; resignation is never offered automatically.
-          const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+          // HedgeHog can evaluate standard pre-roll cube decisions locally.
+          // Jacoby/Beaver Money Games retain the verified GNUbg path.
+          const requiresGnuBgCubeRules =
+            snapshot.state.mode === "MoneyGame" &&
+            (snapshot.state.jacoby || snapshot.state.beaver);
+          let cubeSnap: MatchSnapshot;
+          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules) {
+            try {
+              if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
+              const cubeOwner: "center" | "self" | "opponent" =
+                snapshot.state.cube.owner === null
+                  ? "center"
+                  : snapshot.state.cube.owner === snapshot.state.turn
+                    ? "self"
+                    : "opponent";
+              const scoreIndex = snapshot.state.turn === "White" ? 0 : 1;
+              const matchLength = snapshot.state.mode === "MatchPlay" ? snapshot.state.target_score : 0;
+              const cubeDecision = await hedgeHogSharded.getCubeDecision(
+                snapshot.ogid,
+                snapshot.state.cube.value,
+                cubeOwner,
+                matchLength,
+                snapshot.state.score[scoreIndex],
+                snapshot.state.score[1 - scoreIndex],
+                2,
+                snapshot.state.is_crawford,
+                hedgehogModel,
+                "high"
+              );
+              cubeSnap = await invoke<MatchSnapshot>("apply_ai_cube_decision_from_hedgehog", {
+                expectedState: snapshot.state,
+                shouldDouble: cubeDecision.shouldDouble,
+                cubeDisabled: cubeDecision.cubeDisabled,
+              });
+            } catch (error) {
+              if (cancelled) return;
+              // Never stall the live turn if the local cube API is unavailable.
+              // GNUbg remains the fallback; no resignation is inferred here.
+              cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+            }
+          } else {
+            cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+          }
           if (cancelled) return;
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
