@@ -116,6 +116,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const selectionVersionRef = useRef(0);
   const invalidatePendingStudyRequests = () => {
     selectionVersionRef.current += 1;
+    setBestMoveQuiz(null);
     setAnalysisBusy(false);
     setDecisionBusy(false);
     setAnalysisError(null);
@@ -288,6 +289,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     setAnalysisError(null);
     setStudyAnalysis(null);
     setStudyMoveDecision(null);
+    setBestMoveQuiz(null);
     try {
       const result = await onAnalyzePosition(previewSnapshot.state);
       if (selectionVersionRef.current === requestVersion && selectedStudyId === requestStudyId && selectedNodeId === requestNodeId && previewSnapshot?.ogid === requestOgid) setStudyAnalysis(result);
