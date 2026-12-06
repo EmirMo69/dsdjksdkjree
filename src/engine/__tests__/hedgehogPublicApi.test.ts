@@ -30,6 +30,8 @@ class PublicApiWorker {
       shouldDouble: { success: true, shouldDouble: true, action: "Double" },
       shouldTake: { success: true, shouldTake: true, takePoint: 0.25, winProb: 0.55, equity: 0.1, cubeDisabled: false },
       getMoves: { success: true, moves: [{ resulting_ogid: "next", move_notation: "24/21", move: [], ply: 2, equity_nply: 0.12, eval: { win: 0.6, gammon_win: 0.1, bg_win: 0.01, gammon_loss: 0.02, bg_loss: 0, equity: 0.12 } }] },
+      ogxmParse: { success: true, json: { version: 2, games: [] } },
+      ogxmSerialize: { success: true, data: new Uint8Array([79, 71, 88, 77]).buffer },
     };
     const result = responses[message.action] ?? { success: false, error: "Unexpected action" };
     queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: "result", result } } as MessageEvent));
@@ -49,6 +51,9 @@ describe("HedgeHog published public API surface", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
     const client = new HedgeHogClient();
 
+    const ogxmDocument = { version: 2, games: [] };
+    expect(await client.parseOgxm(new Uint8Array([1, 2, 3]).buffer)).toEqual(ogxmDocument);
+    expect(new Uint8Array(await client.serializeOgxm(ogxmDocument))).toEqual(new Uint8Array([79, 71, 88, 77]));
     expect(await client.isModelLoaded()).toBe(true);
     expect(await client.isEnsemble()).toBe(true);
     expect(await client.getNetworkConfig()).toEqual({ input_size: 200, h1_size: 128 });
@@ -65,6 +70,8 @@ describe("HedgeHog published public API surface", () => {
     expect((await client.shouldTake({ ogid: "valid" })).shouldTake).toBe(true);
 
     const actions = PublicApiWorker.requests.map((request) => request.action);
+    expect(actions).toContain("ogxmParse");
+    expect(actions).toContain("ogxmSerialize");
     expect(actions).toContain("getOpeningRoll");
     expect(actions).toContain("getActivations");
     expect(actions).toContain("shouldDouble");
