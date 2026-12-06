@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/stale-analysis-arrows ]
   pull_request:
     branches: [ main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout ]
   workflow_dispatch:
