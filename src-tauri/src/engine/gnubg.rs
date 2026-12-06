@@ -586,7 +586,7 @@ impl GnuBgAdapter {
 
         let mut commands = vec![
             "set confirm new off".to_string(),
-            "set evaluation cube evaluation plies 0".to_string(),
+            "set evaluation cubedecision evaluation plies 0".to_string(),
             format!("set xgid {}", encode_xgid(state)),
         ];
         if include_resignation {
