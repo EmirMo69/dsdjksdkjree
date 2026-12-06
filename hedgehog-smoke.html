@@ -53,7 +53,7 @@
       if (!modelLoaded || typeof ensemble !== "boolean" ||
           !(typeof networkConfig === "string" || (networkConfig && typeof networkConfig === "object")) ||
           !modelMetadata || typeof modelMetadata !== "object" || typeof loadError !== "string" ||
-          !startingPositionValid || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
+          !startingPositionValid || ![0, 1].includes(openingRoll.startingColor) || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
           !openingRoll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6) ||
           directMoves.length !== legalMoveCount || !directMoves.length ||
           !expertFeatures || typeof expertFeatures !== "object" ||
