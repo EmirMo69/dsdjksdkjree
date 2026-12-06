@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { StudyPositionEditor } from "./StudyPositionEditor";
 import { MatchSnapshot, MatchState } from "../types/game";
@@ -147,6 +147,63 @@ describe("StudyPositionEditor", () => {
     resolvePreview(makeSnapshot(makeState()));
     await screen.findByText(/موقعیت معتبر است/);
     expect(screen.getByLabelText("نوبت حرکت")).toHaveProperty("disabled", false);
+  });
+
+  it("undoes and redoes the complete editable position snapshot atomically", () => {
+    render(
+      <StudyPositionEditor
+        initialState={makeState()}
+        onCancel={vi.fn()}
+        onPreview={vi.fn(async (position: MatchState) => makeSnapshot(position))}
+        onSave={vi.fn()}
+      />,
+    );
+
+    const turn = screen.getByLabelText("نوبت حرکت") as HTMLSelectElement;
+    const cubeValue = screen.getByLabelText("مقدار Cube") as HTMLSelectElement;
+    const cubeOwner = screen.getByLabelText("مالک Cube") as HTMLSelectElement;
+    const diceToggle = screen.getByLabelText("تاس برای این موقعیت تعیین شده است") as HTMLInputElement;
+    const point = screen.getByRole("spinbutton", { name: /^تعداد مهره در خانهٔ 1؛ مثبت سفید و منفی سیاه$/ }) as HTMLInputElement;
+    const bar = within(screen.getByRole("group", { name: "مهره‌های بار" }))
+      .getByRole("spinbutton", { name: "سفید" }) as HTMLInputElement;
+
+    fireEvent.change(turn, { target: { value: "Black" } });
+    fireEvent.change(cubeValue, { target: { value: "2" } });
+    fireEvent.change(cubeOwner, { target: { value: "White" } });
+    fireEvent.click(diceToggle);
+    fireEvent.change(point, { target: { value: "14" } });
+    fireEvent.change(bar, { target: { value: "1" } });
+
+    expect(turn.value).toBe("Black");
+    expect(cubeValue.value).toBe("2");
+    expect(cubeOwner.value).toBe("White");
+    expect(diceToggle.checked).toBe(false);
+    expect(point.value).toBe("14");
+    expect(bar.value).toBe("1");
+
+    for (let index = 0; index < 6; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "واگرد تغییر موقعیت" }));
+    }
+
+    expect(turn.value).toBe("White");
+    expect(cubeValue.value).toBe("1");
+    expect(cubeOwner.value).toBe("center");
+    expect(diceToggle.checked).toBe(true);
+    expect(point.value).toBe("15");
+    expect(bar.value).toBe("0");
+    expect(screen.getByLabelText("تاس اول")).toHaveProperty("value", "1");
+    expect(screen.getByLabelText("تاس دوم")).toHaveProperty("value", "2");
+
+    for (let index = 0; index < 6; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "ازنو تغییر موقعیت" }));
+    }
+
+    expect(turn.value).toBe("Black");
+    expect(cubeValue.value).toBe("2");
+    expect(cubeOwner.value).toBe("White");
+    expect(diceToggle.checked).toBe(false);
+    expect(point.value).toBe("14");
+    expect(bar.value).toBe("1");
   });
 
 });
