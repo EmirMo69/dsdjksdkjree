@@ -307,6 +307,17 @@ export class HedgeHogClient {
     this.loadedModel = modelId;
   }
 
+
+  private enqueueWorkerTask<T>(task: () => Promise<T>, priority: EngineTaskPriority = "normal"): Promise<T> {
+    const generation = this.lifecycleGeneration;
+    return this.engineQueue.run(async () => {
+      this.assertGeneration(generation);
+      await this.ensureWorker();
+      this.assertGeneration(generation);
+      return task();
+    }, priority);
+  }
+
   async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
     await this.enqueueModelTask(modelId, async () => undefined);
   }
@@ -325,17 +336,17 @@ export class HedgeHogClient {
 
   /** Published OGXEngine model metadata and introspection APIs. */
   async isModelLoaded(modelId: HedgeHogModelId = "fox"): Promise<boolean> {
-    return this.enqueueModelTask(modelId, async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
+    return this.enqueueWorkerTask(async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
   }
 
   async isEnsemble(modelId: HedgeHogModelId = "fox"): Promise<boolean> {
     return this.enqueueModelTask(modelId, async () => (await this.request<{ isEnsemble: boolean }>("isEnsemble")).isEnsemble === true);
   }
 
-  async getNetworkConfig(modelId: HedgeHogModelId = "fox"): Promise<Record<string, unknown>> {
+  async getNetworkConfig(modelId: HedgeHogModelId = "fox"): Promise<string | Record<string, unknown>> {
     return this.enqueueModelTask(modelId, async () => {
-      const result = await this.request<{ config?: Record<string, unknown> }>("getNetworkConfig");
-      if (!result.config) throw new Error("HedgeHog did not return network configuration.");
+      const result = await this.request<{ config?: string | Record<string, unknown> }>("getNetworkConfig");
+      if (result.config === undefined || result.config === null) throw new Error("HedgeHog did not return network configuration.");
       return result.config;
     });
   }
@@ -350,11 +361,11 @@ export class HedgeHogClient {
 
   async isValidOgid(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
     if (!ogid) return false;
-    return this.enqueueModelTask(modelId, async () => (await this.request<{ valid: boolean }>("isValidOgid", { ogid })).valid === true);
+    return this.enqueueWorkerTask(async () => (await this.request<{ valid: boolean }>("isValidOgid", { ogid })).valid === true);
   }
 
   async getStartingPosition(modelId: HedgeHogModelId = "fox"): Promise<string> {
-    return this.enqueueModelTask(modelId, async () => {
+    return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ ogid?: string }>("getStartingPosition");
       if (typeof result.ogid !== "string" || !result.ogid) throw new Error("HedgeHog did not return its starting position.");
       return result.ogid;
@@ -362,7 +373,7 @@ export class HedgeHogClient {
   }
 
   async getOpeningRoll(modelId: HedgeHogModelId = "fox"): Promise<HedgeHogOpeningRoll> {
-    return this.enqueueModelTask(modelId, async () => {
+    return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ openingRoll?: HedgeHogOpeningRoll; success?: boolean; error?: string }>("getOpeningRoll");
       const roll = result.openingRoll;
       if (result.success === false || !roll || typeof roll.startingColor !== "string" ||
@@ -377,7 +388,7 @@ export class HedgeHogClient {
   async countMoves(ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"): Promise<number> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) throw new Error("Dice values must be integers from 1 to 6.");
-    return this.enqueueModelTask(modelId, async () => {
+    return this.enqueueWorkerTask(async () => {
       const result = await this.request<{ count: number }>("countMoves", { ogid, d1, d2 });
       if (!Number.isInteger(result.count) || result.count < 0) throw new Error("HedgeHog returned an invalid legal-move count.");
       return result.count;
