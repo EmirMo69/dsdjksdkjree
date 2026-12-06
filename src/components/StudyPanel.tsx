@@ -28,6 +28,7 @@ interface StudyEditorSnapshot {
 interface StudyPanelProps {
   currentOgid: string | null;
   currentDice: [number, number] | null;
+  analysisModelId: "fox" | "aureus";
   previewSnapshot: MatchSnapshot | null;
   onPreviewOgid: (ogid: string) => void | Promise<void>;
   onPreviewState: (position: MatchState) => Promise<MatchSnapshot>;
@@ -81,6 +82,7 @@ function TreeRows({
 export const StudyPanel: React.FC<StudyPanelProps> = ({
   currentOgid,
   currentDice,
+  analysisModelId,
   previewSnapshot,
   onPreviewOgid,
   onPreviewState,
@@ -104,11 +106,20 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [bestMoveQuiz, setBestMoveQuiz] = useState<{
+    bestOgid: string;
+    engineModel: "fox" | "aureus";
+    bestSteps: CheckerStep[];
+    pendingSteps: CheckerStep[];
+    result: { correct: boolean; playedOgid: string; decision: MoveDecisionEvaluation } | null;
+    attempt: number;
+  } | null>(null);
   const selectedStudy = studies.find((study) => study.id === selectedStudyId) ?? null;
   const selectedNode = selectedStudy && selectedNodeId ? selectedStudy.nodes[selectedNodeId] ?? null : null;
   const selectionVersionRef = useRef(0);
   const invalidatePendingStudyRequests = () => {
     selectionVersionRef.current += 1;
+    setBestMoveQuiz(null);
     setAnalysisBusy(false);
     setDecisionBusy(false);
     setAnalysisError(null);
@@ -122,6 +133,16 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
   useEffect(() => {
     saveStudies(window.localStorage, studies);
   }, [studies]);
+
+  // A quiz must be graded with the same HedgeHog model that produced its reference move.
+  useEffect(() => {
+    selectionVersionRef.current += 1;
+    setBestMoveQuiz(null);
+    setStudyAnalysis(null);
+    setStudyMoveDecision(null);
+    setAnalysisBusy(false);
+    setDecisionBusy(false);
+  }, [analysisModelId]);
 
   const currentEditorSnapshot = (): StudyEditorSnapshot => ({
     studies,
@@ -281,6 +302,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     setAnalysisError(null);
     setStudyAnalysis(null);
     setStudyMoveDecision(null);
+    setBestMoveQuiz(null);
     try {
       const result = await onAnalyzePosition(previewSnapshot.state);
       if (selectionVersionRef.current === requestVersion && selectedStudyId === requestStudyId && selectedNodeId === requestNodeId && previewSnapshot?.ogid === requestOgid) setStudyAnalysis(result);
@@ -289,6 +311,56 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
     } finally {
       if (selectionVersionRef.current === requestVersion) setAnalysisBusy(false);
     }
+  };
+
+  const startBestMoveQuiz = async () => {
+    if (!previewSnapshot || !studyAnalysis?.moves[0]?.steps?.length) return;
+    const requestVersion = selectionVersionRef.current;
+    const requestOgid = previewSnapshot.ogid;
+    const bestSteps = studyAnalysis.moves[0].steps;
+    setAnalysisError(null);
+    setDecisionBusy(true);
+    try {
+      const bestOgid = await onAppendStudyMove(previewSnapshot.state, bestSteps);
+      if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return;
+      setBestMoveQuiz({ bestOgid, engineModel: analysisModelId, bestSteps, pendingSteps: [], result: null, attempt: 0 });
+    } catch (error) {
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(`ساخت پاسخ مرجع کوییز ناموفق بود: ${String(error)}`);
+    } finally {
+      if (selectionVersionRef.current === requestVersion) setDecisionBusy(false);
+    }
+  };
+
+  const submitBestMoveQuiz = async (steps: CheckerStep[]) => {
+    if (!previewSnapshot || !bestMoveQuiz || bestMoveQuiz.result || decisionBusy || steps.length === 0) return false;
+    if (bestMoveQuiz.engineModel !== analysisModelId) {
+      setBestMoveQuiz(null);
+      setStudyAnalysis(null);
+      setAnalysisError("مدل HedgeHog تغییر کرده است؛ برای امتیازدهی معتبر، موقعیت را دوباره تحلیل و کوییز را از نو شروع کنید.");
+      return false;
+    }
+    const requestVersion = selectionVersionRef.current;
+    const requestOgid = previewSnapshot.ogid;
+    const expectedOgid = bestMoveQuiz.bestOgid;
+    setDecisionBusy(true);
+    setAnalysisError(null);
+    try {
+      // The exact resulting OGID determines correctness; HedgeHog separately supplies
+      // the best-vs-played score and Persian explanation for the same source position.
+      const [playedOgid, decision] = await Promise.all([
+        onAppendStudyMove(previewSnapshot.state, steps),
+        onEvaluateMove(previewSnapshot.state, steps),
+      ]);
+      if (selectionVersionRef.current !== requestVersion || previewSnapshot?.ogid !== requestOgid) return false;
+      setBestMoveQuiz((current) => current && current.bestOgid === expectedOgid
+        ? { ...current, pendingSteps: steps, result: { correct: playedOgid === expectedOgid, playedOgid, decision } }
+        : current);
+    } catch (error) {
+      if (selectionVersionRef.current === requestVersion) setAnalysisError(`ارزیابی پاسخ ناموفق بود: ${String(error)}`);
+    } finally {
+      if (selectionVersionRef.current === requestVersion) setDecisionBusy(false);
+    }
+    return false;
   };
 
   const evaluateSelectedStudyMove = async (steps: CheckerStep[]) => {
@@ -472,6 +544,41 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                     <small>موتور: {studyMoveDecision.engine_id} · عمق: {studyMoveDecision.depth_label}</small>
                   </div>
                 )}
+                {(studyAnalysis.moves[0]?.steps?.length ?? 0) > 0 && (
+                  <div className="study-quiz-actions">
+                    {!bestMoveQuiz ? (
+                      <button type="button" className="btn-primary" disabled={decisionBusy} onClick={() => void startBestMoveQuiz()}>
+                        {decisionBusy ? "در حال آماده‌سازی…" : "شروع کوییز حرکت بهتر"}
+                      </button>
+                    ) : (
+                      <div className="study-move-decision" role="status">
+                        <strong>کوییز حرکت بهتر</strong>
+                        {!bestMoveQuiz.result ? (
+                          <small>با همین تاس‌ها حرکت خودت را روی تخته انجام بده. پاسخ تا پایان حرکت ثبت نمی‌شود و بازی اصلی و تاریخچه را تغییر نمی‌دهد.</small>
+                        ) : (
+                          <>
+                            <div>{bestMoveQuiz.result.correct ? "آفرین؛ موقعیت نهایی شما با نتیجهٔ حرکت برتر یکسان است." : "این حرکت قانونی بود، اما موقعیت نهایی با نتیجهٔ حرکت برتر تفاوت دارد."}</div>
+                            <div>حرکت شما: <strong>{bestMoveQuiz.result.decision.played_move}</strong></div>
+                            <div>حرکت برتر: <strong>{bestMoveQuiz.result.decision.best_move}</strong></div>
+                            <div>
+                              {bestMoveQuiz.result.decision.score_label}:{" "}
+                              <strong>
+                                {bestMoveQuiz.result.decision.score_label === "افت MWC"
+                                  ? `${(bestMoveQuiz.result.decision.equity_loss * 100).toFixed(2)} واحد درصد`
+                                  : bestMoveQuiz.result.decision.equity_loss.toFixed(3)}
+                              </strong>
+                              {bestMoveQuiz.result.decision.score_label === "افت Equity" ? " EMG" : ""}
+                            </div>
+                            <small>موتور: {bestMoveQuiz.result.decision.engine_id} · عمق: {bestMoveQuiz.result.decision.depth_label}</small>
+                            <small>{bestMoveQuiz.result.decision.explanation_fa}</small>
+                            <small>مقایسهٔ درستی پاسخ بر اساس OGID موقعیت نهایی انجام شد؛ امتیازدهی با معیار معتبر موتور برای نوع بازی صورت گرفت.</small>
+                            <button type="button" className="btn-small" onClick={() => setBestMoveQuiz((current) => current ? { ...current, pendingSteps: [], result: null, attempt: current.attempt + 1 } : null)}>تلاش دوباره</button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="study-analysis-moves">
                   {studyAnalysis.moves.slice(0, 5).map((move, index) => (
                     <div className="study-analysis-move" key={move.rank}>
@@ -513,7 +620,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
           <section className="study-preview-board" aria-label="تختهٔ مستقل مطالعه">
             <h3>تختهٔ مطالعه — مستقل از مسابقهٔ زنده</h3>
             <Board
-              matchId={`study-preview-${previewSnapshot.ogid}`}
+              matchId={`study-preview-${previewSnapshot.ogid}-quiz-${bestMoveQuiz?.attempt ?? 0}`}
               board={previewSnapshot.state.board}
               turn={previewSnapshot.state.turn}
               phase={previewSnapshot.state.phase}
@@ -524,11 +631,14 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               pipWhite={previewSnapshot.pip_white}
               pipBlack={previewSnapshot.pip_black}
               legalMoves={previewSnapshot.legal_moves}
-              interactiveTurn={false}
+              interactiveTurn={Boolean(bestMoveQuiz && !bestMoveQuiz.result && !decisionBusy)}
+              bestArrowSteps={bestMoveQuiz?.result ? bestMoveQuiz.bestSteps : null}
+              externalPendingSteps={bestMoveQuiz?.result ? bestMoveQuiz.pendingSteps : []}
+              onPendingStateChange={(steps) => setBestMoveQuiz((current) => current && !current.result ? { ...current, pendingSteps: steps } : current)}
               score={previewSnapshot.state.score}
               targetScore={previewSnapshot.state.target_score}
               vsComputer={false}
-              onPlayMove={() => false}
+              onPlayMove={(steps) => bestMoveQuiz ? submitBestMoveQuiz(steps) : false}
               onRollDice={() => undefined}
               onOfferDouble={() => undefined}
               onRespondDouble={() => undefined}

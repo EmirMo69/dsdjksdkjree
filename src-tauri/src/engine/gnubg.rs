@@ -1074,6 +1074,19 @@ Proper cube action: No double, take (24.2%)";
     }
 
     #[test]
+    fn cube_hint_parser_reads_depth_before_cubeless_label() {
+        let raw = "2-ply cubeless equity +0.076\nCubeful equities:\n1. No double +0.105\n2. Double, pass +1.000 (+0.895)\n3. Double, take -0.171 (-0.276)\nProper cube action: No double, take (23.6%)";
+
+        let parsed = GnuBgAdapter::parse_cube_hint_output(raw)
+            .expect("GNUbg's alternate depth header should parse");
+
+        assert_eq!(parsed.lookahead_rolls, 2);
+        assert!((parsed.no_double_equity - 0.105).abs() < 0.0001);
+        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
+        assert!((parsed.double_take_equity + 0.171).abs() < 0.0001);
+    }
+
+    #[test]
     fn no_double_parser_accepts_a_single_equity_for_owned_cube_positions() {
         let raw = "Cubeful equities:\n1. No double : -1.375\nProper cube action: No double";
         assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 1.375).abs() < 1e-9);
@@ -1084,24 +1097,6 @@ Proper cube action: No double, take (24.2%)";
     fn no_double_parser_reads_static_cubeful_equity_when_cube_is_unavailable() {
         let raw = "static: 0.456 0.244 0.014 0.318 0.019 (-0.168 (-0.219))";
         assert!((GnuBgAdapter::parse_no_double_equity(raw).unwrap() + 0.219).abs() < 1e-9);
-    }
-
-    #[test]
-    fn cube_hint_parser_reads_depth_before_cubeless_label() {
-        let raw = "2-ply cubeless equity +0.076\\n\\
-Cubeful equities:\\n\\
-1. No double +0.105\\n\\
-2. Double, pass +1.000 (+0.895)\\n\\
-3. Double, take -0.171 (-0.276)\\n\\
-Proper cube action: No double, take (23.6%)";
-
-        let parsed = GnuBgAdapter::parse_cube_hint_output(raw)
-            .expect("GNUbg's alternate depth header should parse");
-
-        assert_eq!(parsed.lookahead_rolls, 2);
-        assert!((parsed.no_double_equity - 0.105).abs() < 0.0001);
-        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
-        assert!((parsed.double_take_equity + 0.171).abs() < 0.0001);
     }
 
     #[test]

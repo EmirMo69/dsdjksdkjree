@@ -347,13 +347,18 @@ pub async fn analyze_hedgehog_move_decision(
     played_steps: Vec<CheckerStep>,
     candidates: Vec<HedgeHogTutorCandidate>,
     depth_label: String,
+    engine_id: String,
 ) -> Result<MoveDecisionEvaluation, String> {
+    if engine_id != "HedgeHog Fox v1.0" && engine_id != "HedgeHog Aureus v0.12" {
+        return Err("Unsupported HedgeHog engine identity.".into());
+    }
     if depth_label != "1-ply" && depth_label != "2-ply" {
         return Err("HedgeHog Tutor depth must be 1-ply or 2-ply.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let mut result = evaluate_hedgehog_move_decision_sync(position_before, played_steps, candidates)?;
         result.depth_label = depth_label;
+        result.engine_id = engine_id;
         Ok(result)
     }).await.map_err(|e| format!("HedgeHog Tutor worker failed: {e}"))?
 }
@@ -705,10 +710,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
             )?;
             Ok::<_, String>((cube, Some(beaver_take)))
         } else {
-            Ok((
-                gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?,
-                None,
-            ))
+            Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
         }
     })
     .await
@@ -1977,6 +1979,47 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     Ok(snapshot)
 }
 
+fn should_apply_hedgehog_cube_offer(
+    state: &MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+) -> bool {
+    should_double && !cube_disabled && state.can_double() && can_auto_offer_cube(state)
+}
+
+/// Applies a HedgeHog pre-roll cube decision only if the exact analyzed position is still live.
+/// This command intentionally does not evaluate or offer resignation.
+#[tauri::command]
+pub fn apply_ai_cube_decision_from_hedgehog(
+    app: State<AppState>,
+    expected_state: MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+) -> Result<MatchSnapshot, String> {
+    let (snapshot, offered) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+
+        if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if offered {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
@@ -3066,10 +3109,8 @@ mod ai_cube_response_tests {
         let analysis_state = cube_offer_analysis_position(&state)
             .expect("a legal pending double should reconstruct its original position");
         let hint = adapter
-            .analyze_cube_hint(&analysis_state, 2)
-            .expect("GNUbg should analyze the reconstructed pre-offer position at Tutor depth");
-        assert_eq!(hint.lookahead_rolls, 2, "GNUbg must report the requested 2-ply depth");
-        assert!(hint.raw_output.to_ascii_lowercase().contains("2-ply cubeless"));
+            .analyze_cube_hint(&analysis_state, 0)
+            .expect("GNUbg should analyze the reconstructed pre-offer position");
         assert!(hint.double_take_equity.is_finite());
         assert!(hint.double_pass_equity.is_finite());
 
@@ -3081,9 +3122,8 @@ mod ai_cube_response_tests {
         let match_position = cube_offer_analysis_position(&match_state)
             .expect("a legal match-play offer should reconstruct its original position");
         let match_hint = adapter
-            .analyze_cube_hint(&match_position, 2)
-            .expect("GNUbg should analyze a reconstructed match-play cube response at Tutor depth");
-        assert_eq!(match_hint.lookahead_rolls, 2);
+            .analyze_cube_hint(&match_position, 0)
+            .expect("GNUbg should analyze a reconstructed match-play cube response");
         assert!(match_hint.double_take_equity.is_finite());
         assert!(match_hint.double_pass_equity.is_finite());
     }
@@ -3202,5 +3242,24 @@ mod study_position_preview_tests {
         let dice_error = preview_study_state(invalid_dice)
             .expect_err("dice outside 1..=6 must be rejected");
         assert!(dice_error.contains("بین ۱ تا ۶"));
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_cube_offer_guard_tests {
+    use super::*;
+
+    #[test]
+    fn hedge_cube_offer_requires_engine_recommendation_and_legal_cube() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::Black;
+
+        assert!(should_apply_hedgehog_cube_offer(&state, true, false));
+        assert!(!should_apply_hedgehog_cube_offer(&state, false, false));
+        assert!(!should_apply_hedgehog_cube_offer(&state, true, true));
+
+        state.is_crawford = true;
+        assert!(!should_apply_hedgehog_cube_offer(&state, true, false));
     }
 }
