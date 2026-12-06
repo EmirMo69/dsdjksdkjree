@@ -803,10 +803,10 @@ export const Board: React.FC<BoardProps> = ({
                 <div key={i} className="bearoff-chip bearoff-chip-black" />
               ))}
             </div>
-            <span className="tray-count">{previewBoard.off[1]}</span>
+            <span className="tray-count">{getVisibleCheckerCount(previewBoard.off[1], inFlightLandingCounts.get("Black")?.get(0) ?? 0)}</span>
           </div>
           <div className="tray-half tray-half-bottom">
-            <span className="tray-count">{previewBoard.off[0]}</span>
+            <span className="tray-count">{getVisibleCheckerCount(previewBoard.off[0], inFlightLandingCounts.get("White")?.get(0) ?? 0)}</span>
             <div className="tray-chips-stack tray-chips-bottom">
               {Array.from({ length: Math.min(getVisibleCheckerCount(previewBoard.off[0], inFlightLandingCounts.get("White")?.get(0) ?? 0), 15) }).map((_, i) => (
                 <div key={i} className="bearoff-chip bearoff-chip-white" />
