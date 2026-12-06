@@ -67,6 +67,7 @@ describe("HedgeHog published public API surface", () => {
     expect(await client.getExpertFeatures("valid")).toEqual({ pip_count_us: 167, contact: true });
     expect((await client.getActivations("valid")).output).toEqual([0.5]);
     expect((await client.findBestMoveNPly("valid", 6, 3, 2)).resulting_ogid).toBe("next");
+    expect((await client.getMoves("valid", 6, 3))[0].resulting_ogid).toBe("next");
     expect((await client.getMovesNPly("valid", 6, 3, 2))[0].resulting_ogid).toBe("next");
     expect(await client.shouldDouble({ ogid: "valid" })).toEqual({ shouldDouble: true, action: "Double" });
     expect((await client.shouldTake({ ogid: "valid" })).shouldTake).toBe(true);
@@ -76,6 +77,8 @@ describe("HedgeHog published public API surface", () => {
     expect(actions).toContain("ogxmSerialize");
     expect(actions).toContain("getLastLoadError");
     expect(actions).toContain("getOpeningRoll");
+    const directMoves = PublicApiWorker.requests.find((request) => request.action === "getMoves");
+    expect(directMoves?.params?.ply).toBe(1);
     expect(actions).toContain("getActivations");
     expect(actions).toContain("shouldDouble");
     expect(actions).toContain("shouldTake");
