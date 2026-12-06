@@ -16,7 +16,7 @@ const DieFace = React.memo(({ value }: { value: number }) => {
     {Array.from({ length: 9 }).map((_, idx) => <span key={idx} className={active.includes(idx) ? "die-pip" : "die-pip-empty"} />)}
   </span>;
 });
-export const BoardDice: React.FC<BoardDiceProps> = ({
+export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   dice, turn, phase, diceOrder, dieStates, canSwap, canConfirm, onSwapDice, onConfirmMove,
 }) => {
   if (!dice) return null;
@@ -30,7 +30,7 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
   </>;
   const [leftVal, rightVal] = diceOrder;
   const [leftState, rightState] = dieStates;
-  const handleDieClick = () => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); };
+  const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
   const ownerDieClass = turn === "White" ? "die-btn-white" : "die-btn-black";
   const dieClass = (state: number, idx: 0 | 1) => [
     "die-btn", ownerDieClass,
@@ -49,4 +49,4 @@ export const BoardDice: React.FC<BoardDiceProps> = ({
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>
   </div>;
-};
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Board as BoardType,
   CheckerStep,
@@ -252,11 +252,11 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
-  const swapDiceOrder = () => setSwapped((current) => {
+  const swapDiceOrder = useCallback(() => setSwapped((current) => {
     const next = !current;
     onPendingStateChange?.(pendingSteps, next);
     return next;
-  });
+  }), [onPendingStateChange, pendingSteps]);
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -338,7 +338,7 @@ export const Board: React.FC<BoardProps> = ({
     [canInteract, matchedCompleteMove, rawPlayableSteps]
   );
 
-  const logMoveDiag = (reason: string, fromPt: number | null, toPt: number | null) => {
+  const logMoveDiag = useCallback((reason: string, fromPt: number | null, toPt: number | null) => {
     const payload = {
       reason,
       turn,
@@ -363,7 +363,7 @@ export const Board: React.FC<BoardProps> = ({
     } catch {
       // Ignore storage access errors in restricted webviews
     }
-  };
+  }, [turn, phase, dice, remainingDice, legalMoves.length, pendingSteps, canInteract, interactiveTurn]);
 
   const availableSources = useMemo(() => {
     const s = new Set<number>();
@@ -665,7 +665,7 @@ export const Board: React.FC<BoardProps> = ({
     setArrowLayout({ w: fRect.width, h: fRect.height, items });
   }, [remainingBestArrowSteps, previewBoard, turn]);
 
-  const handleConfirmPendingMove = async () => {
+  const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove) return;
     const ok = await onPlayMove(matchedCompleteMove.steps);
     if (ok !== false) {
@@ -674,7 +674,7 @@ export const Board: React.FC<BoardProps> = ({
     } else {
       logMoveDiag("confirm_move_rejected_or_paused", null, null);
     }
-  };
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
