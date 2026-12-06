@@ -699,10 +699,16 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     let gnubg = Arc::clone(&app.gnubg);
     let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
         if beaver_enabled {
-            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?;
+            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(
+                &analysis_state,
+                CUBE_TUTOR_LOOKAHEAD_ROLLS,
+            )?;
             Ok::<_, String>((cube, Some(beaver_take)))
         } else {
-            Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
+            Ok((
+                gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?,
+                None,
+            ))
         }
     })
     .await
