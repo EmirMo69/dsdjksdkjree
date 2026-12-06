@@ -227,7 +227,7 @@ onmessage = async function(e) {
                 } else {
                     const roll = engine.getOpeningRoll();
                     result = roll
-                        ? { openingRoll: { startingColor: roll.startingColor, dice: [roll.dice[0], roll.dice[1]] } }
+                        ? { openingRoll: roll }
                         : { success: false, error: 'Engine returned no opening roll' };
                 }
                 break;
