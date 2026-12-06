@@ -11,7 +11,7 @@ import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
-import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
+import { getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
@@ -104,6 +104,8 @@ export function App() {
   const tutorRunIdRef = useRef(0);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  const snapshotRef = useRef<MatchSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
@@ -1118,11 +1120,15 @@ export function App() {
     positionOgid: string,
   ): Promise<MoveDecisionEvaluation | null> => {
     const runId = ++tutorRunIdRef.current;
+    const tutorEngine = positionBefore.mode === "MatchPlay" ? "hedgehog" : activeEngine;
+    const requiresUnchangedPosition = tutorMode === "tutor";
+    const isCurrentContext = () => runId === tutorRunIdRef.current && (!requiresUnchangedPosition || isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore));
+    setTutorFeedback(null);
     setIsTutorAnalyzing(true);
     setAnalysisError(null);
     try {
       let result: MoveDecisionEvaluation;
-      if (activeEngine === "hedgehog") {
+      if (tutorEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
         const tutorPly = tutorMode === "hints" ? 1 : 2;
@@ -1155,10 +1161,11 @@ export function App() {
           lookaheadRolls: tutorMode === "hints" ? Math.min(1, lookaheadRolls) : lookaheadRolls,
         });
       }
-      if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+      if (!isCurrentContext()) return null;
+      setTutorFeedback(result);
       return result;
     } catch (e) {
-      if (runId === tutorRunIdRef.current) {
+      if (isCurrentContext()) {
         setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
       }
       return null;
@@ -1188,7 +1195,10 @@ export function App() {
       const evaluationRunId = tutorRunIdRef.current;
       const evaluation = await evaluationPromise;
       // A mode change or a newer evaluation makes this result stale.
-      if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
+      if (
+        !isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current) ||
+        !isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore)
+      ) return false;
       const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class, evaluation?.score_label);
       if (policy === "block_unclassified") {
         setTutorWarning({
@@ -1843,6 +1853,11 @@ export function App() {
                   ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
                   : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
             </p>
+            {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
+              <p className="muted" role="status" data-testid="match-play-tutor-engine">
+                ارزیابی مربی در Match Play به‌صورت خودکار با HedgeHog و معیار MWC انجام می‌شود؛ انتخاب GNUbg فقط برای تحلیل مقایسه‌ای جداگانه است.
+              </p>
+            )}
 
             {tutorMode === "tutor" && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
