@@ -516,7 +516,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
                     <small>موتور: {studyMoveDecision.engine_id} · عمق: {studyMoveDecision.depth_label}</small>
                   </div>
                 )}
-                {studyAnalysis.moves[0]?.steps?.length > 0 && (
+                {(studyAnalysis.moves[0]?.steps?.length ?? 0) > 0 && (
                   <div className="study-quiz-actions">
                     {!bestMoveQuiz ? (
                       <button type="button" className="btn-primary" disabled={decisionBusy} onClick={() => void startBestMoveQuiz()}>
