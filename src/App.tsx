@@ -13,6 +13,7 @@ import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
+import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
@@ -111,8 +112,10 @@ export function App() {
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [hintResultPositionKey, setHintResultPositionKey] = useState<string | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const analysisRunIdRef = useRef(0);
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -120,6 +123,14 @@ export function App() {
     } catch { return 0; }
   });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot) ? hintResult : null;
+  const clearHintResult = () => {
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
+  };
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(() => {
@@ -738,6 +749,12 @@ export function App() {
     preserveTutorState = false
   ): Promise<boolean> => {
     try {
+      if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
+        analysisRunIdRef.current += 1;
+        setHintResult(null);
+        setSelectedHintIdx(0);
+        setIsAnalyzing(false);
+      }
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
@@ -953,6 +970,12 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
+    const analysisPositionKey = getAnalysisPositionKey(snapshot);
+    if (!snapshot || !analysisPositionKey) return;
+    const analysisRunId = ++analysisRunIdRef.current;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+    setSelectedHintIdx(0);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -1018,13 +1041,17 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
+      // Validate against the backend after the search: React state may lag a completed move.
+      const latestSnapshot = await invoke<MatchSnapshot>("get_match_snapshot");
+      if (analysisRunIdRef.current !== analysisRunId || !isAnalysisPositionCurrent(analysisPositionKey, latestSnapshot)) return;
       setHintResult(res);
+      setHintResultPositionKey(analysisPositionKey);
       setSelectedHintIdx(0);
     } catch (e) {
-      // A live AI turn intentionally interrupts optional HedgeHog analysis.
-      if (!aiRunningRef.current) setAnalysisError(String(e));
+      // A live AI turn or a board change intentionally interrupts optional analysis.
+      if (analysisRunIdRef.current === analysisRunId && !aiRunningRef.current) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRunIdRef.current === analysisRunId) setIsAnalyzing(false);
     }
   };
 
@@ -1108,6 +1135,7 @@ export function App() {
   };
 
   const handleCancelAnalysis = async () => {
+    clearHintResult();
     try {
       await invoke("cancel_engine_analysis");
     } catch (e) {
@@ -1217,6 +1245,11 @@ export function App() {
   };
 
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
+    // Remove old-position arrows immediately, before Tutor evaluation or move commit.
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
@@ -1467,6 +1500,7 @@ export function App() {
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
                 setActiveEngine(next);
+                clearHintResult();
                 try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
                 if (next !== "hedgehog") {
                   try { await invoke("set_active_engine_kind", { kind: next }); }
@@ -1501,7 +1535,7 @@ export function App() {
                   const next = e.target.value as HedgeHogModelId;
                   setHedgehogModel(next);
                   try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                  setHintResult(null);
+                  clearHintResult();
                 }}>
                   <option value="fox">FOX v1.0 · سریع‌تر</option>
                   <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
@@ -1794,7 +1828,7 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             checkerAnimationDurationMs={checkerAnimationDurationMs}
@@ -1976,11 +2010,12 @@ export function App() {
             onHedgehogModelChange={(model) => {
               setHedgehogModel(model);
               try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-              setHintResult(null);
+              clearHintResult();
               setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
             }}
             onEngineChange={async (next) => {
               setActiveEngine(next);
+              clearHintResult();
               try {
                 window.localStorage?.setItem("bg_active_engine", next);
               } catch {
@@ -1998,7 +2033,7 @@ export function App() {
             enginePathInput={enginePathInput}
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
-            hintResult={hintResult}
+            hintResult={visibleHintResult}
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
