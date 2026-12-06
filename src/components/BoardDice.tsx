@@ -19,6 +19,7 @@ const DieFace = React.memo(({ value }: { value: number }) => {
 export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   dice, turn, phase, diceOrder, dieStates, canSwap, canConfirm, onSwapDice, onConfirmMove,
 }) => {
+  const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
   if (!dice) return null;
   if (phase === "OpeningRoll") return <>
     <div className="board-dice-overlay dice-side-left"><div className="board-dice-group">
@@ -30,7 +31,6 @@ export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   </>;
   const [leftVal, rightVal] = diceOrder;
   const [leftState, rightState] = dieStates;
-  const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
   const ownerDieClass = turn === "White" ? "die-btn-white" : "die-btn-black";
   const dieClass = (state: number, idx: 0 | 1) => [
     "die-btn", ownerDieClass,
