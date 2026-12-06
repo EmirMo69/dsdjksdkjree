@@ -1,3 +1,4 @@
+use backgammon_studio_lib::analysis::extract_board_features;
 use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
 use serde_json::{json, Value};
 
@@ -100,5 +101,8 @@ fn main() {
         "name": name,
         "player": if *player == Player::White { "White" } else { "Black" },
         "board": board,
+        "risk": {
+            "total_hit_shots": extract_board_features(board, *player).total_hit_shots,
+        },
     })).collect::<Vec<_>>(), "results": results }));
 }
