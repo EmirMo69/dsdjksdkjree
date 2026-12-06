@@ -40,6 +40,9 @@
       // actual bundled WASM, not only the TypeScript mock-worker contract.
       // Exercise the real bundled OGXM codec with a licensed HedgeHog-exported match fixture.
       const fixtureBytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), (ch) => ch.charCodeAt(0));
+      if (fixtureBytes.length < 8 || String.fromCharCode(...fixtureBytes.subarray(0, 4)) !== "OGXM") {
+        throw new Error("The bundled OGXM interoperability fixture has an invalid magic header.");
+      }
       const ogxmDocument = await hedgeHog.parseOgxm(fixtureBytes.buffer);
       const ogxmBinaryRoundTrip = await hedgeHog.serializeOgxm(ogxmDocument);
       const ogxmReparsed = await hedgeHog.parseOgxm(ogxmBinaryRoundTrip);
