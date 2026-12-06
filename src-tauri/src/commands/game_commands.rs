@@ -663,6 +663,11 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
     Some((before, after_pass, status, met_name))
 }
 
+/// Two-ply GNUbg cubeful evaluation is the minimum Tutor depth used for
+/// cube-response advice. Zero-ply is only a static evaluation and is too weak
+/// to present as a teaching recommendation.
+const CUBE_TUTOR_LOOKAHEAD_ROLLS: u8 = 2;
+
 /// Evaluates the human response to a computer cube offer using GNUbg's
 /// cubeful equities. The offer is reconstructed to its exact pre-double
 /// position; stale responses are rejected if the match changes during analysis.
@@ -694,10 +699,10 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     let gnubg = Arc::clone(&app.gnubg);
     let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
         if beaver_enabled {
-            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(&analysis_state, 0)?;
+            let (cube, beaver_take) = gnubg.analyze_cube_hint_with_beaver(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?;
             Ok::<_, String>((cube, Some(beaver_take)))
         } else {
-            Ok((gnubg.analyze_cube_hint(&analysis_state, 0)?, None))
+            Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
         }
     })
     .await
@@ -3055,8 +3060,9 @@ mod ai_cube_response_tests {
         let analysis_state = cube_offer_analysis_position(&state)
             .expect("a legal pending double should reconstruct its original position");
         let hint = adapter
-            .analyze_cube_hint(&analysis_state, 0)
-            .expect("GNUbg should analyze the reconstructed pre-offer position");
+            .analyze_cube_hint(&analysis_state, 2)
+            .expect("GNUbg should analyze the reconstructed pre-offer position at Tutor depth");
+        assert_eq!(hint.lookahead_rolls, 2);
         assert!(hint.double_take_equity.is_finite());
         assert!(hint.double_pass_equity.is_finite());
 
@@ -3068,8 +3074,9 @@ mod ai_cube_response_tests {
         let match_position = cube_offer_analysis_position(&match_state)
             .expect("a legal match-play offer should reconstruct its original position");
         let match_hint = adapter
-            .analyze_cube_hint(&match_position, 0)
-            .expect("GNUbg should analyze a reconstructed match-play cube response");
+            .analyze_cube_hint(&match_position, 2)
+            .expect("GNUbg should analyze a reconstructed match-play cube response at Tutor depth");
+        assert_eq!(match_hint.lookahead_rolls, 2);
         assert!(match_hint.double_take_equity.is_finite());
         assert!(match_hint.double_pass_equity.is_finite());
     }
