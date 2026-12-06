@@ -250,16 +250,6 @@ export const Board: React.FC<BoardProps> = ({
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
   }, []);
-  const arrowLayoutKey = useMemo(
-    () => JSON.stringify([
-      remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
-      previewBoard.points,
-      previewBoard.bar,
-      previewBoard.off,
-      turn,
-    ]),
-    [remainingBestArrowSteps, previewBoard, turn]
-  );
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
     w: number;
@@ -338,6 +328,17 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
     return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
   }, [bestArrowSteps, canInteract, activePendingSteps]);
+
+  const arrowLayoutKey = useMemo(
+    () => JSON.stringify([
+      remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
+      previewBoard.points,
+      previewBoard.bar,
+      previewBoard.off,
+      turn,
+    ]),
+    [remainingBestArrowSteps, previewBoard, turn]
+  );
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
     () => computePlayableNextSteps(board, turn, dice, activePendingSteps, legalMoves),
