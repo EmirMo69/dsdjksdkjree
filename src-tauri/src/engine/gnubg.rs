@@ -649,9 +649,7 @@ impl GnuBgAdapter {
         }
 
         let beaver_enabled = include_cube
-            && state.mode == crate::core::GameMode::MoneyGame
-            && state.beaver
-            && state.cube.value <= 16
+            && state.beaver_allowed()
             && state.cube.owner != Some(state.turn.opponent());
 
         let mut commands = vec![

@@ -2131,11 +2131,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
         let hint_state = analysis_state;
-        let beaver_enabled = offered_state.mode == GameMode::MoneyGame
-            && offered_state.beaver
-            && offered_state.cube.value <= 16
-            && offered_state.cube_limit != 0
-            && offered_state.cube.value.saturating_mul(4) <= offered_state.cube_limit;
+        let beaver_enabled = offered_state.beaver_allowed();
         let hint = tauri::async_runtime::spawn_blocking(move || {
             if beaver_enabled {
                 let (cube_hint, beaver_take_equity) =
