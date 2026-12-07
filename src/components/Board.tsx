@@ -990,7 +990,7 @@ export const Board: React.FC<BoardProps> = ({
       confirmInFlightRef.current = false;
       setIsConfirmingMove(false);
     }
-  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag, boardKey]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
