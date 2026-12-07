@@ -69,6 +69,9 @@ pub struct TurnRecord {
     /// Exact match/cube context before this action; absent only in legacy saved matches.
     #[serde(default)]
     pub cube_context_before: Option<CubeDecisionContext>,
+    /// Signed OGXM settlement from this ply seat's perspective, in micro-points.
+    #[serde(default)]
+    pub settle_value_micropoints: Option<i64>,
     pub board_after: Board,
 }
 
@@ -201,6 +204,7 @@ impl MatchState {
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before.clone()),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
         Ok(())
@@ -226,6 +230,7 @@ impl MatchState {
                 steps: vec![],
                 board_before: Some(self.board.clone()),
                 cube_context_before: Some(cube_context_before.clone()),
+                settle_value_micropoints: None,
                 board_after: self.board.clone(),
             });
             self.award_game(offerer, GameOutcomeType::Normal, pts);
@@ -259,6 +264,7 @@ impl MatchState {
                 steps: vec![],
                 board_before: Some(self.board.clone()),
                 cube_context_before: Some(cube_context_before.clone()),
+                settle_value_micropoints: None,
                 board_after: self.board.clone(),
             });
             return Ok(());
@@ -283,6 +289,7 @@ impl MatchState {
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before.clone()),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
         Ok(())
@@ -337,6 +344,7 @@ impl MatchState {
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
         Ok(())
@@ -360,6 +368,7 @@ impl MatchState {
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
 
@@ -391,6 +400,7 @@ impl MatchState {
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
     }
@@ -412,6 +422,7 @@ impl MatchState {
                 steps: vec![],
                 board_before: Some(self.board.clone()),
                 cube_context_before: Some(cube_context_before.clone()),
+                settle_value_micropoints: None,
                 board_after: self.board.clone(),
             });
             self.dice = None;
@@ -524,6 +535,7 @@ impl MatchState {
             steps,
             board_before: Some(board_before),
             cube_context_before: Some(cube_context_before.clone()),
+            settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
         self.dice = None;
@@ -550,6 +562,13 @@ impl MatchState {
         } else {
             pts
         };
+        if self.ogxm_score_micropoints == [0, 0] && self.score != [0, 0] {
+            // Legacy autosaves have integer match points but no micro-point field.
+            self.ogxm_score_micropoints = [
+                self.score[0] as i64 * 1_000_000,
+                self.score[1] as i64 * 1_000_000,
+            ];
+        }
         self.score[winner.index()] = self.score[winner.index()].saturating_add(awarded);
         self.ogxm_score_micropoints[winner.index()] = self.ogxm_score_micropoints[winner.index()]
             .saturating_add(awarded as i64 * 1_000_000);
@@ -838,6 +857,7 @@ mod beaver_tests {
                 steps: vec![],
                 board_before: None,
                 cube_context_before: None,
+                settle_value_micropoints: None,
                 board_after: state.board.clone(),
             });
             assert!(!state.can_raccoon(), "{owner_code} must not enable Raccoon");

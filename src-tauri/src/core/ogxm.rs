@@ -19,6 +19,8 @@ pub struct OgxmTurn {
     pub board_before: Option<Board>,
     #[serde(default)]
     pub cube_context_before: Option<CubeDecisionContext>,
+    #[serde(default)]
+    pub settle_value_micropoints: Option<i64>,
     pub board_after: Board,
 }
 
@@ -78,6 +80,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
                 steps: r.steps.clone(),
                 board_before: r.board_before.clone(),
                 cube_context_before: r.cube_context_before.clone(),
+                settle_value_micropoints: r.settle_value_micropoints,
                 board_after: r.board_after.clone(),
             })
             .collect(),
@@ -133,6 +136,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             steps: m.steps,
             board_before: m.board_before,
             cube_context_before: m.cube_context_before,
+            settle_value_micropoints: m.settle_value_micropoints,
             board_after: m.board_after,
         })
         .collect();
@@ -400,6 +404,11 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 steps,
                 board_before: Some(before.board.clone()),
                 cube_context_before: Some(before.cube_decision_context()),
+                settle_value_micropoints: if action_id == 34 {
+                    ply.get("settle_value").and_then(fixed_micro_points)
+                } else {
+                    None
+                },
                 board_after: after.board.clone(),
             });
             final_state = Some(after);
@@ -643,6 +652,7 @@ mod hedgehog_projection_tests {
             action_type: "beaver_offer".into(), dice: None, steps: vec![],
             board_before: Some(Board::standard()),
             cube_context_before: Some(offered.cube_decision_context()),
+            settle_value_micropoints: None,
             board_after: Board::standard(),
         });
         let beavered_id = encode_ogid(&beavered);
@@ -656,6 +666,7 @@ mod hedgehog_projection_tests {
             action_type: "raccoon_offer".into(), dice: None, steps: vec![],
             board_before: Some(Board::standard()),
             cube_context_before: Some(beavered.cube_decision_context()),
+            settle_value_micropoints: None,
             board_after: Board::standard(),
         });
         let raccooned_id = encode_ogid(&raccooned);
@@ -717,6 +728,7 @@ mod pre_action_board_ogxm_tests {
             steps: vec![],
             board_before: Some(Board::standard()),
             cube_context_before: Some(cube_context_before),
+            settle_value_micropoints: None,
             board_after: Board::standard(),
         });
         state
