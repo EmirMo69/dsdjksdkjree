@@ -1170,4 +1170,25 @@ mod cube_limit_tests {
         state.cube_limit = 8;
         assert_eq!(state.cube_decision_context().cube_limit, 8);
     }
+
+    #[test]
+    fn beaver_cannot_exceed_the_selected_cube_limit() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.cube_limit = 32;
+        state.cube.value = 16;
+        state.cube.offered_by = Some(Player::White);
+        state.phase = TurnPhase::CubeOffered;
+        assert!(state.respond_double(true, true).is_err());
+        assert_eq!(state.cube.value, 16);
+        assert_eq!(state.phase, TurnPhase::CubeOffered);
+    }
+
+    #[test]
+    fn legacy_match_json_without_cube_limit_defaults_to_sixty_four() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut json = serde_json::to_value(state).unwrap();
+        json.as_object_mut().unwrap().remove("cube_limit");
+        let restored: MatchState = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.cube_limit, 64);
+    }
 }
