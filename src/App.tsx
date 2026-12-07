@@ -146,6 +146,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [cubeLimit, setCubeLimit] = useState(32);
+  const [moneyJacoby, setMoneyJacoby] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -1687,14 +1688,18 @@ export function App() {
               Start Match
             </button>
           </div>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyJacoby} onChange={(e) => setMoneyJacoby(e.target.checked)} />
+            Jacoby rule for Money Game
+          </label>
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true, cubeLimit }, "Started Money Game (Jacoby + Beaver)");
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: true, cubeLimit }, "Started Money Game (Jacoby + Beaver)");
               setShowMatchMenu(false);
             }}
           >
-            Money Game (Jacoby + Beaver)
+            Money Game ({moneyJacoby ? "Jacoby + " : ""}Beaver)
           </button>
         </div>
       )}
@@ -1825,7 +1830,7 @@ export function App() {
             }
             cubeEnabled={state.cube_limit > 0 && (replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford)}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
+            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16 && state.cube_limit > 0 && state.cube.value * 4 <= state.cube_limit}
             pipWhite={
               replayIndex !== null && state.move_history[replayIndex]
                 ? computePipCount(replayBefore && state.move_history[replayIndex].board_before

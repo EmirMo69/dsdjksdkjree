@@ -1149,6 +1149,7 @@ mod cube_limit_tests {
         state.offer_double().unwrap();
         state.respond_double(true, false).unwrap();
         assert_eq!(state.cube.value, 2);
+        state.turn = Player::Black;
         assert!(!state.can_double());
     }
 
