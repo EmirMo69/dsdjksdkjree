@@ -3156,15 +3156,21 @@ mod ai_cube_response_tests {
     }
 
     #[test]
-    fn beaver_response_reconstruction_uses_original_doubler_and_four_cube() {
+    fn legacy_pending_beaver_reconstruction_uses_original_doubler_and_four_cube() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
         state.turn = Player::White;
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
 
+        // Older autosaves represented Beaver as a second pending decision.
+        // Preserve compatibility for those saves without treating a new
+        // completed Beaver response as pending.
+        state.phase = TurnPhase::BeaverOffered;
+        state.cube.offered_by = Some(Player::Black);
+
         let analysis = beaver_response_analysis_position(&state)
-            .expect("pending Beaver should be reconstructed");
+            .expect("legacy pending Beaver should be reconstructed");
         assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(analysis.turn, Player::White);
         assert_eq!(analysis.cube.value, 4);

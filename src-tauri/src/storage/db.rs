@@ -455,21 +455,32 @@ mod tests {
     }
 
     #[test]
-    fn pending_beaver_offer_survives_autosave_and_is_resumable() {
+    fn completed_beaver_survives_autosave_and_preserves_raccoon_window() {
         let mut db = Database::open_in_memory().unwrap();
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
 
-        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        // Beaver is a completed response: the original doubler is on roll,
+        // owns the immediate Raccoon decision, and no second Beaver response
+        // is pending.
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, crate::core::Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(crate::core::Player::Black));
+        assert_eq!(state.cube.offered_by, None);
+        assert!(state.can_raccoon());
         assert!(is_unfinished_resumable(&state, &[]));
         db.save_autosave(&state, &[], false, true).unwrap();
 
         let restored = db.load_autosave().unwrap().unwrap();
-        assert_eq!(restored.state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(restored.state.turn, crate::core::Player::White);
         assert_eq!(restored.state.cube.value, 4);
-        assert_eq!(restored.state.cube.offered_by, Some(crate::core::Player::Black));
+        assert_eq!(restored.state.cube.owner, Some(crate::core::Player::Black));
+        assert_eq!(restored.state.cube.offered_by, None);
+        assert!(restored.state.can_raccoon());
         assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
     }
 
