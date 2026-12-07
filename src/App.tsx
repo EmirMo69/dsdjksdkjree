@@ -1864,7 +1864,7 @@ export function App() {
              canTakeDouble={
                replayIndex === null &&
                state.cube.value > 0 &&
-               state.cube.value * 2 <= state.cube_limit &&
+               state.cube.value * 2 <= (state.cube_limit ?? 64) &&
                state.cube.value * 2 <= 0xffff_ffff
              }
             canRaccoon={replayIndex === null && can_raccoon}
