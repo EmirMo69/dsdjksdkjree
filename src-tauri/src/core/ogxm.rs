@@ -305,6 +305,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
     let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
+    let jacoby_enabled = mode == GameMode::MoneyGame
+        && doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
     let beaver_enabled = mode == GameMode::MoneyGame
         && doc.get("beavers").and_then(Value::as_bool)
             .or_else(|| doc.get("beaver").and_then(Value::as_bool)).unwrap_or(false);
@@ -324,6 +326,12 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
     for (game_offset, game) in games.iter().enumerate() {
         after_beaver = false;
+        let is_crawford = crawford_by_game[game_offset];
+        let score_before_game = if game_offset == 0 {
+            start_score
+        } else {
+            score_after_games[game_offset - 1]
+        };
         let plies = game.get("plies").and_then(Value::as_array)
             .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
         let game_number = game.get("game_index").and_then(Value::as_u64)
@@ -410,12 +418,28 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     _ => return Err(format!("{context} uses unsupported OGXM action_id {action_id}.")),
                 };
                 match action_id {
-                    32 | 33 => {
-                        // A beaver answers the double immediately: the doubler
-                        // is next to roll or raccoon; no second take/drop is pending.
-                        after.phase = TurnPhase::NeedRollOrDouble;
-                        after.cube.offered_by = None;
-                        after_beaver = action_id == 32;
+                    32 => {
+                        let expected_cube = before.cube.value.saturating_mul(4);
+                        if after.phase != TurnPhase::NeedRollOrDouble
+                            || after.turn != player.opponent()
+                            || after.cube.value != expected_cube
+                            || after.cube.owner != Some(player)
+                            || after.cube.offered_by.is_some()
+                        {
+                            return Err(format!("{context} has an invalid HedgeHog Beaver transition."));
+                        }
+                        after_beaver = true;
+                    }
+                    33 => {
+                        let expected_cube = before.cube.value.saturating_mul(2);
+                        if after.phase != TurnPhase::NeedRollOrDouble
+                            || after.turn != player
+                            || after.cube.value != expected_cube
+                            || after.cube.owner != Some(player)
+                            || after.cube.offered_by.is_some()
+                        {
+                            return Err(format!("{context} has an invalid HedgeHog Raccoon transition."));
+                        }
                     }
                     _ => {}
                 }
@@ -427,6 +451,16 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 (action.to_string(), dice, Vec::new())
             };
 
+            let mut context_before = before.clone();
+            context_before.mode = mode;
+            context_before.target_score = match_length;
+            context_before.score = score_before_game;
+            context_before.is_crawford = is_crawford;
+            context_before.jacoby = jacoby_enabled;
+            context_before.beaver = beaver_enabled;
+            context_before.raccoon = raccoon_enabled;
+            context_before.cube_limit = cube_limit;
+
             history.push(TurnRecord {
                 game_number,
                 turn_index: before.turn_index.saturating_add(1),
@@ -435,7 +469,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 dice,
                 steps,
                 board_before: Some(before.board.clone()),
-                cube_context_before: Some(before.cube_decision_context()),
+                cube_context_before: Some(context_before.cube_decision_context()),
                 settle_value_micropoints: if action_id == 34 {
                     ply.get("settle_value").and_then(fixed_micro_points)
                 } else {
@@ -479,14 +513,14 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
     state.score = walked_score;
     state.ogxm_score_micropoints = ogxm_score_micropoints;
-    state.jacoby = mode == GameMode::MoneyGame
-        && doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
+    state.jacoby = jacoby_enabled;
     state.beaver = beaver_enabled;
     state.raccoon = raccoon_enabled;
     state.cube_limit = cube_limit;
-    state.is_crawford = games.last().and_then(|g| g.get("is_crawford"))
-        .and_then(Value::as_bool).unwrap_or(false);
-    state.crawford_used = crawford_used;
+    state.is_crawford = mode == GameMode::MatchPlay
+        && games.last().and_then(|g| g.get("is_crawford"))
+            .and_then(Value::as_bool).unwrap_or(false);
+    state.crawford_used = mode == GameMode::MatchPlay && crawford_used;
     state.is_last_game = doc.get("is_last_game").and_then(Value::as_bool).unwrap_or(false);
     state.max_games = doc.get("max_games").and_then(Value::as_u64).map(|n| n as u32);
     state.game_number = games.last().and_then(|g| g.get("game_index"))
@@ -719,8 +753,13 @@ mod hedgehog_projection_tests {
         assert_eq!(state.cube.value, 8);
         assert_eq!(state.cube.owner, Some(Player::White));
         assert_eq!(state.cube.offered_by, None);
-        assert_eq!(state.raccoon, true);
+        assert!(state.raccoon);
         assert_eq!(state.cube_limit, 16);
+        let beaver_context = state.move_history[1].cube_context_before.as_ref().unwrap();
+        assert_eq!(beaver_context.mode, GameMode::MoneyGame);
+        assert_eq!(beaver_context.cube_limit, 16);
+        assert!(beaver_context.beaver);
+        assert!(beaver_context.raccoon);
         assert_eq!(state.move_history[1].action_type, "beaver_offer");
         assert_eq!(state.move_history[2].action_type, "raccoon_offer");
         assert_eq!(encode_ogid(&state), raccooned_id);
