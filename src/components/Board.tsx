@@ -566,10 +566,19 @@ export const Board: React.FC<BoardProps> = ({
     const destinationCenter = st.to === 0
       ? (() => {
           if (!frameEl) return null;
-          const tray = frameEl.querySelector<HTMLElement>('[data-testid="bearoff-tray"]');
-          return tray
-            ? getBearOffTrayCheckerCenter(tray.getBoundingClientRect(), frameEl.getBoundingClientRect(), turn)
-            : null;
+          const stack = frameEl.querySelector<HTMLElement>(
+            turn === "White"
+              ? ".tray-half-bottom .tray-chips-stack"
+              : ".tray-half-top .tray-chips-stack"
+          );
+          if (!stack) return null;
+          const playerIndex = turn === "White" ? 0 : 1;
+          return getBearOffTrayCheckerCenter(
+            stack.getBoundingClientRect(),
+            frameEl.getBoundingClientRect(),
+            turn,
+            animationBoard.off[playerIndex]
+          );
         })()
       : getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
