@@ -194,6 +194,14 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
   return st.from <= die;
 }
 
+/**
+ * Tray clicks bear off the highest legal checker, as in HedgeHog.
+ * Legal-step generation remains authoritative for exact/oversize die rules.
+ */
+export function getGreedyBearOffStep(steps: CheckerStep[]): CheckerStep | undefined {
+  return steps.filter((step) => step.to === 0).sort((a, b) => b.from - a.from)[0];
+}
+
 /** Hides destination checkers until their flying animation has actually landed. */
 export function getVisibleCheckerCount(totalCount: number, inFlightLandingCount: number): number {
   return Math.max(0, totalCount - inFlightLandingCount);
@@ -667,9 +675,9 @@ export const Board: React.FC<BoardProps> = ({
       playOneClickFrom(from, 0);
       return;
     }
-    const exact = playableRemainingSteps.find((st) => st.to === 0);
-    if (exact) {
-      applyChosenStep(exact);
+    const greedy = getGreedyBearOffStep(playableRemainingSteps);
+    if (greedy) {
+      applyChosenStep(greedy);
     }
   };
 

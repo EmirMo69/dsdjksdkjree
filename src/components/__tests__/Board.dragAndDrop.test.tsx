@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Board, getVisibleCheckerCount } from "../Board";
+import { Board, getGreedyBearOffStep, getVisibleCheckerCount } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
 import "../../styles/app.css";
 
@@ -111,6 +111,22 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const utils = render(<Board {...props} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
 }
+
+describe("HedgeHog-style greedy bear-off selection", () => {
+  it("chooses the highest legal source point when the tray is clicked", () => {
+    const steps: CheckerStep[] = [
+      { from: 2, to: 0, hit: false },
+      { from: 6, to: 0, hit: false },
+      { from: 4, to: 0, hit: false },
+      { from: 5, to: 3, hit: false },
+    ];
+    expect(getGreedyBearOffStep(steps)).toEqual({ from: 6, to: 0, hit: false });
+  });
+
+  it("returns no move when no legal bear-off step exists", () => {
+    expect(getGreedyBearOffStep([{ from: 6, to: 4, hit: false }])).toBeUndefined();
+  });
+});
 
 describe("Animated checker destination visibility", () => {
   it("keeps a checker hidden at its destination until the flight completes", () => {
