@@ -2394,8 +2394,8 @@ mod cube_response_match_mwc_tests {
             cube_response_match_mwc(&state).expect("pre-Crawford MET should be available");
 
         // White is 1-away and Black is 3-away before Crawford has been used.
-        // The pre-Crawford table gives White 75.1%, hence Black 24.9%.
-        assert!((before - 0.249).abs() < 0.0001);
+        // HedgeHog's exact Rockwell-Kazaross table gives White 75.1179%, hence Black 24.8821%.
+        assert!((before - 0.248821).abs() < 0.000001);
         // Passing awards two points to White, reaching the match target immediately.
         assert!((after_pass - 0.0).abs() < 0.0001);
         assert!(status.contains("Exact"));
