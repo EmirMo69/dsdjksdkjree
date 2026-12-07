@@ -263,10 +263,12 @@ export const Board: React.FC<BoardProps> = ({
     return timer;
   };
 
-  useEffect(() => () => {
+  const clearBoardTimeouts = () => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
-  }, []);
+  };
+
+  useEffect(() => () => clearBoardTimeouts(), []);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
     w: number;
@@ -289,6 +291,9 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
+    // Timers belong to the previous position/turn; never let delayed sounds,
+    // animation cleanup, or auto-confirm callbacks leak into a new board state.
+    clearBoardTimeouts();
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);

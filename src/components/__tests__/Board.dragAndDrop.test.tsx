@@ -123,7 +123,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondDouble, onOfferRaccoon };
+  return { ...utils, props, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondDouble, onOfferRaccoon };
 }
 
 describe("HedgeHog-style greedy bear-off selection", () => {
@@ -403,6 +403,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
     unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears stale animation and sound timers when the board position changes", () => {
+    vi.useFakeTimers();
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { rerender, props } = renderBoard({ legalMoves: [makeSeq([step])] });
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    const nextBoard = standardBoard();
+    nextBoard.points[1] += 1;
+    rerender(<Board {...props} board={nextBoard} />);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.runOnlyPendingTimers();
     expect(vi.getTimerCount()).toBe(0);
   });
 
