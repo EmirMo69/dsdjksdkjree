@@ -355,13 +355,15 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
             let beaver_was_immediate = after_beaver;
             let raccoon_is_legal = beaver_was_immediate && raccoon_enabled;
-            after_beaver = false;
 
             // OGXM 2.3 markers carry no color and do not represent a played action.
+            // Like HedgeHog's is_marker() branch, they must not close the immediate
+            // Raccoon window after a completed Beaver.
             if matches!(action_id, 24 | 25 | 26 | 30) {
                 final_state = Some(after);
                 continue;
             }
+            after_beaver = false;
 
             // JSON color is v1 polarity (1 = White, 0 = Black). An illegal
             // set-position belongs to decision_color, not its editing seat.
@@ -745,6 +747,7 @@ mod hedgehog_projection_tests {
             "games":[{{"game_index":0,"plies":[
                 {{"action_id":21,"color":1,"ogid_before":"{start_id}","ogid_after":"{offered_id}"}},
                 {{"action_id":32,"color":0,"ogid_before":"{offered_id}","ogid_after":"{beavered_id}"}},
+                {{"action_id":24,"ogid_before":"{beavered_id}","ogid_after":"{beavered_id}"}},
                 {{"action_id":33,"color":1,"ogid_before":"{beavered_id}","ogid_after":"{raccooned_id}"}}
             ]}}]
         }}"#);
