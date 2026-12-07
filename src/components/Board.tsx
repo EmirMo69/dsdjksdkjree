@@ -245,6 +245,8 @@ export const Board: React.FC<BoardProps> = ({
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
+  const pendingStepsRef = useRef(pendingSteps);
+  pendingStepsRef.current = pendingSteps;
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
@@ -700,7 +702,7 @@ export const Board: React.FC<BoardProps> = ({
             try {
               const ok = await onPlayMove(nextSteps);
               if (ok !== false) {
-                if (boardKeyRef.current === autoConfirmBoardKey) {
+                if (boardKeyRef.current === autoConfirmBoardKey || pendingStepsRef.current.length === 0) {
                   setPendingSteps([]);
                   onPendingStateChange?.([], false);
                 }
@@ -981,7 +983,7 @@ export const Board: React.FC<BoardProps> = ({
     try {
       const ok = await onPlayMove(matchedCompleteMove.steps);
       if (ok !== false) {
-        if (boardKeyRef.current === confirmationBoardKey) {
+        if (boardKeyRef.current === confirmationBoardKey || pendingStepsRef.current.length === 0) {
           setPendingSteps([]);
           onPendingStateChange?.([], false);
         }

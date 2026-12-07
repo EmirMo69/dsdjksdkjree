@@ -274,20 +274,20 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledTimes(pendingChangeCount);
   });
 
-  it("does not clear a newer board's pending state when an old confirmation succeeds late", async () => {
-    const step: CheckerStep = { from: 8, to: 5, hit: false };
+  it("does not clear a newer board's pending move when an old confirmation succeeds late", async () => {
+    const oldStep: CheckerStep = { from: 8, to: 5, hit: false };
+    const newStep: CheckerStep = { from: 6, to: 5, hit: false };
     let resolvePlay!: (value: boolean) => void;
     const pendingPlay = new Promise<boolean>((resolve) => { resolvePlay = resolve; });
     const onPlayMove = vi.fn(() => pendingPlay);
     const { props, rerender, onPendingStateChange } = renderBoard({
-      legalMoves: [makeSeq([step])],
+      legalMoves: [makeSeq([oldStep])],
       onPlayMove,
     });
     const board = screen.getByLabelText(/Backgammon board/);
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.keyDown(board, { code: "Space" });
     expect(onPlayMove).toHaveBeenCalledTimes(1);
-    const pendingChangeCount = onPendingStateChange.mock.calls.length;
 
     const nextBoard = standardBoard();
     nextBoard.points[1] += 1;
@@ -296,11 +296,15 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       <Board
         {...props}
         board={nextBoard}
-        phase="NeedRollOrDouble"
-        dice={null}
-        legalMoves={[]}
+        phase="NeedMove"
+        dice={{ d1: 1, d2: 2 }}
+        legalMoves={[makeSeq([newStep], nextBoard)]}
       />
     );
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    const pendingChangeCount = onPendingStateChange.mock.calls.length;
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([newStep], false);
 
     await act(async () => {
       resolvePlay(true);
@@ -308,6 +312,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     });
 
     expect(onPendingStateChange).toHaveBeenCalledTimes(pendingChangeCount);
+    expect(screen.getByText("Undo")).toBeTruthy();
   });
 
   it("submits a completed move only once while the first confirmation is pending", () => {
