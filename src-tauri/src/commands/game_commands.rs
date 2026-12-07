@@ -1936,6 +1936,34 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Chooses the responder's best action when MoneyGame Beaver is enabled.
+/// Outcomes are compared from the original doubler's perspective.
+fn choose_ai_cube_response_with_beaver(
+    double_take_equity: f64,
+    double_pass_equity: f64,
+    beaver_take_equity: f64,
+    original_cube_value: u32,
+) -> Option<(bool, bool)> {
+    if [double_take_equity, double_pass_equity, beaver_take_equity]
+        .iter()
+        .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+    let beaver_take_at_original_scale = beaver_take_equity * 4.0;
+    if !beaver_take_at_original_scale.is_finite() {
+        return None;
+    }
+    let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+    let beaver_response_equity = beaver_take_at_original_scale.max(beaver_drop_equity);
+    let regular_response_equity = double_take_equity.min(double_pass_equity);
+    if beaver_response_equity < regular_response_equity {
+        Some((true, true))
+    } else {
+        Some((double_take_equity <= double_pass_equity, false))
+    }
+}
+
 /// Reconstructs the position after a Beaver has been offered, from the
 /// original doubler's perspective. The beaverer owns the four-times cube;
 /// the original doubler is now on roll and must choose take or drop.
@@ -2146,8 +2174,21 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
         let hint_state = analysis_state;
+        let beaver_enabled = offered_state.mode == GameMode::MoneyGame
+            && offered_state.beaver
+            && offered_state.cube.value <= 16
+            && offered_state.cube_limit != 0
+            && offered_state.cube.value.saturating_mul(4) <= offered_state.cube_limit;
         let hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+            if beaver_enabled {
+                let (cube_hint, beaver_take_equity) =
+                    gnubg.analyze_cube_hint_with_beaver(&hint_state, 0).ok()?;
+                Some((cube_hint, Some(beaver_take_equity)))
+            } else {
+                gnubg.analyze_cube_hint(&hint_state, 0)
+                    .ok()
+                    .map(|cube_hint| (cube_hint, None))
+            }
         })
         .await
         .ok()
@@ -2155,13 +2196,24 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let pip_white = offered_state.board.pip_count(Player::White);
         let pip_black = offered_state.board.pip_count(Player::Black);
-        let take = hint
+        let (take, is_beaver) = hint
             .as_ref()
-            .and_then(|result| should_ai_take_cube_from_equities(
-                result.double_take_equity,
-                result.double_pass_equity,
-            ))
-            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
+            .and_then(|(result, beaver_equity)| {
+                if let Some(beaver_equity) = beaver_equity {
+                    choose_ai_cube_response_with_beaver(
+                        result.double_take_equity,
+                        result.double_pass_equity,
+                        *beaver_equity,
+                        offered_state.cube.value,
+                    )
+                } else {
+                    should_ai_take_cube_from_equities(
+                        result.double_take_equity,
+                        result.double_pass_equity,
+                    ).map(|take| (take, false))
+                }
+            })
+            .unwrap_or_else(|| (should_ai_take_cube(responder, pip_white, pip_black), false));
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -2172,7 +2224,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             ) {
                 return Ok(build_snapshot(&guard));
             }
-            guard.respond_double(take, false)?;
+            guard.respond_double(take, is_beaver)?;
             build_snapshot(&guard)
         };
         persist_autosave_state(&app, true)?;
@@ -3320,5 +3372,39 @@ mod hedgehog_cube_offer_guard_tests {
 
         state.is_crawford = true;
         assert!(!should_apply_hedgehog_cube_offer(&state, true, false));
+    }
+}
+
+
+#[cfg(test)]
+mod beaver_response_tests {
+    use super::*;
+
+    #[test]
+    fn ai_prefers_beaver_when_it_reduces_the_original_doubler_equity() {
+        assert_eq!(
+            choose_ai_cube_response_with_beaver(0.10, 0.20, -0.10, 1),
+            Some((true, true))
+        );
+    }
+
+    #[test]
+    fn ai_uses_take_or_pass_when_beaver_is_not_the_best_response() {
+        assert_eq!(
+            choose_ai_cube_response_with_beaver(0.05, 0.20, 0.10, 1),
+            Some((true, false))
+        );
+        assert_eq!(
+            choose_ai_cube_response_with_beaver(0.30, 0.10, 0.20, 1),
+            Some((false, false))
+        );
+    }
+
+    #[test]
+    fn ai_cube_response_rejects_non_finite_equities() {
+        assert_eq!(
+            choose_ai_cube_response_with_beaver(f64::NAN, 0.1, 0.2, 1),
+            None
+        );
     }
 }
