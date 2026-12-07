@@ -290,6 +290,11 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList((current) => current.filter((item) => item.batchId !== batchId));
   };
 
+  const cancelAllPendingAnimations = () => {
+    const batchIds = animationBatchIdsByStepRef.current.splice(0);
+    for (const batchId of batchIds) cancelAnimationBatch(batchId);
+  };
+
   const clearBoardTimeouts = useCallback(() => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
@@ -800,6 +805,7 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || !dice) return;
     if (pendingSteps.length > 0) {
       playUndoSound();
+      cancelAllPendingAnimations();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
       return;
