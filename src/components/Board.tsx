@@ -58,14 +58,13 @@ interface BoardPointProps {
   owner: Player | null;
   count: number;
   isSource: boolean;
-  isSelected: boolean;
   isDark: boolean;
 }
 
-const BoardPoint = React.memo(({ idx, isTop, owner, count, isSource, isSelected, isDark }: BoardPointProps) => (
+const BoardPoint = React.memo(({ idx, isTop, owner, count, isSource, isDark }: BoardPointProps) => (
   <div
     data-testid={`point-${idx}`}
-    className={`point ${isTop ? "point-top" : "point-bottom"} ${isDark ? "point-dark" : "point-light"} ${isSource ? "point-source" : ""} ${isSelected ? "point-selected" : ""}`}
+    className={`point ${isTop ? "point-top" : "point-bottom"} ${isDark ? "point-dark" : "point-light"} ${isSource ? "point-source" : ""}`}
     title={`Point ${idx + 1}`}
   >
     <svg className="point-triangle" viewBox="0 0 100 220" preserveAspectRatio="none" aria-hidden="true">
@@ -241,7 +240,6 @@ export const Board: React.FC<BoardProps> = ({
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
-  const [selectedSource, setSelectedSource] = useState<number | null>(null);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
@@ -294,7 +292,6 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     setPendingSteps(restored);
-    setSelectedSource(null);
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
     prevExtLenRef.current = 0;
@@ -575,26 +572,22 @@ export const Board: React.FC<BoardProps> = ({
     }
     if (!canInteract || matchedCompleteMove) return;
     const relPt = canonicalToRel(turn, canonicalIdx);
-    if (selectedSource !== null) {
-      if (relPt === selectedSource) return;
-      if (playableRemainingSteps.some((step) => step.from === selectedSource && step.to === relPt)) {
-        const from = selectedSource;
-        setSelectedSource(null);
-        playOneClickFrom(from, relPt);
-        return;
-      }
-      if (availableSources.has(relPt)) {
-        setSelectedSource(relPt);
-        return;
-      }
-      logMoveDiag("point_click_not_selected_destination", selectedSource, relPt);
-      return;
-    }
     if (availableSources.has(relPt)) {
       playOneClickFrom(relPt);
-    } else {
-      logMoveDiag("point_click_not_available_source", relPt, null);
+      return;
     }
+    const destinationMoves = playableRemainingSteps.filter((step) => step.to === relPt);
+    if (destinationMoves.length > 0) {
+      const [leftDie, rightDie] = diceOrder;
+      const [leftUsed, rightUsed] = usedFlags;
+      const chosen =
+        (leftUsed ? undefined : destinationMoves.find((step) => stepMatchesDie(step, leftDie))) ??
+        (rightUsed ? undefined : destinationMoves.find((step) => stepMatchesDie(step, rightDie))) ??
+        destinationMoves[0];
+      playOneClickFrom(chosen.from, relPt);
+      return;
+    }
+    logMoveDiag("point_click_not_available_source_or_destination", relPt, null);
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -612,7 +605,6 @@ export const Board: React.FC<BoardProps> = ({
     }
     if (from !== null && availableSources.has(from)) {
       dragRef.current = { from, x: event.clientX, y: event.clientY };
-      setSelectedSource(from);
     }
   };
 
@@ -636,7 +628,6 @@ export const Board: React.FC<BoardProps> = ({
     if (candidates.length === 0) return;
     suppressClickRef.current = true;
     scheduleBoardTimeout(() => { suppressClickRef.current = false; }, 350);
-    setSelectedSource(null);
     playOneClickFrom(drag.from, destination);
   };
 
@@ -657,7 +648,6 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
     if (!canInteract || matchedCompleteMove) return;
-    if (selectedSource !== null) return;
     if (availableSources.has(25)) {
       playOneClickFrom(25);
     }
@@ -669,12 +659,6 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
     if (!canInteract || matchedCompleteMove) return;
-    if (selectedSource !== null) {
-      const from = selectedSource;
-      setSelectedSource(null);
-      playOneClickFrom(from, 0);
-      return;
-    }
     const greedy = getGreedyBearOffStep(playableRemainingSteps);
     if (greedy) {
       applyChosenStep(greedy);
@@ -695,10 +679,6 @@ export const Board: React.FC<BoardProps> = ({
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (!canInteract || !dice) return;
-    if (selectedSource !== null && pendingSteps.length === 0) {
-      setSelectedSource(null);
-      return;
-    }
     if (pendingSteps.length > 0) {
       playUndoSound();
       setSelectedSource(null);
@@ -840,7 +820,6 @@ export const Board: React.FC<BoardProps> = ({
         owner={owner}
         count={count}
         isSource={isSource}
-        isSelected={selectedSource === relPt}
         isDark={isDark}
       />
     );
@@ -899,7 +878,7 @@ export const Board: React.FC<BoardProps> = ({
 
         <div
           data-testid="bar"
-          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""} ${selectedSource === 25 ? "point-selected" : ""}`}
+          className={`board-bar ${canInteract && availableSources.has(25) ? "point-source" : ""}`}
           onClick={handleBarClick}
           title="Bar"
         >
