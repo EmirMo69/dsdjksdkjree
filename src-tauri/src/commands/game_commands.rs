@@ -1994,7 +1994,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if can_auto_offer_cube(&guard) {
             (guard.clone(), false)
-        } else if guard.turn == Player::Black && guard.can_raccoon() {
+        } else if guard.can_raccoon() {
             (guard.clone(), true)
         } else {
             return Ok(build_snapshot(&guard));
