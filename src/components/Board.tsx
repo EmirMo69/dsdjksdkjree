@@ -627,7 +627,7 @@ export const Board: React.FC<BoardProps> = ({
     const candidates = playableRemainingSteps.filter((step) => step.from === drag.from && step.to === destination);
     if (candidates.length === 0) return;
     suppressClickRef.current = true;
-    window.setTimeout(() => { suppressClickRef.current = false; }, 350);
+    scheduleBoardTimeout(() => { suppressClickRef.current = false; }, 350);
     setSelectedSource(null);
     playOneClickFrom(drag.from, destination);
   };
@@ -798,6 +798,7 @@ export const Board: React.FC<BoardProps> = ({
     if (!matchedCompleteMove) return;
     const ok = await onPlayMove(matchedCompleteMove.steps);
     if (ok !== false) {
+      setSelectedSource(null);
       setPendingSteps([]);
       onPendingStateChange?.([], false);
     } else {
@@ -862,7 +863,7 @@ export const Board: React.FC<BoardProps> = ({
         style={{ direction: "ltr" }}
         ref={boardFrameRef}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Click a checker then its destination or drag it; press Space to roll or confirm a completed move."
         onContextMenu={handleBoardContextMenu}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
