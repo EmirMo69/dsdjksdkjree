@@ -34,10 +34,9 @@ fn normalize_app_cube_limit(value: u32) -> u32 {
 }
 
 fn normalize_hedgehog_cube_limit(value: Option<u64>) -> u32 {
-    match value {
-        Some(v) if matches!(v, 1 | 2 | 4 | 8 | 16 | 32 | 64) => v as u32,
-        _ => 64,
-    }
+    // HedgeHog validates the actual cube value against this numeric ceiling;
+    // the ceiling itself is not restricted to powers of two.
+    value.map(|v| v.min(u32::MAX as u64) as u32).unwrap_or(64)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -819,6 +818,29 @@ mod hedgehog_projection_tests {
         assert_eq!(state.move_history[1].action_type, "beaver_offer");
         assert_eq!(state.move_history[2].action_type, "raccoon_offer");
         assert_eq!(encode_ogid(&state), expected_final_ogid);
+    }
+
+    #[test]
+    fn preserves_explicit_hedgehog_cube_limit_ceilings() {
+        assert_eq!(normalize_hedgehog_cube_limit(None), 64);
+        assert_eq!(normalize_hedgehog_cube_limit(Some(0)), 0);
+        assert_eq!(normalize_hedgehog_cube_limit(Some(3)), 3);
+        assert_eq!(normalize_hedgehog_cube_limit(Some(128)), 128);
+        assert_eq!(
+            normalize_hedgehog_cube_limit(Some(u32::MAX as u64 + 1)),
+            u32::MAX
+        );
+    }
+
+    #[test]
+    fn accepts_double_take_within_a_non_power_of_two_cube_limit() {
+        assert!(decode_hedgehog_ogxm_projection(&double_take_projection(3)).is_ok());
+    }
+
+    #[test]
+    fn rejects_zero_cube_limit_with_a_nonzero_initial_cube() {
+        let error = decode_hedgehog_ogxm_projection(&double_take_projection(0)).unwrap_err();
+        assert!(error.contains("cube value 1 above configured cube limit 0"));
     }
 
     #[test]
