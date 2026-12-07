@@ -529,7 +529,26 @@ mod pre_action_board_ogxm_tests {
         let mut state = sample_match();
         state.phase = TurnPhase::NeedMove;
         state.dice = Some(DiceRoll::new(3, 5).unwrap());
-        state.offer_resignation(crate::core::match_state::ResignationLevel::Gammon).unwrap();
+        let offered_by = state.turn;
+        let cube_context_before = state.cube_decision_context();
+        state.phase = TurnPhase::ResignationOffered;
+        state.resignation_offer = Some(ResignationOffer {
+            offered_by,
+            level: super::match_state::ResignationLevel::Gammon,
+            resume_phase: TurnPhase::NeedMove,
+        });
+        state.turn_index += 1;
+        state.move_history.push(TurnRecord {
+            game_number: state.game_number,
+            turn_index: state.turn_index,
+            player: offered_by,
+            action_type: "resignation_offer".into(),
+            dice: state.dice,
+            steps: vec![],
+            board_before: Some(state.board.clone()),
+            cube_context_before: Some(cube_context_before),
+            board_after: state.board.clone(),
+        });
 
         let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
         assert_eq!(decoded.phase, TurnPhase::NeedMove);
