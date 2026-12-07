@@ -193,7 +193,11 @@ impl MatchState {
             || self.ogid_cube_owner_code.is_some()
             || self.is_crawford
             || self.cube_limit == 0
-            || self.cube.value >= self.cube_limit
+            || self
+                .cube
+                .value
+                .checked_mul(2)
+                .map_or(true, |next_value| next_value > self.cube_limit)
         {
             return false;
         }
@@ -821,18 +825,23 @@ mod beaver_tests {
     }
 
     #[test]
-    fn cube_offer_at_non_power_limit_can_be_passed_but_not_taken() {
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        state.phase = TurnPhase::NeedRollOrDouble;
-        state.cube.value = 2;
-        state.cube_limit = 3;
+    fn non_power_of_two_cube_limit_blocks_only_doubles_that_exceed_the_cap() {
+        let mut blocked = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        blocked.phase = TurnPhase::NeedRollOrDouble;
+        blocked.cube.value = 2;
+        blocked.cube_limit = 3;
+        assert!(!blocked.can_double());
+        assert!(blocked.offer_double().is_err());
 
-        assert!(state.can_double());
-        state.offer_double().unwrap();
-        assert!(state.respond_double(true, false).is_err());
-        assert!(state.respond_double(false, false).is_ok());
-        assert_eq!(state.phase, TurnPhase::GameOver);
-        assert_eq!(state.last_game_winner.unwrap().0, Player::White);
+        let mut allowed = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        allowed.phase = TurnPhase::NeedRollOrDouble;
+        allowed.cube.value = 1;
+        allowed.cube_limit = 3;
+        assert!(allowed.can_double());
+        allowed.offer_double().unwrap();
+        allowed.respond_double(true, false).unwrap();
+        assert_eq!(allowed.cube.value, 2);
+        assert!(!allowed.can_double());
     }
 
     #[test]
