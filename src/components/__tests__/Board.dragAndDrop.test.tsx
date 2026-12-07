@@ -251,6 +251,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.keyDown(board, { code: "Space" });
     expect(onPlayMove).toHaveBeenCalledTimes(1);
+    const pendingChangeCount = onPendingStateChange.mock.calls.length;
 
     const nextBoard = standardBoard();
     nextBoard.points[1] += 1;
@@ -270,7 +271,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       await pendingPlay;
     });
 
-    expect(onPendingStateChange).not.toHaveBeenLastCalledWith([step], false);
+    expect(onPendingStateChange).toHaveBeenCalledTimes(pendingChangeCount);
   });
 
   it("submits a completed move only once while the first confirmation is pending", () => {
