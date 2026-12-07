@@ -253,6 +253,7 @@ export const Board: React.FC<BoardProps> = ({
   const [isConfirmingMove, setIsConfirmingMove] = useState(false);
   const confirmInFlightRef = useRef(false);
   const autoConfirmScheduledRef = useRef(false);
+  const autoConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const animationTimersRef = useRef<Map<number, Set<ReturnType<typeof setTimeout>>>>(new Map());
   const animationBatchIdsByStepRef = useRef<number[]>([]);
@@ -295,9 +296,22 @@ export const Board: React.FC<BoardProps> = ({
     for (const batchId of batchIds) cancelAnimationBatch(batchId);
   };
 
+  const cancelScheduledAutoConfirm = () => {
+    if (!autoConfirmScheduledRef.current) return;
+    if (autoConfirmTimerRef.current !== null) {
+      clearTimeout(autoConfirmTimerRef.current);
+      pendingTimersRef.current.delete(autoConfirmTimerRef.current);
+      autoConfirmTimerRef.current = null;
+    }
+    autoConfirmScheduledRef.current = false;
+    confirmInFlightRef.current = false;
+    setIsConfirmingMove(false);
+  };
+
   const clearBoardTimeouts = useCallback(() => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
+    autoConfirmTimerRef.current = null;
     animationTimersRef.current.clear();
     animationBatchIdsByStepRef.current = [];
   }, []);
@@ -655,7 +669,8 @@ export const Board: React.FC<BoardProps> = ({
         autoConfirmScheduledRef.current = true;
         confirmInFlightRef.current = true;
         setIsConfirmingMove(true);
-        scheduleBoardTimeout(() => {
+        autoConfirmTimerRef.current = scheduleBoardTimeout(() => {
+          autoConfirmTimerRef.current = null;
           autoConfirmScheduledRef.current = false;
           void (async () => {
             try {
@@ -790,6 +805,7 @@ export const Board: React.FC<BoardProps> = ({
 
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
+    cancelScheduledAutoConfirm();
     playUndoSound();
     const animationBatchId = animationBatchIdsByStepRef.current.pop();
     if (animationBatchId !== undefined) cancelAnimationBatch(animationBatchId);
@@ -804,6 +820,7 @@ export const Board: React.FC<BoardProps> = ({
     event.preventDefault();
     if (!canInteract || !dice) return;
     if (pendingSteps.length > 0) {
+      cancelScheduledAutoConfirm();
       playUndoSound();
       cancelAllPendingAnimations();
       setPendingSteps([]);
