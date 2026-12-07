@@ -379,7 +379,6 @@ mod hedgehog_projection_tests {
         assert!(state.move_history[0].steps.is_empty());
         assert_eq!(state.move_history[0].board_before, Some(state.move_history[0].board_after.clone()));
     }
-}
 
     #[test]
     fn imports_official_unplayed_roll_and_plural_beavers_rule() {
