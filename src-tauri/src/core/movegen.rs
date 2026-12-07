@@ -505,7 +505,7 @@ mod hedgehog_dice_usage_parity_tests {
             let opponent = player.opponent();
             let mut board = Board::empty();
             board.off[player.index()] = 14;
-            board.off[opponent.index()] = 11;
+            board.off[opponent.index()] = 13;
             board.set_relative_at(player, 8, 1);
             // Both dice are individually playable from point 8, but after either
             // move the remaining die would land on the opponent's blocked point 1.

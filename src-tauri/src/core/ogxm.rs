@@ -753,7 +753,8 @@ mod hedgehog_projection_tests {
         }}"#);
         let state = decode_hedgehog_ogxm_projection(&projection).unwrap();
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
-        assert_eq!(state.turn, Player::Black);
+        // HedgeHog keeps the raccooner on roll after the immediate 8x response.
+        assert_eq!(state.turn, Player::White);
         assert_eq!(state.cube.value, 8);
         assert_eq!(state.cube.owner, Some(Player::White));
         assert_eq!(state.cube.offered_by, None);
