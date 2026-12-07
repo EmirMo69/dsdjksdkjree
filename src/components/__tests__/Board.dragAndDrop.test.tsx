@@ -631,6 +631,20 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     );
   });
 
+  it("cancels the latest checker flight and pending move sound when undoing", () => {
+    vi.useFakeTimers();
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { container } = renderBoard({ legalMoves: [makeSeq([step])] });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(2);
+
+    fireEvent.click(screen.getByText("Undo"));
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("handles repeated Undo -> dice swap -> move -> Undo -> Undo cleanly back to empty pendingSteps", () => {
     const s8to4: CheckerStep = { from: 8, to: 4, hit: false };
     const s8to6: CheckerStep = { from: 8, to: 6, hit: false };
