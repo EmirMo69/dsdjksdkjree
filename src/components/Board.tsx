@@ -236,6 +236,8 @@ export const Board: React.FC<BoardProps> = ({
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const dragRef = useRef<{ from: number; x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
     const timer = setTimeout(() => {
@@ -493,9 +495,9 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
-  const playOneClickFrom = (relFrom: number) => {
+  const playOneClickFrom = (relFrom: number, relTo?: number) => {
     if (!canInteract || matchedCompleteMove || !dice) return;
-    const candidates = playableRemainingSteps.filter((st) => st.from === relFrom);
+    const candidates = playableRemainingSteps.filter((st) => st.from === relFrom && (relTo === undefined || st.to === relTo));
     if (candidates.length === 0) return;
 
     const [leftDie, rightDie] = diceOrder;
@@ -554,6 +556,10 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handlePointClick = (canonicalIdx: number) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
@@ -561,6 +567,47 @@ export const Board: React.FC<BoardProps> = ({
     } else {
       logMoveDiag("point_click_not_available_source", relPt, null);
     }
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!canInteract || matchedCompleteMove || event.button !== 0) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    let from: number | null = null;
+    if (point) {
+      const idx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(idx) && idx >= 0 && idx < 24) from = canonicalToRel(turn, idx);
+    } else if (bar) {
+      from = 25;
+    }
+    if (from !== null && availableSources.has(from)) {
+      dragRef.current = { from, x: event.clientX, y: event.clientY };
+    }
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag || !canInteract || matchedCompleteMove) return;
+    const moved = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 5;
+    if (!moved) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    let destination: number | null = tray ? 0 : null;
+    if (point) {
+      const idx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(idx) && idx >= 0 && idx < 24) destination = canonicalToRel(turn, idx);
+    }
+    if (destination === null || destination === drag.from) return;
+    const candidates = playableRemainingSteps.filter((step) => step.from === drag.from && step.to === destination);
+    if (candidates.length === 0) return;
+    suppressClickRef.current = true;
+    window.setTimeout(() => { suppressClickRef.current = false; }, 350);
+    playOneClickFrom(drag.from, destination);
   };
 
   const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -773,6 +820,8 @@ export const Board: React.FC<BoardProps> = ({
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
