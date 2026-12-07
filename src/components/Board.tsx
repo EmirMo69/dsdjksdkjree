@@ -294,6 +294,9 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     setPendingSteps(restored);
+    // A turn/position reset invalidates any pointer gesture started on the old board.
+    dragRef.current = null;
+    suppressClickRef.current = false;
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
     prevExtLenRef.current = 0;
