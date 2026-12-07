@@ -542,3 +542,35 @@ mod tests {
         assert!(db.load_autosave().unwrap().is_none());
     }
 }
+
+
+#[cfg(test)]
+mod legacy_beaver_storage_migration_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_pending_beaver_is_normalized_on_saved_match_and_autosave_load() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        // Simulate the former persisted phase from before Beaver became an
+        // immediate 4x response in the HedgeHog-compatible state machine.
+        state.phase = TurnPhase::BeaverOffered;
+        state.cube.offered_by = Some(crate::core::Player::Black);
+        db.save_match(&state).unwrap();
+
+        let loaded_match = db.load_match(&state.id).unwrap();
+        assert_eq!(loaded_match.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(loaded_match.cube.offered_by, None);
+        assert!(loaded_match.can_raccoon());
+
+        db.save_autosave(&state, &[], false, true).unwrap();
+        let loaded_autosave = db.load_autosave().unwrap().unwrap();
+        assert_eq!(loaded_autosave.state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(loaded_autosave.state.cube.offered_by, None);
+        assert!(loaded_autosave.state.can_raccoon());
+    }
+}
