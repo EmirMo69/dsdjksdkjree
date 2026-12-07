@@ -525,7 +525,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
-  it("does not turn a no-op drag into an unintended click-to-move", () => {
+  it("suppresses the click after a no-op drag without swallowing the next gesture", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
     const source = screen.getByTestId("point-7");
@@ -533,8 +533,16 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerUp(source, { button: 0, clientX: 20, clientY: 10 });
     fireEvent.click(source);
-
     expect(onPendingStateChange).not.toHaveBeenCalled();
+
+    // Simulate a drag whose browser click event is omitted, followed by a real click.
+    fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(source, { button: 0, clientX: 20, clientY: 10 });
+    fireEvent.pointerDown(source, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(source, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.click(source);
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
   });
 
   it("supports dragging a checker directly to a legal destination", () => {
