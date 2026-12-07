@@ -624,6 +624,32 @@ mod guarded_move_regression_tests {
     use super::*;
 
     #[test]
+    fn ai_move_result_guard_rejects_board_dice_and_turn_changes() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        expected.phase = TurnPhase::NeedMove;
+        expected.dice = Some(crate::core::DiceRoll::new(6, 1).unwrap());
+        expected.turn_index = 1;
+
+        assert!(same_match_decision_position(&expected, &expected, TurnPhase::NeedMove));
+
+        let mut changed = expected.clone();
+        changed.board.points[0] += 1;
+        assert!(!same_match_decision_position(&changed, &expected, TurnPhase::NeedMove));
+
+        changed = expected.clone();
+        changed.dice = Some(crate::core::DiceRoll::new(5, 2).unwrap());
+        assert!(!same_match_decision_position(&changed, &expected, TurnPhase::NeedMove));
+
+        changed = expected.clone();
+        changed.turn_index += 1;
+        assert!(!same_match_decision_position(&changed, &expected, TurnPhase::NeedMove));
+
+        changed = expected.clone();
+        changed.phase = TurnPhase::NeedRollOrDouble;
+        assert!(!same_match_decision_position(&changed, &expected, TurnPhase::NeedMove));
+    }
+
+    #[test]
     fn guarded_move_rejects_stale_board_and_match_context() {
         let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, false);
         expected.phase = TurnPhase::NeedMove;
@@ -2247,6 +2273,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         guard.clone()
     };
 
+    let expected_ai_position = state_for_ai.clone();
     let engine_kind = *app
         .active_engine
         .lock()
@@ -2260,10 +2287,13 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase == TurnPhase::NeedMove {
-            if let Some(steps) = chosen_steps {
-                guard.apply_move(steps)?;
-            }
+        // The engine may take seconds to finish. Discard its result if the live
+        // match moved on, was undone, or was replaced while analysis was running.
+        if !same_match_decision_position(&guard, &expected_ai_position, TurnPhase::NeedMove) {
+            return Ok(build_snapshot(&guard));
+        }
+        if let Some(steps) = chosen_steps {
+            guard.apply_move(steps)?;
         }
         build_snapshot(&guard)
     };
