@@ -417,6 +417,23 @@ export const Board: React.FC<BoardProps> = ({
       return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
     }
     const [leftDie, rightDie] = diceOrder;
+
+    // When the whole turn can use only one die, the higher die is mandatory.
+    // A bear-off from the highest occupied home point may match both dice
+    // (overshoot with either), so the step itself cannot identify which die
+    // was consumed. Keep the visual die state aligned with the engine rule,
+    // even when a custom/imported roll is stored low-die first.
+    if (
+      activePendingSteps.length === 1 &&
+      legalMoves.length > 0 &&
+      legalMoves.every((move) => move.steps.length === 1)
+    ) {
+      const highDie = Math.max(dice.d1, dice.d2);
+      if (stepMatchesDie(activePendingSteps[0], highDie)) {
+        return leftDie === highDie ? [true, false] : [false, true];
+      }
+    }
+
     let leftUsed = false;
     let rightUsed = false;
     for (const st of activePendingSteps) {

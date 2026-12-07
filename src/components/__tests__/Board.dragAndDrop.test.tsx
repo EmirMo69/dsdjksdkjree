@@ -441,6 +441,24 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPlayMove).toHaveBeenCalledWith([step]);
   });
 
+  it("marks the higher die used when a single bear-off can match both dice", () => {
+    const b = emptyBoard();
+    b.points[2] = 1;
+    b.points[23] = -1;
+    b.off[0] = 14;
+    b.off[1] = 14;
+    const step: CheckerStep = { from: 3, to: 0, hit: false };
+    renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 6 },
+      legalMoves: [makeSeq([step], b)],
+      initialPendingSteps: [step],
+    });
+
+    expect(screen.getByLabelText("Left die value 4").className).not.toContain("die-btn-used");
+    expect(screen.getByLabelText("Right die value 6").className).toContain("die-btn-used");
+  });
+
   it("supports clicking a legal destination as an alternative to clicking its checker", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
