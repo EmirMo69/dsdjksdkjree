@@ -1,0 +1,22 @@
+# The OGXM codec from a pinned release tag, as a stage of your own image.
+#
+# Copy this stage into your Dockerfile, then take what you need from it:
+#
+#   COPY --from=ogxm /wheels /tmp/wheels
+#   RUN pip install /tmp/wheels/ogxm-*.whl && rm -rf /tmp/wheels
+#
+#   COPY --from=ogxm /src/build/libogxm.so /usr/local/lib/        # C / ctypes only
+#   COPY --from=ogxm /src/build/ogxm_stream /usr/local/bin/        # the stream CLI
+#
+# Build against a tag, never main: the tag is the codec version the library
+# reports (`ogxm.library_version()`). The stage's glibc must be no newer than the
+# image that runs the result, so keep its base on your runtime's Debian release.
+ARG OGXM_TAG=ogxm-v2.1.0
+FROM python:3.11-slim-bookworm AS ogxm
+ARG OGXM_TAG
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends g++ make git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch "$OGXM_TAG" https://gitlab.com/eranlambooij/hedgehog-public.git /src \
+ && make -C /src -j"$(nproc)" NATIVE=0 libogxm ogxm-tools \
+ && OGXM_LIB=/src/build/libogxm.so pip wheel -q --no-deps -w /wheels /src/python

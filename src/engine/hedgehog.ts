@@ -46,6 +46,22 @@ export interface HedgeHogActivations {
   [key: string]: unknown;
 }
 
+export interface HedgeHogEngineVersion {
+  version: string | null;
+  ogxmReaderMajor: number | null;
+}
+export interface HedgeHogCubeAvailability {
+  available: boolean;
+  freeCube: boolean;
+}
+export interface HedgeHogCubeEfficiency {
+  hasTable: boolean;
+  default: number;
+  classes: Record<string, number>;
+}
+export type HedgeHogEngineSettings = Record<string, unknown>;
+export type HedgeHogScoreInfo = Record<string, unknown>;
+
 export interface HedgeHogCubeDecision {
   action: string;
   shouldDouble: boolean;
@@ -557,6 +573,226 @@ export class HedgeHogClient {
       // distinguishes them from a failed whole move-list request.
       return result.moves;
     }, priority);
+  }
+
+  /** Engine build identity and OGXM reader compatibility, without loading a model. */
+  async getEngineVersion(): Promise<HedgeHogEngineVersion> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ success: boolean; version?: string | null; ogxmReaderMajor?: number | null }>("engineVersion");
+      if (!result.success) throw new Error("HedgeHog could not report its engine version.");
+      return {
+        version: typeof result.version === "string" ? result.version : null,
+        ogxmReaderMajor: Number.isInteger(result.ogxmReaderMajor) ? result.ogxmReaderMajor! : null,
+      };
+    });
+  }
+
+  /** MET/cube price lookup. This is a table query and does not require a loaded neural model. */
+  async getScoreInfo(
+    matchLength: number,
+    myScore: number,
+    oppScore: number,
+    isCrawford = false,
+    cubeValue = 1
+  ): Promise<HedgeHogScoreInfo> {
+    if (![matchLength, myScore, oppScore].every(Number.isInteger) ||
+        matchLength < 0 || myScore < 0 || oppScore < 0 ||
+        !Number.isInteger(cubeValue) || cubeValue < 1 || cubeValue > 64 ||
+        (cubeValue & (cubeValue - 1)) !== 0) {
+      throw new Error("Match length, scores, and cube value are invalid.");
+    }
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ success: boolean; error?: string; [key: string]: unknown }>(
+        "getScoreInfo", { matchLength, myScore, oppScore, isCrawford, cubeValue }
+      );
+      if (!result.success) throw new Error(result.error || "HedgeHog score lookup failed.");
+      const { success: _success, ...info } = result;
+      return info;
+    });
+  }
+
+  /** Ask HedgeHog's own rules engine whether the current player may double. */
+  async canDouble(context: HedgeHogCubeContext): Promise<HedgeHogCubeAvailability> {
+    if (!context.ogid) throw new Error("A valid OGID position is required.");
+    const cubeValue = context.cubeValue ?? 1;
+    const matchLength = context.matchLength ?? 0;
+    const myScore = context.myScore ?? 0;
+    const oppScore = context.oppScore ?? 0;
+    if (!Number.isInteger(cubeValue) || cubeValue < 1 || cubeValue > 64 ||
+        (cubeValue & (cubeValue - 1)) !== 0 ||
+        ![matchLength, myScore, oppScore].every(Number.isInteger) ||
+        matchLength < 0 || myScore < 0 || oppScore < 0) {
+      throw new Error("Cube context contains invalid values.");
+    }
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ success: boolean; available?: boolean; freeCube?: boolean; error?: string }>(
+        "canDouble", { ...context, cubeValue, matchLength, myScore, oppScore }
+      );
+      if (!result.success || typeof result.available !== "boolean" || typeof result.freeCube !== "boolean") {
+        throw new Error(result.error || "HedgeHog could not determine cube availability.");
+      }
+      return { available: result.available, freeCube: result.freeCube };
+    });
+  }
+
+  /** Roll luck in the same convention used by HedgeHog's analysis engine. */
+  async getRollLuck(ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"): Promise<number | null> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
+      throw new Error("Dice values must be integers from 1 to 6.");
+    }
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ luck: number | null }>("getRollLuck", { ogid, d1, d2 });
+      return typeof result.luck === "number" && Number.isFinite(result.luck) ? result.luck : null;
+    });
+  }
+
+  /** Snapshot the effective engine settings used for a match length. */
+  async getEngineSettings(matchLength: number, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogEngineSettings> {
+    if (!Number.isInteger(matchLength) || matchLength < 0) throw new Error("Match length must be a non-negative integer.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; settings?: HedgeHogEngineSettings; error?: string }>(
+        "getEngineSettings", { matchLength }
+      );
+      if (!result.success || !result.settings || typeof result.settings !== "object") {
+        throw new Error(result.error || "HedgeHog could not report engine settings.");
+      }
+      return result.settings;
+    });
+  }
+
+  /** Read the loaded network's Janowski cube calibration, when available. */
+  async getCubeEfficiency(modelId: HedgeHogModelId = "fox"): Promise<HedgeHogCubeEfficiency> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; hasTable?: boolean; default?: number; classes?: Record<string, number>; error?: string }>(
+        "getCubeEfficiency"
+      );
+      if (!result.success || typeof result.hasTable !== "boolean" ||
+          typeof result.default !== "number" || !Number.isFinite(result.default) ||
+          !result.classes || typeof result.classes !== "object") {
+        throw new Error(result.error || "HedgeHog could not report cube calibration.");
+      }
+      return { hasTable: result.hasTable, default: result.default, classes: result.classes };
+    });
+  }
+
+  /** Load the optional exact cubeless race bearoff table into the shared worker. */
+  async loadRaceTable(data: ArrayBuffer): Promise<Record<string, unknown>> {
+    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) throw new Error("A non-empty race table buffer is required.");
+    return this.enqueueWorkerTask(async () => {
+      const transferable = data.slice(0);
+      const result = await this.request<{ success: boolean; stats?: Record<string, unknown>; error?: string }>(
+        "loadRaceTable", { data: transferable }, [transferable]
+      );
+      if (!result.success || !result.stats) throw new Error(result.error || "HedgeHog could not load the race table.");
+      return result.stats;
+    });
+  }
+
+  async hasRaceTable(): Promise<boolean> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ loaded: boolean }>("hasRaceTable");
+      return result.loaded === true;
+    });
+  }
+
+  /** Load the optional exact cubeful race table; its solver window must match the WASM build. */
+  async loadCubeRaceTable(data: ArrayBuffer): Promise<Record<string, unknown>> {
+    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) throw new Error("A non-empty cube race table buffer is required.");
+    return this.enqueueWorkerTask(async () => {
+      const transferable = data.slice(0);
+      const result = await this.request<{ success: boolean; stats?: Record<string, unknown>; error?: string }>(
+        "loadCubeRaceTable", { data: transferable }, [transferable]
+      );
+      if (!result.success || !result.stats) throw new Error(result.error || "HedgeHog could not load the cube race table.");
+      return result.stats;
+    });
+  }
+
+  async hasCubeRaceTable(): Promise<boolean> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ loaded: boolean }>("hasCubeRaceTable");
+      return result.loaded === true;
+    });
+  }
+
+  async setCubePly(ply: number, modelId: HedgeHogModelId = "fox"): Promise<number> {
+    if (!Number.isInteger(ply) || ply < 0 || ply > 2) throw new Error("Cube ply must be 0, 1, or 2.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; cubePly?: number; error?: string }>("setCubePly", { ply });
+      if (!result.success || !Number.isInteger(result.cubePly)) throw new Error(result.error || "HedgeHog could not set cube ply.");
+      return result.cubePly!;
+    });
+  }
+
+  async getCubefulOrder(modelId: HedgeHogModelId = "fox"): Promise<number> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; cubefulOrder?: number; error?: string }>("getCubefulOrder");
+      if (!result.success || !Number.isInteger(result.cubefulOrder)) throw new Error(result.error || "HedgeHog could not report cubeful order.");
+      return result.cubefulOrder!;
+    });
+  }
+
+  async setCubefulFused(on: boolean, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; cubefulFused?: boolean; error?: string }>("setCubefulFused", { on });
+      if (!result.success || ![true, false, 0, 1].includes(result.cubefulFused as boolean | number)) throw new Error(result.error || "HedgeHog could not set fused cubeful evaluation.");
+      return Boolean(result.cubefulFused);
+    });
+  }
+
+  async setJacoby(jacoby: boolean, modelId: HedgeHogModelId = "fox"): Promise<boolean> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; jacoby?: boolean; error?: string }>("setJacoby", { jacoby });
+      if (!result.success || ![true, false, 0, 1].includes(result.jacoby as boolean | number)) throw new Error(result.error || "HedgeHog could not set the Jacoby rule.");
+      return Boolean(result.jacoby);
+    });
+  }
+
+  async setCubeLimit(limit: number, modelId: HedgeHogModelId = "fox"): Promise<number> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 64 || (limit & (limit - 1)) !== 0) {
+      throw new Error("Cube limit must be a power of two between 1 and 64.");
+    }
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; limit?: number; error?: string }>("setCubeLimit", { limit });
+      if (!result.success || !Number.isInteger(result.limit)) throw new Error(result.error || "HedgeHog could not set the cube limit.");
+      return result.limit!;
+    });
+  }
+
+  async marketLoserPair(
+    ogid: string, d1: number, d2: number, c: number, d: number,
+    modelId: HedgeHogModelId = "fox"
+  ): Promise<Record<string, unknown>> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2, c, d].every((v) => Number.isInteger(v) && v >= 1 && v <= 6)) {
+      throw new Error("All market-loser dice must be integers from 1 to 6.");
+    }
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; unavailable?: string; error?: string; [key: string]: unknown }>(
+        "marketLoserPair", { ogid, d1, d2, c, d }
+      );
+      if (!result.success) throw new Error(result.error || result.unavailable || "HedgeHog market-loser pair analysis is unavailable.");
+      const { success: _success, ...value } = result;
+      return value;
+    });
+  }
+
+  async marketLoserPlays(
+    ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"
+  ): Promise<Record<string, unknown>> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((v) => Number.isInteger(v) && v >= 1 && v <= 6)) {
+      throw new Error("Dice values must be integers from 1 to 6.");
+    }
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; unavailable?: string; error?: string; [key: string]: unknown }>(
+        "marketLoserPlays", { ogid, d1, d2 }
+      );
+      if (!result.success) throw new Error(result.error || result.unavailable || "HedgeHog market-loser play analysis is unavailable.");
+      const { success: _success, ...value } = result;
+      return value;
+    });
   }
 
   async getCubeDecision(

@@ -165,33 +165,49 @@ pub struct RolloutResult {
     pub checkpoint: RolloutCheckpoint,
 }
 
+/// Scores one candidate in a single point pass. Keeping both pip totals and the
+/// home-board features in the same pass avoids three repeated 24-point scans per move.
+fn score_heuristic_board(board: &Board, player: Player) -> i32 {
+    let opponent = player.opponent();
+    let mut own_pips = (board.bar[player.index()] as u32) * 25;
+    let mut opponent_pips = (board.bar[opponent.index()] as u32) * 25;
+    let mut positional = (board.bar[opponent.index()] as i32) * 18
+        - (board.bar[player.index()] as i32) * 20;
+
+    for point in 1..=24u8 {
+        // Both players' relative points map to the same physical array slot
+        // after mirroring. Read it once and derive both sides from its sign.
+        let physical_index = match player {
+            Player::White => (point - 1) as usize,
+            Player::Black => (24 - point) as usize,
+        };
+        let raw = board.points[physical_index];
+        let own = if player == Player::White { raw } else { -raw };
+        let theirs = if own < 0 { -own } else { 0 };
+        if own > 0 {
+            own_pips += (own as u32) * (point as u32);
+            if own == 1 {
+                positional -= 6;
+            } else if point <= 6 {
+                positional += 8;
+            }
+        }
+        if theirs > 0 {
+            let opponent_point = 25 - point;
+            opponent_pips += (theirs as u32) * (opponent_point as u32);
+        }
+    }
+
+    opponent_pips as i32 - own_pips as i32 + positional
+}
+
 /// Selects the best legal `MoveSequence` using the native heuristic evaluation (No Neural Network).
 pub fn pick_best_heuristic_move(board: &Board, player: Player, dice: DiceRoll) -> Option<MoveSequence> {
     let moves = generate_legal_moves(board, player, dice);
     if moves.len() <= 1 {
         return moves.into_iter().next();
     }
-    let mut best_move: Option<MoveSequence> = None;
-    let mut best_score = i32::MIN;
-    for m in moves {
-        let b = &m.resulting_board;
-        let mut score = (b.pip_count(player.opponent()) as i32) - (b.pip_count(player) as i32);
-        score += (b.bar[player.opponent().index()] as i32) * 18;
-        score -= (b.bar[player.index()] as i32) * 20;
-        for pt in 1..=24u8 {
-            let c = b.relative_at(player, pt);
-            if c == 1 {
-                score -= 6;
-            } else if c >= 2 && pt <= 6 {
-                score += 8;
-            }
-        }
-        if score > best_score {
-            best_score = score;
-            best_move = Some(m);
-        }
-    }
-    best_move
+    moves.into_iter().max_by_key(|m| score_heuristic_board(&m.resulting_board, player))
 }
 
 /// Heuristic Playout Policy (No Neural Network).
@@ -379,6 +395,51 @@ pub fn run_rollout_with_hook<F: FnMut(usize)>(
     }
 }
 
+
+#[cfg(test)]
+mod rollout_scoring_regressions {
+    use super::*;
+
+    fn reference_score(board: &Board, player: Player) -> i32 {
+        let mut score = board.pip_count(player.opponent()) as i32
+            - board.pip_count(player) as i32;
+        score += board.bar[player.opponent().index()] as i32 * 18;
+        score -= board.bar[player.index()] as i32 * 20;
+        for point in 1..=24u8 {
+            let count = board.relative_at(player, point);
+            if count == 1 {
+                score -= 6;
+            } else if count >= 2 && point <= 6 {
+                score += 8;
+            }
+        }
+        score
+    }
+
+    #[test]
+    fn single_pass_candidate_score_matches_previous_heuristic_exactly() {
+        let mut boards = vec![Board::standard(), Board::empty()];
+        boards[1].bar[Player::White.index()] = 2;
+        boards[1].bar[Player::Black.index()] = 1;
+        boards[1].off[Player::White.index()] = 10;
+        boards[1].off[Player::Black.index()] = 12;
+        boards[1].set_relative_at(Player::White, 1, 2);
+        boards[1].set_relative_at(Player::White, 6, 1);
+        boards[1].set_relative_at(Player::White, 8, 3);
+        boards[1].set_relative_at(Player::Black, 3, 2);
+        boards[1].set_relative_at(Player::Black, 19, 2);
+
+        for board in &boards {
+            for player in [Player::White, Player::Black] {
+                assert_eq!(
+                    score_heuristic_board(board, player),
+                    reference_score(board, player),
+                    "optimized scoring must preserve the existing heuristic exactly"
+                );
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

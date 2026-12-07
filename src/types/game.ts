@@ -7,7 +7,6 @@ export type TurnPhase =
   | "NeedRollOrDouble"
   | "CubeOffered"
   | "BeaverOffered"
-  | "ResignationOffered" // Legacy save compatibility; normalized by the Rust loader.
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -34,16 +33,6 @@ export interface MoveSequence {
   resulting_board: Board;
 }
 
-// Legacy OGXM/autosave schema only; resignation is no longer a live game action.
-export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
-
-// Legacy pending-offer payload retained for old save-file compatibility.
-export interface ResignationOffer {
-  offered_by: Player;
-  level: ResignationLevel;
-  resume_phase: TurnPhase;
-}
-
 export interface CubeState {
   value: number;
   owner: Player | null;
@@ -52,11 +41,13 @@ export interface CubeState {
 
 export interface CubeDecisionContext {
   mode: GameMode;
+  cube_limit?: number;
   target_score: number;
   score: [number, number];
   is_crawford: boolean;
   jacoby: boolean;
   beaver: boolean;
+  raccoon?: boolean;
   cube: CubeState;
 }
 
@@ -81,8 +72,13 @@ export interface MatchState {
   score: [number, number];
   is_crawford: boolean;
   crawford_used: boolean;
+  is_last_game?: boolean;
+  max_games?: number | null;
+  ogid_cube_owner_code?: string | null;
   jacoby: boolean;
   beaver: boolean;
+  raccoon?: boolean;
+  cube_limit?: number;
   turn: Player;
   phase: TurnPhase;
   dice: DiceRoll | null;
@@ -92,7 +88,6 @@ export interface MatchState {
   turn_index: number;
   move_history: TurnRecord[];
   last_game_winner: [Player, string, number] | null;
-  resignation_offer: ResignationOffer | null;
 }
 
 export interface MatchSnapshot {
@@ -102,6 +97,8 @@ export interface MatchSnapshot {
   pip_white: number;
   pip_black: number;
   can_double: boolean;
+  /** Optional for legacy/offline study snapshots; live backend snapshots include this flag. */
+  can_raccoon?: boolean;
   legal_moves: MoveSequence[];
 }
 

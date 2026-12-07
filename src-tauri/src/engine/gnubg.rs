@@ -32,6 +32,7 @@ pub struct GnuBgAdapter {
     is_busy: AtomicBool,
     cancel_requested: Arc<AtomicBool>,
     timeout_ms: Mutex<u64>,
+    version_cache: Mutex<Option<String>>,
 }
 
 impl GnuBgAdapter {
@@ -54,6 +55,7 @@ impl GnuBgAdapter {
             is_busy: AtomicBool::new(false),
             cancel_requested: Arc::new(AtomicBool::new(false)),
             timeout_ms: Mutex::new(15_000),
+            version_cache: Mutex::new(None),
         }
     }
 
@@ -61,12 +63,15 @@ impl GnuBgAdapter {
         if self.is_busy.load(Ordering::SeqCst) {
             return Err("Cannot change engine path while analysis is running.".into());
         }
-        if let Ok(mut guard) = self.executable_path.lock() {
-            *guard = path
-                .filter(|s| !s.trim().is_empty())
-                .filter(|candidate| Self::executable_responds(candidate))
-                .or_else(Self::auto_detect_path);
-        }
+        // Keep path and version-cache updates atomic; detect_version uses the same
+        // lock order so a concurrent analysis cannot observe a stale binary version.
+        let mut path_guard = self.executable_path.lock().map_err(|_| "GNUbg path lock poisoned")?;
+        *path_guard = path
+            .filter(|s| !s.trim().is_empty())
+            .filter(|candidate| Self::executable_responds(candidate))
+            .or_else(Self::auto_detect_path);
+        let mut cache = self.version_cache.lock().map_err(|_| "GNUbg version cache lock poisoned")?;
+        *cache = None;
         Ok(())
     }
 
@@ -245,7 +250,8 @@ impl GnuBgAdapter {
             }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
-                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                // Short polling keeps process-exit latency low without busy-spinning.
+                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -279,9 +285,17 @@ impl GnuBgAdapter {
     }
 
     pub fn detect_version(&self) -> Result<String, String> {
-        let exe = self
-            .get_path()
+        // Keep the executable-path lock while resolving/caching its version so a
+        // concurrent set_path cannot associate an old binary's version with a new path.
+        let path_guard = self.executable_path.lock().map_err(|_| "GNUbg path lock poisoned")?;
+        let exe = path_guard
+            .as_ref()
+            .cloned()
             .ok_or_else(|| "GNU Backgammon is not installed or path not set.".to_string())?;
+        let mut cache = self.version_cache.lock().map_err(|_| "GNUbg version cache lock poisoned")?;
+        if let Some(version) = cache.as_ref() {
+            return Ok(version.clone());
+        }
         let out = build_background_command(&exe)
             .arg("--version")
             .output()
@@ -290,11 +304,13 @@ impl GnuBgAdapter {
             return Err("GNU Backgammon --version returned non-zero status.".into());
         }
         let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if text.is_empty() {
-            Ok("GNU Backgammon (version string empty)".into())
+        let version = if text.is_empty() {
+            "GNU Backgammon (version string empty)".to_string()
         } else {
-            Ok(text.lines().next().unwrap_or(&text).to_string())
-        }
+            text.lines().next().unwrap_or(&text).to_string()
+        };
+        *cache = Some(version.clone());
+        Ok(version)
     }
 
     pub fn info(&self) -> EngineInfo {
@@ -501,6 +517,62 @@ impl GnuBgAdapter {
         );
         let (raw_output, _) = self.run_cli_session(&script)?;
         Self::parse_no_double_equity(&raw_output)
+    }
+
+    /// Compares continuing after a Beaver with the immediate 8x Raccoon.
+    /// Both values are static cubeful equities from the original doubler's
+    /// perspective; HedgeHog's Raccoon action has no second Take/Drop phase.
+    pub fn analyze_raccoon_equities(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<(f64, f64), String> {
+        if state.mode != crate::core::GameMode::MoneyGame
+            || !state.can_raccoon()
+            || state.dice.is_some()
+        {
+            return Err("A legal no-dice Raccoon decision is required.".into());
+        }
+        let doubled_value = state.cube.value.checked_mul(2)
+            .ok_or("Raccoon cube value overflowed.")?;
+        if state.cube_limit == 0 || doubled_value > state.cube_limit {
+            return Err("Raccoon exceeds the configured cube limit.".into());
+        }
+
+        let mut raccoon_state = state.clone();
+        raccoon_state.cube.value = doubled_value;
+        raccoon_state.cube.owner = Some(state.turn);
+        raccoon_state.cube.offered_by = None;
+        raccoon_state.beaver = false;
+        raccoon_state.raccoon = false;
+
+        let current_xgid = encode_xgid(state);
+        let raccoon_xgid = encode_xgid(&raccoon_state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\\
+             set evaluation cubedecision evaluation plies {plies}\n\\
+             set xgid {current_xgid}\n\\
+             eval\n\\
+             set xgid {raccoon_xgid}\n\\
+             eval",
+            plies = plies,
+            current_xgid = current_xgid,
+            raccoon_xgid = raccoon_xgid,
+        );
+        let (raw_output, _) = self.run_cli_session(&script)?;
+        Self::parse_two_static_equities(&raw_output)
+    }
+
+    fn parse_two_static_equities(raw: &str) -> Result<(f64, f64), String> {
+        let lower = raw.to_ascii_lowercase();
+        let starts: Vec<usize> = lower.match_indices("static:").map(|(index, _)| index).collect();
+        if starts.len() < 2 {
+            return Err(format!("GNU Backgammon did not return both static Raccoon evaluations. Raw output:\n{raw}"));
+        }
+        let current_equity = Self::parse_no_double_equity(&raw[starts[0]..starts[1]])?;
+        let raccoon_equity = Self::parse_no_double_equity(&raw[starts[1]..])?;
+        Ok((current_equity, raccoon_equity))
     }
 
     /// Extracts the current-position equity from either a cube hint or an
@@ -1219,6 +1291,31 @@ Proper cube action: No double, take (24.2%)";
             .expect("GNUbg should evaluate the matching eight-times cube state");
         assert!(scaled_cube.double_take_equity.is_finite());
         assert!((scaled_beaver_equity - standalone_beaver_equity).abs() < 1e-6);
+
+        // Raccoon is an immediate 8x cube state, not another pending
+        // Take/Drop decision. Compare both values against standalone evals.
+        let mut after_beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        after_beaver.phase = TurnPhase::NeedRollOrDouble;
+        after_beaver.offer_double().unwrap();
+        after_beaver.respond_double(true, true).unwrap();
+        let (continue_equity, raccoon_equity) = adapter
+            .analyze_raccoon_equities(&after_beaver, 0)
+            .expect("GNUbg should compare the 4x continuation with immediate 8x Raccoon");
+        let standalone_continue = adapter
+            .analyze_no_double_equity(&after_beaver, 0)
+            .expect("GNUbg should evaluate the 4x continuation position");
+        let mut expected_raccoon = after_beaver.clone();
+        expected_raccoon.cube.value = 8;
+        expected_raccoon.cube.owner = Some(Player::White);
+        expected_raccoon.cube.offered_by = None;
+        expected_raccoon.beaver = false;
+        expected_raccoon.raccoon = false;
+        let standalone_raccoon = adapter
+            .analyze_no_double_equity(&expected_raccoon, 0)
+            .expect("GNUbg should evaluate the exact 8x Raccoon position");
+        assert!(continue_equity.is_finite() && raccoon_equity.is_finite());
+        assert!((continue_equity - standalone_continue).abs() < 1e-6);
+        assert!((raccoon_equity - standalone_raccoon).abs() < 1e-6);
     }
 
     #[test]
@@ -1305,5 +1402,20 @@ mod resignation_probability_tests {
         assert!(GnuBgAdapter::parse_static_probability_vector(
             "static: 0.4 0.1 0.2 0.5 0.6"
         ).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod raccoon_static_equity_parser_tests {
+    use super::*;
+
+    #[test]
+    fn parses_current_and_immediate_8x_static_equities() {
+        let raw = "static: 0.60 0.10 0.02 0.20 0.03 (0.01) 0.012\nstatic: 0.65 0.12 0.03 0.16 0.02 (0.02) 0.027";
+        let (current, raccoon) = GnuBgAdapter::parse_two_static_equities(raw).unwrap();
+        assert!((current - 0.012).abs() < 1e-9);
+        assert!((raccoon - 0.027).abs() < 1e-9);
+        assert!(GnuBgAdapter::parse_two_static_equities("static: 0.01").is_err());
     }
 }

@@ -158,12 +158,37 @@ export function saveStudies(
 export function appendStudyNode(
   study: StudyDocument,
   parentId: string,
-  input: Omit<StudyNode, "id" | "parentId" | "createdAt">,
+  input: Omit<StudyNode, "id" | "parentId" | "createdAt" | "kind"> & {
+    kind: Exclude<StudyNodeKind, "root">;
+  },
   now = Date.now(),
 ): StudyDocument {
-  if (!study.nodes[parentId]) throw new Error("Parent study node does not exist.");
-  if (!input.ogid.trim()) throw new Error("A study variation needs a valid OGID.");
-  const id = `${study.id}:node:${now.toString(36)}:${Object.keys(study.nodes).length + 1}`;
+  const parent = study.nodes[parentId];
+  if (!parent) throw new Error("Parent study node does not exist.");
+  if ((input.kind as StudyNodeKind) === "root") throw new Error("A root node must be created as a starting position.");
+  if (input.positionId !== parent.positionId) {
+    throw new Error("A study variation must belong to its parent starting position.");
+  }
+  if (typeof input.ogid !== "string" || !input.ogid.trim()) {
+    throw new Error("A study variation needs a valid OGID.");
+  }
+  if (
+    !(input.dice === null || (
+      Array.isArray(input.dice) && input.dice.length === 2 &&
+      input.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)
+    ))
+  ) {
+    throw new Error("Study node dice must be null or two integers from 1 to 6.");
+  }
+
+  // Deleting an earlier branch can make the node count repeat. Probe for an
+  // unused ID so a same-millisecond edit can never overwrite a surviving node.
+  let sequence = Object.keys(study.nodes).length + 1;
+  let id = `${study.id}:node:${now.toString(36)}:${sequence}`;
+  while (study.nodes[id]) {
+    sequence += 1;
+    id = `${study.id}:node:${now.toString(36)}:${sequence}`;
+  }
   const node: StudyNode = { ...input, id, parentId, createdAt: now };
   return {
     ...study,

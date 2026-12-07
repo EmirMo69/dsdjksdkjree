@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, fix/remove-ai-highlight-and-keep-tutor-arrows, perf/restore-fast-checker-and-ai-pacing, perf/combine-ai-pre-roll-gnubg, perf/benchmark-hedgehog-sharded-search, perf/benchmark-hedgehog-cube-api, feat/tutor-detailed-equity-view, feat/game-summary-position-replay, perf/use-hedgehog-sharded-ai-search, integration/fast-sharded-no-resignation, feat/study-space-no-resignation-v2, release/test-candidate-2026-12-06 ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, fix/remove-ai-highlight-and-keep-tutor-arrows, perf/restore-fast-checker-and-ai-pacing, perf/combine-ai-pre-roll-gnubg, perf/benchmark-hedgehog-sharded-search, perf/benchmark-hedgehog-cube-api, feat/tutor-detailed-equity-view, feat/game-summary-position-replay, perf/use-hedgehog-sharded-ai-search, integration/fast-sharded-no-resignation, feat/study-space-no-resignation-v2, release/test-candidate-2026-12-06, feat/hedgehog-ogxm-interoperability ]
   pull_request:
     branches: [ feat/study-space-no-resignation-v2, integration/fast-sharded-no-resignation, feat/game-summary-position-replay, feat/tutor-detailed-equity-view, perf/benchmark-hedgehog-cube-api, perf/benchmark-hedgehog-sharded-search, perf/combine-ai-pre-roll-gnubg, perf/restore-fast-checker-and-ai-pacing, fix/remove-ai-highlight-and-keep-tutor-arrows, main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, docs/verified-feature-status-debt, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, release/test-candidate-2026-12-06, feat/hedgehog-public-api-surface ]
   workflow_dispatch:
@@ -51,6 +51,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
+          npm run test:hedgehog-view
+          if ($LASTEXITCODE -ne 0) { throw "Vendored HedgeHog OGXM view tests failed." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
 
@@ -96,6 +98,15 @@ jobs:
           } finally {
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
+
+      - name: Upload raw HedgeHog reference-position data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hedgehog-reference-position-raw
+          path: hedgehog-smoke-fixture.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify sidebar has no horizontal overflow at desktop widths
         shell: powershell

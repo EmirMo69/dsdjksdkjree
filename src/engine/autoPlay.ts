@@ -78,3 +78,19 @@ export function shouldAutoPlayStartAnotherGame(
 ): boolean {
   return phase === "GameOver" && scope === "whole_match";
 }
+
+/** Auto-play controls both seats; manual board input is only for human turns. */
+export function canHumanInteractWithBoard(
+  vsComputer: boolean,
+  autoPlay: boolean,
+  phase: string,
+  activeDecisionPlayer: "White" | "Black",
+): boolean {
+  if (autoPlay) return false;
+  return !vsComputer || phase === "OpeningRoll" || activeDecisionPlayer === "White";
+}
+
+/** Keyboard shortcuts that change the live game must not bypass auto-play ownership. */
+export function canUseManualGameplayShortcut(autoPlay: boolean): boolean {
+  return !autoPlay;
+}

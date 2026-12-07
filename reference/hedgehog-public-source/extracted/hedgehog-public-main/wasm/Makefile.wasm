@@ -1,0 +1,98 @@
+# Standalone OGXM (match format) WebAssembly build.
+#
+# This compiles ONLY the OGXM read/write library and its minimal dependencies
+# (backgammon + ogid cores + Highway) into a small self-contained module. It is
+# deliberately NOT the full inference engine — no NN, no search, no models — so
+# the resulting ogxm.wasm is tiny and has no model dependency.
+#
+# Prerequisites:
+#   - Emscripten SDK installed and activated (source emsdk_env.sh)
+#
+# Usage:
+#   make -f Makefile.wasm          # build ogxm.js + ogxm.wasm (SIMD)
+#   make -f Makefile.wasm scalar   # build without SIMD (max browser compat)
+#   make -f Makefile.wasm clean
+#
+# Output:
+#   ogxm.js    - ES6 module loader/glue (default export createOGXMModule)
+#   ogxm.wasm  - WebAssembly binary
+#
+# See ogxm_demo.mjs for a Node smoke test and README.md for browser usage.
+
+EMCXX = em++
+
+ROOT    = ..
+SRC_DIR = $(ROOT)/src
+HWY_DIR = $(ROOT)/hwy
+
+# The same set the native libogxm links: the v2 codec, both JSON projections,
+# and the frozen v1 reader every v1 file is read through.
+OGXM_NAMES = \
+    ogxm_io ogxm_v1_read ogxm_replay \
+    ogxm_json ogxm_json_util ogxm_v1_json ogxm2_json ogxm2_view ogxm2_v1 \
+    ogxm2_io ogxm2_validate ogxm2_level ogxm2_timing ogxm2_replay ogxm2_score
+
+SOURCES = \
+    $(addprefix $(SRC_DIR)/match/,$(addsuffix .cpp,$(OGXM_NAMES))) \
+    $(SRC_DIR)/match/ogxm_wasm.cpp \
+    $(SRC_DIR)/backgammon.cpp \
+    $(SRC_DIR)/ogid.cpp \
+    $(HWY_DIR)/hwy/targets.cc \
+    $(HWY_DIR)/hwy/abort.cc
+
+CXXFLAGS = \
+    -std=c++17 \
+    -O3 \
+    -I$(ROOT) \
+    -I$(SRC_DIR) \
+    -I$(HWY_DIR) \
+    -I$(ROOT)/lib \
+    -DHWY_COMPILE_ONLY_STATIC=1
+
+EMFLAGS = \
+    -s WASM=1 \
+    -s MODULARIZE=1 \
+    -s EXPORT_ES6=1 \
+    -s EXPORT_NAME="createOGXMModule" \
+    -s ALLOW_MEMORY_GROWTH=1 \
+    -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPU8","HEAPU32","UTF8ToString","stringToUTF8","lengthBytesUTF8"]' \
+    -s EXPORTED_FUNCTIONS='["_malloc","_free","_ogxm_parse","_ogxm_parse_error","_ogxm_reader_major","_ogxm_serialize","_ogxm_analysis_signing_payload","_ogxm_match_signing_payload","_ogxm_signing_payload","_ogxm_free"]' \
+    -s ENVIRONMENT='web,worker,node' \
+    -lm
+
+SIMD_FLAGS   = -msimd128
+SCALAR_FLAGS = -DHWY_COMPILE_ONLY_SCALAR=1
+
+OUTPUT_JS   = ogxm.js
+OUTPUT_WASM = ogxm.wasm
+
+.PHONY: all scalar debug clean help
+
+all: $(OUTPUT_JS)
+
+$(OUTPUT_JS): $(SOURCES)
+	$(EMCXX) $(CXXFLAGS) $(SIMD_FLAGS) $(EMFLAGS) $(SOURCES) -o $(OUTPUT_JS)
+	@echo "Build complete: $(OUTPUT_JS), $(OUTPUT_WASM)"
+	@ls -lh $(OUTPUT_JS) $(OUTPUT_WASM) 2>/dev/null || true
+
+scalar: CXXFLAGS += $(SCALAR_FLAGS)
+scalar: SIMD_FLAGS =
+scalar: $(SOURCES)
+	$(EMCXX) $(CXXFLAGS) $(EMFLAGS) $(SOURCES) -o $(OUTPUT_JS)
+	@echo "Scalar build complete: $(OUTPUT_JS), $(OUTPUT_WASM)"
+
+debug: CXXFLAGS := $(subst -O3,-O0 -g,$(CXXFLAGS))
+debug: EMFLAGS += -s ASSERTIONS=2
+debug: $(SOURCES)
+	$(EMCXX) $(CXXFLAGS) $(SIMD_FLAGS) $(EMFLAGS) $(SOURCES) -o $(OUTPUT_JS)
+	@echo "Debug build complete: $(OUTPUT_JS), $(OUTPUT_WASM)"
+
+clean:
+	rm -f $(OUTPUT_JS) $(OUTPUT_WASM) ogxm.wasm.map
+
+help:
+	@echo "OGXM WebAssembly build"
+	@echo "  all     - build with SIMD (default)"
+	@echo "  scalar  - build without SIMD (max compatibility)"
+	@echo "  debug   - build with assertions"
+	@echo "  clean   - remove build artifacts"

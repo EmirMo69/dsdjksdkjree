@@ -102,6 +102,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .tri-dark { fill: var(--pt-dark); }
 .tri-light { fill: var(--pt-light); }
+.point-source { touch-action: none; }
 .point-source .point-triangle { filter: brightness(1.18); }
 .point-selected .point-triangle { filter: brightness(1.35) drop-shadow(0 0 6px rgba(250, 204, 21, 0.5)); }
 .checkers-stack { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 0; align-items: center; margin: 0; }
@@ -138,6 +139,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 8px 0; cursor: pointer; z-index: 5;
 }
 .bar-pip { font-size: 13px; font-weight: 700; color: var(--muted); }
+/* Keep both animation lanes measurable even when their last checker is in flight. */
+.bar-checkers-top, .bar-checkers-bottom {
+  min-height: 44px; width: 100%; display: flex; align-items: center; justify-content: center;
+}
 .cube-badge {
   width: 34px; height: 34px; border-radius: 6px;
   background: #e6dfd5; color: #171310; border: 2px solid #bfb3a3;
@@ -724,3 +729,14 @@ body, button, select, input, textarea {
 /* Study Space undo/redo controls */
 .study-history-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .study-position-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.cube-badge:disabled { opacity: 1; cursor: default; }
+.forced-pass-banner {
+  position: absolute; z-index: 45; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 16px; border: 1px solid rgba(255,255,255,.28); border-radius: 9px;
+  background: rgba(20, 17, 14, .92); color: #fff; text-align: center; pointer-events: none;
+  box-shadow: 0 5px 18px rgba(0,0,0,.4);
+}
+.forced-pass-banner strong { font-size: 15px; letter-spacing: .06em; }
+.forced-pass-banner span { font-size: 11px; color: rgba(255,255,255,.78); }

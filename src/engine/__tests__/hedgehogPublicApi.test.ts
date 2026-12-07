@@ -16,6 +16,24 @@ class PublicApiWorker {
     PublicApiWorker.requests.push(message);
     const responses: Record<string, unknown> = {
       loadModel: { success: true },
+      engineVersion: { success: true, version: "OGXEngine test", ogxmReaderMajor: 2 },
+      getScoreInfo: { success: true, cubeAvailable: true, gammonPrice: 0.4 },
+      canDouble: { success: true, available: true, freeCube: true },
+      getRollLuck: { luck: 0.025 },
+      getEngineSettings: { success: true, settings: { cubeful: true, ply: 2 } },
+      getCubeEfficiency: { success: true, hasTable: true, default: 0.68, classes: { race: 0.7 } },
+      loadRaceTable: { success: true, stats: { positions: 100 } },
+      hasRaceTable: { loaded: true },
+      loadCubeRaceTable: { success: true, stats: { positions: 80 } },
+      hasCubeRaceTable: { loaded: true },
+      setCubePly: { success: true, cubePly: 2 },
+      getCubefulOrder: { success: true, cubefulOrder: 1 },
+      setCubefulFused: { success: true, cubefulFused: 1 },
+      setJacoby: { success: true, jacoby: 1 },
+      setCubeLimit: { success: true, limit: 8 },
+      marketLoserPair: { success: true, verdict: "market-loser", margin: 0.1 },
+      marketLoserPlays: { success: true, terminal: false, replyBoards: [], replyMoves: [] },
+
       getLastLoadError: { error: "" },
       isModelLoaded: { loaded: true },
       isEnsemble: { success: true, isEnsemble: true },
@@ -55,6 +73,23 @@ describe("HedgeHog published public API surface", () => {
     const ogxmDocument = { version: 2, games: [] };
     expect(await client.parseOgxm(new Uint8Array([1, 2, 3]).buffer)).toEqual(ogxmDocument);
     expect(new Uint8Array(await client.serializeOgxm(ogxmDocument))).toEqual(new Uint8Array([79, 71, 88, 77]));
+    expect(await client.getEngineVersion()).toEqual({ version: "OGXEngine test", ogxmReaderMajor: 2 });
+    expect(await client.getScoreInfo(7, 2, 3)).toEqual({ cubeAvailable: true, gammonPrice: 0.4 });
+    expect(await client.canDouble({ ogid: "valid", cubeValue: 1 })).toEqual({ available: true, freeCube: true });
+    expect(await client.getRollLuck("valid", 6, 3)).toBe(0.025);
+    expect(await client.getEngineSettings(7)).toEqual({ cubeful: true, ply: 2 });
+    expect(await client.getCubeEfficiency()).toEqual({ hasTable: true, default: 0.68, classes: { race: 0.7 } });
+    expect(await client.loadRaceTable(new ArrayBuffer(4))).toEqual({ positions: 100 });
+    expect(await client.hasRaceTable()).toBe(true);
+    expect(await client.loadCubeRaceTable(new ArrayBuffer(4))).toEqual({ positions: 80 });
+    expect(await client.hasCubeRaceTable()).toBe(true);
+    expect(await client.setCubePly(2)).toBe(2);
+    expect(await client.getCubefulOrder()).toBe(1);
+    expect(await client.setCubefulFused(true)).toBe(true);
+    expect(await client.setJacoby(true)).toBe(true);
+    expect(await client.setCubeLimit(8)).toBe(8);
+    expect(await client.marketLoserPair("valid", 1, 2, 3, 4)).toMatchObject({ verdict: "market-loser" });
+    expect(await client.marketLoserPlays("valid", 1, 2)).toMatchObject({ terminal: false });
     expect(await client.getLastLoadError()).toBe("");
     expect(await client.isModelLoaded()).toBe(true);
     expect(await client.isEnsemble()).toBe(true);
@@ -76,6 +111,16 @@ describe("HedgeHog published public API surface", () => {
     expect(actions).toContain("ogxmParse");
     expect(actions).toContain("ogxmSerialize");
     expect(actions).toContain("getLastLoadError");
+    expect(actions).toContain("engineVersion");
+    expect(actions).toContain("getScoreInfo");
+    expect(actions).toContain("canDouble");
+    expect(actions).toContain("getRollLuck");
+    expect(actions).toContain("getEngineSettings");
+    expect(actions).toContain("getCubeEfficiency");
+    for (const action of ["loadRaceTable", "hasRaceTable", "loadCubeRaceTable", "hasCubeRaceTable",
+      "setCubePly", "getCubefulOrder", "setCubefulFused", "setJacoby", "setCubeLimit",
+      "marketLoserPair", "marketLoserPlays"]) expect(actions).toContain(action);
+
     expect(actions).toContain("getOpeningRoll");
     const directMoves = PublicApiWorker.requests.find((request) => request.action === "getMoves");
     expect(directMoves?.params?.ply).toBe(1);

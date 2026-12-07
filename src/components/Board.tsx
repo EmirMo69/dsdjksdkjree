@@ -12,6 +12,7 @@ import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
+import { getBarCheckerCenter, getBearOffTrayCheckerCenter, getSourceCheckerSlot } from "../engine/boardAnimation";
 
 interface FlyingItem {
   batchId: number;
@@ -94,8 +95,11 @@ interface BoardProps {
   phase: TurnPhase;
   dice: DiceRoll | null;
   cube: CubeState;
+  cubeEnabled?: boolean;
+  forcedPass?: boolean;
   canDouble: boolean;
   beaverAllowed: boolean;
+  canRaccoon?: boolean;
   pipWhite: number;
   pipBlack: number;
   legalMoves: MoveSequence[];
@@ -115,7 +119,7 @@ interface BoardProps {
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
-  onRespondBeaver: (take: boolean) => void;
+  onOfferRaccoon?: () => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -192,6 +196,14 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
   return st.from <= die;
 }
 
+/**
+ * Tray clicks bear off the highest legal checker, following this app's board interaction policy.
+ * Legal-step generation remains authoritative for exact/oversize die rules.
+ */
+export function getGreedyBearOffStep(steps: CheckerStep[]): CheckerStep | undefined {
+  return steps.filter((step) => step.to === 0).sort((a, b) => b.from - a.from)[0];
+}
+
 /** Hides destination checkers until their flying animation has actually landed. */
 export function getVisibleCheckerCount(totalCount: number, inFlightLandingCount: number): number {
   return Math.max(0, totalCount - inFlightLandingCount);
@@ -204,8 +216,11 @@ export const Board: React.FC<BoardProps> = ({
   phase,
   dice,
   cube,
+  cubeEnabled = true,
+  forcedPass = false,
   canDouble,
   beaverAllowed,
+  canRaccoon = false,
   pipWhite,
   pipBlack,
   legalMoves,
@@ -225,7 +240,7 @@ export const Board: React.FC<BoardProps> = ({
   onRollDice,
   onOfferDouble,
   onRespondDouble,
-  onRespondBeaver,
+  onOfferRaccoon = () => {},
   onStartNextGame,
   onNewMatch,
 }) => {
@@ -235,21 +250,73 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const confirmInFlightRef = useRef(false);
+  const autoConfirmScheduledRef = useRef(false);
+  const autoConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const animationTimersRef = useRef<Map<number, Set<ReturnType<typeof setTimeout>>>>(new Map());
+  const animationBatchIdsByStepRef = useRef<number[]>([]);
+  const dragRef = useRef<{ from: number; x: number; y: number; pointerId: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
-  const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
+  const scheduleBoardTimeout = (callback: () => void, delayMs: number, batchId?: number) => {
     const timer = setTimeout(() => {
       pendingTimersRef.current.delete(timer);
+      if (batchId !== undefined) {
+        const batchTimers = animationTimersRef.current.get(batchId);
+        batchTimers?.delete(timer);
+        if (batchTimers?.size === 0) animationTimersRef.current.delete(batchId);
+      }
       callback();
     }, delayMs);
     pendingTimersRef.current.add(timer);
+    if (batchId !== undefined) {
+      const batchTimers = animationTimersRef.current.get(batchId) ?? new Set<ReturnType<typeof setTimeout>>();
+      batchTimers.add(timer);
+      animationTimersRef.current.set(batchId, batchTimers);
+    }
     return timer;
   };
 
-  useEffect(() => () => {
+  const cancelAnimationBatch = (batchId: number) => {
+    const timers = animationTimersRef.current.get(batchId);
+    if (timers) {
+      for (const timer of timers) {
+        clearTimeout(timer);
+        pendingTimersRef.current.delete(timer);
+      }
+      animationTimersRef.current.delete(batchId);
+    }
+    setFlyingList((current) => current.filter((item) => item.batchId !== batchId));
+  };
+
+  const cancelAllPendingAnimations = () => {
+    const batchIds = animationBatchIdsByStepRef.current.splice(0);
+    for (const batchId of batchIds) cancelAnimationBatch(batchId);
+  };
+
+  const cancelScheduledAutoConfirm = () => {
+    if (!autoConfirmScheduledRef.current) return;
+    if (autoConfirmTimerRef.current !== null) {
+      clearTimeout(autoConfirmTimerRef.current);
+      pendingTimersRef.current.delete(autoConfirmTimerRef.current);
+      autoConfirmTimerRef.current = null;
+    }
+    autoConfirmScheduledRef.current = false;
+    confirmInFlightRef.current = false;
+    setIsConfirmingMove(false);
+  };
+
+  const clearBoardTimeouts = useCallback(() => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
+    autoConfirmTimerRef.current = null;
+    animationTimersRef.current.clear();
+    animationBatchIdsByStepRef.current = [];
   }, []);
+
+  useEffect(() => () => clearBoardTimeouts(), [clearBoardTimeouts]);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
     w: number;
@@ -272,6 +339,15 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
+    // Timers belong to the previous position/turn; never let delayed sounds,
+    // animation cleanup, or auto-confirm callbacks leak into a new board state.
+    clearBoardTimeouts();
+    // If a board reset cancels the delayed bear-off auto-confirm, release its lock.
+    if (autoConfirmScheduledRef.current) {
+      autoConfirmScheduledRef.current = false;
+      confirmInFlightRef.current = false;
+      setIsConfirmingMove(false);
+    }
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
@@ -280,6 +356,9 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     setPendingSteps(restored);
+    // A turn/position reset invalidates any pointer gesture started on the old board.
+    dragRef.current = null;
+    suppressClickRef.current = false;
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
     setFlyingList([]);
     prevExtLenRef.current = 0;
@@ -291,7 +370,7 @@ export const Board: React.FC<BoardProps> = ({
     const ext = externalPendingSteps ?? [];
     if (ext.length > prevExtLenRef.current) {
       const latest = ext[ext.length - 1];
-      triggerStepAnimation(latest);
+      triggerStepAnimation(latest, ext.slice(0, -1));
     }
     prevExtLenRef.current = ext.length;
   }, [interactiveTurn, externalPendingSteps]);
@@ -396,6 +475,23 @@ export const Board: React.FC<BoardProps> = ({
       return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
     }
     const [leftDie, rightDie] = diceOrder;
+
+    // When the whole turn can use only one die, the higher die is mandatory.
+    // A bear-off from the highest occupied home point may match both dice
+    // (overshoot with either), so the step itself cannot identify which die
+    // was consumed. Keep the visual die state aligned with the engine rule,
+    // even when a custom/imported roll is stored low-die first.
+    if (
+      activePendingSteps.length === 1 &&
+      legalMoves.length > 0 &&
+      legalMoves.every((move) => move.steps.length === 1)
+    ) {
+      const highDie = Math.max(dice.d1, dice.d2);
+      if (stepMatchesDie(activePendingSteps[0], highDie)) {
+        return leftDie === highDie ? [true, false] : [false, true];
+      }
+    }
+
     let leftUsed = false;
     let rightUsed = false;
     for (const st of activePendingSteps) {
@@ -410,7 +506,7 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     return [leftUsed, rightUsed];
-  }, [dice, diceOrder, activePendingSteps]);
+  }, [dice, diceOrder, activePendingSteps, legalMoves]);
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];
@@ -423,7 +519,7 @@ export const Board: React.FC<BoardProps> = ({
     return [usedFlags[0] ? 1 : 0, usedFlags[1] ? 1 : 0];
   }, [dice, activePendingSteps.length, usedFlags]);
 
-  const triggerStepAnimation = (st: CheckerStep) => {
+  const triggerStepAnimation = (st: CheckerStep, priorSteps?: CheckerStep[]) => {
     const frameEl = boardFrameRef.current;
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
@@ -435,20 +531,65 @@ export const Board: React.FC<BoardProps> = ({
       const pointRect = point.getBoundingClientRect();
       const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
       const checkerRect = checker?.getBoundingClientRect();
-      const checkerHeight = checkerRect?.height || 44;
+      const checkerHeight = 44;
       const isTop = canonicalIdx >= 12;
+      const frameTop = frameEl.getBoundingClientRect().top;
+      const firstCheckerCenterY = checkerRect
+        ? checkerRect.top - frameTop + checkerRect.height / 2
+        : isTop
+          ? pointRect.top - frameTop + checkerHeight / 2
+          : pointRect.bottom - frameTop - checkerHeight / 2;
       return {
         x: pointRect.left - frameEl.getBoundingClientRect().left + pointRect.width / 2,
-        y: isTop
-          ? pointRect.top - frameEl.getBoundingClientRect().top + checkerHeight / 2 + slot * checkerHeight
-          : pointRect.bottom - frameEl.getBoundingClientRect().top - checkerHeight / 2 - slot * checkerHeight,
+        y: firstCheckerCenterY + (isTop ? 1 : -1) * slot * checkerHeight,
       };
     };
-    const sourceCenter = getCheckerCenter(st.from, turn, 0);
-    const destinationCount = st.to > 0 && !st.hit
-      ? Math.max(0, relativeAt(previewBoard, turn, st.to))
+    // AI steps arrive through externalPendingSteps after they have already
+    // entered previewBoard. Rebuild the board immediately before this step so
+    // both source and destination slots use the exact pre-step position.
+    const animationBoard = priorSteps
+      ? applyStepsPreview(board, turn, priorSteps)
+      : previewBoard;
+    const sourceCheckerCount = st.from > 0 && st.from <= 24
+      ? Math.max(0, relativeAt(animationBoard, turn, st.from))
       : 0;
-    const destinationCenter = getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
+    const getBarCenter = (player: Player): { x: number; y: number } | null => {
+      if (!frameEl) return null;
+      const lane = frameEl.querySelector<HTMLElement>(
+        player === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top"
+      );
+      if (!lane) return null;
+      return getBarCheckerCenter(lane.getBoundingClientRect(), frameEl.getBoundingClientRect());
+    };
+    const sourceCenter = st.from === 25
+      ? getBarCenter(turn)
+      : getCheckerCenter(st.from, turn, getSourceCheckerSlot(sourceCheckerCount));
+    const destinationCount = st.to > 0 && !st.hit
+      ? Math.max(0, relativeAt(animationBoard, turn, st.to))
+      : 0;
+    const destinationCenter = st.to === 0
+      ? (() => {
+          if (!frameEl) return null;
+          const stack = frameEl.querySelector<HTMLElement>(
+            turn === "White"
+              ? ".tray-half-bottom .tray-chips-stack"
+              : ".tray-half-top .tray-chips-stack"
+          );
+          if (!stack) return null;
+          const playerIndex = turn === "White" ? 0 : 1;
+          const visibleOffCount = getVisibleCheckerCount(
+            animationBoard.off[playerIndex],
+            inFlightLandingCounts.get(turn)?.get(0) ?? 0
+          );
+          return getBearOffTrayCheckerCenter(
+            stack.getBoundingClientRect(),
+            frameEl.getBoundingClientRect(),
+            turn,
+            visibleOffCount,
+            priorSteps !== undefined
+          );
+        })()
+      : getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
     const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;
@@ -469,33 +610,38 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getPointPercentXY(opp, oppFromRel);
+      // The blot is the only checker on this point. Animate it from its
+      // actual rendered slot instead of the point's generic percentage center.
+      const hitCheckerCenter = getCheckerCenter(oppFromRel, opp, 0);
+      const hitStart = hitCheckerCenter ?? getPointPercentXY(opp, oppFromRel);
       const hitBar = getPointPercentXY(opp, 25);
+      const hitBarCenter = getBarCenter(opp);
       items.push({
         batchId,
-        fromX: (hitStart.x / 100) * width,
-        fromY: (hitStart.y / 100) * height,
-        toX: (hitBar.x / 100) * width,
-        toY: (hitBar.y / 100) * height,
+        fromX: hitCheckerCenter?.x ?? (hitStart.x / 100) * width,
+        fromY: hitCheckerCenter?.y ?? (hitStart.y / 100) * height,
+        toX: hitBarCenter?.x ?? (hitBar.x / 100) * width,
+        toY: hitBarCenter?.y ?? (hitBar.y / 100) * height,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
       });
-      scheduleBoardTimeout(() => playHitSound(), 125);
+      scheduleBoardTimeout(() => playHitSound(), 125, batchId);
     } else {
-      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125);
+      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125, batchId);
     }
 
     setFlyingList((cur) => [...cur, ...items]);
     scheduleBoardTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, checkerAnimationDurationMs + 20);
+    }, checkerAnimationDurationMs + 20, batchId);
+    return batchId;
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
-  const playOneClickFrom = (relFrom: number) => {
+  const playOneClickFrom = (relFrom: number, relTo?: number) => {
     if (!canInteract || matchedCompleteMove || !dice) return;
-    const candidates = playableRemainingSteps.filter((st) => st.from === relFrom);
+    const candidates = playableRemainingSteps.filter((st) => st.from === relFrom && (relTo === undefined || st.to === relTo));
     if (candidates.length === 0) return;
 
     const [leftDie, rightDie] = diceOrder;
@@ -529,19 +675,37 @@ export const Board: React.FC<BoardProps> = ({
     const nextPreview = applyStepsPreview(board, turn, nextSteps);
     const pIdx = turn === "White" ? 0 : 1;
 
-    triggerStepAnimation(stepToApply);
+    const animationBatchId = triggerStepAnimation(stepToApply);
+    animationBatchIdsByStepRef.current.push(animationBatchId);
 
     // If this step bears off the 15th checker, win immediately without requiring a dice click!
     if (nextPreview.off[pIdx] === 15) {
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
-        scheduleBoardTimeout(() => {
+        onPendingStateChange?.(nextSteps, swapped);
+        // Persist the completed pending turn before the delayed auto-commit so
+        // autosave/recovery cannot lose the final bear-off during its animation.
+        // Lock confirmation immediately; the final checker is still animating.
+        autoConfirmScheduledRef.current = true;
+        confirmInFlightRef.current = true;
+        setIsConfirmingMove(true);
+        autoConfirmTimerRef.current = scheduleBoardTimeout(() => {
+          autoConfirmTimerRef.current = null;
+          autoConfirmScheduledRef.current = false;
           void (async () => {
-            const ok = await onPlayMove(nextSteps);
-            if (ok !== false) {
-              setPendingSteps([]);
-              onPendingStateChange?.([], false);
+            try {
+              const ok = await onPlayMove(nextSteps);
+              if (ok !== false) {
+                setPendingSteps([]);
+                onPendingStateChange?.([], false);
+              } else {
+                // A Tutor block or backend rejection leaves this move pending.
+                onPendingStateChange?.(nextSteps, swapped);
+              }
+            } finally {
+              confirmInFlightRef.current = false;
+              setIsConfirmingMove(false);
             }
           })();
         }, checkerAnimationDurationMs + 40);
@@ -554,13 +718,85 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handlePointClick = (canonicalIdx: number) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
       playOneClickFrom(relPt);
-    } else {
-      logMoveDiag("point_click_not_available_source", relPt, null);
+      return;
     }
+    const destinationMoves = playableRemainingSteps.filter((step) => step.to === relPt);
+    if (destinationMoves.length > 0) {
+      const [leftDie, rightDie] = diceOrder;
+      const [leftUsed, rightUsed] = usedFlags;
+      const chosen =
+        (leftUsed ? undefined : destinationMoves.find((step) => stepMatchesDie(step, leftDie))) ??
+        (rightUsed ? undefined : destinationMoves.find((step) => stepMatchesDie(step, rightDie))) ??
+        destinationMoves[0];
+      playOneClickFrom(chosen.from, relPt);
+      return;
+    }
+    logMoveDiag("point_click_not_available_source_or_destination", relPt, null);
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!canInteract || matchedCompleteMove || event.button !== 0) return;
+    // A previous drag may have ended outside the board without a pointer-up.
+    // Start every new primary-pointer gesture from a clean drag state.
+    dragRef.current = null;
+    suppressClickRef.current = false;
+    // Keep keyboard follow-up controls (Space to confirm) available after a board move.
+    event.currentTarget.focus();
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    let from: number | null = null;
+    if (point) {
+      const idx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(idx) && idx >= 0 && idx < 24) from = canonicalToRel(turn, idx);
+    } else if (bar) {
+      from = 25;
+    }
+    if (from !== null && availableSources.has(from)) {
+      dragRef.current = { from, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    }
+  };
+
+  const handlePointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Ignore cancellation from a different finger/pen than the active drag.
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    suppressClickRef.current = false;
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (!canInteract || matchedCompleteMove) return;
+    const moved = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 5;
+    if (!moved) return;
+    // A real drag must never fall through to the click-to-move handler,
+    // even when its destination is invalid or is the original source point.
+    suppressClickRef.current = true;
+    scheduleBoardTimeout(() => { suppressClickRef.current = false; }, 350);
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    let destination: number | null = tray ? 0 : null;
+    if (point) {
+      const idx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(idx) && idx >= 0 && idx < 24) destination = canonicalToRel(turn, idx);
+    }
+    if (destination === null || destination === drag.from) return;
+    const candidates = playableRemainingSteps.filter((step) => step.from === drag.from && step.to === destination);
+    if (candidates.length === 0) return;
+    playOneClickFrom(drag.from, destination);
   };
 
   const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -575,6 +811,10 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleBarClick = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
     if (availableSources.has(25)) {
       playOneClickFrom(25);
@@ -582,16 +822,23 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleBearOffClick = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
-    const exact = playableRemainingSteps.find((st) => st.to === 0);
-    if (exact) {
-      applyChosenStep(exact);
+    const greedy = getGreedyBearOffStep(playableRemainingSteps);
+    if (greedy) {
+      applyChosenStep(greedy);
     }
   };
 
   const handleUndoStep = () => {
-    if (pendingSteps.length === 0) return;
+    if (pendingSteps.length === 0 || (confirmInFlightRef.current && !autoConfirmScheduledRef.current)) return;
+    cancelScheduledAutoConfirm();
     playUndoSound();
+    const animationBatchId = animationBatchIdsByStepRef.current.pop();
+    if (animationBatchId !== undefined) cancelAnimationBatch(animationBatchId);
     const next = pendingSteps.slice(0, -1);
     setPendingSteps(next);
     onPendingStateChange?.(next, swapped);
@@ -601,9 +848,11 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!canInteract || !dice) return;
+    if (!canInteract || !dice || (confirmInFlightRef.current && !autoConfirmScheduledRef.current)) return;
     if (pendingSteps.length > 0) {
+      cancelScheduledAutoConfirm();
       playUndoSound();
+      cancelAllPendingAnimations();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
       return;
@@ -654,21 +903,26 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
-        const r = getCachedRect('[data-testid="bar"]');
-        if (r) {
-          return {
-            x: r.left - fRect.left + r.width / 2,
-            y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
-          };
-        }
+        const laneSelector = turn === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top";
+        const laneRect = getCachedRect(laneSelector);
+        if (laneRect) return getBarCheckerCenter(laneRect, fRect);
       }
       if (relPt === 0) {
-        const r = getCachedRect('[data-testid="bearoff-tray"]');
-        if (r) {
-          return {
-            x: r.left - fRect.left + r.width / 2,
-            y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
-          };
+        const playerIndex = turn === "White" ? 0 : 1;
+        const stackSelector = turn === "White"
+          ? ".tray-half-bottom .tray-chips-stack"
+          : ".tray-half-top .tray-chips-stack";
+        const stackRect = getCachedRect(stackSelector);
+        if (stackRect) {
+          const existingOff = previewBoard.off[playerIndex];
+          return getBearOffTrayCheckerCenter(
+            stackRect,
+            fRect,
+            turn,
+            existingOff,
+            false,
+            Math.max(0, slotIdx - existingOff)
+          );
         }
       }
       const cIdx = relToCanonical(turn, relPt);
@@ -678,12 +932,18 @@ export const Board: React.FC<BoardProps> = ({
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
       const isTop = cIdx >= 12;
-      const chipR = Math.min(r.width * 0.42, 22);
-      const stepY = chipR * 1.85;
+      const checkerRect = getCachedRect(
+        `[data-testid="point-${cIdx}"] .checkers-stack .checker`
+      );
+      // Use the untransformed CSS layout size; getBoundingClientRect includes hover scaling.
+      const checkerSize = 44;
       const x = r.left - fRect.left + r.width / 2;
-      const y = isTop
-        ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
-        : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
+      const firstCheckerCenterY = checkerRect
+        ? checkerRect.top - fRect.top + checkerSize / 2
+        : isTop
+          ? r.top - fRect.top + checkerSize / 2
+          : r.bottom - fRect.top - checkerSize / 2;
+      const y = firstCheckerCenterY + (isTop ? 1 : -1) * clampedSlot * checkerSize;
       return { x, y };
     };
 
@@ -705,13 +965,22 @@ export const Board: React.FC<BoardProps> = ({
   }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
-    if (!matchedCompleteMove) return;
-    const ok = await onPlayMove(matchedCompleteMove.steps);
-    if (ok !== false) {
-      setPendingSteps([]);
-      onPendingStateChange?.([], false);
-    } else {
-      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    if (!matchedCompleteMove || confirmInFlightRef.current) return;
+    confirmInFlightRef.current = true;
+    setIsConfirmingMove(true);
+    try {
+      const ok = await onPlayMove(matchedCompleteMove.steps);
+      if (ok !== false) {
+        setPendingSteps([]);
+        onPendingStateChange?.([], false);
+      } else {
+        // Keep autosave/recovery aligned with the still-visible completed move.
+        onPendingStateChange?.(matchedCompleteMove.steps, swapped);
+        logMoveDiag("confirm_move_rejected_or_paused", null, null);
+      }
+    } finally {
+      confirmInFlightRef.current = false;
+      setIsConfirmingMove(false);
     }
   }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
 
@@ -746,7 +1015,7 @@ export const Board: React.FC<BoardProps> = ({
     );
   };
 
-  const cubeDisplay = cube.value === 1 ? 64 : cube.value;
+  const cubeDisplay = phase === "CubeOffered" ? cube.value * 2 : cube.value === 1 ? 64 : cube.value;
 
   return (
     <div className="board-wrapper" dir="ltr" style={{ direction: "ltr" }}>
@@ -771,16 +1040,26 @@ export const Board: React.FC<BoardProps> = ({
         style={{ direction: "ltr" }}
         ref={boardFrameRef}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Click a checker or its destination to move, or drag a checker; press Space to roll or confirm a completed move."
         onContextMenu={handleBoardContextMenu}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
-          event.preventDefault();
-          swapDiceOrder();
+          if (!interactiveTurn) return;
+          if (phase === "NeedRollOrDouble" || phase === "OpeningRoll") {
+            event.preventDefault();
+            onRollDice();
+            return;
+          }
+          if (phase === "NeedMove" && matchedCompleteMove) {
+            event.preventDefault();
+            void handleConfirmPendingMove();
+          }
         }}
       >
         <div className="board-half">
@@ -802,14 +1081,30 @@ export const Board: React.FC<BoardProps> = ({
               </div>
             )}
           </div>
-          <div
-            className={`cube-badge ${
-              cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
-            }`}
-            title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
-          >
-            {cubeDisplay}
-          </div>
+          {cubeEnabled && (
+            <button
+              type="button"
+              className={`cube-badge ${
+                cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
+              }`}
+              disabled={!interactiveTurn || !(phase === "NeedRollOrDouble" && canDouble) && phase !== "CubeOffered"}
+              onClick={() => {
+                if (!interactiveTurn) return;
+                if (phase === "NeedRollOrDouble" && canDouble) onOfferDouble();
+                else if (phase === "CubeOffered") onRespondDouble(true, false);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!interactiveTurn) return;
+                if (phase === "CubeOffered") onRespondDouble(false, false);
+              }}
+              title={phase === "CubeOffered" ? "Left-click to take; right-click to pass" : "Click to offer a double"}
+              aria-label={phase === "CubeOffered" ? "Doubling cube: take or right-click to pass" : "Doubling cube"}
+            >
+              {cubeDisplay}
+            </button>
+          )}
           <div className="bar-checkers-bottom">
             {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
               <div className="checker checker-white">
@@ -824,6 +1119,13 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{topRight.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
+
+        {forcedPass && phase === "NeedRollOrDouble" && (
+          <div className="forced-pass-banner" role="status" aria-live="polite">
+            <strong>Forced</strong>
+            <span>No legal move — turn passed</span>
+          </div>
+        )}
 
         <div
           data-testid="bearoff-tray"
@@ -911,11 +1213,18 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "NeedRollOrDouble" && interactiveTurn && (
           <>
-            {canDouble && (
-              <div className="board-center-btn center-left">
-                <button type="button" className="btn-board-action" onClick={onOfferDouble}>
-                  Double
-                </button>
+            {(canDouble || canRaccoon) && (
+              <div className="board-center-btn center-left cube-response-group">
+                {canDouble && (
+                  <button type="button" className="btn-board-action" onClick={onOfferDouble}>
+                    Double
+                  </button>
+                )}
+                {canRaccoon && (
+                  <button type="button" className="btn-board-action" onClick={onOfferRaccoon}>
+                    Raccoon (8x)
+                  </button>
+                )}
               </div>
             )}
             <div className="board-center-btn center-right">
@@ -951,25 +1260,6 @@ export const Board: React.FC<BoardProps> = ({
                 Beaver
               </button>
             )}
-          </div>
-        )}
-
-        {phase === "BeaverOffered" && interactiveTurn && (
-          <div className="board-center-btn center-right cube-response-group">
-            <button
-              type="button"
-              className="btn-board-action btn-board-primary"
-              onClick={() => onRespondBeaver(true)}
-            >
-              Take Beaver
-            </button>
-            <button
-              type="button"
-              className="btn-board-action btn-board-danger"
-              onClick={() => onRespondBeaver(false)}
-            >
-              Drop Beaver
-            </button>
           </div>
         )}
 
@@ -1029,7 +1319,7 @@ export const Board: React.FC<BoardProps> = ({
           diceOrder={diceOrder}
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
-          canConfirm={canInteract && matchedCompleteMove !== null}
+          canConfirm={canInteract && matchedCompleteMove !== null && !isConfirmingMove}
           onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />

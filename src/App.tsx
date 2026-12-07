@@ -15,7 +15,7 @@ import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent,
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, canHumanInteractWithBoard, canUseManualGameplayShortcut, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -145,6 +145,10 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
+  const [cubeLimit, setCubeLimit] = useState(64);
+  const [moneyJacoby, setMoneyJacoby] = useState(true);
+  const [moneyBeaver, setMoneyBeaver] = useState(true);
+  const [moneyRaccoon, setMoneyRaccoon] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -205,6 +209,8 @@ export function App() {
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
+  const [hedgehogOgxmProjection, setHedgehogOgxmProjection] = useState<string | null>(null);
+  const ogxmFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const computePipCount = (b: BoardType, p: Player): number => {
     const pIdx = p === "White" ? 0 : 1;
@@ -330,9 +336,11 @@ export function App() {
     refresh();
   }, []);
 
-  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
+  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo (both blocked during Auto-play); Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A focused board handles Space itself; avoid running the global shortcut twice.
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (
@@ -344,7 +352,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        if (!canUseManualGameplayShortcut(autoPlay) || e.repeat || replayIndex !== null) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -354,6 +362,7 @@ export function App() {
           runAction("roll_dice");
         }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
+        if (!canUseManualGameplayShortcut(autoPlay)) return;
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
           setUndoTrigger((c) => c + 1);
@@ -390,7 +399,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, autoPlay, historyGameFilter]);
 
   // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
   useEffect(() => {
@@ -461,7 +470,13 @@ export function App() {
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
-    if (last && last.action_type === "pass_no_legal_move" && last.dice) {
+    if (
+      snap.state.phase === "NeedRollOrDouble" &&
+      last &&
+      last.action_type === "pass_no_legal_move" &&
+      last.dice
+    ) {
+      setStatusMsg("حرکت اجباری: هیچ حرکت قانونی وجود ندارد؛ نوبت به حریف واگذار شد.");
       // A forced pass belongs to the whole roll, not to each individual die.
       // Guard against the same snapshot being reported twice by overlapping UI paths.
       const blockedKey = [
@@ -475,6 +490,10 @@ export function App() {
         lastBlockedSoundKeyRef.current = blockedKey;
         playBlockedSound();
       }
+    } else {
+      // A successful roll starts the next turn; don't leave the previous
+      // forced-pass message visible throughout the opponent's move.
+      setStatusMsg("");
     }
   };
 
@@ -485,7 +504,7 @@ export function App() {
     // Do not race it with the Auto-play loop.
     if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" || phase === "BeaverOffered"
+      phase === "CubeOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
         : turn;
     if (
@@ -541,7 +560,7 @@ export function App() {
           }
           return;
         }
-        if (phase === "CubeOffered" || phase === "BeaverOffered") {
+        if (phase === "CubeOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
@@ -566,12 +585,12 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // Check the cube only; resignation is never offered automatically.
+          // Check the cube only.
           // HedgeHog can evaluate standard pre-roll cube decisions locally.
           // Jacoby/Beaver Money Games retain the verified GNUbg path.
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
-            (snapshot.state.jacoby || snapshot.state.beaver);
+            (snapshot.state.jacoby || snapshot.state.beaver || snapshot.state.raccoon);
           let cubeSnap: MatchSnapshot;
           if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
             try {
@@ -604,7 +623,7 @@ export function App() {
             } catch (error) {
               if (cancelled) return;
               // Never stall the live turn if the local cube API is unavailable.
-              // GNUbg remains the fallback; no resignation is inferred here.
+              // GNUbg remains the fallback.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
             }
           } else {
@@ -790,7 +809,7 @@ export function App() {
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
-      } else if (cmd === "respond_double" || cmd === "respond_beaver") {
+      } else if (cmd === "respond_double") {
         if (args?.take) {
           playCubeTakeSound();
         } else {
@@ -816,6 +835,7 @@ export function App() {
         setHistoryGameFilter("all");
       }
       setOgxmExport(null);
+      setHedgehogOgxmProjection(null);
       if (cmd === "new_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
@@ -897,7 +917,6 @@ export function App() {
               beaver: cubeContext?.beaver ?? state.beaver,
               move_history: [],
               last_game_winner: null,
-              resignation_offer: null,
             }
           : undefined,
         alternatives: [
@@ -1365,9 +1384,9 @@ export function App() {
     return <div className="loading">Loading Backgammon Studio...</div>;
   }
 
-  const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
+  const { state, xgid, ogid, pip_white, pip_black, can_double, can_raccoon, legal_moves } = snapshot;
   const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
+    state.phase === "CubeOffered"
       ? state.cube.offered_by === "White"
         ? "Black"
         : "White"
@@ -1383,16 +1402,11 @@ export function App() {
     double_offer: "Double offered",
     double_take: "Take",
     double_pass: "Pass",
-    beaver: "Beaver",
-    beaver_offer: "Beaver offered",
-    beaver_take: "Beaver taken",
-    beaver_pass: "Beaver dropped",
+    beaver_offer: "Beaver",
+    beaver_take: "Beaver taken (legacy save)",
+    beaver_pass: "Beaver dropped (legacy save)",
+    raccoon_offer: "Raccoon",
     pass_no_legal_move: "Forced pass",
-    resignation_offer: "Resignation offered",
-    resignation_accept: "Resignation accepted",
-    resignation_reject: "Resignation declined",
-    match_resignation_accept: "Match resignation accepted",
-    match_resignation_reject: "Match resignation declined",
   } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
 
   return (
@@ -1651,37 +1665,59 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false, raccoon: false, cubeLimit }, "Started Free Play");
               setShowMatchMenu(false);
             }}
           >
             Free Play
           </button>
           <div className="match-group">
-            <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
-              <option value={3}>3 pt</option>
-              <option value={5}>5 pt</option>
-              <option value={7}>7 pt</option>
-              <option value={11}>11 pt</option>
-            </select>
+            <label className="settings-field">
+              <span>Match length</span>
+              <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
+                {Array.from({ length: 50 }, (_, index) => index * 2 + 1).map((score) => (
+                  <option key={score} value={score}>{score} pt</option>
+                ))}
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>Cube limit</span>
+              <select value={cubeLimit} onChange={(e) => setCubeLimit(Number(e.target.value))}>
+                <option value={0}>No cube</option>
+                {[2, 4, 8, 16, 32, 64].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => {
-                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`);
+                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false, raccoon: false, cubeLimit }, `Started ${matchLength}-pt Match`);
                 setShowMatchMenu(false);
               }}
             >
               Start Match
             </button>
           </div>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyJacoby} onChange={(e) => setMoneyJacoby(e.target.checked)} />
+            Jacoby rule for Money Game
+          </label>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyBeaver} onChange={(e) => setMoneyBeaver(e.target.checked)} />
+            Beaver rule for Money Game
+          </label>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyRaccoon} disabled={!moneyBeaver} onChange={(e) => setMoneyRaccoon(e.target.checked)} />
+            Raccoon rule for Money Game
+          </label>
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
+              const enabledRules = [moneyJacoby ? "Jacoby" : null, moneyBeaver ? "Beaver" : null, moneyBeaver && moneyRaccoon ? "Raccoon" : null].filter(Boolean).join(" + ") || "standard rules";
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: moneyBeaver, raccoon: moneyBeaver && moneyRaccoon, cubeLimit }, "Started Money Game (" + enabledRules + ")");
               setShowMatchMenu(false);
             }}
           >
-            Money Game (Jacoby + Beaver)
+            Money Game ({[moneyJacoby ? "Jacoby" : null, moneyBeaver ? "Beaver" : null, moneyBeaver && moneyRaccoon ? "Raccoon" : null].filter(Boolean).join(" + ") || "Standard"})
           </button>
         </div>
       )}
@@ -1810,8 +1846,11 @@ export function App() {
                 ? getReplayCube(state.move_history[replayIndex], state.cube)
                 : state.cube
             }
+            cubeEnabled={state.cube_limit !== 0 && (replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford)}
+            forcedPass={replayIndex === null && state.move_history[state.move_history.length - 1]?.action_type === "pass_no_legal_move" && state.move_history[state.move_history.length - 1]?.game_number === state.game_number}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
+            canRaccoon={replayIndex === null && can_raccoon}
+            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16 && state.cube_limit !== 0 && state.cube.value * 4 <= (state.cube_limit ?? 64)}
             pipWhite={
               replayIndex !== null && state.move_history[replayIndex]
                 ? computePipCount(replayBefore && state.move_history[replayIndex].board_before
@@ -1838,7 +1877,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
-              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
+              canHumanInteractWithBoard(vsComputer, autoPlay, state.phase, activeDecisionPlayer)
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             // The score is constant throughout a game; use that game's historical
@@ -1885,7 +1924,7 @@ export function App() {
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
             }
-            onRespondBeaver={(take) => runAction("respond_beaver", { take })}
+            onOfferRaccoon={() => runAction("offer_raccoon")}
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
@@ -1977,7 +2016,7 @@ export function App() {
                     <span>اختلاف ارزش تصمیم: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
                     {cubeResponseAdvice.match_mwc_before !== null && cubeResponseAdvice.match_mwc_after_pass !== null && (
                       <>
-                        <span>شانس برد مسابقهٔ شما با Take: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
+                        <span>شانس برد مسابقهٔ شما در صورت قبول (Take): <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
                         <span>شانس برد مسابقهٔ شما در صورت Pass: <b className="mono">{(cubeResponseAdvice.match_mwc_after_pass * 100).toFixed(1)}٪</b></span>
                         <span className="muted-inline">{cubeResponseAdvice.match_mwc_met} · {cubeResponseAdvice.match_mwc_status}</span>
                       </>
@@ -2301,6 +2340,16 @@ export function App() {
               <div className="saved-xgid-box">
                 <code className="xgid-box">{xgid}</code>
                 {ogid && <code className="xgid-box">OGID: {ogid}</code>}
+                <div className="settings-row">
+                  <input ref={ogxmFileInputRef} type="file" accept=".ogxm,application/octet-stream" style={{ display: "none" }} onChange={async (event) => {
+                    const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!file) return;
+                    try { const bytes = await file.arrayBuffer(); const document = await hedgeHog.parseOgxm(bytes);
+                      const imported = await runAction("import_ogxm_projection", { projection: JSON.stringify(document) }, `Imported HedgeHog OGXM: ${file.name}`);
+      if (imported) setHedgehogOgxmProjection(JSON.stringify(document));
+                    } catch (error) { setErrorMsg(`OGXM import failed: ${String(error)}`); }
+                  }} />
+                  <button type="button" className="btn-small" onClick={() => ogxmFileInputRef.current?.click()}>Import HedgeHog .ogxm</button>
+                </div>
                 <div className="xgid-load">
                   <input
                     type="text"
@@ -2343,6 +2392,18 @@ export function App() {
                     Export OGXM
                   </button>
                 </div>
+
+                {hedgehogOgxmProjection && (
+                  <div className="settings-row">
+                    <button type="button" className="btn-small" onClick={async () => {
+                      try {
+                        const bytes = await hedgeHog.serializeOgxm(JSON.parse(hedgehogOgxmProjection));
+                        const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+                        const link = document.createElement("a"); link.href = url; link.download = "backgammon-match.ogxm"; link.click(); URL.revokeObjectURL(url);
+                      } catch (error) { setErrorMsg(`OGXM export failed: ${String(error)}`); }
+                    }}>Export original HedgeHog .ogxm</button>
+                  </div>
+                )}
 
                 {ogxmExport && (
                   <textarea

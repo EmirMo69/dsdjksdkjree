@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./Board";
-import { getPracticeErrorLabel, type PracticeAnswer, type PracticeCard } from "../engine/practice";
+import { getPracticeChoices, getPracticeErrorLabel, type PracticeAnswer, type PracticeCard } from "../engine/practice";
 import type { CheckerStep, CubeState, MatchSnapshot, TurnPhase } from "../types/game";
 
 interface PracticePanelProps {
@@ -45,7 +45,7 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
 
   const options = useMemo(() => {
     if (!card) return [];
-    return [...new Set([card.bestAction, card.playedAction])];
+    return getPracticeChoices(card);
   }, [card]);
 
   useEffect(() => {
@@ -189,7 +189,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
                 onRollDice={() => {}}
                 onOfferDouble={() => {}}
                 onRespondDouble={() => {}}
-                onRespondBeaver={() => {}}
               />
           ) : (
             <Board
@@ -213,7 +212,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
               onRollDice={() => {}}
               onOfferDouble={() => {}}
               onRespondDouble={() => {}}
-              onRespondBeaver={() => {}}
             />
           )}
         </div>
@@ -233,12 +231,12 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
             {options.map((option, optionIndex) => (
               <button
                 type="button"
-                key={option}
+                key={option.action}
                 disabled={Boolean(answer)}
-                className={answer && option === card.bestAction ? "practice-option practice-option-correct" : "practice-option"}
-                onClick={() => choose(option)}
+                className={answer && option.action === card.bestAction ? "practice-option practice-option-correct" : "practice-option"}
+                onClick={() => choose(option.action)}
               >
-                <span>{optionIndex + 1}</span>{option}
+                <span>{optionIndex + 1}</span><bdi dir="ltr">{option.action}</bdi>
               </button>
             ))}
           </div>
@@ -258,6 +256,13 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
               {card.explanationFa || `این تصمیم در تحلیل موتور در دستهٔ «${getPracticeErrorLabel(card.errorClass)}» قرار گرفته است. حرکت برتر را با انتخاب ثبت‌شده مقایسه کن.`}
             </p>
             <div><strong>حرکت برتر:</strong> <bdi dir="ltr">{card.bestAction}</bdi></div>
+            <div className="practice-answer-options"><strong>هزینهٔ همهٔ گزینه‌ها:</strong>{options.map((option) => (
+              <div key={option.action}>
+                <bdi dir="ltr">{option.action}</bdi>
+                <span>{option.action === card.bestAction ? "بهترین" : `افت Equity: ${option.equityLoss.toFixed(3)}`}</span>
+                {option.action === card.playedAction && <small>حرکت ثبت‌شده در بازی</small>}
+              </div>
+            ))}</div>
             {card.kind === "checker" && card.bestSteps?.length ? (
               <div>مسیر حرکت برتر روی تختهٔ تمرین قابل مشاهده است.</div>
             ) : null}

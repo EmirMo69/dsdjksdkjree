@@ -36,6 +36,50 @@ describe("offline study tree", () => {
     expect(getStudyPath(branched, leftNode.id).map((node) => node.ogid)).toEqual(["root", "left"]);
   });
 
+  it("rejects malformed child nodes before they can corrupt a saved study", () => {
+    const study = createStudy("Study", "root", 100);
+    const rootId = study.positions[0].rootNodeId;
+    const second = addStudyPosition(study, "Second", "second-root", 150);
+
+    expect(() => appendStudyNode(second, rootId, {
+      kind: "move", positionId: second.positions[1].id, ogid: "wrong-position",
+      notation: "24/18", dice: [6, 1], note: "",
+    }, 200)).toThrow(/parent starting position/i);
+
+    expect(() => appendStudyNode(study, rootId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "bad-dice",
+      notation: "24/18", dice: [6, 7] as [number, number], note: "",
+    }, 200)).toThrow(/dice/i);
+
+    expect(() => appendStudyNode(study, rootId, {
+      kind: "root", positionId: study.positions[0].id, ogid: "nested-root",
+      notation: "invalid root", dice: null, note: "",
+    } as never, 200)).toThrow(/root node/i);
+  });
+
+  it("never overwrites a surviving node when timestamps and node counts repeat", () => {
+    const study = createStudy("Study", "root", 100);
+    const rootId = study.positions[0].rootNodeId;
+    const first = appendStudyNode(study, rootId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "first",
+      notation: "24/18", dice: [6, 1], note: "",
+    }, 200);
+    const second = appendStudyNode(first, rootId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "second",
+      notation: "13/7", dice: [6, 1], note: "",
+    }, 200);
+    const firstId = getStudyChildren(second, rootId).find((node) => node.ogid === "first")!.id;
+    const secondId = getStudyChildren(second, rootId).find((node) => node.ogid === "second")!.id;
+    const withoutFirst = deleteStudyBranch(second, firstId, 250);
+    const third = appendStudyNode(withoutFirst, rootId, {
+      kind: "move", positionId: study.positions[0].id, ogid: "third",
+      notation: "8/5", dice: [3, 3], note: "",
+    }, 200);
+
+    expect(third.nodes[secondId].ogid).toBe("second");
+    expect(getStudyChildren(third, rootId).map((node) => node.ogid)).toEqual(["second", "third"]);
+  });
+
   it("updates notes and deletes a whole child branch without touching siblings", () => {
     const study = createStudy("Study", "root", 100);
     const root = study.positions[0].rootNodeId;

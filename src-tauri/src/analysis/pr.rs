@@ -127,7 +127,8 @@ pub fn compare_cube_decision(
             best_response_for_doubler,
         ),
         "double_take" => {
-            let best_is_take = double_take <= double_pass;
+            // HedgeHog cube_opponent_takes from src/cube/cube_types.h (MIT License): ties drop.
+            let best_is_take = double_take < double_pass;
             (
                 if best_is_take { "Take" } else { "Pass" },
                 "Take",
@@ -136,7 +137,8 @@ pub fn compare_cube_decision(
             )
         }
         "double_pass" => {
-            let best_is_take = double_take <= double_pass;
+            // HedgeHog cube_opponent_takes (src/cube/cube_types.h) is strict: ties drop.
+            let best_is_take = double_take < double_pass;
             (
                 if best_is_take { "Take" } else { "Pass" },
                 "Pass",
@@ -457,6 +459,17 @@ mod tests {
     fn cube_decision_comparison_rejects_non_finite_equities_and_unknown_actions() {
         assert!(compare_cube_decision("double_take", f64::NAN, 1.0, 0.0).is_none());
         assert!(compare_cube_decision("beaver", 0.0, 1.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn cube_take_pass_ties_follow_hedgehog_strict_drop_rule() {
+        let played_take = compare_cube_decision("double_take", 0.0, 1.0, 1.0).unwrap();
+        assert_eq!(played_take.best_action, "Pass");
+        assert_eq!(played_take.equity_loss_emg, 0.0);
+
+        let played_pass = compare_cube_decision("double_pass", 0.0, 1.0, 1.0).unwrap();
+        assert_eq!(played_pass.best_action, "Pass");
+        assert_eq!(played_pass.equity_loss_emg, 0.0);
     }
 
     #[test]

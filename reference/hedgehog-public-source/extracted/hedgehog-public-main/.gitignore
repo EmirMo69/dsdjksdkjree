@@ -1,0 +1,21 @@
+obj/
+build/
+# Models fetched by scripts/check_public_models.sh
+.models/
+*.o
+*.out
+*.dSYM/
+.DS_Store
+# WASM build outputs (built via wasm/Makefile.wasm)
+wasm/ogxm.js
+wasm/ogxm.wasm
+wasm/ogxm.wasm.map
+__pycache__/
+python/*.egg-info/
+
+# The npm package build (npm/build.sh)
+npm/src/libogxm.*.mjs
+npm/LICENSE
+npm/build/
+npm/*.tgz
+npm/node_modules/

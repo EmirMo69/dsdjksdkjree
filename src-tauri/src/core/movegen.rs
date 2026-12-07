@@ -356,16 +356,169 @@ mod rule_regression_tests {
     }
 
     #[test]
-    fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 12;
-        board.set_relative_at(Player::White, 4, 1);
-        board.set_relative_at(Player::White, 6, 1);
-        board.set_relative_at(Player::White, 1, 1);
-        board.off[Player::Black.index()] = 15;
+    fn overshoot_bear_off_matches_hedgehog_for_both_players_and_exact_rolls() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 12;
+            board.off[opponent.index()] = 15;
+            board.set_relative_at(player, 4, 1);
+            board.set_relative_at(player, 6, 1);
+            board.set_relative_at(player, 1, 1);
 
-        assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
-        assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
-        assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
+            // HedgeHog bg_canmove: an overshoot from point 4 is illegal
+            // while a checker remains on a higher home point (point 6).
+            assert!(try_apply_step(&board, player, 4, 6).is_none());
+            // The checker on the highest occupied point may overshoot.
+            assert!(try_apply_step(&board, player, 6, 6).is_some());
+            // Exact bear-off is always legal, even with a checker farther out.
+            assert!(try_apply_step(&board, player, 4, 4).is_some());
+            // A lower point cannot use an overshoot while point 6 is occupied.
+            assert!(try_apply_step(&board, player, 1, 6).is_none());
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod hedgehog_hit_and_blocking_parity_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_move_hits_opponent_blot_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 14;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 8, 1);
+            board.set_relative_at(player, 5, -1);
+            assert!(board.is_valid());
+
+            let (next, step) = try_apply_step(&board, player, 8, 3)
+                .expect("an open point containing one opposing checker must be hittable");
+            assert_eq!(step, CheckerStep { from: 8, to: 5, hit: true });
+            assert_eq!(next.relative_at(player, 5), 1);
+            assert_eq!(next.bar[opponent.index()], 1);
+            assert_eq!(next.total_checkers(player), 15);
+            assert_eq!(next.total_checkers(opponent), 15);
+        }
+    }
+
+    #[test]
+    fn blocked_points_reject_normal_moves_and_bar_entry_but_blots_are_hit_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+
+            let mut blocked = Board::empty();
+            blocked.off[player.index()] = 14;
+            blocked.off[opponent.index()] = 13;
+            blocked.set_relative_at(player, 8, 1);
+            blocked.set_relative_at(player, 5, -2);
+            assert!(blocked.is_valid());
+            assert!(try_apply_step(&blocked, player, 8, 3).is_none());
+
+            let mut bar_entry = Board::empty();
+            bar_entry.bar[player.index()] = 1;
+            bar_entry.off[player.index()] = 14;
+            bar_entry.off[opponent.index()] = 14;
+            bar_entry.set_relative_at(player, 22, -1);
+            assert!(bar_entry.is_valid());
+
+            let (next, step) = try_apply_step(&bar_entry, player, 25, 3)
+                .expect("bar entry onto an opposing blot must hit");
+            assert_eq!(step, CheckerStep { from: 25, to: 22, hit: true });
+            assert_eq!(next.bar[player.index()], 0);
+            assert_eq!(next.bar[opponent.index()], 1);
+            assert_eq!(next.relative_at(player, 22), 1);
+            assert_eq!(next.total_checkers(player), 15);
+            assert_eq!(next.total_checkers(opponent), 15);
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod hedgehog_dice_usage_parity_tests {
+    use super::*;
+
+    #[test]
+    fn both_non_double_dice_are_used_when_a_two_step_turn_exists_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 13;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 8, 1);
+            board.set_relative_at(player, 6, 1);
+            // Keep the opponent in play: an all-off opponent makes the position terminal.
+            board.set_relative_at(player, 24, -1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+        }
+    }
+
+    #[test]
+    fn doubles_are_applied_up_to_four_times_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 11;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 8, 4);
+            board.set_relative_at(opponent, 1, 1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 1).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| sequence.steps.len() == 4));
+        }
+    }
+
+    #[test]
+    fn doubles_stop_after_all_checkers_are_borne_off_mid_turn_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 13;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 2, 2);
+            board.set_relative_at(opponent, 1, 1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(6, 6).unwrap());
+            assert_eq!(legal.len(), 1);
+            assert_eq!(legal[0].steps.len(), 2);
+            assert_eq!(legal[0].resulting_board.off[player.index()], 15);
+        }
+    }
+
+    #[test]
+    fn higher_die_is_mandatory_when_only_one_die_can_be_played_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 14;
+            board.off[opponent.index()] = 13;
+            board.set_relative_at(player, 8, 1);
+            // Both dice are individually playable from point 8, but after either
+            // move the remaining die would land on the opponent's blocked point 1.
+            // Therefore HedgeHog's higher-die rule requires the 6.
+            board.set_relative_at(player, 1, -2);
+            assert!(board.is_valid());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| {
+                sequence.steps.len() == 1
+                    && sequence.steps[0] == CheckerStep { from: 8, to: 2, hit: false }
+            }));
+        }
     }
 }
