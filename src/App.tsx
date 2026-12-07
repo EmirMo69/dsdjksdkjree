@@ -1373,7 +1373,7 @@ export function App() {
     return <div className="loading">Loading Backgammon Studio...</div>;
   }
 
-  const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
+  const { state, xgid, ogid, pip_white, pip_black, can_double, can_raccoon, legal_moves } = snapshot;
   const activeDecisionPlayer =
     state.phase === "CubeOffered" || state.phase === "BeaverOffered"
       ? state.cube.offered_by === "White"
@@ -1834,6 +1834,7 @@ export function App() {
             cubeEnabled={state.cube_limit !== 0 && (replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford)}
             forcedPass={replayIndex === null && state.move_history[state.move_history.length - 1]?.action_type === "pass_no_legal_move" && state.move_history[state.move_history.length - 1]?.game_number === state.game_number}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
+            canRaccoon={replayIndex === null && can_raccoon}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16 && state.cube_limit !== 0 && state.cube.value * 4 <= (state.cube_limit ?? 64)}
             pipWhite={
               replayIndex !== null && state.move_history[replayIndex]
@@ -1909,6 +1910,7 @@ export function App() {
               runAction("respond_double", { take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
+            onOfferRaccoon={() => runAction("offer_raccoon")}
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />

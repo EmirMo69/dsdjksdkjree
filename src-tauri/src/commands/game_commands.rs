@@ -115,6 +115,7 @@ pub struct MatchSnapshot {
     pub pip_white: u32,
     pub pip_black: u32,
     pub can_double: bool,
+    pub can_raccoon: bool,
     pub legal_moves: Vec<MoveSequence>,
 }
 
@@ -133,6 +134,7 @@ fn build_snapshot(state: &MatchState) -> MatchSnapshot {
         pip_white: state.board.pip_count(Player::White),
         pip_black: state.board.pip_count(Player::Black),
         can_double: state.can_double(),
+        can_raccoon: state.can_raccoon(),
         legal_moves,
     }
 }
@@ -815,6 +817,17 @@ pub fn respond_double(
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.respond_double(take, is_beaver)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn offer_raccoon(app: State<AppState>) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.offer_raccoon()?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;

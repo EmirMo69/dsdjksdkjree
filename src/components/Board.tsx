@@ -98,6 +98,7 @@ interface BoardProps {
   forcedPass?: boolean;
   canDouble: boolean;
   beaverAllowed: boolean;
+  canRaccoon: boolean;
   pipWhite: number;
   pipBlack: number;
   legalMoves: MoveSequence[];
@@ -118,6 +119,7 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
+  onOfferRaccoon: () => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -218,6 +220,7 @@ export const Board: React.FC<BoardProps> = ({
   forcedPass = false,
   canDouble,
   beaverAllowed,
+  canRaccoon,
   pipWhite,
   pipBlack,
   legalMoves,
@@ -238,6 +241,7 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
+  onOfferRaccoon,
   onStartNextGame,
   onNewMatch,
 }) => {
@@ -1077,6 +1081,14 @@ export const Board: React.FC<BoardProps> = ({
                 Beaver
               </button>
             )}
+          </div>
+        )}
+
+        {phase === "NeedRollOrDouble" && interactiveTurn && canRaccoon && (
+          <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"} cube-response-group`}>
+            <button type="button" className="btn-board-action btn-board-primary" onClick={onOfferRaccoon}>
+              Raccoon (8x)
+            </button>
           </div>
         )}
 
