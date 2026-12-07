@@ -120,7 +120,8 @@ impl MatchState {
             ogid_cube_owner_code: None,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
-            cube_limit: 32,
+            // HedgeHog cube_types.h: CUBE_MAX_VALUE is the standard 64-point cap.
+            cube_limit: 64,
             turn: Player::White,
             phase: TurnPhase::OpeningRoll,
             dice: None,
@@ -601,6 +602,24 @@ mod beaver_tests {
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
         state
+    }
+
+    #[test]
+    fn new_games_use_hedgehogs_standard_64_cube_limit() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        assert_eq!(state.cube_limit, 64);
+
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 32;
+        assert!(state.can_double());
+        state.offer_double().unwrap();
+        state.respond_double(true, false).unwrap();
+        assert_eq!(state.cube.value, 64);
+
+        // At the standard cap no further double is legal, even for the owner.
+        state.turn = Player::Black;
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert!(!state.can_double());
     }
 
     #[test]
