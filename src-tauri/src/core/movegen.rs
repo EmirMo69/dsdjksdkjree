@@ -378,3 +378,61 @@ mod rule_regression_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod hedgehog_hit_and_blocking_parity_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_move_hits_opponent_blot_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 14;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 8, 1);
+            board.set_relative_at(player, 5, -1);
+            assert!(board.is_valid());
+
+            let (next, step) = try_apply_step(&board, player, 8, 3)
+                .expect("an open point containing one opposing checker must be hittable");
+            assert_eq!(step, CheckerStep { from: 8, to: 5, hit: true });
+            assert_eq!(next.relative_at(player, 5), 1);
+            assert_eq!(next.bar[opponent.index()], 1);
+            assert_eq!(next.total_checkers(player), 15);
+            assert_eq!(next.total_checkers(opponent), 15);
+        }
+    }
+
+    #[test]
+    fn blocked_points_reject_normal_moves_and_bar_entry_but_blots_are_hit_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+
+            let mut blocked = Board::empty();
+            blocked.off[player.index()] = 14;
+            blocked.off[opponent.index()] = 13;
+            blocked.set_relative_at(player, 8, 1);
+            blocked.set_relative_at(player, 5, -2);
+            assert!(blocked.is_valid());
+            assert!(try_apply_step(&blocked, player, 8, 3).is_none());
+
+            let mut bar_entry = Board::empty();
+            bar_entry.bar[player.index()] = 1;
+            bar_entry.off[player.index()] = 14;
+            bar_entry.off[opponent.index()] = 14;
+            bar_entry.set_relative_at(player, 22, -1);
+            assert!(bar_entry.is_valid());
+
+            let (next, step) = try_apply_step(&bar_entry, player, 25, 3)
+                .expect("bar entry onto an opposing blot must hit");
+            assert_eq!(step, CheckerStep { from: 25, to: 22, hit: true });
+            assert_eq!(next.bar[player.index()], 0);
+            assert_eq!(next.bar[opponent.index()], 1);
+            assert_eq!(next.relative_at(player, 22), 1);
+            assert_eq!(next.total_checkers(player), 15);
+            assert_eq!(next.total_checkers(opponent), 15);
+        }
+    }
+}
