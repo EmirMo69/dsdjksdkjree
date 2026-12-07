@@ -836,3 +836,50 @@ mod beaver_tests {
     }
 
 }
+
+
+#[cfg(test)]
+mod opening_roll_regression_tests {
+    use super::*;
+
+    #[test]
+    fn tied_opening_roll_retries_and_then_starts_with_the_winners_dice() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+
+        assert_eq!(state.roll_opening_dice(Some((4, 4))).unwrap(), (4, 4, false));
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(4, 4).unwrap()));
+
+        assert_eq!(state.roll_opening_dice(Some((6, 3))).unwrap(), (6, 3, true));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(6, 3).unwrap()));
+    }
+
+    #[test]
+    fn black_wins_opening_roll_and_plays_the_higher_die_first() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+
+        assert_eq!(state.roll_opening_dice(Some((2, 5))).unwrap(), (2, 5, true));
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    }
+
+    #[test]
+    fn opening_roll_rejects_invalid_dice_and_non_opening_phases_without_mutation() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        assert!(state.roll_opening_dice(Some((0, 5))).is_err());
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, None);
+
+        state.phase = TurnPhase::NeedMove;
+        let before = state.clone();
+        assert!(state.roll_opening_dice(Some((6, 2))).is_err());
+        assert_eq!(state.phase, before.phase);
+        assert_eq!(state.turn, before.turn);
+        assert_eq!(state.dice, before.dice);
+    }
+}
