@@ -34,15 +34,26 @@ describe("bar checker animation geometry", () => {
 });
 
 describe("bear-off tray animation geometry", () => {
-  it("uses the actual tray rectangle and the correct player lane", () => {
-    const tray = { left: 900, top: 100, width: 68, height: 540 } as DOMRect;
+  it("targets the next chip above White's reversed stack and below Black's stack", () => {
     const frame = { left: 100, top: 40 } as DOMRect;
-    const white = getBearOffTrayCheckerCenter(tray, frame, "White");
-    const black = getBearOffTrayCheckerCenter(tray, frame, "Black");
+    const whiteStack = { left: 900, top: 400, width: 68, height: 34 } as DOMRect;
+    const blackStack = { left: 900, top: 100, width: 68, height: 34 } as DOMRect;
+    const white = getBearOffTrayCheckerCenter(whiteStack, frame, "White", 3);
+    const black = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 3);
     expect(white.x).toBe(834);
-    expect(white.y).toBeCloseTo(481.2);
+    expect(white.y).toBe(355);
     expect(black.x).toBe(834);
-    expect(black.y).toBeCloseTo(178.8);
+    expect(black.y).toBe(99);
+  });
+
+  it("uses the first chip position when the tray stack is empty", () => {
+    const frame = { left: 100, top: 40 } as DOMRect;
+    const emptyWhiteStack = { left: 900, top: 520, width: 68, height: 0 } as DOMRect;
+    const emptyBlackStack = { left: 900, top: 100, width: 68, height: 0 } as DOMRect;
+    const white = getBearOffTrayCheckerCenter(emptyWhiteStack, frame, "White", 0);
+    const black = getBearOffTrayCheckerCenter(emptyBlackStack, frame, "Black", 0);
+    expect(white.y).toBe(475);
+    expect(black.y).toBe(65);
   });
 });
 
