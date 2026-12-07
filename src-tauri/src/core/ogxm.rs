@@ -378,7 +378,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.game_number = games.last().and_then(|g| g.get("game_index"))
         .and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
     state.move_history = history;
-    state.normalize_legacy_resignation();
     Ok(state)
 }
 

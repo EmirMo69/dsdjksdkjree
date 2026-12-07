@@ -2074,7 +2074,6 @@ fn should_apply_hedgehog_cube_offer(
 }
 
 /// Applies a HedgeHog pre-roll cube decision only if the exact analyzed position is still live.
-/// This command intentionally does not evaluate or offer resignation.
 #[tauri::command]
 pub fn apply_ai_cube_decision_from_hedgehog(
     app: State<AppState>,
