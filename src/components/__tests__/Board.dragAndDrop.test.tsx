@@ -238,6 +238,20 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPlayMove).toHaveBeenCalledWith([step]);
   });
 
+  it("submits a completed move only once while the first confirmation is pending", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const onPlayMove = vi.fn(() => new Promise<boolean>(() => {}));
+    renderBoard({ legalMoves: [makeSeq([step])], onPlayMove });
+    const board = screen.getByLabelText(/Backgammon board/);
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.keyDown(board, { code: "Space" });
+    fireEvent.keyDown(board, { code: "Space" });
+
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Left die value 1")).toBeDisabled();
+  });
+
   it("rolls during NeedRollOrDouble with Space when the board is focused", () => {
     const { onRollDice } = renderBoard({ phase: "NeedRollOrDouble", dice: null });
     const board = screen.getByLabelText(/Backgammon board/);
