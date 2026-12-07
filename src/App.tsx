@@ -336,7 +336,7 @@ export function App() {
     refresh();
   }, []);
 
-  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
+  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo (both blocked during Auto-play); Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // A focused board handles Space itself; avoid running the global shortcut twice.

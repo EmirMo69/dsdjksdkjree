@@ -22,8 +22,9 @@ export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
   const handleDieContextMenu = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    if (!canSwap) return;
     event.stopPropagation();
-    if (canSwap) onSwapDice();
+    onSwapDice();
   }, [canSwap, onSwapDice]);
   if (!dice) return null;
   if (phase === "OpeningRoll") return <>
