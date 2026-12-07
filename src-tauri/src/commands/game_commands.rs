@@ -25,7 +25,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_hedgehog_ogxm_projection, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, GameMode,
     MatchState, MoveSequence, Player, TurnPhase,
 };
 use crate::engine::{

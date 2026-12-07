@@ -289,7 +289,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
         match_score_walk(games, match_length, start_score, crawford_before_start);
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
-    let mut after_beaver = false;
+    let mut after_beaver: bool;
 
     for (game_offset, game) in games.iter().enumerate() {
         after_beaver = false;
@@ -297,7 +297,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
         let game_number = game.get("game_index").and_then(Value::as_u64)
             .map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
-        let is_crawford = crawford_by_game[game_offset];
 
         for (ply_offset, ply) in plies.iter().enumerate() {
             let context = format!("Game {game_number}, ply {}", ply_offset + 1);
