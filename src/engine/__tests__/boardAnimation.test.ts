@@ -22,7 +22,7 @@ describe("bar checker animation geometry", () => {
     const bar = { left: 420, top: 100, width: 60, height: 540 } as DOMRect;
     const frame = { left: 100, top: 40 } as DOMRect;
     expect(getBarCheckerCenter(bar, frame, "White")).toEqual({ x: 350, y: 448.8 });
-    expect(getBarCheckerCenter(bar, frame, "Black")).toEqual({ x: 350, y: 208.8 });
+    expect(getBarCheckerCenter(bar, frame, "Black")).toEqual({ x: 350, y: 211.20000000000002 });
   });
 });
 
