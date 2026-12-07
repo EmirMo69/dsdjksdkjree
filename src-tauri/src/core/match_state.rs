@@ -551,6 +551,8 @@ impl MatchState {
             pts
         };
         self.score[winner.index()] = self.score[winner.index()].saturating_add(awarded);
+        self.ogxm_score_micropoints[winner.index()] = self.ogxm_score_micropoints[winner.index()]
+            .saturating_add(awarded as i64 * 1_000_000);
         self.last_game_winner = Some((winner, outcome_type, awarded));
 
         if self.mode == GameMode::MatchPlay
@@ -671,6 +673,14 @@ mod beaver_tests {
         assert_eq!(state.score, [7, 1]);
         assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Backgammon, 1)));
         assert_eq!(state.phase, TurnPhase::MatchOver);
+    }
+
+    #[test]
+    fn live_game_awards_keep_the_ogxm_micro_point_total_in_sync() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.award_game(Player::White, GameOutcomeType::Gammon, 2);
+        state.award_game(Player::Black, GameOutcomeType::Normal, 1);
+        assert_eq!(state.ogxm_score_micropoints, [2_000_000, 1_000_000]);
     }
 
     #[test]

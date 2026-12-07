@@ -105,7 +105,13 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.mode = doc.mode;
     state.target_score = doc.target_score;
     state.score = doc.score;
-    state.ogxm_score_micropoints = doc.ogxm_score_micropoints;
+    // Older app snapshots predate the micro-point field; seed their exact
+    // integer score so subsequent live awards continue from the right total.
+    state.ogxm_score_micropoints = if doc.ogxm_score_micropoints == [0, 0] && doc.score != [0, 0] {
+        [doc.score[0] as i64 * 1_000_000, doc.score[1] as i64 * 1_000_000]
+    } else {
+        doc.ogxm_score_micropoints
+    };
     state.is_crawford = doc.is_crawford;
     state.crawford_used = doc.crawford_used;
     state.is_last_game = doc.is_last_game;
