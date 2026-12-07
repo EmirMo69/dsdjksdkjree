@@ -430,9 +430,7 @@ impl GnuBgAdapter {
         state: &MatchState,
         lookahead_rolls: u8,
     ) -> Result<(CubeHintAnalysis, f64), String> {
-        if state.mode != crate::core::GameMode::MoneyGame
-            || !state.beaver
-            || state.cube.value > 16
+        if !state.beaver_allowed()
             || state.cube.owner == Some(state.turn.opponent())
             || state.phase != crate::core::TurnPhase::NeedRollOrDouble
             || state.dice.is_some()
@@ -1329,6 +1327,18 @@ Proper cube action: No double, take (24.2%)";
 
         let error = adapter.analyze_cube_hint_with_beaver(&state, 0).unwrap_err();
         assert!(error.contains("cube available to the player on roll"));
+    }
+
+    #[test]
+    fn combined_beaver_analysis_rejects_a_four_times_cube_above_the_configured_limit() {
+        let adapter = GnuBgAdapter::new(None);
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube_limit = 2;
+        state.cube.value = 1;
+
+        let error = adapter.analyze_cube_hint_with_beaver(&state, 0).unwrap_err();
+        assert!(error.contains("Beaver-enabled money-game cube decision"));
     }
 
     #[test]

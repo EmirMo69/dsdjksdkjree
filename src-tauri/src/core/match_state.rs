@@ -59,6 +59,18 @@ pub struct CubeDecisionContext {
     pub cube: CubeState,
 }
 
+impl CubeDecisionContext {
+    /// Beaver is legal only when the immediate 4x response stays within the
+    /// configured cube cap. Keep this rule shared by play and every analysis path.
+    pub fn beaver_allowed(&self) -> bool {
+        self.mode == GameMode::MoneyGame
+            && self.beaver
+            && self.cube.value <= 16
+            && self.cube_limit != 0
+            && self.cube.value.saturating_mul(4) <= self.cube_limit
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnRecord {
     pub game_number: u32,
@@ -171,6 +183,10 @@ impl MatchState {
         }
     }
 
+    pub fn beaver_allowed(&self) -> bool {
+        self.cube_decision_context().beaver_allowed()
+    }
+
     pub fn can_double(&self) -> bool {
         if self.phase != TurnPhase::NeedRollOrDouble
             || self.ogid_cube_owner_code.is_some()
@@ -248,12 +264,7 @@ impl MatchState {
         if is_beaver {
             // HedgeHog OGXM: Beaver immediately answers the double at 4x.
             // The original doubler is now on roll; there is no second Take/Drop.
-            if self.mode != GameMode::MoneyGame
-                || !self.beaver
-                || self.cube.value > 16
-                || self.cube_limit == 0
-                || self.cube.value.saturating_mul(4) > self.cube_limit
-            {
+            if !self.beaver_allowed() {
                 return Err("Beaver is not allowed here.".into());
             }
             self.cube.value *= 4;
@@ -796,6 +807,30 @@ mod beaver_tests {
         state.cube.value = 32;
         state.offer_double().unwrap();
         assert!(state.respond_double(true, true).is_err());
+    }
+
+    #[test]
+    fn beaver_legality_respects_every_configured_cube_limit() {
+        for (limit, value, expected) in [
+            (0, 1, false),
+            (2, 1, false),
+            (4, 1, true),
+            (4, 2, false),
+            (8, 2, true),
+            (32, 8, true),
+            (32, 16, false),
+            (64, 16, true),
+            (64, 32, false),
+        ] {
+            let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+            state.cube_limit = limit;
+            state.cube.value = value;
+            assert_eq!(
+                state.beaver_allowed(),
+                expected,
+                "unexpected Beaver legality for cube {value}, limit {limit}"
+            );
+        }
     }
     #[test]
     fn ogid_dead_and_unknown_cube_owners_disable_double_and_raccoon() {

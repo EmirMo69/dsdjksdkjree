@@ -763,7 +763,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     analysis_state.cube.offered_by = None;
     analysis_state.dice = None;
 
-    let beaver_enabled = analysis_state.mode == GameMode::MoneyGame && analysis_state.beaver;
+    let beaver_enabled = analysis_state.beaver_allowed();
     let original_cube_value = analysis_state.cube.value;
     let gnubg = Arc::clone(&app.gnubg);
     let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
@@ -1264,9 +1264,7 @@ pub async fn analyze_game_summary(
 
                 match gnubg.analyze_cube_hint(&eval_state, 0) {
                     Ok(cube) => {
-                        let beaver_enabled = ctx.mode == GameMode::MoneyGame
-                            && ctx.beaver
-                            && ctx.cube.value <= 16;
+                        let beaver_enabled = ctx.beaver_allowed();
                         let (comparison, count_decision) = if beaver_enabled {
                             // For a pending double response, rec.player is the
                             // responder; for no-double/double-offer it is the
@@ -2022,9 +2020,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
                 gnubg.analyze_raccoon_equities(&analysis_state, 0).ok()?;
             return should_ai_raccoon_from_equities(continue_equity, raccoon_equity);
         }
-        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
-            && analysis_state.beaver
-            && analysis_state.cube.value <= 16;
+        let beaver_enabled = analysis_state.beaver_allowed();
         if beaver_enabled {
             let (cube_hint, beaver_take_equity) = gnubg
                 .analyze_cube_hint_with_beaver(&analysis_state, 0)
