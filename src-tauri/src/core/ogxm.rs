@@ -124,7 +124,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 
 /// Imports HedgeHog's official OGXM JSON projection. Boards are reconstructed from
 /// the codec's OGIDs and every checker play is matched against native legal moves.
-/// HedgeHog score.js matchStartScores/capPointsWon/matchScoreWalk port.
+/// Port of HedgeHog `js/ogxm-view/score.js` score helpers (MIT License).
 fn clean_match_start_score(doc: &serde_json::Value, key: &str, match_length: u32) -> u32 {
     let raw = doc.get(key).and_then(|v| {
         v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
@@ -221,7 +221,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             .map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
         let is_crawford = game.get("is_crawford").and_then(Value::as_bool).unwrap_or(false);
         crawford_used |= is_crawford;
-        let mut game_last_action_id: Option<u32> = None;
 
         for (ply_offset, ply) in plies.iter().enumerate() {
             let context = format!("Game {game_number}, ply {}", ply_offset + 1);
@@ -250,7 +249,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
             // JSON color is v1 polarity (1 = White, 0 = Black). An illegal
             // set-position belongs to decision_color, not its editing seat.
-            game_last_action_id = Some(action_id);
 
             let color_value = if action_id == 31 && ply.get("illegal").and_then(Value::as_bool) == Some(true) {
                 ply.get("decision_color").and_then(Value::as_u64)

@@ -124,7 +124,6 @@ export const StudyPositionEditor: React.FC<StudyPositionEditorProps> = ({
     turn_index: 0,
     game_number: 1,
     last_game_winner: null,
-    resignation_offer: null,
   });
 
   const validatePosition = async () => {

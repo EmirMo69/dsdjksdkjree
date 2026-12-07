@@ -25,7 +25,6 @@ function makeState(): MatchState {
     turn_index: 0,
     move_history: [],
     last_game_winner: null,
-    resignation_offer: null,
   };
 }
 

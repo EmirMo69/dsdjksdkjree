@@ -127,7 +127,7 @@ pub fn compare_cube_decision(
             best_response_for_doubler,
         ),
         "double_take" => {
-            // HedgeHog cube_opponent_takes (src/cube/cube_types.h) is strict: ties drop.
+            // HedgeHog cube_opponent_takes from src/cube/cube_types.h (MIT License): ties drop.
             let best_is_take = double_take < double_pass;
             (
                 if best_is_take { "Take" } else { "Pass" },
