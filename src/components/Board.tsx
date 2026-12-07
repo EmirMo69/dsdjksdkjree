@@ -592,6 +592,8 @@ export const Board: React.FC<BoardProps> = ({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!canInteract || matchedCompleteMove || event.button !== 0) return;
+    // Keep keyboard follow-up controls (Space to confirm) available after a board move.
+    event.currentTarget.focus();
     const target = event.target;
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');

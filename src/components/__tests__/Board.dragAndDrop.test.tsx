@@ -396,6 +396,19 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the board keyboard-focused after a move so Space can confirm it", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const destination = screen.getByTestId("point-4");
+    const board = screen.getByLabelText(/Backgammon board/);
+    fireEvent.pointerDown(destination, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(destination, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.click(destination);
+    expect(document.activeElement).toBe(board);
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(onPlayMove).toHaveBeenCalledWith([step]);
+  });
+
   it("supports clicking a legal destination as an alternative to clicking its checker", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
