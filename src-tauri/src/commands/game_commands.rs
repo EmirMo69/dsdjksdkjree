@@ -2399,7 +2399,7 @@ mod cube_response_match_mwc_tests {
         // Passing awards two points to White, reaching the match target immediately.
         assert!((after_pass - 0.0).abs() < 0.0001);
         assert!(status.contains("Exact"));
-        assert!(met.contains("Kazaross-XG2"));
+        assert!(met.contains("Rockwell-Kazaross"));
     }
 
     #[test]
@@ -2409,8 +2409,8 @@ mod cube_response_match_mwc_tests {
             cube_response_match_mwc(&state).expect("post-Crawford MET should be available");
 
         // White is 1-away and Black is 3-away in a genuine Post-Crawford match.
-        // The Post-Crawford table gives White 81.5%.
-        assert!((before - 0.815).abs() < 0.0001);
+        // HedgeHog's Post-Crawford vector stores the trailer's MWC (0.32264); White's MWC is its complement (0.67736).
+        assert!((before - 0.67736).abs() < 0.0001);
         // Passing awards two points to Black, making White 1-away vs Black 1-away.
         assert!((after_pass - 0.500).abs() < 0.0001);
         assert!(status.contains("Exact"));

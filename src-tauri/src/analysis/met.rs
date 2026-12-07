@@ -165,8 +165,55 @@ impl MatchEquityTable {
         }
     }
 
-    /// MWC step value of 1 cube unit at `(away_a, away_b)` for EMG conversion.
-    /// Propagates `Unavailable` errors without substituting dummy MWC values.
+    /// HedgeHog `met_after_points_ex`: MWC after winning (+) or losing (-) points.
+    /// Ported from `src/cube/met.h` (MIT License).
+    pub fn met_after_points_ex(
+        &self,
+        away_a: u32,
+        away_b: u32,
+        points: i32,
+        is_post_crawford: bool,
+    ) -> Result<f64, String> {
+        let my_away = away_a.min(self.max_away as u32);
+        let opp_away = away_b.min(self.max_away as u32);
+        if points > 0 {
+            let new_away = (my_away as i64) - (points as i64);
+            if new_away <= 0 { return Ok(1.0); }
+            self.mwc(new_away as u32, opp_away, is_post_crawford)
+        } else if points < 0 {
+            let new_opp_away = (opp_away as i64) + (points as i64);
+            if new_opp_away <= 0 { return Ok(0.0); }
+            self.mwc(my_away, new_opp_away as u32, is_post_crawford)
+        } else {
+            self.mwc(my_away, opp_away, is_post_crawford)
+        }
+    }
+
+    /// HedgeHog `mwc_to_equity`, copied from `src/cube/met.h` (MIT License).
+    pub fn mwc_to_equity(mwc: f64, mwc_lose: f64, mwc_win: f64) -> f64 {
+        let span = mwc_win - mwc_lose;
+        if span < 1.0e-4 { mwc } else { (mwc - mwc_lose) / span * 2.0 - 1.0 }
+    }
+
+    /// HedgeHog `emg_anchors`, copied from `src/cube/met.h` (MIT License).
+    /// Returns [MWC after losing one cube, MWC after winning one cube].
+    pub fn emg_anchors(
+        &self,
+        my_away: u32,
+        opp_away: u32,
+        cube_value: u32,
+        post_crawford: bool,
+    ) -> Result<[f64; 2], String> {
+        let lose = self.met_after_points_ex(
+            my_away, opp_away, -(cube_value as i32), post_crawford,
+        )?;
+        let win = self.met_after_points_ex(
+            my_away, opp_away, cube_value as i32, post_crawford,
+        )?;
+        Ok([lose, win])
+    }
+
+    /// Half the single-win-to-single-loss MWC span, exactly HedgeHog `met_price_unit`.
     pub fn unit_mwc(
         &self,
         away_a: u32,
@@ -174,11 +221,9 @@ impl MatchEquityTable {
         cube_val: u32,
         is_post_crawford: bool,
     ) -> Result<f64, String> {
-        let win_a = away_a.saturating_sub(cube_val);
-        let win_b = away_b.saturating_sub(cube_val);
-        let mwc_win = self.mwc(win_a, away_b, is_post_crawford)?;
-        let mwc_lose = self.mwc(away_a, win_b, is_post_crawford)?;
-        Ok(((mwc_win - mwc_lose) / 2.0).max(0.0001))
+        let [mwc_lose, mwc_win] =
+            self.emg_anchors(away_a, away_b, cube_val, is_post_crawford)?;
+        Ok((mwc_win - mwc_lose) * 0.5)
     }
 
     pub fn from_csv(name: String, csv_text: &str) -> Result<Self, String> {
