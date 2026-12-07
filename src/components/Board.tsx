@@ -98,6 +98,7 @@ interface BoardProps {
   cubeEnabled?: boolean;
   forcedPass?: boolean;
   canDouble: boolean;
+  canTakeDouble?: boolean;
   beaverAllowed: boolean;
   canRaccoon?: boolean;
   pipWhite: number;
@@ -219,6 +220,7 @@ export const Board: React.FC<BoardProps> = ({
   cubeEnabled = true,
   forcedPass = false,
   canDouble,
+  canTakeDouble = true,
   beaverAllowed,
   canRaccoon = false,
   pipWhite,
@@ -1110,7 +1112,7 @@ export const Board: React.FC<BoardProps> = ({
               className={`cube-badge ${
                 cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
               }`}
-              disabled={!interactiveTurn || !(phase === "NeedRollOrDouble" && canDouble) && phase !== "CubeOffered"}
+              disabled={!interactiveTurn || (phase === "CubeOffered" ? !canTakeDouble : !(phase === "NeedRollOrDouble" && canDouble))}
               onClick={() => {
                 if (!interactiveTurn) return;
                 if (phase === "NeedRollOrDouble" && canDouble) onOfferDouble();
@@ -1122,8 +1124,8 @@ export const Board: React.FC<BoardProps> = ({
                 if (!interactiveTurn) return;
                 if (phase === "CubeOffered") onRespondDouble(false, false);
               }}
-              title={phase === "CubeOffered" ? "Left-click to take; right-click to pass" : "Click to offer a double"}
-              aria-label={phase === "CubeOffered" ? "Doubling cube: take or right-click to pass" : "Doubling cube"}
+              title={phase === "CubeOffered" ? (canTakeDouble ? "Left-click to take; right-click to pass" : "Take exceeds the cube limit; use Pass") : "Click to offer a double"}
+              aria-label={phase === "CubeOffered" ? (canTakeDouble ? "Doubling cube: take or right-click to pass" : "Doubling cube: take unavailable; pass") : "Doubling cube"}
             >
               {cubeDisplay}
             </button>
@@ -1264,6 +1266,7 @@ export const Board: React.FC<BoardProps> = ({
               type="button"
               className="btn-board-action btn-board-primary"
               onClick={() => onRespondDouble(true, false)}
+              disabled={!canTakeDouble}
             >
               Take
             </button>

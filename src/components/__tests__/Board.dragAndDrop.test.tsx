@@ -108,6 +108,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     dice: { d1: 3, d2: 1 },
     cube: { value: 1, owner: null, offered_by: null },
     canDouble: false,
+    canTakeDouble: true,
     beaverAllowed: false,
     pipWhite: 167,
     pipBlack: 167,
@@ -280,6 +281,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       resolveNew(false);
       await Promise.all([oldPlay, newPlay]);
     });
+  });
+
+  it("disables Take when accepting the cube would exceed its configured limit", () => {
+    const { onRespondDouble } = renderBoard({
+      phase: "CubeOffered",
+      cube: { value: 2, owner: null, offered_by: "White" },
+      canTakeDouble: false,
+    });
+
+    const take = screen.getByRole("button", { name: "Take" });
+    const pass = screen.getByRole("button", { name: "Pass" });
+    expect(take).toBeDisabled();
+    expect(pass).toBeEnabled();
+    fireEvent.click(take);
+    expect(onRespondDouble).not.toHaveBeenCalled();
   });
 
   it("does not restore a completed move after its board position changes during confirmation", async () => {
