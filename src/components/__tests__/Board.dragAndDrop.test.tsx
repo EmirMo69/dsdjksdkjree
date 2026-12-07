@@ -241,14 +241,17 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("submits a completed move only once while the first confirmation is pending", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const onPlayMove = vi.fn(() => new Promise<boolean>(() => {}));
-    renderBoard({ legalMoves: [makeSeq([step])], onPlayMove });
+    const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])], onPlayMove });
     const board = screen.getByLabelText(/Backgammon board/);
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.keyDown(board, { code: "Space" });
     fireEvent.keyDown(board, { code: "Space" });
+    fireEvent.click(screen.getByText("Undo"));
+    fireEvent.contextMenu(board);
 
     expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([step], false);
     expect((screen.getByLabelText("Left die value 1") as HTMLButtonElement).disabled).toBe(true);
   });
 
