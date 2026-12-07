@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Board, getGreedyBearOffStep, getVisibleCheckerCount } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
 import "../../styles/app.css";
@@ -271,6 +271,30 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([], true);
   });
 
+  it("right-clicking a die swaps order without cancelling a pending step", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first], false);
+
+    fireEvent.contextMenu(screen.getByLabelText("Right die value 1"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first], true);
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+
+  it("right-clicking a die swaps order without triggering the board context action", () => {
+    const { onPendingStateChange } = renderBoard();
+    fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+  });
+
   it("cancels the entire unfinished move with right-click anywhere", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
@@ -315,10 +339,16 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
-  it("shows a visible Forced banner after a forced pass", () => {
-    renderBoard({ forcedPass: true });
+  it("shows a visible Forced banner while the next player is waiting to roll", () => {
+    renderBoard({ forcedPass: true, phase: "NeedRollOrDouble", dice: null });
     expect(screen.getByText("Forced")).toBeTruthy();
     expect(screen.getByText("No legal move — turn passed")).toBeTruthy();
+  });
+
+  it("hides the previous forced-pass banner once the next player has rolled", () => {
+    renderBoard({ forcedPass: true, phase: "NeedMove" });
+    expect(screen.queryByText("Forced")).toBeNull();
+    expect(screen.queryByText("No legal move — turn passed")).toBeNull();
   });
 
   it("offers a double by clicking the cube and accepts a take/pass response on the cube", () => {
@@ -513,6 +543,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
   });
 
+  it("does not reuse a stale drag when a new pointer gesture starts off a checker", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const source = screen.getByTestId("point-7");
+    const emptyPoint = screen.getByTestId("point-3");
+    const destination = screen.getByTestId("point-4");
+
+    // Mouse pointer IDs are stable across gestures; the first pointer-up was lost off-board.
+    fireEvent.pointerDown(source, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerDown(emptyPoint, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(destination, { button: 0, pointerId: 1, clientX: 40, clientY: 40 });
+
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
   it("discards an in-progress drag when the pointer is canceled", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
@@ -675,19 +720,47 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     b.points[23] = -15;
     b.off[0] = 14;
     const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
-    const { onPlayMove } = renderBoard({
+    const { onPlayMove, onPendingStateChange } = renderBoard({
       board: b,
       dice: { d1: 1, d2: 2 },
       legalMoves: [makeSeq([finalBearOff], b)],
     });
 
     fireEvent.click(screen.getByTestId("point-0"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
     expect(vi.getTimerCount()).toBe(3);
     fireEvent.click(screen.getByText("Undo"));
     expect(vi.getTimerCount()).toBe(0);
 
     vi.advanceTimersByTime(1000);
     expect(onPlayMove).not.toHaveBeenCalled();
+  });
+
+  it("keeps the final bear-off pending in autosave when automatic commit is rejected", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const onPlayMove = vi.fn().mockResolvedValue(false);
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+      onPlayMove,
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+    expect(onPendingStateChange).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+
+    expect(onPlayMove).toHaveBeenCalledWith([finalBearOff]);
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
+    expect(onPendingStateChange).toHaveBeenCalledTimes(2);
   });
 
   it("cancels every pending checker flight and sound when right-click reverts the turn", () => {

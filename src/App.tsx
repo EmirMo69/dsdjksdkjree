@@ -15,7 +15,7 @@ import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent,
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, canHumanInteractWithBoard, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -469,7 +469,12 @@ export function App() {
   const handleRollResultFeedback = (snap: MatchSnapshot) => {
     playDiceSound();
     const last = snap.state.move_history[snap.state.move_history.length - 1];
-    if (last && last.action_type === "pass_no_legal_move" && last.dice) {
+    if (
+      snap.state.phase === "NeedRollOrDouble" &&
+      last &&
+      last.action_type === "pass_no_legal_move" &&
+      last.dice
+    ) {
       setStatusMsg("حرکت اجباری: هیچ حرکت قانونی وجود ندارد؛ نوبت به حریف واگذار شد.");
       // A forced pass belongs to the whole roll, not to each individual die.
       // Guard against the same snapshot being reported twice by overlapping UI paths.
@@ -484,6 +489,10 @@ export function App() {
         lastBlockedSoundKeyRef.current = blockedKey;
         playBlockedSound();
       }
+    } else {
+      // A successful roll starts the next turn; don't leave the previous
+      // forced-pass message visible throughout the opponent's move.
+      setStatusMsg("");
     }
   };
 
@@ -1867,7 +1876,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
-              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
+              canHumanInteractWithBoard(vsComputer, autoPlay, state.phase, activeDecisionPlayer)
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             // The score is constant throughout a game; use that game's historical

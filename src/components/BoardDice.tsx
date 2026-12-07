@@ -20,6 +20,11 @@ export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
   dice, turn, phase, diceOrder, dieStates, canSwap, canConfirm, onSwapDice, onConfirmMove,
 }) => {
   const handleDieClick = React.useCallback(() => { if (canConfirm) onConfirmMove(); else if (canSwap) onSwapDice(); }, [canConfirm, canSwap, onConfirmMove, onSwapDice]);
+  const handleDieContextMenu = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (canSwap) onSwapDice();
+  }, [canSwap, onSwapDice]);
   if (!dice) return null;
   if (phase === "OpeningRoll") return <>
     <div className="board-dice-overlay dice-side-left"><div className="board-dice-group">
@@ -41,10 +46,12 @@ export const BoardDice: React.FC<BoardDiceProps> = React.memo(({
     <div className="board-dice-group">
       <button type="button" className={dieClass(leftState, 0)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
+        onContextMenu={handleDieContextMenu}
         title={canConfirm ? "Click dice to confirm move" : "Left die (priority) — Click or right-click to swap"}
         aria-label={`Left die value ${leftVal}`}><DieFace value={leftVal} /></button>
       <button type="button" className={dieClass(rightState, 1)} disabled={!canSwap && !canConfirm}
         onClick={handleDieClick}
+        onContextMenu={handleDieContextMenu}
         title={canConfirm ? "Click dice to confirm move" : "Right die — Click or right-click to swap"}
         aria-label={`Right die value ${rightVal}`}><DieFace value={rightVal} /></button>
     </div>

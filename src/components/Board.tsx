@@ -531,13 +531,17 @@ export const Board: React.FC<BoardProps> = ({
       const pointRect = point.getBoundingClientRect();
       const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
       const checkerRect = checker?.getBoundingClientRect();
-      const checkerHeight = checkerRect?.height || 44;
+      const checkerHeight = 44;
       const isTop = canonicalIdx >= 12;
+      const frameTop = frameEl.getBoundingClientRect().top;
+      const firstCheckerCenterY = checkerRect
+        ? checkerRect.top - frameTop + checkerRect.height / 2
+        : isTop
+          ? pointRect.top - frameTop + checkerHeight / 2
+          : pointRect.bottom - frameTop - checkerHeight / 2;
       return {
         x: pointRect.left - frameEl.getBoundingClientRect().left + pointRect.width / 2,
-        y: isTop
-          ? pointRect.top - frameEl.getBoundingClientRect().top + checkerHeight / 2 + slot * checkerHeight
-          : pointRect.bottom - frameEl.getBoundingClientRect().top - checkerHeight / 2 - slot * checkerHeight,
+        y: firstCheckerCenterY + (isTop ? 1 : -1) * slot * checkerHeight,
       };
     };
     // AI steps arrive through externalPendingSteps after they have already
@@ -573,11 +577,15 @@ export const Board: React.FC<BoardProps> = ({
           );
           if (!stack) return null;
           const playerIndex = turn === "White" ? 0 : 1;
+          const visibleOffCount = getVisibleCheckerCount(
+            animationBoard.off[playerIndex],
+            inFlightLandingCounts.get(turn)?.get(0) ?? 0
+          );
           return getBearOffTrayCheckerCenter(
             stack.getBoundingClientRect(),
             frameEl.getBoundingClientRect(),
             turn,
-            animationBoard.off[playerIndex],
+            visibleOffCount,
             priorSteps !== undefined
           );
         })()
@@ -675,6 +683,9 @@ export const Board: React.FC<BoardProps> = ({
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
+        onPendingStateChange?.(nextSteps, swapped);
+        // Persist the completed pending turn before the delayed auto-commit so
+        // autosave/recovery cannot lose the final bear-off during its animation.
         // Lock confirmation immediately; the final checker is still animating.
         autoConfirmScheduledRef.current = true;
         confirmInFlightRef.current = true;
@@ -688,6 +699,9 @@ export const Board: React.FC<BoardProps> = ({
               if (ok !== false) {
                 setPendingSteps([]);
                 onPendingStateChange?.([], false);
+              } else {
+                // A Tutor block or backend rejection leaves this move pending.
+                onPendingStateChange?.(nextSteps, swapped);
               }
             } finally {
               confirmInFlightRef.current = false;
@@ -730,7 +744,9 @@ export const Board: React.FC<BoardProps> = ({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!canInteract || matchedCompleteMove || event.button !== 0) return;
-    // A previous drag may not have produced a click event; never suppress the next gesture.
+    // A previous drag may have ended outside the board without a pointer-up.
+    // Start every new primary-pointer gesture from a clean drag state.
+    dragRef.current = null;
     suppressClickRef.current = false;
     // Keep keyboard follow-up controls (Space to confirm) available after a board move.
     event.currentTarget.focus();
@@ -887,21 +903,26 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
-        const r = getCachedRect('[data-testid="bar"]');
-        if (r) {
-          return {
-            x: r.left - fRect.left + r.width / 2,
-            y: r.top - fRect.top + (turn === "White" ? r.height * 0.72 : r.height * 0.28),
-          };
-        }
+        const laneSelector = turn === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top";
+        const laneRect = getCachedRect(laneSelector);
+        if (laneRect) return getBarCheckerCenter(laneRect, fRect);
       }
       if (relPt === 0) {
-        const r = getCachedRect('[data-testid="bearoff-tray"]');
-        if (r) {
-          return {
-            x: r.left - fRect.left + r.width / 2,
-            y: r.top - fRect.top + (turn === "White" ? r.height * 0.78 : r.height * 0.22),
-          };
+        const playerIndex = turn === "White" ? 0 : 1;
+        const stackSelector = turn === "White"
+          ? ".tray-half-bottom .tray-chips-stack"
+          : ".tray-half-top .tray-chips-stack";
+        const stackRect = getCachedRect(stackSelector);
+        if (stackRect) {
+          const existingOff = previewBoard.off[playerIndex];
+          return getBearOffTrayCheckerCenter(
+            stackRect,
+            fRect,
+            turn,
+            existingOff,
+            false,
+            Math.max(0, slotIdx - existingOff)
+          );
         }
       }
       const cIdx = relToCanonical(turn, relPt);
@@ -911,12 +932,18 @@ export const Board: React.FC<BoardProps> = ({
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
       const isTop = cIdx >= 12;
-      const chipR = Math.min(r.width * 0.42, 22);
-      const stepY = chipR * 1.85;
+      const checkerRect = getCachedRect(
+        `[data-testid="point-${cIdx}"] .checkers-stack .checker`
+      );
+      // Use the untransformed CSS layout size; getBoundingClientRect includes hover scaling.
+      const checkerSize = 44;
       const x = r.left - fRect.left + r.width / 2;
-      const y = isTop
-        ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
-        : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
+      const firstCheckerCenterY = checkerRect
+        ? checkerRect.top - fRect.top + checkerSize / 2
+        : isTop
+          ? r.top - fRect.top + checkerSize / 2
+          : r.bottom - fRect.top - checkerSize / 2;
+      const y = firstCheckerCenterY + (isTop ? 1 : -1) * clampedSlot * checkerSize;
       return { x, y };
     };
 
@@ -947,6 +974,8 @@ export const Board: React.FC<BoardProps> = ({
         setPendingSteps([]);
         onPendingStateChange?.([], false);
       } else {
+        // Keep autosave/recovery aligned with the still-visible completed move.
+        onPendingStateChange?.(matchedCompleteMove.steps, swapped);
         logMoveDiag("confirm_move_rejected_or_paused", null, null);
       }
     } finally {
@@ -1091,7 +1120,7 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
 
-        {forcedPass && (
+        {forcedPass && phase === "NeedRollOrDouble" && (
           <div className="forced-pass-banner" role="status" aria-live="polite">
             <strong>Forced</strong>
             <span>No legal move — turn passed</span>

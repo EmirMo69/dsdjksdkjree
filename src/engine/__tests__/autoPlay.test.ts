@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AI_STEP_DELAY_MS,
   INSTANT_AI_STEP_DELAY_MS,
+  canHumanInteractWithBoard,
   clampAutoPlayDelay,
   createCancellableSleep,
   getAutoPlayStepWaitMs,
@@ -85,6 +86,25 @@ describe("AI checker animation pacing", () => {
 
   it("uses safe defaults for invalid timing values", () => {
     expect(getAutoPlayStepWaitMs(Number.NaN, Number.NaN)).toBe(185);
+  });
+});
+
+describe("Manual board input ownership", () => {
+  it("allows only the human-controlled seat in versus-computer mode", () => {
+    expect(canHumanInteractWithBoard(true, false, "NeedMove", "White")).toBe(true);
+    expect(canHumanInteractWithBoard(true, false, "NeedMove", "Black")).toBe(false);
+    expect(canHumanInteractWithBoard(true, false, "OpeningRoll", "Black")).toBe(true);
+  });
+
+  it("allows both seats in human-versus-human mode", () => {
+    expect(canHumanInteractWithBoard(false, false, "NeedMove", "White")).toBe(true);
+    expect(canHumanInteractWithBoard(false, false, "NeedMove", "Black")).toBe(true);
+  });
+
+  it("disables manual input for both seats and the opening roll during auto-play", () => {
+    expect(canHumanInteractWithBoard(true, true, "NeedMove", "White")).toBe(false);
+    expect(canHumanInteractWithBoard(true, true, "NeedMove", "Black")).toBe(false);
+    expect(canHumanInteractWithBoard(false, true, "OpeningRoll", "White")).toBe(false);
   });
 });
 

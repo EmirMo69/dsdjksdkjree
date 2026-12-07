@@ -41,9 +41,9 @@ describe("bear-off tray animation geometry", () => {
     const white = getBearOffTrayCheckerCenter(whiteStack, frame, "White", 3);
     const black = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 3);
     expect(white.x).toBe(834);
-    expect(white.y).toBe(355);
+    expect(white.y).toBe(353);
     expect(black.x).toBe(834);
-    expect(black.y).toBe(99);
+    expect(black.y).toBe(101);
   });
 
   it("uses the first chip position when the tray stack is empty", () => {
@@ -64,6 +64,18 @@ describe("bear-off tray animation geometry", () => {
     const black = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 2, true);
     expect(white.y).toBe(365);
     expect(black.y).toBe(101);
+  });
+
+  it("spaces successive predicted bear-off arrows by the rendered chip pitch", () => {
+    const frame = { left: 100, top: 40 } as DOMRect;
+    const whiteStack = { left: 900, top: 400, width: 68, height: 34 } as DOMRect;
+    const blackStack = { left: 900, top: 100, width: 68, height: 34 } as DOMRect;
+    const whiteNext = getBearOffTrayCheckerCenter(whiteStack, frame, "White", 3, false, 0);
+    const whiteAfter = getBearOffTrayCheckerCenter(whiteStack, frame, "White", 3, false, 1);
+    const blackNext = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 3, false, 0);
+    const blackAfter = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 3, false, 1);
+    expect(whiteNext.y - whiteAfter.y).toBe(12);
+    expect(blackAfter.y - blackNext.y).toBe(12);
   });
 });
 
