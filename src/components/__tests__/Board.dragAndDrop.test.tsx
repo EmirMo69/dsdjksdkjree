@@ -414,8 +414,9 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
     const nextBoard = standardBoard();
-    nextBoard.points[1] += 1;
-    rerender(<Board {...props} board={nextBoard} />);
+    nextBoard.points[1] = 1;
+    nextBoard.points[7] -= 1;
+    rerender(<Board {...props} board={nextBoard} legalMoves={[]} />);
     expect(vi.getTimerCount()).toBe(0);
     vi.runOnlyPendingTimers();
     expect(vi.getTimerCount()).toBe(0);
