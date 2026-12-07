@@ -31,7 +31,7 @@ export function getBarCheckerCenter(
 ): { x: number; y: number } {
   return {
     x: laneRect.left - frameRect.left + laneRect.width / 2,
-    y: laneRect.top - frameRect.top + (laneRect.height > 0 ? laneRect.height / 2 : 22),
+    y: laneRect.top - frameRect.top + laneRect.height / 2,
   };
 }
 

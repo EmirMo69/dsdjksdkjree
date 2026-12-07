@@ -21,7 +21,8 @@ describe("checker animation source slot", () => {
 describe("bar checker animation geometry", () => {
   it("uses the actual bar rectangle and the correct player lane", () => {
     const whiteLane = { left: 420, top: 420, width: 60, height: 44 } as DOMRect;
-    const blackLane = { left: 420, top: 110, width: 60, height: 0 } as DOMRect;
+    // CSS reserves a 44px lane even while the last checker is in flight.
+    const blackLane = { left: 420, top: 110, width: 60, height: 44 } as DOMRect;
     const frame = { left: 100, top: 40 } as DOMRect;
     const white = getBarCheckerCenter(whiteLane, frame);
     const black = getBarCheckerCenter(blackLane, frame);

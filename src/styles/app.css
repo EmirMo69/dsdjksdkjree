@@ -139,6 +139,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 8px 0; cursor: pointer; z-index: 5;
 }
 .bar-pip { font-size: 13px; font-weight: 700; color: var(--muted); }
+/* Keep both animation lanes measurable even when their last checker is in flight. */
+.bar-checkers-top, .bar-checkers-bottom {
+  min-height: 44px; width: 100%; display: flex; align-items: center; justify-content: center;
+}
 .cube-badge {
   width: 34px; height: 34px; border-radius: 6px;
   background: #e6dfd5; color: #171310; border: 2px solid #bfb3a3;
