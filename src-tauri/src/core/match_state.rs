@@ -821,6 +821,21 @@ mod beaver_tests {
     }
 
     #[test]
+    fn cube_offer_at_non_power_limit_can_be_passed_but_not_taken() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 2;
+        state.cube_limit = 3;
+
+        assert!(state.can_double());
+        state.offer_double().unwrap();
+        assert!(state.respond_double(true, false).is_err());
+        assert!(state.respond_double(false, false).is_ok());
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.last_game_winner.unwrap().0, Player::White);
+    }
+
+    #[test]
     fn cube_take_and_raccoon_reject_u32_multiplication_overflow() {
         let mut take = MatchState::new(GameMode::MoneyGame, 0, false, false);
         take.phase = TurnPhase::CubeOffered;
