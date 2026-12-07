@@ -146,7 +146,8 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 
 /// Imports HedgeHog's official OGXM JSON projection. Boards are reconstructed from
 /// the codec's OGIDs and every checker play is matched against native legal moves.
-/// Port of HedgeHog `js/ogxm-view/score.js` score helpers (MIT License).
+/// Ports HedgeHog `js/ogxm-view/score.js` score helpers, `src/match/ogxm2_score.cpp` score walking,
+/// and the fixed-point JSON conversion from `src/match/ogxm2_json.cpp` (MIT License).
 fn clean_match_start_score(doc: &serde_json::Value, key: &str, index: usize, match_length: u32) -> u32 {
     let raw = doc.get("score_start")
         .and_then(serde_json::Value::as_array)
@@ -739,6 +740,29 @@ mod pre_action_board_ogxm_tests {
         let encoded = encode_ogxm(&sample_match()).unwrap();
         let decoded = decode_ogxm(&encoded).unwrap();
         assert_eq!(decoded.move_history[0].board_before, Some(Board::standard()));
+    }
+
+    #[test]
+    fn ogxm_round_trip_preserves_signed_settlement_and_micro_point_score() {
+        let mut state = sample_match();
+        state.move_history[0].action_type = "settle".into();
+        state.move_history[0].settle_value_micropoints = Some(-1_234_567);
+        state.ogxm_score_micropoints = [0, 1_234_567];
+
+        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        assert_eq!(decoded.move_history[0].settle_value_micropoints, Some(-1_234_567));
+        assert_eq!(decoded.ogxm_score_micropoints, [0, 1_234_567]);
+    }
+
+    #[test]
+    fn legacy_app_ogxm_seeds_micro_points_from_integer_score() {
+        let mut value: serde_json::Value =
+            serde_json::from_str(&encode_ogxm(&sample_match()).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("ogxm_score_micropoints");
+        value["score"] = serde_json::json!([3, 2]);
+
+        let decoded = decode_ogxm(&value.to_string()).unwrap();
+        assert_eq!(decoded.ogxm_score_micropoints, [3_000_000, 2_000_000]);
     }
 
     #[test]

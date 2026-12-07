@@ -10,8 +10,12 @@ The following files are the upstream sources for the copied data or ported logic
   - MET and Post-Crawford table data, plus the `met_after_points_ex`, `mwc_to_equity`, and `emg_anchors` logic.
   - Upstream: `reference/hedgehog-public-source/extracted/hedgehog-public-main/src/cube/met.h`
 - `src-tauri/src/core/ogxm.rs`
-  - Match-start score normalization, capped game awards, and score walking.
+  - Match-start score normalization and capped game awards.
   - Upstream: `reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/score.js`
+  - OGXM score walking and micro-point settlement accounting.
+  - Upstream: `reference/hedgehog-public-source/extracted/hedgehog-public-main/src/match/ogxm2_score.cpp`
+  - Six-decimal fixed-point JSON conversion.
+  - Upstream: `reference/hedgehog-public-source/extracted/hedgehog-public-main/src/match/ogxm2_json.cpp`
 - `src-tauri/src/analysis/pr.rs`
   - Strict take/pass tie handling follows `cube_opponent_takes`.
   - Upstream: `reference/hedgehog-public-source/extracted/hedgehog-public-main/src/cube/cube_types.h`
