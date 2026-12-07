@@ -55,6 +55,16 @@ describe("bear-off tray animation geometry", () => {
     expect(white.y).toBe(475);
     expect(black.y).toBe(65);
   });
+
+  it("targets a chip already rendered by the external AI preview", () => {
+    const frame = { left: 100, top: 40 } as DOMRect;
+    const whiteStack = { left: 900, top: 400, width: 68, height: 46 } as DOMRect;
+    const blackStack = { left: 900, top: 100, width: 68, height: 46 } as DOMRect;
+    const white = getBearOffTrayCheckerCenter(whiteStack, frame, "White", 2, true);
+    const black = getBearOffTrayCheckerCenter(blackStack, frame, "Black", 2, true);
+    expect(white.y).toBe(365);
+    expect(black.y).toBe(101);
+  });
 });
 
 describe("checker animation duration", () => {
