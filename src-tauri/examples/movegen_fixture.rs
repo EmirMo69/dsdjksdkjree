@@ -1,4 +1,6 @@
-use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
+use backgammon_studio_lib::core::{
+    encode_ogid, generate_legal_moves, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
+};
 use serde_json::{json, Value};
 
 fn standard() -> Board {
@@ -82,15 +84,36 @@ fn main() {
         for d1 in 1..=6 {
             for d2 in 1..=6 {
                 let dice = DiceRoll::new(d1, d2).expect("valid fixture dice");
-                let boards: Vec<Value> = generate_legal_moves(board, *player, dice)
+                let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+                state.board = board.clone();
+                state.turn = *player;
+                state.phase = TurnPhase::NeedMove;
+                state.dice = Some(dice);
+                state.turn_index = 1;
+                let input_ogid = encode_ogid(&state);
+                let mut expected_board_keys: Vec<String> = generate_legal_moves(board, *player, dice)
                     .into_iter()
-                    .map(|sequence| serde_json::to_value(sequence.resulting_board).expect("serialize board"))
+                    .map(|sequence| {
+                        let mut successor = state.clone();
+                        successor.board = sequence.resulting_board;
+                        successor.turn = player.opponent();
+                        successor.phase = TurnPhase::NeedRollOrDouble;
+                        successor.dice = None;
+                        encode_ogid(&successor)
+                            .split(':')
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .join(":")
+                    })
                     .collect();
+                expected_board_keys.sort();
+                expected_board_keys.dedup();
                 results.push(json!({
                     "position": name,
                     "player": if *player == Player::White { "White" } else { "Black" },
                     "dice": [d1, d2],
-                    "boards": boards,
+                    "input_ogid": input_ogid,
+                    "expected_board_keys": expected_board_keys,
                 }));
             }
         }
