@@ -131,9 +131,19 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     if doc.get("replay_complete").and_then(Value::as_bool) == Some(false) {
         return Err("HedgeHog OGXM reports an incomplete match replay.".into());
     }
-    let variant = doc.get("variant").and_then(Value::as_str).unwrap_or("backgammon");
-    if variant != "backgammon" && variant != "0" {
-        return Err(format!("Unsupported HedgeHog OGXM variant '{variant}'; this board supports standard 15-checker backgammon only."));
+    if let Some(major) = doc.get("ogxm").and_then(|v| v.get("major")).and_then(Value::as_u64) {
+        if major > 2 {
+            return Err(format!("Unsupported OGXM major version {major}; this importer supports versions 1 and 2."));
+        }
+    }
+    let variant_supported = match doc.get("variant") {
+        None => true, // v1 projection compatibility
+        Some(Value::String(name)) => name == "backgammon",
+        Some(Value::Number(number)) => number.as_u64() == Some(0),
+        _ => false,
+    };
+    if !variant_supported {
+        return Err("Unsupported HedgeHog OGXM variant; this board supports standard 15-checker backgammon only.".into());
     }
     let games = doc.get("games").and_then(Value::as_array)
         .ok_or("HedgeHog OGXM projection has no games array.")?;
