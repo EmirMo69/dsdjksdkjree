@@ -690,7 +690,7 @@ mod beaver_tests {
     }
 
     #[test]
-    fn beaver_creates_a_pending_decision_for_the_original_doubler() {
+    fn beaver_completes_the_double_and_returns_the_roll_to_the_original_doubler() {
         let state = beaver_offer();
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(state.turn, Player::White);
@@ -743,7 +743,7 @@ mod beaver_tests {
     }
 
     #[test]
-    fn pending_beaver_and_raccoon_states_survive_saved_match_json_round_trip() {
+    fn completed_beaver_and_raccoon_states_survive_saved_match_json_round_trip() {
         let state = beaver_offer();
         let json = serde_json::to_string(&state).expect("serialize pending beaver");
         let mut restored: MatchState =

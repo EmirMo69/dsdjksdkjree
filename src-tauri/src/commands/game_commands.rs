@@ -1999,9 +1999,8 @@ fn choose_ai_cube_response_with_beaver(
     }
 }
 
-/// Reconstructs the position after a Beaver has been offered, from the
-/// original doubler's perspective. The beaverer owns the four-times cube;
-/// the original doubler is now on roll and must choose take or drop.
+/// Evaluates the immediate 8x Raccoon option after a completed 4x Beaver.
+/// If the original doubler declines to raccoon, normal rolling continues.
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
     let (cube_state, raccoon_decision) = {

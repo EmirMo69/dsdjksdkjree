@@ -1393,6 +1393,8 @@ export function App() {
     double_take: "Take",
     double_pass: "Pass",
     beaver_offer: "Beaver",
+    beaver_take: "Beaver taken (legacy save)",
+    beaver_pass: "Beaver dropped (legacy save)",
     raccoon_offer: "Raccoon",
     pass_no_legal_move: "Forced pass",
   } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
