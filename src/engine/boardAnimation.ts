@@ -35,3 +35,16 @@ export function getBarCheckerCenter(
     y: barRect.top - frameRect.top + barRect.height * (player === "White" ? 0.72 : 0.28),
   };
 }
+
+
+/** Resolve a bear-off tray landing lane in board-frame coordinates. */
+export function getBearOffTrayCheckerCenter(
+  trayRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  frameRect: Pick<DOMRect, "left" | "top">,
+  player: "White" | "Black",
+): { x: number; y: number } {
+  return {
+    x: trayRect.left - frameRect.left + trayRect.width / 2,
+    y: trayRect.top - frameRect.top + trayRect.height * (player === "White" ? 0.78 : 0.22),
+  };
+}

@@ -12,7 +12,7 @@ import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
-import { getBarCheckerCenter, getSourceCheckerSlot } from "../engine/boardAnimation";
+import { getBarCheckerCenter, getBearOffTrayCheckerCenter, getSourceCheckerSlot } from "../engine/boardAnimation";
 
 interface FlyingItem {
   batchId: number;
@@ -502,7 +502,15 @@ export const Board: React.FC<BoardProps> = ({
     const destinationCount = st.to > 0 && !st.hit
       ? Math.max(0, relativeAt(animationBoard, turn, st.to))
       : 0;
-    const destinationCenter = getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
+    const destinationCenter = st.to === 0
+      ? (() => {
+          if (!frameEl) return null;
+          const tray = frameEl.querySelector<HTMLElement>('[data-testid="bearoff-tray"]');
+          return tray
+            ? getBearOffTrayCheckerCenter(tray.getBoundingClientRect(), frameEl.getBoundingClientRect(), turn)
+            : null;
+        })()
+      : getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
     const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;

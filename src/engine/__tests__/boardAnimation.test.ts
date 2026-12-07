@@ -3,6 +3,7 @@ import {
   DEFAULT_CHECKER_ANIMATION_DURATION_MS,
   getSourceCheckerSlot,
   getBarCheckerCenter,
+  getBearOffTrayCheckerCenter,
   clampCheckerAnimationDuration,
   parseCheckerAnimationDuration,
 } from "../boardAnimation";
@@ -23,6 +24,15 @@ describe("bar checker animation geometry", () => {
     const frame = { left: 100, top: 40 } as DOMRect;
     expect(getBarCheckerCenter(bar, frame, "White")).toEqual({ x: 350, y: 448.8 });
     expect(getBarCheckerCenter(bar, frame, "Black")).toEqual({ x: 350, y: 211.20000000000002 });
+  });
+});
+
+describe("bear-off tray animation geometry", () => {
+  it("uses the actual tray rectangle and the correct player lane", () => {
+    const tray = { left: 900, top: 100, width: 68, height: 540 } as DOMRect;
+    const frame = { left: 100, top: 40 } as DOMRect;
+    expect(getBearOffTrayCheckerCenter(tray, frame, "White")).toEqual({ x: 834, y: 481.2 });
+    expect(getBearOffTrayCheckerCenter(tray, frame, "Black")).toEqual({ x: 834, y: 178.8 });
   });
 });
 
