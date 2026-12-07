@@ -337,6 +337,8 @@ export const Board: React.FC<BoardProps> = ({
       `${matchId}-${turn}-${phase}-${dice?.d1 ?? 0}-${dice?.d2 ?? 0}-${board.points.join(",")}-${board.bar.join(",")}-${board.off.join(",")}-${legalMoves.length}`,
     [matchId, turn, phase, dice, board, legalMoves.length]
   );
+  const boardKeyRef = useRef(boardKey);
+  boardKeyRef.current = boardKey;
 
   useEffect(() => {
     // Timers belong to the previous position/turn; never let delayed sounds,
@@ -687,6 +689,7 @@ export const Board: React.FC<BoardProps> = ({
         // Persist the completed pending turn before the delayed auto-commit so
         // autosave/recovery cannot lose the final bear-off during its animation.
         // Lock confirmation immediately; the final checker is still animating.
+        const autoConfirmBoardKey = boardKey;
         autoConfirmScheduledRef.current = true;
         confirmInFlightRef.current = true;
         setIsConfirmingMove(true);
@@ -701,7 +704,9 @@ export const Board: React.FC<BoardProps> = ({
                 onPendingStateChange?.([], false);
               } else {
                 // A Tutor block or backend rejection leaves this move pending.
-                onPendingStateChange?.(nextSteps, swapped);
+                if (boardKeyRef.current === autoConfirmBoardKey) {
+                  onPendingStateChange?.(nextSteps, swapped);
+                }
               }
             } finally {
               confirmInFlightRef.current = false;
@@ -966,6 +971,7 @@ export const Board: React.FC<BoardProps> = ({
 
   const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove || confirmInFlightRef.current) return;
+     const confirmationBoardKey = boardKey;
     confirmInFlightRef.current = true;
     setIsConfirmingMove(true);
     try {
@@ -975,7 +981,9 @@ export const Board: React.FC<BoardProps> = ({
         onPendingStateChange?.([], false);
       } else {
         // Keep autosave/recovery aligned with the still-visible completed move.
-        onPendingStateChange?.(matchedCompleteMove.steps, swapped);
+        if (boardKeyRef.current === confirmationBoardKey) {
+          onPendingStateChange?.(matchedCompleteMove.steps, swapped);
+        }
         logMoveDiag("confirm_move_rejected_or_paused", null, null);
       }
     } finally {
