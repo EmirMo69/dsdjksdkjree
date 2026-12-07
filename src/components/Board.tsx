@@ -250,6 +250,9 @@ export const Board: React.FC<BoardProps> = ({
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const confirmInFlightRef = useRef(false);
+  const autoConfirmScheduledRef = useRef(false);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const dragRef = useRef<{ from: number; x: number; y: number; pointerId: number } | null>(null);
   const suppressClickRef = useRef(false);
@@ -294,6 +297,12 @@ export const Board: React.FC<BoardProps> = ({
     // Timers belong to the previous position/turn; never let delayed sounds,
     // animation cleanup, or auto-confirm callbacks leak into a new board state.
     clearBoardTimeouts();
+    // If a board reset cancels the delayed bear-off auto-confirm, release its lock.
+    if (autoConfirmScheduledRef.current) {
+      autoConfirmScheduledRef.current = false;
+      confirmInFlightRef.current = false;
+      setIsConfirmingMove(false);
+    }
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
@@ -609,12 +618,22 @@ export const Board: React.FC<BoardProps> = ({
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
+        // Lock confirmation immediately; the final checker is still animating.
+        autoConfirmScheduledRef.current = true;
+        confirmInFlightRef.current = true;
+        setIsConfirmingMove(true);
         scheduleBoardTimeout(() => {
+          autoConfirmScheduledRef.current = false;
           void (async () => {
-            const ok = await onPlayMove(nextSteps);
-            if (ok !== false) {
-              setPendingSteps([]);
-              onPendingStateChange?.([], false);
+            try {
+              const ok = await onPlayMove(nextSteps);
+              if (ok !== false) {
+                setPendingSteps([]);
+                onPendingStateChange?.([], false);
+              }
+            } finally {
+              confirmInFlightRef.current = false;
+              setIsConfirmingMove(false);
             }
           })();
         }, checkerAnimationDurationMs + 40);
@@ -852,13 +871,20 @@ export const Board: React.FC<BoardProps> = ({
   }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
-    if (!matchedCompleteMove) return;
-    const ok = await onPlayMove(matchedCompleteMove.steps);
-    if (ok !== false) {
-      setPendingSteps([]);
-      onPendingStateChange?.([], false);
-    } else {
-      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    if (!matchedCompleteMove || confirmInFlightRef.current) return;
+    confirmInFlightRef.current = true;
+    setIsConfirmingMove(true);
+    try {
+      const ok = await onPlayMove(matchedCompleteMove.steps);
+      if (ok !== false) {
+        setPendingSteps([]);
+        onPendingStateChange?.([], false);
+      } else {
+        logMoveDiag("confirm_move_rejected_or_paused", null, null);
+      }
+    } finally {
+      confirmInFlightRef.current = false;
+      setIsConfirmingMove(false);
     }
   }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
 
@@ -1197,7 +1223,7 @@ export const Board: React.FC<BoardProps> = ({
           diceOrder={diceOrder}
           dieStates={dieStates}
           canSwap={canInteract && !matchedCompleteMove}
-          canConfirm={canInteract && matchedCompleteMove !== null}
+          canConfirm={canInteract && matchedCompleteMove !== null && !isConfirmingMove}
           onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />
