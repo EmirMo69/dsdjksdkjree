@@ -2003,7 +2003,7 @@ export function App() {
                     <span>اختلاف ارزش تصمیم: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
                     {cubeResponseAdvice.match_mwc_before !== null && cubeResponseAdvice.match_mwc_after_pass !== null && (
                       <>
-                        <span>شانس برد مسابقهٔ شما با Take: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
+                        <span>شانس برد مسابقهٔ شما در صورت قبول (Take): <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
                         <span>شانس برد مسابقهٔ شما در صورت Pass: <b className="mono">{(cubeResponseAdvice.match_mwc_after_pass * 100).toFixed(1)}٪</b></span>
                         <span className="muted-inline">{cubeResponseAdvice.match_mwc_met} · {cubeResponseAdvice.match_mwc_status}</span>
                       </>
