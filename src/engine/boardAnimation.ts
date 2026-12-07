@@ -44,9 +44,10 @@ export function getBearOffTrayCheckerCenter(
   existingCount: number,
 ): { x: number; y: number } {
   const hasExistingChips = existingCount > 0;
+  const stackBottom = stackRect.top + stackRect.height;
   const y = player === "White"
-    ? (hasExistingChips ? stackRect.top - 5 : stackRect.bottom - 5)
-    : (hasExistingChips ? stackRect.bottom + 5 : stackRect.top + 5);
+    ? (hasExistingChips ? stackRect.top - 5 : stackBottom - 5)
+    : (hasExistingChips ? stackBottom + 5 : stackRect.top + 5);
   return {
     x: stackRect.left - frameRect.left + stackRect.width / 2,
     y: y - frameRect.top,
