@@ -145,7 +145,7 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
-  const [cubeLimit, setCubeLimit] = useState(32);
+  const [cubeLimit, setCubeLimit] = useState(64);
   const [moneyJacoby, setMoneyJacoby] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -1673,7 +1673,7 @@ export function App() {
               <span>Cube limit</span>
               <select value={cubeLimit} onChange={(e) => setCubeLimit(Number(e.target.value))}>
                 <option value={0}>No cube</option>
-                {[2, 4, 8, 16, 32].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+                {[2, 4, 8, 16, 32, 64].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
               </select>
             </label>
             <button

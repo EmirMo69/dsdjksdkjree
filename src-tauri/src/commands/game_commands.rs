@@ -1,3 +1,18 @@
+#[cfg(test)]
+mod cube_limit_validation_tests {
+    use super::validated_cube_limit;
+
+    #[test]
+    fn cube_limit_keeps_explicit_no_cube_and_accepts_hedgehog_limits() {
+        assert_eq!(validated_cube_limit(0), 0);
+        for limit in [1, 2, 4, 8, 16, 32, 64] {
+            assert_eq!(validated_cube_limit(limit), limit);
+        }
+        assert_eq!(validated_cube_limit(3), 64);
+        assert_eq!(validated_cube_limit(128), 64);
+    }
+}
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
@@ -456,8 +471,18 @@ pub fn prepare_new_match_and_persist(
     beaver: bool,
 ) -> Result<MatchState, String> {
     prepare_new_match_and_persist_with_cube_limit(
-        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 32,
+        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 64,
     )
+}
+
+fn validated_cube_limit(cube_limit: u32) -> u32 {
+    // HedgeHog cube_types.h: 0 means no recorded limit at the file layer;
+    // this app deliberately reserves 0 for its explicit "No cube" option.
+    // 1 is the cubeless limit; 2..=64 are supported powers of two.
+    match cube_limit {
+        0 | 1 | 2 | 4 | 8 | 16 | 32 | 64 => cube_limit,
+        _ => 64,
+    }
 }
 
 pub fn prepare_new_match_and_persist_with_cube_limit(
@@ -473,10 +498,7 @@ pub fn prepare_new_match_and_persist_with_cube_limit(
 ) -> Result<MatchState, String> {
     archive_before_new_match(db, current, pending)?;
     let mut next_state = MatchState::new(mode, target_score, jacoby, beaver);
-    next_state.cube_limit = match cube_limit {
-        0 | 2 | 4 | 8 | 16 | 32 | 64 => cube_limit,
-        _ => 32,
-    };
+    next_state.cube_limit = validated_cube_limit(cube_limit);
     db.save_autosave(&next_state, &[], false, vs_computer)?;
     Ok(next_state)
 }
@@ -519,7 +541,7 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
-            cube_limit.unwrap_or(32),
+            cube_limit.unwrap_or(64),
         )?
     };
 
