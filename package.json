@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:build": "tauri build --bundles nsis",
-    "test:hedgehog-view": "node --test reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/*.test.mjs"
+    "test:hedgehog-view": "node --test reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/*.test.mjs",
+    "test:hedgehog-codec": "node --test reference/hedgehog-public-source/extracted/hedgehog-public-main/npm/test/*.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",

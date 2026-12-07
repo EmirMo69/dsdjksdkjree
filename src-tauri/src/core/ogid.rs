@@ -69,7 +69,8 @@ pub fn encode_ogid(state: &MatchState) -> String {
         .unwrap_or(state.phase);
     let cube_just_taken = effective_phase == TurnPhase::NeedRollOrDouble
         && state.move_history.last().is_some_and(|record| {
-            record.game_number == state.game_number && record.action_type == "double_take"
+            record.game_number == state.game_number
+                && matches!(record.action_type.as_str(), "double_take" | "beaver_offer" | "raccoon_offer")
         });
     // OGID cube field 3 is [owner][log2(value)][action], not the
     // identity of the player who offered the cube.

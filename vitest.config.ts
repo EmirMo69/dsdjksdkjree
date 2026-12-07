@@ -7,6 +7,6 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     // Upstream OGXM tests use node:test and run separately under Node in CI.
-    exclude: [...configDefaults.exclude, "reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/**"],
+    exclude: [...configDefaults.exclude, "reference/hedgehog-public-source/**"],
   },
 });

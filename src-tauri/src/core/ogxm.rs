@@ -163,10 +163,10 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
     let mut crawford_used = false;
-    let mut pending_beaver = false;
+    let mut after_beaver = false;
 
     for (game_offset, game) in games.iter().enumerate() {
-        pending_beaver = false;
+        after_beaver = false;
         let plies = game.get("plies").and_then(Value::as_array)
             .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
         let game_number = game.get("game_index").and_then(Value::as_u64)
@@ -191,6 +191,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
             let action_id = ply.get("action_id").and_then(Value::as_u64)
                 .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
+            let raccoon_is_legal = after_beaver;
+            after_beaver = false;
 
             // OGXM 2.3 markers carry no color and do not represent a played action.
             if matches!(action_id, 24 | 25 | 26 | 30) {
@@ -238,9 +240,9 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 }
                 let action = match action_id {
                     21 => "double_offer",
-                    22 if pending_beaver => "beaver_take",
+                    22 if raccoon_is_legal => return Err(format!("{context} cannot take after a beaver; OGXM records the beaver as the completed response.")),
                     22 => "double_take",
-                    23 if pending_beaver => "beaver_pass",
+                    23 if raccoon_is_legal => return Err(format!("{context} cannot drop after a beaver; OGXM records the beaver as the completed response.")),
                     23 => "double_pass",
                     27 => "resign_game",
                     28 => "resign_match",
@@ -248,7 +250,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     31 if ply.get("illegal").and_then(Value::as_bool) == Some(true) => "illegal_move",
                     31 => "position_edit",
                     32 => "beaver_offer",
-                    33 => "raccoon_offer",
+                    33 if raccoon_is_legal => "raccoon_offer",
+                    33 => return Err(format!("{context} has a raccoon without an immediately preceding beaver.")),
                     34 => "settle",
                     36 => "cube_set",
                     37 => "pass",
@@ -256,13 +259,12 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 };
                 match action_id {
                     32 | 33 => {
-                        // OGXM's replay view writes the post-beaver/raccoon OGID
-                        // as AFTER_TAKE; restore the pending response explicitly.
-                        after.phase = TurnPhase::BeaverOffered;
-                        after.cube.offered_by = Some(player);
-                        pending_beaver = true;
+                        // A beaver answers the double immediately: the doubler
+                        // is next to roll or raccoon; no second take/drop is pending.
+                        after.phase = TurnPhase::NeedRollOrDouble;
+                        after.cube.offered_by = None;
+                        after_beaver = action_id == 32;
                     }
-                    22 | 23 => pending_beaver = false,
                     _ => {}
                 }
                 let dice = if action_id == 31 && (1..=6).contains(&d1) && (1..=6).contains(&d2) {
@@ -411,6 +413,67 @@ mod hedgehog_projection_tests {
         assert!(state.beaver);
         assert_eq!(state.move_history[0].action_type, "unplayed_roll");
         assert!(state.move_history[0].steps.is_empty());
+    }
+
+    #[test]
+    fn beaver_and_raccoon_follow_ogxm_completed_response_semantics() {
+        let mut start = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        start.phase = TurnPhase::NeedRollOrDouble;
+        start.turn = Player::White;
+        let start_id = encode_ogid(&start);
+
+        let mut offered = start.clone();
+        offered.phase = TurnPhase::CubeOffered;
+        offered.turn = Player::Black;
+        offered.cube.offered_by = Some(Player::White);
+        let offered_id = encode_ogid(&offered);
+
+        let mut beavered = offered.clone();
+        beavered.phase = TurnPhase::NeedRollOrDouble;
+        beavered.turn = Player::White;
+        beavered.cube.value = 4;
+        beavered.cube.owner = Some(Player::Black);
+        beavered.cube.offered_by = None;
+        beavered.move_history.push(TurnRecord {
+            game_number: 1, turn_index: 0, player: Player::Black,
+            action_type: "beaver_offer".into(), dice: None, steps: vec![],
+            board_before: Some(Board::standard()),
+            cube_context_before: Some(offered.cube_decision_context()),
+            board_after: Board::standard(),
+        });
+        let beavered_id = encode_ogid(&beavered);
+
+        let mut raccooned = beavered.clone();
+        raccooned.turn = Player::Black;
+        raccooned.cube.value = 8;
+        raccooned.cube.owner = Some(Player::White);
+        raccooned.move_history.push(TurnRecord {
+            game_number: 1, turn_index: 0, player: Player::White,
+            action_type: "raccoon_offer".into(), dice: None, steps: vec![],
+            board_before: Some(Board::standard()),
+            cube_context_before: Some(beavered.cube_decision_context()),
+            board_after: Board::standard(),
+        });
+        let raccooned_id = encode_ogid(&raccooned);
+
+        let projection = format!(r#"{{
+            "ogxm":{{"major":2,"minor":3}},
+            "variant":"backgammon","match_length":0,"replay_complete":true,
+            "games":[{{"game_index":0,"plies":[
+                {{"action_id":21,"color":1,"ogid_before":"{start_id}","ogid_after":"{offered_id}"}},
+                {{"action_id":32,"color":0,"ogid_before":"{offered_id}","ogid_after":"{beavered_id}"}},
+                {{"action_id":33,"color":1,"ogid_before":"{beavered_id}","ogid_after":"{raccooned_id}"}}
+            ]}}]
+        }}"#);
+        let state = decode_hedgehog_ogxm_projection(&projection).unwrap();
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.cube.value, 8);
+        assert_eq!(state.cube.owner, Some(Player::White));
+        assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.move_history[1].action_type, "beaver_offer");
+        assert_eq!(state.move_history[2].action_type, "raccoon_offer");
+        assert_eq!(encode_ogid(&state), raccooned_id);
     }
 
     #[test]

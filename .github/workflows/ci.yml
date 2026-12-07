@@ -53,6 +53,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
           npm run test:hedgehog-view
           if ($LASTEXITCODE -ne 0) { throw "Vendored HedgeHog OGXM view tests failed." }
+          npm run test:hedgehog-codec
+          if ($LASTEXITCODE -ne 0) { throw "Vendored HedgeHog OGXM codec tests failed." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
 
