@@ -42,6 +42,8 @@ impl Default for CubeState {
 
 fn default_cube_limit() -> u32 { 64 }
 
+fn default_raccoon_enabled() -> bool { true }
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CubeDecisionContext {
     pub mode: GameMode,
@@ -52,6 +54,8 @@ pub struct CubeDecisionContext {
     pub is_crawford: bool,
     pub jacoby: bool,
     pub beaver: bool,
+    #[serde(default = "default_raccoon_enabled")]
+    pub raccoon: bool,
     pub cube: CubeState,
 }
 
@@ -95,6 +99,8 @@ pub struct MatchState {
     pub ogid_cube_owner_code: Option<char>,
     pub jacoby: bool,
     pub beaver: bool,
+    #[serde(default = "default_raccoon_enabled")]
+    pub raccoon: bool,
     #[serde(default = "default_cube_limit")]
     pub cube_limit: u32,
     pub turn: Player,
@@ -123,6 +129,7 @@ impl MatchState {
             ogid_cube_owner_code: None,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
+            raccoon: mode == GameMode::MoneyGame && beaver,
             // HedgeHog cube_types.h: CUBE_MAX_VALUE is the standard 64-point cap.
             cube_limit: 64,
             turn: Player::White,
@@ -159,6 +166,7 @@ impl MatchState {
             is_crawford: self.is_crawford,
             jacoby: self.jacoby,
             beaver: self.beaver,
+            raccoon: self.raccoon,
             cube: self.cube.clone(),
         }
     }
@@ -238,8 +246,8 @@ impl MatchState {
         }
 
         if is_beaver {
-            // A beaver is a redouble to four times the original cube value.
-            // The original doubler must still be allowed to take or drop it.
+            // HedgeHog OGXM: Beaver immediately answers the double at 4x.
+            // The original doubler is now on roll; there is no second Take/Drop.
             if self.mode != GameMode::MoneyGame
                 || !self.beaver
                 || self.cube.value > 16
@@ -251,8 +259,8 @@ impl MatchState {
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
             self.ogid_cube_owner_code = None;
-            self.cube.offered_by = Some(responder);
-            self.phase = TurnPhase::BeaverOffered;
+            self.cube.offered_by = None;
+            self.phase = TurnPhase::NeedRollOrDouble;
             self.turn = offerer;
             self.turn_index += 1;
             self.move_history.push(TurnRecord {
@@ -295,31 +303,35 @@ impl MatchState {
         Ok(())
     }
 
-    /// Raccoon is the original doubler's immediate redouble response to a Beaver.
-    /// Older saves represented the Beaver as already accepted; retain that path.
+    /// Raccoon is an immediate 8x redouble by the original doubler after Beaver.
     pub fn can_raccoon(&self) -> bool {
         if self.ogid_cube_owner_code.is_some()
             || self.mode != GameMode::MoneyGame
             || !self.beaver
+            || !self.raccoon
+            || self.phase != TurnPhase::NeedRollOrDouble
             || self.cube_limit == 0
             || self.cube.value == 0
             || self.cube.value.saturating_mul(2) > self.cube_limit
-            || self.cube.owner == Some(self.turn)
+            || self.cube.owner != Some(self.turn.opponent())
+            || self.cube.offered_by.is_some()
         {
             return false;
         }
 
-        let pending_beaver = self.phase == TurnPhase::BeaverOffered
-            && self.cube.offered_by == Some(self.turn.opponent())
-            && self.cube.owner == Some(self.turn.opponent());
-        let legacy_completed_beaver = self.phase == TurnPhase::NeedRollOrDouble
-            && self.cube.offered_by.is_none()
-            && self.move_history.last().is_some_and(|record| {
-                record.game_number == self.game_number
-                    && record.action_type == "beaver_offer"
-                    && record.player == self.turn.opponent()
-            });
-        pending_beaver || legacy_completed_beaver
+        self.move_history.last().is_some_and(|record| {
+            record.game_number == self.game_number
+                && record.action_type == "beaver_offer"
+                && record.player == self.turn.opponent()
+        })
+    }
+
+    /// Migrate saves produced by the former pending-Beaver UI state.
+    pub fn normalize_legacy_beaver_phase(&mut self) {
+        if self.phase == TurnPhase::BeaverOffered {
+            self.phase = TurnPhase::NeedRollOrDouble;
+            self.cube.offered_by = None;
+        }
     }
 
     pub fn offer_raccoon(&mut self) -> Result<(), String> {
@@ -331,9 +343,10 @@ impl MatchState {
         self.cube.value *= 2;
         self.cube.owner = Some(raccooner);
         self.ogid_cube_owner_code = None;
-        self.cube.offered_by = Some(raccooner);
-        self.turn = raccooner.opponent();
-        self.phase = TurnPhase::CubeOffered;
+        self.cube.offered_by = None;
+        // HedgeHog raccoon is an immediate 8x response; the raccooner remains on roll.
+        self.turn = raccooner;
+        self.phase = TurnPhase::NeedRollOrDouble;
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,
@@ -347,41 +360,6 @@ impl MatchState {
             settle_value_micropoints: None,
             board_after: self.board.clone(),
         });
-        Ok(())
-    }
-
-    pub fn respond_beaver(&mut self, take: bool) -> Result<(), String> {
-        if self.phase != TurnPhase::BeaverOffered {
-            return Err("No beaver offer is currently pending.".into());
-        }
-        let cube_context_before = self.cube_decision_context();
-        let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
-        let responder = beaverer.opponent();
-
-        self.turn_index += 1;
-        self.move_history.push(TurnRecord {
-            game_number: self.game_number,
-            turn_index: self.turn_index,
-            player: responder,
-            action_type: if take { "beaver_take" } else { "beaver_pass" }.into(),
-            dice: None,
-            steps: vec![],
-            board_before: Some(self.board.clone()),
-            cube_context_before: Some(cube_context_before),
-            settle_value_micropoints: None,
-            board_after: self.board.clone(),
-        });
-
-        if take {
-            self.cube.offered_by = None;
-            self.phase = TurnPhase::NeedRollOrDouble;
-            self.turn = responder;
-        } else {
-            // Dropping a beaver loses the value of the original double (half
-            // of the four-times cube now shown in the pending beaver offer).
-            let drop_points = self.cube.value / 2;
-            self.award_game(beaverer, GameOutcomeType::Normal, drop_points);
-        }
         Ok(())
     }
 
@@ -714,60 +692,52 @@ mod beaver_tests {
     #[test]
     fn beaver_creates_a_pending_decision_for_the_original_doubler() {
         let state = beaver_offer();
-        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(state.turn, Player::White);
         assert_eq!(state.cube.value, 4);
         assert_eq!(state.cube.owner, Some(Player::Black));
-        assert_eq!(state.cube.offered_by, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, None);
         assert_eq!(state.move_history.last().unwrap().action_type, "beaver_offer");
         assert!(state.can_raccoon());
     }
 
     #[test]
-    fn taking_beaver_resumes_play_without_leaving_a_raccoon_option() {
-        let mut state = beaver_offer();
-        state.respond_beaver(true).unwrap();
-        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
-        assert_eq!(state.turn, Player::White);
-        assert_eq!(state.cube.value, 4);
-        assert_eq!(state.cube.owner, Some(Player::Black));
-        assert_eq!(state.cube.offered_by, None);
-        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_take");
-        assert!(!state.can_raccoon());
-    }
-
-    #[test]
-    fn dropping_beaver_awards_twice_the_original_cube_to_the_beaverer() {
-        let mut state = beaver_offer();
-        state.respond_beaver(false).unwrap();
-        assert_eq!(state.phase, TurnPhase::GameOver);
-        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 2)));
-    }
-
-    #[test]
-    fn raccoon_redoubles_to_eight_and_opens_a_real_cube_response() {
+    fn raccoon_redoubles_immediately_to_eight_and_keeps_the_raccooner_on_roll() {
         let mut state = beaver_offer();
         state.offer_raccoon().unwrap();
-        assert_eq!(state.phase, TurnPhase::CubeOffered);
-        assert_eq!(state.turn, Player::Black);
-        assert_eq!(state.cube.value, 8);
-        assert_eq!(state.cube.owner, Some(Player::White));
-        assert_eq!(state.cube.offered_by, Some(Player::White));
-        assert_eq!(state.move_history.last().unwrap().action_type, "raccoon_offer");
-        assert!(!state.can_raccoon());
-
-        state.respond_double(true, false).unwrap();
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(state.turn, Player::White);
-        assert_eq!(state.cube.value, 16);
-        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.value, 8);
+        assert_eq!(state.cube.owner, Some(Player::White));
         assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.move_history.last().unwrap().action_type, "raccoon_offer");
+        assert!(!state.can_raccoon());
     }
 
     #[test]
-    fn raccoon_is_not_available_after_the_beaver_has_been_taken() {
+    fn raccoon_rule_is_independent_from_beaver_rule() {
         let mut state = beaver_offer();
-        state.respond_beaver(true).unwrap();
+        state.raccoon = false;
+        assert!(state.beaver);
+        assert!(!state.can_raccoon());
+        assert!(state.offer_raccoon().is_err());
+    }
+
+    #[test]
+    fn legacy_pending_beaver_state_normalizes_to_the_completed_beaver_position() {
+        let mut state = beaver_offer();
+        state.phase = TurnPhase::BeaverOffered;
+        state.cube.offered_by = Some(Player::Black);
+        state.normalize_legacy_beaver_phase();
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.cube.offered_by, None);
+        assert!(state.can_raccoon());
+    }
+
+    #[test]
+    fn raccoon_window_closes_after_the_original_doubler_rolls() {
+        let mut state = beaver_offer();
+        state.roll_dice(Some(DiceRoll::new(3, 2).unwrap())).unwrap();
         assert!(!state.can_raccoon());
         assert!(state.offer_raccoon().is_err());
     }
@@ -778,15 +748,15 @@ mod beaver_tests {
         let json = serde_json::to_string(&state).expect("serialize pending beaver");
         let mut restored: MatchState =
             serde_json::from_str(&json).expect("restore pending beaver");
-        assert_eq!(restored.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.phase, TurnPhase::NeedRollOrDouble);
         assert!(restored.can_raccoon());
         restored.offer_raccoon().unwrap();
 
         let json = serde_json::to_string(&restored).expect("serialize pending raccoon");
         let restored: MatchState =
             serde_json::from_str(&json).expect("restore pending raccoon");
-        assert_eq!(restored.phase, TurnPhase::CubeOffered);
-        assert_eq!(restored.cube.offered_by, Some(Player::White));
+        assert_eq!(restored.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(restored.cube.offered_by, None);
         assert_eq!(restored.cube.value, 8);
     }
 
@@ -797,8 +767,8 @@ mod beaver_tests {
         state.cube.offered_by = None;
         assert!(state.can_raccoon());
         state.offer_raccoon().unwrap();
-        assert_eq!(state.phase, TurnPhase::CubeOffered);
-        assert_eq!(state.cube.offered_by, Some(Player::White));
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.cube.offered_by, None);
     }
 
     #[test]
