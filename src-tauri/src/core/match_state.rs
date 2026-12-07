@@ -156,6 +156,7 @@ impl MatchState {
 
     pub fn can_double(&self) -> bool {
         if self.phase != TurnPhase::NeedRollOrDouble
+            || self.ogid_cube_owner_code.is_some()
             || self.is_crawford
             || self.cube_limit == 0
             || self.cube.value >= self.cube_limit
@@ -284,7 +285,8 @@ impl MatchState {
     /// Raccoon is the original doubler's immediate redouble response to a Beaver.
     /// Older saves represented the Beaver as already accepted; retain that path.
     pub fn can_raccoon(&self) -> bool {
-        if self.mode != GameMode::MoneyGame
+        if self.ogid_cube_owner_code.is_some()
+            || self.mode != GameMode::MoneyGame
             || !self.beaver
             || self.cube_limit == 0
             || self.cube.value == 0
@@ -742,4 +744,41 @@ mod beaver_tests {
         state.offer_double().unwrap();
         assert!(state.respond_double(true, true).is_err());
     }
+    #[test]
+    fn ogid_dead_and_unknown_cube_owners_disable_double_and_raccoon() {
+        for owner_code in ['D', '?'] {
+            let ogid = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:{owner_code}0N::W:R:0:0:7:1"
+            );
+            let mut state = super::super::ogid::decode_ogid(&ogid)
+                .expect("decode special OGID cube owner");
+            state.mode = GameMode::MoneyGame;
+            state.beaver = true;
+            state.phase = TurnPhase::NeedRollOrDouble;
+            state.turn = Player::White;
+            state.cube.owner = None;
+            assert_eq!(state.ogid_cube_owner_code, Some(owner_code));
+            assert!(!state.can_double(), "{owner_code} must not be treated as centered");
+            assert!(state.offer_double().is_err());
+
+            // Model a legacy completed-beaver state, which otherwise enables
+            // Raccoon, to prove the special OGID owner blocks that path too.
+            state.cube.owner = Some(Player::Black);
+            state.cube.offered_by = None;
+            state.move_history.push(TurnRecord {
+                game_number: state.game_number,
+                turn_index: state.turn_index,
+                player: Player::Black,
+                action_type: "beaver_offer".into(),
+                dice: None,
+                steps: vec![],
+                board_before: None,
+                cube_context_before: None,
+                board_after: state.board.clone(),
+            });
+            assert!(!state.can_raccoon(), "{owner_code} must not enable Raccoon");
+            assert!(state.offer_raccoon().is_err());
+        }
+    }
+
 }
