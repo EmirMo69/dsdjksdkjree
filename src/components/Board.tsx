@@ -254,21 +254,47 @@ export const Board: React.FC<BoardProps> = ({
   const confirmInFlightRef = useRef(false);
   const autoConfirmScheduledRef = useRef(false);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const animationTimersRef = useRef<Map<number, Set<ReturnType<typeof setTimeout>>>>(new Map());
+  const animationBatchIdsByStepRef = useRef<number[]>([]);
   const dragRef = useRef<{ from: number; x: number; y: number; pointerId: number } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
+  const scheduleBoardTimeout = (callback: () => void, delayMs: number, batchId?: number) => {
     const timer = setTimeout(() => {
       pendingTimersRef.current.delete(timer);
+      if (batchId !== undefined) {
+        const batchTimers = animationTimersRef.current.get(batchId);
+        batchTimers?.delete(timer);
+        if (batchTimers?.size === 0) animationTimersRef.current.delete(batchId);
+      }
       callback();
     }, delayMs);
     pendingTimersRef.current.add(timer);
+    if (batchId !== undefined) {
+      const batchTimers = animationTimersRef.current.get(batchId) ?? new Set<ReturnType<typeof setTimeout>>();
+      batchTimers.add(timer);
+      animationTimersRef.current.set(batchId, batchTimers);
+    }
     return timer;
+  };
+
+  const cancelAnimationBatch = (batchId: number) => {
+    const timers = animationTimersRef.current.get(batchId);
+    if (timers) {
+      for (const timer of timers) {
+        clearTimeout(timer);
+        pendingTimersRef.current.delete(timer);
+      }
+      animationTimersRef.current.delete(batchId);
+    }
+    setFlyingList((current) => current.filter((item) => item.batchId !== batchId));
   };
 
   const clearBoardTimeouts = useCallback(() => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
+    animationTimersRef.current.clear();
+    animationBatchIdsByStepRef.current = [];
   }, []);
 
   useEffect(() => () => clearBoardTimeouts(), [clearBoardTimeouts]);
@@ -563,15 +589,16 @@ export const Board: React.FC<BoardProps> = ({
         relTo: 25,
         key: `${batchId}-hit`,
       });
-      scheduleBoardTimeout(() => playHitSound(), 125);
+      scheduleBoardTimeout(() => playHitSound(), 125, batchId);
     } else {
-      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125);
+      scheduleBoardTimeout(() => playMoveSound(st.to === 0), 125, batchId);
     }
 
     setFlyingList((cur) => [...cur, ...items]);
     scheduleBoardTimeout(() => {
       setFlyingList((cur) => cur.filter((item) => item.batchId !== batchId));
-    }, checkerAnimationDurationMs + 20);
+    }, checkerAnimationDurationMs + 20, batchId);
+    return batchId;
   };
 
   // 1-click auto-move from `relFrom` prioritizing the active left die first, then right die
@@ -611,7 +638,8 @@ export const Board: React.FC<BoardProps> = ({
     const nextPreview = applyStepsPreview(board, turn, nextSteps);
     const pIdx = turn === "White" ? 0 : 1;
 
-    triggerStepAnimation(stepToApply);
+    const animationBatchId = triggerStepAnimation(stepToApply);
+    animationBatchIdsByStepRef.current.push(animationBatchId);
 
     // If this step bears off the 15th checker, win immediately without requiring a dice click!
     if (nextPreview.off[pIdx] === 15) {
@@ -758,6 +786,8 @@ export const Board: React.FC<BoardProps> = ({
   const handleUndoStep = () => {
     if (pendingSteps.length === 0) return;
     playUndoSound();
+    const animationBatchId = animationBatchIdsByStepRef.current.pop();
+    if (animationBatchId !== undefined) cancelAnimationBatch(animationBatchId);
     const next = pendingSteps.slice(0, -1);
     setPendingSteps(next);
     onPendingStateChange?.(next, swapped);
