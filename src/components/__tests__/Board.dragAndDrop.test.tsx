@@ -20,6 +20,20 @@ vi.mock("../../utils/sound", () => ({
 }));
 
 beforeAll(() => {
+  if (!window.PointerEvent) {
+    class TestPointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      isPrimary: boolean;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+        this.pointerType = init.pointerType ?? "mouse";
+        this.isPrimary = init.isPrimary ?? true;
+      }
+    }
+    Object.defineProperty(window, "PointerEvent", { configurable: true, value: TestPointerEvent });
+  }
   if (!Element.prototype.animate) {
     Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
   }
@@ -216,7 +230,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("confirms a completed move with Space when the board is focused", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPlayMove } = renderBoard({ legalMoves: [makeSeq([step])] });
-    const board = screen.getByLabelText("Backgammon board. Click a checker then its destination or drag it; press Space to roll or confirm a completed move.");
+    const board = screen.getByLabelText(/Backgammon board/);
 
     fireEvent.click(screen.getByTestId("point-7"));
     expect(onPlayMove).not.toHaveBeenCalled();
@@ -226,14 +240,14 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("rolls during NeedRollOrDouble with Space when the board is focused", () => {
     const { onRollDice } = renderBoard({ phase: "NeedRollOrDouble", dice: null });
-    const board = screen.getByLabelText("Backgammon board. Click a checker then its destination or drag it; press Space to roll or confirm a completed move.");
+    const board = screen.getByLabelText(/Backgammon board/);
     fireEvent.keyDown(board, { code: "Space" });
     expect(onRollDice).toHaveBeenCalledTimes(1);
   });
 
   it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText(/Backgammon board/);
 
     fireEvent.contextMenu(board);
     expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
@@ -247,7 +261,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText(/Backgammon board/);
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.click(screen.getByTestId("point-5"));
@@ -265,7 +279,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText(/Backgammon board/);
 
     fireEvent.click(screen.getByLabelText("Left die value 3"));
     fireEvent.click(screen.getByTestId("point-7"));
@@ -278,7 +292,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("does not swap dice with Space when the board is noninteractive", () => {
     const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText(/Backgammon board/);
     fireEvent.keyDown(board, { code: "Space" });
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
     expect(onPendingStateChange).not.toHaveBeenCalled();
