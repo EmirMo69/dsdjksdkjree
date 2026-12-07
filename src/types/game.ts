@@ -52,6 +52,7 @@ export interface CubeState {
 
 export interface CubeDecisionContext {
   mode: GameMode;
+  cube_limit?: number;
   target_score: number;
   score: [number, number];
   is_crawford: boolean;
@@ -83,6 +84,7 @@ export interface MatchState {
   crawford_used: boolean;
   jacoby: boolean;
   beaver: boolean;
+  cube_limit: number;
   turn: Player;
   phase: TurnPhase;
   dice: DiceRoll | null;

@@ -454,8 +454,28 @@ pub fn prepare_new_match_and_persist(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchState, String> {
+    prepare_new_match_and_persist_with_cube_limit(
+        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 64,
+    )
+}
+
+pub fn prepare_new_match_and_persist_with_cube_limit(
+    db: &mut Database,
+    current: &MatchState,
+    pending: &[CheckerStep],
+    vs_computer: bool,
+    mode: GameMode,
+    target_score: u32,
+    jacoby: bool,
+    beaver: bool,
+    cube_limit: u32,
+) -> Result<MatchState, String> {
     archive_before_new_match(db, current, pending)?;
-    let next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    let mut next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    next_state.cube_limit = match cube_limit {
+        0 | 2 | 4 | 8 | 16 | 32 | 64 => cube_limit,
+        _ => 32,
+    };
     db.save_autosave(&next_state, &[], false, vs_computer)?;
     Ok(next_state)
 }
@@ -467,6 +487,7 @@ pub fn new_match(
     target_score: u32,
     jacoby: bool,
     beaver: bool,
+    cube_limit: Option<u32>,
 ) -> Result<MatchSnapshot, String> {
     // Cancel any background rollout or GNUbg analysis before switching matches.
     app.rollout_cancel.store(true, Ordering::SeqCst);
@@ -488,7 +509,7 @@ pub fn new_match(
             .lock()
             .map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        prepare_new_match_and_persist(
+        prepare_new_match_and_persist_with_cube_limit(
             &mut db,
             &current,
             &pending,
@@ -497,6 +518,7 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
+            cube_limit.unwrap_or(64),
         )?
     };
 

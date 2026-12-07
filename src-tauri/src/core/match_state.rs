@@ -41,9 +41,13 @@ impl Default for CubeState {
     }
 }
 
+fn default_cube_limit() -> u32 { 64 }
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CubeDecisionContext {
     pub mode: GameMode,
+    #[serde(default = "default_cube_limit")]
+    pub cube_limit: u32,
     pub target_score: u32,
     pub score: [u32; 2],
     pub is_crawford: bool,
@@ -96,6 +100,8 @@ pub struct MatchState {
     pub crawford_used: bool,
     pub jacoby: bool,
     pub beaver: bool,
+    #[serde(default = "default_cube_limit")]
+    pub cube_limit: u32,
     pub turn: Player,
     pub phase: TurnPhase,
     pub dice: Option<DiceRoll>,
@@ -140,6 +146,7 @@ impl MatchState {
             crawford_used: false,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
+            cube_limit: 64,
             turn: Player::White,
             phase: TurnPhase::OpeningRoll,
             dice: None,
@@ -156,6 +163,7 @@ impl MatchState {
     pub fn cube_decision_context(&self) -> CubeDecisionContext {
         CubeDecisionContext {
             mode: self.mode,
+            cube_limit: self.cube_limit,
             target_score: self.target_score,
             score: self.score,
             is_crawford: self.is_crawford,
@@ -166,7 +174,11 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value >= 64 {
+        if self.phase != TurnPhase::NeedRollOrDouble
+            || self.is_crawford
+            || self.cube_limit == 0
+            || self.cube.value >= self.cube_limit
+        {
             return false;
         }
         if let Some(owner) = self.cube.owner {
@@ -234,7 +246,12 @@ impl MatchState {
         if is_beaver {
             // A beaver is a redouble to four times the original cube value.
             // The original doubler must still be allowed to take or drop it.
-            if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16 {
+            if self.mode != GameMode::MoneyGame
+                || !self.beaver
+                || self.cube.value > 16
+                || self.cube_limit == 0
+                || self.cube.value.saturating_mul(4) > self.cube_limit
+            {
                 return Err("Beaver is not allowed here.".into());
             }
             self.cube.value *= 4;
@@ -257,6 +274,9 @@ impl MatchState {
             return Ok(());
         }
 
+        if self.cube_limit == 0 || self.cube.value.saturating_mul(2) > self.cube_limit {
+            return Err("The configured cube limit prevents this take.".into());
+        }
         self.cube.value *= 2;
         self.cube.owner = Some(responder);
         self.cube.offered_by = None;
@@ -1104,5 +1124,49 @@ mod crawford_tests {
 
         assert!(!state.is_crawford);
         assert!(state.crawford_used);
+    }
+}
+
+#[cfg(test)]
+mod cube_limit_tests {
+    use super::*;
+
+    #[test]
+    fn no_cube_setting_disables_all_doubling() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube_limit = 0;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(!state.can_double());
+        assert!(state.offer_double().is_err());
+    }
+
+    #[test]
+    fn two_cube_limit_allows_one_double_then_disables_the_cube() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube_limit = 2;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.can_double());
+        state.offer_double().unwrap();
+        state.respond_double(true, false).unwrap();
+        assert_eq!(state.cube.value, 2);
+        assert!(!state.can_double());
+    }
+
+    #[test]
+    fn stale_double_offer_cannot_be_taken_beyond_the_configured_limit() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube_limit = 2;
+        state.phase = TurnPhase::CubeOffered;
+        state.cube.offered_by = Some(Player::White);
+        assert!(state.respond_double(true, false).is_err());
+        assert_eq!(state.cube.value, 1);
+        assert_eq!(state.phase, TurnPhase::CubeOffered);
+    }
+
+    #[test]
+    fn cube_limit_is_preserved_in_cube_decision_history() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube_limit = 8;
+        assert_eq!(state.cube_decision_context().cube_limit, 8);
     }
 }

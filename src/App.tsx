@@ -145,6 +145,7 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
+  const [cubeLimit, setCubeLimit] = useState(32);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -1654,7 +1655,7 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false, cubeLimit }, "Started Free Play");
               setShowMatchMenu(false);
             }}
           >
@@ -1669,10 +1670,17 @@ export function App() {
                 ))}
               </select>
             </label>
+            <label className="settings-field">
+              <span>Cube limit</span>
+              <select value={cubeLimit} onChange={(e) => setCubeLimit(Number(e.target.value))}>
+                <option value={0}>No cube</option>
+                {[2, 4, 8, 16, 32].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => {
-                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`);
+                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false, cubeLimit }, `Started ${matchLength}-pt Match`);
                 setShowMatchMenu(false);
               }}
             >
@@ -1682,7 +1690,7 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true, cubeLimit }, "Started Money Game (Jacoby + Beaver)");
               setShowMatchMenu(false);
             }}
           >
@@ -1815,7 +1823,7 @@ export function App() {
                 ? getReplayCube(state.move_history[replayIndex], state.cube)
                 : state.cube
             }
-            cubeEnabled={replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford}
+            cubeEnabled={state.cube_limit > 0 && (replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford)}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
             pipWhite={
