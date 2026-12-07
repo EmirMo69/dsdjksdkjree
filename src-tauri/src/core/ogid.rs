@@ -62,19 +62,14 @@ pub fn encode_ogid(state: &MatchState) -> String {
         Some(Player::Black) => 'B',
     };
     let cube_pow = (state.cube.value.max(1) as f64).log2().round() as u32;
-    // Resignation offers are a UI/game-flow overlay. For engine position
-    // analysis, encode the underlying phase that will resume if declined.
-    let effective_phase = state.resignation_offer
-        .map(|offer| offer.resume_phase)
-        .unwrap_or(state.phase);
-    let cube_just_taken = effective_phase == TurnPhase::NeedRollOrDouble
+    let cube_just_taken = state.phase == TurnPhase::NeedRollOrDouble
         && state.move_history.last().is_some_and(|record| {
             record.game_number == state.game_number
                 && matches!(record.action_type.as_str(), "double_take" | "beaver_offer" | "raccoon_offer")
         });
     // OGID cube field 3 is [owner][log2(value)][action], not the
     // identity of the player who offered the cube.
-    let cube_action = match (effective_phase, state.cube.offered_by, cube_just_taken) {
+    let cube_action = match (state.phase, state.cube.offered_by, cube_just_taken) {
         (TurnPhase::CubeOffered | TurnPhase::BeaverOffered, Some(_), _) => 'O',
         (TurnPhase::GameOver | TurnPhase::MatchOver, Some(_), _) => 'P',
         (_, _, true) => 'T',
@@ -90,16 +85,16 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // Color names the player who reached the position. While a double is
     // pending, that is the offerer; after a pass, it is the responder. The
     // MatchState keeps turn on the offerer until the response is processed.
-    let last_mover = match (effective_phase, state.cube.offered_by) {
+    let last_mover = match (state.phase, state.cube.offered_by) {
         (TurnPhase::CubeOffered | TurnPhase::BeaverOffered, Some(player)) => player,
         // Passing a cube offer is the responder's final action.
         (TurnPhase::GameOver | TurnPhase::MatchOver, Some(player)) => player.opponent(),
         // IW is the untouched opening position. HedgeHog's published canonical
         // OGID uses W:IW; the IW state code makes White the opening roller.
-        _ if effective_phase == TurnPhase::OpeningRoll => Player::White,
+        _ if state.phase == TurnPhase::OpeningRoll => Player::White,
         // A checker play that ends the game does not advance MatchState.turn.
         // The mover remains active in the terminal snapshot.
-        _ if matches!(effective_phase, TurnPhase::GameOver | TurnPhase::MatchOver) => state.turn,
+        _ if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) => state.turn,
         _ => state.turn.opponent(),
     };
     let color_str = match last_mover {
@@ -112,7 +107,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     // which can turn a legal successor into an unrelated opening position.
     let has_current_game_action = state.move_history.iter()
         .any(|record| record.game_number == state.game_number);
-    let state_str = match effective_phase {
+    let state_str = match state.phase {
         TurnPhase::OpeningRoll => "IW",
         // A completed checker play is C. PR is a distinct pre-roll state and
         // must not be used as the successor of a checker move.
@@ -125,10 +120,6 @@ pub fn encode_ogid(state: &MatchState) -> String {
         // use R. A forced opening pass is recorded and therefore not IB.
         TurnPhase::NeedMove if state.turn_index == 0 && !has_current_game_action => "IB",
         TurnPhase::NeedMove => "R",
-        // Normally converted to its resume phase above; keep malformed or
-        // partially restored resignation snapshots safely representable.
-        TurnPhase::ResignationOffered if state.dice.is_some() => "R",
-        TurnPhase::ResignationOffered => "C",
         TurnPhase::GameOver if state.cube.offered_by.is_some() => "P",
         TurnPhase::GameOver => "G",
         TurnPhase::MatchOver => "M",

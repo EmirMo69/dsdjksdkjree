@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::{Board, GameOutcomeType};
 use super::dice::DiceRoll;
-use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, TurnPhase, TurnRecord};
 use super::movegen::CheckerStep;
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -38,8 +38,6 @@ pub struct OgxmMatch {
     pub current_ogid: String,
     #[serde(default)]
     pub current_phase: Option<TurnPhase>,
-    #[serde(default)]
-    pub resignation_offer: Option<ResignationOffer>,
     pub moves: Vec<OgxmTurn>,
 }
 
@@ -59,7 +57,6 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         turn_index: state.turn_index,
         current_ogid: encode_ogid(state),
         current_phase: Some(state.phase),
-        resignation_offer: state.resignation_offer,
         moves: state
             .move_history
             .iter()
@@ -106,7 +103,6 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.game_number = doc.game_number;
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
-    state.resignation_offer = doc.resignation_offer;
     state.move_history = doc
         .moves
         .into_iter()
@@ -122,7 +118,6 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             board_after: m.board_after,
         })
         .collect();
-    state.normalize_legacy_resignation();
     Ok(state)
 }
 
@@ -297,8 +292,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     22 => "double_take",
                     23 if raccoon_is_legal => return Err(format!("{context} cannot drop after a beaver; OGXM records the beaver as the completed response.")),
                     23 => "double_pass",
-                    27 => "resign_game",
-                    28 => "resign_match",
                     29 => "forfeit",
                     31 if ply.get("illegal").and_then(Value::as_bool) == Some(true) => "illegal_move",
                     31 => "position_edit",
@@ -342,7 +335,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             final_state = Some(after);
         }
 
-        // OGXM's replay view leaves a forfeit/resignation ply's OGID in its
+        // OGXM's replay view leaves a forfeit ply's OGID in its
         // pre-action phase. The GAME record is authoritative for the result.
         if let Some(mut game_end) = final_state.take() {
             if let Some(winner_code) = game.get("winner").and_then(Value::as_u64) {
@@ -358,7 +351,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 let match_reached = mode == GameMode::MatchPlay
                     && game_offset + 1 == games.len()
                     && (score_after[0] >= match_length || score_after[1] >= match_length);
-                game_end.phase = if game_last_action_id == Some(28) || match_reached {
+                game_end.phase = if match_reached {
                     TurnPhase::MatchOver
                 } else {
                     TurnPhase::GameOver
@@ -599,40 +592,6 @@ mod pre_action_board_ogxm_tests {
     }
 
     #[test]
-    fn legacy_ogxm_pending_resignation_restores_playable_turn_and_keeps_history() {
-        let mut state = sample_match();
-        state.phase = TurnPhase::NeedMove;
-        state.dice = Some(DiceRoll::new(3, 5).unwrap());
-        let offered_by = state.turn;
-        let cube_context_before = state.cube_decision_context();
-        state.phase = TurnPhase::ResignationOffered;
-        state.resignation_offer = Some(ResignationOffer {
-            offered_by,
-            level: ResignationLevel::Gammon,
-            resume_phase: TurnPhase::NeedMove,
-        });
-        state.turn_index += 1;
-        state.move_history.push(TurnRecord {
-            game_number: state.game_number,
-            turn_index: state.turn_index,
-            player: offered_by,
-            action_type: "resignation_offer".into(),
-            dice: state.dice,
-            steps: vec![],
-            board_before: Some(state.board.clone()),
-            cube_context_before: Some(cube_context_before),
-            board_after: state.board.clone(),
-        });
-
-        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
-        assert_eq!(decoded.phase, TurnPhase::NeedMove);
-        assert_eq!(decoded.turn, state.turn);
-        assert!(decoded.resignation_offer.is_none());
-        assert_eq!(decoded.move_history.len(), state.move_history.len());
-        assert_eq!(decoded.move_history.last().unwrap().action_type, "resignation_offer");
-    }
-
-    #[test]
     fn ogxm_round_trip_preserves_pending_beaver_phase() {
         let mut state = sample_match();
         state.phase = TurnPhase::BeaverOffered;
@@ -669,7 +628,6 @@ mod pre_action_board_ogxm_tests {
             .unwrap()
             .remove("cube_context_before");
         value.as_object_mut().unwrap().remove("current_phase");
-        value.as_object_mut().unwrap().remove("resignation_offer");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
     }

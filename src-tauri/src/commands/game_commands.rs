@@ -202,7 +202,6 @@ pub fn preview_study_state(mut position: MatchState) -> Result<MatchSnapshot, St
     position.turn_index = 0;
     position.game_number = 1;
     position.last_game_winner = None;
-    position.resignation_offer = None;
     Ok(build_snapshot(&position))
 }
 

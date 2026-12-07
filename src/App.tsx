@@ -573,7 +573,7 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // Check the cube only; resignation is never offered automatically.
+          // Check the cube only.
           // HedgeHog can evaluate standard pre-roll cube decisions locally.
           // Jacoby/Beaver Money Games retain the verified GNUbg path.
           const requiresGnuBgCubeRules =
@@ -611,7 +611,7 @@ export function App() {
             } catch (error) {
               if (cancelled) return;
               // Never stall the live turn if the local cube API is unavailable.
-              // GNUbg remains the fallback; no resignation is inferred here.
+              // GNUbg remains the fallback.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
             }
           } else {
@@ -905,7 +905,6 @@ export function App() {
               beaver: cubeContext?.beaver ?? state.beaver,
               move_history: [],
               last_game_winner: null,
-              resignation_offer: null,
             }
           : undefined,
         alternatives: [

@@ -18,7 +18,6 @@ pub enum TurnPhase {
     NeedRollOrDouble,
     CubeOffered,
     BeaverOffered,
-    ResignationOffered, // Legacy serialized phase; normalized before gameplay resumes.
     NeedMove,
     GameOver,
     MatchOver,
@@ -61,7 +60,7 @@ pub struct TurnRecord {
     pub game_number: u32,
     pub turn_index: u32,
     pub player: Player,
-    pub action_type: String, // "move", "no_double", cube responses, or resignation actions
+    pub action_type: String, // "move", "no_double", or cube responses
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
@@ -71,23 +70,6 @@ pub struct TurnRecord {
     #[serde(default)]
     pub cube_context_before: Option<CubeDecisionContext>,
     pub board_after: Board,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-/// Legacy OGXM/autosave value retained only so older files remain readable.
-pub enum ResignationLevel {
-    Single,
-    Gammon,
-    Backgammon,
-    Match,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-/// Legacy pending-offer payload retained for backward-compatible deserialization.
-pub struct ResignationOffer {
-    pub offered_by: Player,
-    pub level: ResignationLevel,
-    pub resume_phase: TurnPhase,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,31 +93,9 @@ pub struct MatchState {
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
     pub last_game_winner: Option<(Player, GameOutcomeType, u32)>,
-    /// Legacy-only field; load paths clear it and restore the original turn phase.
-    #[serde(default)]
-    pub resignation_offer: Option<ResignationOffer>,
 }
 
 impl MatchState {
-    /// Converts a pending resignation from older saves into its original playable turn.
-    /// Historical move records are retained; new games no longer expose resignation.
-    pub fn normalize_legacy_resignation(&mut self) -> bool {
-        if self.phase != TurnPhase::ResignationOffered {
-            return false;
-        }
-        if let Some(offer) = self.resignation_offer.take() {
-            self.turn = offer.offered_by;
-            self.phase = offer.resume_phase;
-        } else {
-            self.phase = if self.dice.is_some() {
-                TurnPhase::NeedMove
-            } else {
-                TurnPhase::NeedRollOrDouble
-            };
-        }
-        true
-    }
-
     pub fn new(mode: GameMode, target_score: u32, jacoby: bool, beaver: bool) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
@@ -156,7 +116,6 @@ impl MatchState {
             turn_index: 0,
             move_history: Vec::new(),
             last_game_winner: None,
-            resignation_offer: None,
         }
     }
 
@@ -593,7 +552,6 @@ impl MatchState {
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
-        self.resignation_offer = None;
         Ok(())
     }
 }
