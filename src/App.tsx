@@ -799,7 +799,7 @@ export function App() {
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
-      } else if cmd === "respond_double" {
+      } else if (cmd === "respond_double") {
         if (args?.take) {
           playCubeTakeSound();
         } else {
