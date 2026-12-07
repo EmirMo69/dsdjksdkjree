@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHECKER_ANIMATION_DURATION_MS,
   getSourceCheckerSlot,
+  getBarCheckerCenter,
   clampCheckerAnimationDuration,
   parseCheckerAnimationDuration,
 } from "../boardAnimation";
@@ -13,6 +14,15 @@ describe("checker animation source slot", () => {
     expect(getSourceCheckerSlot(3)).toBe(2);
     expect(getSourceCheckerSlot(5)).toBe(4);
     expect(getSourceCheckerSlot(15)).toBe(4);
+  });
+});
+
+describe("bar checker animation geometry", () => {
+  it("uses the actual bar rectangle and the correct player lane", () => {
+    const bar = { left: 420, top: 100, width: 60, height: 540 } as DOMRect;
+    const frame = { left: 100, top: 40 } as DOMRect;
+    expect(getBarCheckerCenter(bar, frame, "White")).toEqual({ x: 350, y: 448.8 });
+    expect(getBarCheckerCenter(bar, frame, "Black")).toEqual({ x: 350, y: 208.8 });
   });
 });
 

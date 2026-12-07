@@ -22,3 +22,16 @@ export function clampCheckerAnimationDuration(value: number): number {
 export function getSourceCheckerSlot(checkerCount: number): number {
   return Math.min(4, Math.max(0, Math.floor(checkerCount) - 1));
 }
+
+
+/** Resolve the player's rendered bar-checker lane in board-frame coordinates. */
+export function getBarCheckerCenter(
+  barRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  frameRect: Pick<DOMRect, "left" | "top">,
+  player: "White" | "Black",
+): { x: number; y: number } {
+  return {
+    x: barRect.left - frameRect.left + barRect.width / 2,
+    y: barRect.top - frameRect.top + barRect.height * (player === "White" ? 0.72 : 0.28),
+  };
+}

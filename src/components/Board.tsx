@@ -12,7 +12,7 @@ import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
-import { getSourceCheckerSlot } from "../engine/boardAnimation";
+import { getBarCheckerCenter, getSourceCheckerSlot } from "../engine/boardAnimation";
 
 interface FlyingItem {
   batchId: number;
@@ -490,7 +490,15 @@ export const Board: React.FC<BoardProps> = ({
     const sourceCheckerCount = st.from > 0 && st.from <= 24
       ? Math.max(0, relativeAt(animationBoard, turn, st.from))
       : 0;
-    const sourceCenter = getCheckerCenter(st.from, turn, getSourceCheckerSlot(sourceCheckerCount));
+    const getBarCenter = (player: Player): { x: number; y: number } | null => {
+      if (!frameEl) return null;
+      const bar = frameEl.querySelector<HTMLElement>('[data-testid="bar"]');
+      if (!bar) return null;
+      return getBarCheckerCenter(bar.getBoundingClientRect(), frameEl.getBoundingClientRect(), player);
+    };
+    const sourceCenter = st.from === 25
+      ? getBarCenter(turn)
+      : getCheckerCenter(st.from, turn, getSourceCheckerSlot(sourceCheckerCount));
     const destinationCount = st.to > 0 && !st.hit
       ? Math.max(0, relativeAt(animationBoard, turn, st.to))
       : 0;
@@ -520,12 +528,13 @@ export const Board: React.FC<BoardProps> = ({
       const hitCheckerCenter = getCheckerCenter(oppFromRel, opp, 0);
       const hitStart = hitCheckerCenter ?? getPointPercentXY(opp, oppFromRel);
       const hitBar = getPointPercentXY(opp, 25);
+      const hitBarCenter = getBarCenter(opp);
       items.push({
         batchId,
         fromX: hitCheckerCenter?.x ?? (hitStart.x / 100) * width,
         fromY: hitCheckerCenter?.y ?? (hitStart.y / 100) * height,
-        toX: (hitBar.x / 100) * width,
-        toY: (hitBar.y / 100) * height,
+        toX: hitBarCenter?.x ?? (hitBar.x / 100) * width,
+        toY: hitBarCenter?.y ?? (hitBar.y / 100) * height,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
