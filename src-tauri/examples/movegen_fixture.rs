@@ -33,12 +33,17 @@ fn bearoff_position(player: Player) -> Board {
 fn bearoff_overshoot_position(player: Player, blocked_by_higher_checker: bool) -> Board {
     let mut board = Board::empty();
     board.off[player.index()] = if blocked_by_higher_checker { 13 } else { 14 };
-    board.off[player.opponent().index()] = 15;
+    board.off[player.opponent().index()] = 14;
     board.set_relative_at(player, 4, 1);
     if blocked_by_higher_checker {
         board.set_relative_at(player, 6, 1);
     }
+    // Keep the opponent's fifteenth checker on the far point: a position with
+    // all 15 opposing checkers already borne off is terminal, not a live
+    // bear-off position for move-generation parity.
+    board.set_relative_at(player.opponent(), 24, 1);
     assert!(board.is_valid());
+    assert!(!board.is_game_over());
     board
 }
 
