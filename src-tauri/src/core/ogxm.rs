@@ -24,7 +24,6 @@ pub struct OgxmTurn {
     pub board_after: Board,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
 fn default_ogxm_cube_limit() -> u32 { 64 }
 
 fn normalize_app_cube_limit(value: u32) -> u32 {
@@ -36,11 +35,12 @@ fn normalize_app_cube_limit(value: u32) -> u32 {
 
 fn normalize_hedgehog_cube_limit(value: Option<u64>) -> u32 {
     match value {
-        Some(1 | 2 | 4 | 8 | 16 | 32 | 64) => value.unwrap() as u32,
+        Some(v) if matches!(v, 1 | 2 | 4 | 8 | 16 | 32 | 64) => v as u32,
         _ => 64,
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OgxmMatch {
     pub format: String,
     pub id: String,
