@@ -804,7 +804,7 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleUndoStep = () => {
-    if (pendingSteps.length === 0) return;
+    if (pendingSteps.length === 0 || (confirmInFlightRef.current && !autoConfirmScheduledRef.current)) return;
     cancelScheduledAutoConfirm();
     playUndoSound();
     const animationBatchId = animationBatchIdsByStepRef.current.pop();
@@ -818,7 +818,7 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!canInteract || !dice) return;
+    if (!canInteract || !dice || (confirmInFlightRef.current && !autoConfirmScheduledRef.current)) return;
     if (pendingSteps.length > 0) {
       cancelScheduledAutoConfirm();
       playUndoSound();
