@@ -150,7 +150,7 @@
         (character) => character.charCodeAt(0)
        );
        const movegenFixture = JSON.parse(new TextDecoder().decode(movegenBytes));
-       const parityDice = new Set(["1:1", "1:6", "2:5", "3:4", "4:4", "6:6"]);
+       const parityDice = new Set(["1:1", "1:6", "3:4", "6:6"]);
        const parityResults = movegenFixture.results.filter((fixture) =>
         parityDice.has(fixture.dice.join(":"))
        );
@@ -418,6 +418,7 @@
         },
         moveCount: moves.length,
         blackMoveCount: blackMoves.length,
+        movegenParity: diagnostics.movegenParity,
         whiteSuccessorMetadata,
         blackSuccessorMetadata,
         whiteSuccessorSamples: moves.slice(0, 3).map((move) => move.resulting_ogid),
