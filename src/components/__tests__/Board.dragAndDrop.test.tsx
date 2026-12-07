@@ -200,7 +200,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("confirms a completed move with Space when the board is focused", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPlayMove } = renderBoard({ legalMoves: [makeSeq([step])] });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Click a checker then its destination or drag it; press Space to roll or confirm a completed move.");
 
     fireEvent.click(screen.getByTestId("point-7"));
     expect(onPlayMove).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("rolls during NeedRollOrDouble with Space when the board is focused", () => {
     const { onRollDice } = renderBoard({ phase: "NeedRollOrDouble", dice: null });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Click a checker then its destination or drag it; press Space to roll or confirm a completed move.");
     fireEvent.keyDown(board, { code: "Space" });
     expect(onRollDice).toHaveBeenCalledTimes(1);
   });
