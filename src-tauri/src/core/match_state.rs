@@ -65,6 +65,7 @@ impl CubeDecisionContext {
     pub fn beaver_allowed(&self) -> bool {
         self.mode == GameMode::MoneyGame
             && self.beaver
+            && self.cube.value > 0
             && self.cube.value <= 16
             && self.cube_limit != 0
             && self.cube.value.saturating_mul(4) <= self.cube_limit
@@ -289,10 +290,13 @@ impl MatchState {
             return Ok(());
         }
 
-        if self.cube_limit == 0 || self.cube.value.saturating_mul(2) > self.cube_limit {
-            return Err("The configured cube limit prevents this take.".into());
-        }
-        self.cube.value *= 2;
+        let next_cube_value = self
+            .cube
+            .value
+            .checked_mul(2)
+            .filter(|value| *value <= self.cube_limit)
+            .ok_or("The configured cube limit prevents this take.")?;
+        self.cube.value = next_cube_value;
         self.cube.owner = Some(responder);
         self.ogid_cube_owner_code = None;
         self.cube.offered_by = None;
@@ -316,6 +320,9 @@ impl MatchState {
 
     /// Raccoon is an immediate 8x redouble by the original doubler after Beaver.
     pub fn can_raccoon(&self) -> bool {
+        let Some(next_cube_value) = self.cube.value.checked_mul(2) else {
+            return false;
+        };
         if self.ogid_cube_owner_code.is_some()
             || self.mode != GameMode::MoneyGame
             || !self.beaver
@@ -323,7 +330,7 @@ impl MatchState {
             || self.phase != TurnPhase::NeedRollOrDouble
             || self.cube_limit == 0
             || self.cube.value == 0
-            || self.cube.value.saturating_mul(2) > self.cube_limit
+            || next_cube_value > self.cube_limit
             || self.cube.owner != Some(self.turn.opponent())
             || self.cube.offered_by.is_some()
         {
@@ -351,7 +358,11 @@ impl MatchState {
         }
         let cube_context_before = self.cube_decision_context();
         let raccooner = self.turn;
-        self.cube.value *= 2;
+        self.cube.value = self
+            .cube
+            .value
+            .checked_mul(2)
+            .ok_or("Raccoon cube value exceeds the supported range.")?;
         self.cube.owner = Some(raccooner);
         self.ogid_cube_owner_code = None;
         self.cube.offered_by = None;
@@ -534,7 +545,7 @@ impl MatchState {
             if self.mode == GameMode::MoneyGame && self.jacoby && self.cube.value == 1 {
                 outcome_type = GameOutcomeType::Normal;
             }
-            let pts = self.cube.value * (outcome_type as u32);
+            let pts = self.cube.value.saturating_mul(outcome_type as u32);
             self.award_game(winner, outcome_type, pts);
         } else {
             self.turn = self.turn.opponent();
@@ -807,6 +818,37 @@ mod beaver_tests {
         state.cube.value = 32;
         state.offer_double().unwrap();
         assert!(state.respond_double(true, true).is_err());
+    }
+
+    #[test]
+    fn cube_take_and_raccoon_reject_u32_multiplication_overflow() {
+        let mut take = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        take.phase = TurnPhase::CubeOffered;
+        take.cube.offered_by = Some(Player::White);
+        take.cube.value = 1 << 31;
+        take.cube_limit = u32::MAX;
+        assert!(take.respond_double(true, false).is_err());
+
+        let mut raccoon = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        raccoon.phase = TurnPhase::NeedRollOrDouble;
+        raccoon.turn = Player::White;
+        raccoon.cube.value = 1 << 31;
+        raccoon.cube.owner = Some(Player::Black);
+        raccoon.cube_limit = u32::MAX;
+        raccoon.move_history.push(TurnRecord {
+            game_number: raccoon.game_number,
+            turn_index: raccoon.turn_index,
+            player: Player::Black,
+            action_type: "beaver_offer".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(raccoon.board.clone()),
+            cube_context_before: None,
+            settle_value_micropoints: None,
+            board_after: raccoon.board.clone(),
+        });
+        assert!(!raccoon.can_raccoon());
+        assert!(raccoon.offer_raccoon().is_err());
     }
 
     #[test]
