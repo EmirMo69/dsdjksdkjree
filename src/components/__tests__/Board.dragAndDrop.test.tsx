@@ -238,6 +238,50 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPlayMove).toHaveBeenCalledWith([step]);
   });
 
+  it("releases the confirmation lock when a new board arrives before the old request resolves", async () => {
+    const oldStep: CheckerStep = { from: 8, to: 5, hit: false };
+    const newStep: CheckerStep = { from: 6, to: 5, hit: false };
+    let resolveOld!: (value: boolean) => void;
+    let resolveNew!: (value: boolean) => void;
+    const oldPlay = new Promise<boolean>((resolve) => { resolveOld = resolve; });
+    const newPlay = new Promise<boolean>((resolve) => { resolveNew = resolve; });
+    const onPlayMove = vi.fn()
+      .mockImplementationOnce(() => oldPlay)
+      .mockImplementationOnce(() => newPlay);
+    const { props, rerender } = renderBoard({
+      legalMoves: [makeSeq([oldStep])],
+      onPlayMove,
+    });
+    let board = screen.getByLabelText(/Backgammon board/);
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+
+    const nextBoard = standardBoard();
+    nextBoard.points[1] += 1;
+    nextBoard.points[7] -= 1;
+    rerender(
+      <Board
+        {...props}
+        board={nextBoard}
+        phase="NeedMove"
+        dice={{ d1: 1, d2: 2 }}
+        legalMoves={[makeSeq([newStep], nextBoard)]}
+      />
+    );
+
+    board = screen.getByLabelText(/Backgammon board/);
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(onPlayMove).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveOld(false);
+      resolveNew(false);
+      await Promise.all([oldPlay, newPlay]);
+    });
+  });
+
   it("does not restore a completed move after its board position changes during confirmation", async () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     let resolvePlay!: (value: boolean) => void;

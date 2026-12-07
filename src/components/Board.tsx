@@ -346,12 +346,11 @@ export const Board: React.FC<BoardProps> = ({
     // Timers belong to the previous position/turn; never let delayed sounds,
     // animation cleanup, or auto-confirm callbacks leak into a new board state.
     clearBoardTimeouts();
-    // If a board reset cancels the delayed bear-off auto-confirm, release its lock.
-    if (autoConfirmScheduledRef.current) {
-      autoConfirmScheduledRef.current = false;
-      confirmInFlightRef.current = false;
-      setIsConfirmingMove(false);
-    }
+    // Any new position invalidates an in-flight confirmation from the old board.
+    // Release the lock here; its late async completion is guarded by boardKeyRef.
+    autoConfirmScheduledRef.current = false;
+    confirmInFlightRef.current = false;
+    setIsConfirmingMove(false);
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
