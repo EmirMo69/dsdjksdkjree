@@ -1376,7 +1376,7 @@ export function App() {
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, can_raccoon, legal_moves } = snapshot;
   const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
+    state.phase === "CubeOffered"
       ? state.cube.offered_by === "White"
         ? "Black"
         : "White"

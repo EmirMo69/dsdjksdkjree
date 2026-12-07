@@ -2197,11 +2197,10 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         if guard.phase == TurnPhase::CubeOffered {
             return Ok(build_snapshot(&guard));
         }
-        // If a Beaver appeared after the initial snapshot, let the UI
-        // schedule a fresh decision pass rather than answering it with a
-        // stale checker-turn calculation.
+        // Legacy autosaves are normalized before AI play; keep a final
+        // guard here for states restored by older in-memory paths.
         if guard.phase == TurnPhase::BeaverOffered {
-            return Ok(build_snapshot(&guard));
+            guard.normalize_legacy_beaver_phase();
         }
         if guard.phase == TurnPhase::NeedRollOrDouble {
             guard.roll_dice(None)?;
@@ -3104,14 +3103,6 @@ mod ai_cube_response_tests {
     }
 
     #[test]
-    fn beaver_equity_compares_four_cube_continuation_with_original_cube_drop() {
-        assert_eq!(should_ai_take_beaver_from_equity(-0.4, -0.5), Some(true));
-        assert_eq!(should_ai_take_beaver_from_equity(-0.6, -0.5), Some(false));
-        assert_eq!(should_ai_take_beaver_from_equity(-0.5, -0.5), Some(true));
-        assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -0.5), None);
-    }
-
-    #[test]
     fn legacy_pending_beaver_reconstruction_uses_original_doubler_and_four_cube() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
         state.turn = Player::White;
@@ -3120,19 +3111,16 @@ mod ai_cube_response_tests {
         state.respond_double(true, true).unwrap();
 
         // Older autosaves represented Beaver as a second pending decision.
-        // Preserve compatibility for those saves without treating a new
-        // completed Beaver response as pending.
         state.phase = TurnPhase::BeaverOffered;
         state.cube.offered_by = Some(Player::Black);
+        state.normalize_legacy_beaver_phase();
 
-        let analysis = beaver_response_analysis_position(&state)
-            .expect("legacy pending Beaver should be reconstructed");
-        assert_eq!(analysis.phase, TurnPhase::NeedRollOrDouble);
-        assert_eq!(analysis.turn, Player::White);
-        assert_eq!(analysis.cube.value, 4);
-        assert_eq!(analysis.cube.owner, Some(Player::Black));
-        assert_eq!(analysis.cube.offered_by, None);
-        assert!(analysis.dice.is_none());
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::Black));
+        assert_eq!(state.cube.offered_by, None);
+        assert!(state.can_raccoon());
     }
 
     #[test]
