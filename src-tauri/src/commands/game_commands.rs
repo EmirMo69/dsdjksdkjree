@@ -2201,6 +2201,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         // guard here for states restored by older in-memory paths.
         if guard.phase == TurnPhase::BeaverOffered {
             guard.normalize_legacy_beaver_phase();
+            return Ok(build_snapshot(&guard));
         }
         if guard.phase == TurnPhase::NeedRollOrDouble {
             guard.roll_dice(None)?;
