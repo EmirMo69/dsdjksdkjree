@@ -84,6 +84,8 @@ pub struct MatchState {
     pub is_last_game: bool,
     #[serde(default)]
     pub max_games: Option<u32>,
+    #[serde(default)]
+    pub ogid_cube_owner_code: Option<char>,
     pub jacoby: bool,
     pub beaver: bool,
     #[serde(default = "default_cube_limit")]
@@ -110,6 +112,7 @@ impl MatchState {
             crawford_used: false,
             is_last_game: false,
             max_games: None,
+            ogid_cube_owner_code: None,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
             cube_limit: 32,
@@ -123,6 +126,19 @@ impl MatchState {
             move_history: Vec::new(),
             last_game_winner: None,
         }
+    }
+
+    /// Matches HedgeHog score.js isCrawfordGame state: the Crawford game has
+    /// already been played, and the current position is no longer that game.
+    pub fn is_post_crawford(&self) -> bool {
+        if self.mode != GameMode::MatchPlay || self.target_score <= 1
+            || !self.crawford_used || self.is_crawford
+        {
+            return false;
+        }
+        let away_white = self.target_score.saturating_sub(self.score[0]);
+        let away_black = self.target_score.saturating_sub(self.score[1]);
+        away_white == 1 || away_black == 1
     }
 
     pub fn cube_decision_context(&self) -> CubeDecisionContext {
@@ -165,6 +181,7 @@ impl MatchState {
             return Err("Doubling is not legal in the current state.".into());
         }
         let cube_context_before = self.cube_decision_context();
+        self.ogid_cube_owner_code = None;
         self.cube.offered_by = Some(self.turn);
         self.phase = TurnPhase::CubeOffered;
         self.turn_index += 1;
@@ -221,6 +238,7 @@ impl MatchState {
             }
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
+            self.ogid_cube_owner_code = None;
             self.cube.offered_by = Some(responder);
             self.phase = TurnPhase::BeaverOffered;
             self.turn = offerer;
@@ -244,6 +262,7 @@ impl MatchState {
         }
         self.cube.value *= 2;
         self.cube.owner = Some(responder);
+        self.ogid_cube_owner_code = None;
         self.cube.offered_by = None;
         self.phase = TurnPhase::NeedRollOrDouble;
         self.turn = offerer;
@@ -296,6 +315,7 @@ impl MatchState {
         let raccooner = self.turn;
         self.cube.value *= 2;
         self.cube.owner = Some(raccooner);
+        self.ogid_cube_owner_code = None;
         self.cube.offered_by = Some(raccooner);
         self.turn = raccooner.opponent();
         self.phase = TurnPhase::CubeOffered;
@@ -554,6 +574,7 @@ impl MatchState {
         self.turn_index = 0;
         self.board = Board::standard();
         self.cube = CubeState::default();
+        self.ogid_cube_owner_code = None;
         self.dice = None;
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
@@ -573,6 +594,17 @@ mod beaver_tests {
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
         state
+    }
+
+    #[test]
+    fn post_crawford_requires_the_crawford_game_to_have_been_used() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [6, 4];
+        assert!(!state.is_post_crawford());
+        state.crawford_used = true;
+        assert!(state.is_post_crawford());
+        state.is_crawford = true;
+        assert!(!state.is_post_crawford());
     }
 
     #[test]

@@ -57,7 +57,7 @@ pub fn encode_ogid(state: &MatchState) -> String {
     let black_str: String = b_vals.into_iter().map(val_to_base26).collect();
 
     let owner_c = match state.cube.owner {
-        None => 'N',
+        None => state.ogid_cube_owner_code.unwrap_or('N'),
         Some(Player::White) => 'W',
         Some(Player::Black) => 'B',
     };
@@ -220,23 +220,27 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     board.off[1] = checkers_per_side - b_chars.len() as u8;
 
     let cube_chars: Vec<char> = parts[2].chars().collect();
-    if cube_chars.len() != 3 {
-        return Err("OGID cube field must be 3 characters (e.g. N0N).".into());
+    if cube_chars.len() < 2 {
+        return Err("OGID cube field must contain an owner and cube power.".into());
     }
-    let cube_owner = match cube_chars[0] {
-        'N' => None,
-        'W' => Some(Player::White),
-        'B' => Some(Player::Black),
+    let cube_owner_char = cube_chars[0];
+    let (cube_owner, cube_owner_code) = match cube_owner_char {
+        'N' => (None, None),
+        'W' => (Some(Player::White), None),
+        'B' => (Some(Player::Black), None),
+        'D' | '?' => (None, Some(cube_owner_char)),
         _ => return Err("Invalid OGID cube owner.".into()),
     };
-    let cube_pow: u32 = cube_chars[1]
-        .to_digit(10)
-        .ok_or("Invalid OGID cube power.")?;
-    let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
-    let cube_action = cube_chars[2];
-    if !matches!(cube_action, 'N' | 'O' | 'T' | 'P') {
-        return Err("Invalid OGID cube action (must be N, O, T, or P).".into());
+    let last_char = *cube_chars.last().unwrap();
+    let has_action = matches!(last_char, 'N' | 'O' | 'T' | 'P');
+    let cube_action = if has_action { last_char } else { 'N' };
+    let power_end = if has_action { cube_chars.len() - 1 } else { cube_chars.len() };
+    let power_text: String = cube_chars[1..power_end].iter().collect();
+    if power_text.is_empty() || !power_text.chars().all(|ch| ch.is_ascii_digit()) {
+        return Err("Invalid OGID cube power.".into());
     }
+    let cube_pow: u32 = power_text.parse().map_err(|_| "Invalid OGID cube power.")?;
+    let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
 
     let dice = if parts[3].is_empty() || parts[3] == "00" {
         None
@@ -326,6 +330,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         owner: cube_owner,
         offered_by,
     };
+    state.ogid_cube_owner_code = cube_owner_code;
     state.turn = turn;
     state.dice = dice;
     state.score = [score_w, score_b];
@@ -464,6 +469,19 @@ mod tests {
         assert_eq!(decoded.target_score, 5);
         assert!(decoded.is_crawford);
         assert_eq!(encode_ogid(&decoded).split(':').nth(8), Some("5C"));
+    }
+
+    #[test]
+    fn ogid_cube_supports_multi_digit_power_optional_action_and_special_owners() {
+        for (cube_field, expected_owner) in [("D10N", Some('D')), ("?10", Some('?')), ("N10", None)] {
+            let ogid = format!("11jjjjjhhhccccc:ooddddd88866666:{cube_field}::B:R:0:0:7:1");
+            let decoded = decode_ogid(&ogid).unwrap();
+            assert_eq!(decoded.cube.value, 1024);
+            assert_eq!(decoded.ogid_cube_owner_code, expected_owner);
+            let encoded_cube = encode_ogid(&decoded).split(':').nth(2).unwrap().to_string();
+            let expected = if cube_field == "N10" { "N10N" } else if cube_field == "?10" { "?10N" } else { cube_field };
+            assert_eq!(encoded_cube, expected);
+        }
     }
 
     #[test]

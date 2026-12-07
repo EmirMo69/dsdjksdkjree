@@ -152,17 +152,36 @@ fn cap_points_won(match_length: u32, winner_score_before: u32, raw_points: u32) 
     }
 }
 
+fn is_crawford_game(
+    match_length: u32,
+    white_score: u32,
+    black_score: u32,
+    crawford_used: bool,
+) -> bool {
+    match_length > 1
+        && !crawford_used
+        && (white_score == match_length - 1 || black_score == match_length - 1)
+}
+
 fn match_score_walk(
     games: &[serde_json::Value],
     match_length: u32,
     start: [u32; 2],
-) -> (Vec<[u32; 2]>, Vec<Option<u32>>, [u32; 2]) {
+    crawford_before_start: bool,
+) -> (Vec<[u32; 2]>, Vec<Option<u32>>, [u32; 2], Vec<bool>, bool) {
     let mut score = start;
+    let mut crawford_used = crawford_before_start;
     let mut score_after_games = Vec::with_capacity(games.len());
     let mut points_awarded = Vec::with_capacity(games.len());
+    let mut crawford_by_game = Vec::with_capacity(games.len());
     for game in games {
+        let at_crawford = is_crawford_game(match_length, score[0], score[1], crawford_used);
+        crawford_by_game.push(at_crawford);
+        crawford_used |= at_crawford;
+
         let winner = game.get("winner").and_then(serde_json::Value::as_u64);
-        let raw_points = game.get("points_won").and_then(serde_json::Value::as_u64).unwrap_or(1) as u32;
+        // score.js uses Number(points_won) || 0; a missing value is not a one-point win.
+        let raw_points = game.get("points_won").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
         let awarded = match winner {
             Some(0) => {
                 let points = cap_points_won(match_length, score[0], raw_points);
@@ -179,7 +198,7 @@ fn match_score_walk(
         points_awarded.push(awarded);
         score_after_games.push(score);
     }
-    (score_after_games, points_awarded, score)
+    (score_after_games, points_awarded, score, crawford_by_game, crawford_used)
 }
 
 pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> {
@@ -217,11 +236,11 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
         clean_match_start_score(&doc, "white_score_start", 0, match_length),
         clean_match_start_score(&doc, "black_score_start", 1, match_length),
     ];
-    let (score_after_games, points_awarded, walked_score) =
-        match_score_walk(games, match_length, start_score);
+    let crawford_before_start = doc.get("crawford_before_start").and_then(Value::as_bool).unwrap_or(false);
+    let (score_after_games, points_awarded, walked_score, crawford_by_game, crawford_used) =
+        match_score_walk(games, match_length, start_score, crawford_before_start);
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
-    let mut crawford_used = doc.get("crawford_before_start").and_then(Value::as_bool).unwrap_or(false);
     let mut after_beaver = false;
 
     for (game_offset, game) in games.iter().enumerate() {
@@ -230,8 +249,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
         let game_number = game.get("game_index").and_then(Value::as_u64)
             .map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
-        let is_crawford = game.get("is_crawford").and_then(Value::as_bool).unwrap_or(false);
-        crawford_used |= is_crawford;
+        let is_crawford = crawford_by_game[game_offset];
 
         for (ply_offset, ply) in plies.iter().enumerate() {
             let context = format!("Game {game_number}, ply {}", ply_offset + 1);
@@ -403,12 +421,14 @@ mod hedgehog_projection_tests {
             {"winner":1,"points_won":2},
             {"winner":0,"points_won":3}
         ]);
-        let (after, awarded, final_score) = match_score_walk(
-            games.as_array().unwrap(), 7, [3, 2],
+        let (after, awarded, final_score, crawford_flags, crawford_used) = match_score_walk(
+            games.as_array().unwrap(), 7, [3, 2], false,
         );
         assert_eq!(after, vec![[7, 2], [7, 4], [7, 4]]);
         assert_eq!(awarded, vec![Some(4), Some(2), Some(0)]);
         assert_eq!(final_score, [7, 4]);
+        assert_eq!(crawford_flags, vec![false, false, false]);
+        assert!(!crawford_used);
     }
 
     #[test]
@@ -425,11 +445,41 @@ mod hedgehog_projection_tests {
     #[test]
     fn match_score_walk_keeps_money_session_points_uncapped() {
         let games = serde_json::json!([{"winner":0,"points_won":4}]);
-        let (after, awarded, final_score) =
-            match_score_walk(games.as_array().unwrap(), 0, [3, 2]);
+        let (after, awarded, final_score, crawford_flags, crawford_used) =
+            match_score_walk(games.as_array().unwrap(), 0, [3, 2], false);
         assert_eq!(after, vec![[7, 2]]);
         assert_eq!(awarded, vec![Some(4)]);
         assert_eq!(final_score, [7, 2]);
+        assert_eq!(crawford_flags, vec![false]);
+        assert!(!crawford_used);
+    }
+
+    #[test]
+    fn score_walk_marks_crawford_once_and_respects_crawford_before_start() {
+        let games = serde_json::json!([
+            {"winner":0,"points_won":1},
+            {"winner":1,"points_won":1}
+        ]);
+        let (after, _, final_score, flags, used) =
+            match_score_walk(games.as_array().unwrap(), 7, [6, 3], false);
+        assert_eq!(flags, vec![true, false]);
+        assert!(used);
+        assert_eq!(after, vec![[7, 3], [7, 4]]);
+        assert_eq!(final_score, [7, 4]);
+
+        let (_, _, _, flags_after_crawford, used_after_crawford) =
+            match_score_walk(games.as_array().unwrap(), 7, [6, 3], true);
+        assert_eq!(flags_after_crawford, vec![false, false]);
+        assert!(used_after_crawford);
+    }
+
+    #[test]
+    fn score_walk_does_not_invent_a_point_when_points_won_is_missing() {
+        let games = serde_json::json!([{"winner":0}]);
+        let (_, awarded, final_score, _, _) =
+            match_score_walk(games.as_array().unwrap(), 0, [0, 0], false);
+        assert_eq!(awarded, vec![Some(0)]);
+        assert_eq!(final_score, [0, 0]);
     }
 
     #[test]

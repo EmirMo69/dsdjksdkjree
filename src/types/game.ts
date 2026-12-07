@@ -73,6 +73,7 @@ export interface MatchState {
   crawford_used: boolean;
   is_last_game?: boolean;
   max_games?: number | null;
+  ogid_cube_owner_code?: string | null;
   jacoby: boolean;
   beaver: boolean;
   cube_limit?: number;

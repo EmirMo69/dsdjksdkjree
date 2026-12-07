@@ -676,9 +676,7 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
     } else {
         (away_black, away_white)
     };
-    let post_crawford = state.crawford_used
-        && !state.is_crawford
-        && (away_white == 1 || away_black == 1);
+    let post_crawford = state.is_post_crawford();
 
     let before_result = met.lookup(responder_away, opponent_away, post_crawford);
     let before = before_result.mwc?;
@@ -1690,7 +1688,7 @@ pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, Str
     }
     let away_w = state.target_score.saturating_sub(state.score[0]);
     let away_b = state.target_score.saturating_sub(state.score[1]);
-    let is_post_crawford = !state.is_crawford && (away_w == 1 || away_b == 1);
+    let is_post_crawford = state.is_post_crawford();
     let met = MatchEquityTable::kazaross_xg2();
     let res = met.lookup(away_w, away_b, is_post_crawford);
     Ok(Some(MatchMwcInfo {
