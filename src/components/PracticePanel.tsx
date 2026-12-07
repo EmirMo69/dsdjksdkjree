@@ -189,7 +189,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
                 onRollDice={() => {}}
                 onOfferDouble={() => {}}
                 onRespondDouble={() => {}}
-                onRespondBeaver={() => {}}
               />
           ) : (
             <Board
@@ -213,7 +212,6 @@ export const PracticePanel: React.FC<PracticePanelProps> = ({ cards, onAnswer, o
               onRollDice={() => {}}
               onOfferDouble={() => {}}
               onRespondDouble={() => {}}
-              onRespondBeaver={() => {}}
             />
           )}
         </div>

@@ -414,7 +414,6 @@ export const TranscribePanel: React.FC<TranscribePanelProps> = ({ currentOgid, c
                         onRollDice={() => {}}
                         onOfferDouble={() => {}}
                         onRespondDouble={() => {}}
-                        onRespondBeaver={() => {}}
                       />
                     </div>
                   )}

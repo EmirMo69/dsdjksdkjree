@@ -642,7 +642,6 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({
               onRollDice={() => undefined}
               onOfferDouble={() => undefined}
               onRespondDouble={() => undefined}
-              onRespondBeaver={() => undefined}
             />
           </section>
         )}
