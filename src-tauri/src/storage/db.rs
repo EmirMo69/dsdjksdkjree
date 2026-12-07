@@ -176,8 +176,9 @@ impl Database {
             )
             .map_err(|e| format!("Match '{}' not found: {}", id, e))?;
 
-        let state: MatchState = serde_json::from_str(&json_str)
+        let mut state: MatchState = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to deserialize MatchState: {}", e))?;
+        state.normalize_legacy_beaver_phase();
         Ok(state)
     }
 
@@ -362,8 +363,9 @@ impl Database {
         );
         match res {
             Ok((state_json, pending_json, dice_swapped, vs_computer, updated_at)) => {
-                let state: MatchState = serde_json::from_str(&state_json)
+                let mut state: MatchState = serde_json::from_str(&state_json)
                     .map_err(|e| format!("Corrupted autosave MatchState: {}", e))?;
+                state.normalize_legacy_beaver_phase();
                 let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
                     .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
                 Ok(Some(AutoSaveRecord {
@@ -453,30 +455,30 @@ mod tests {
     }
 
     #[test]
-    fn pending_beaver_survives_autosave_and_preserves_raccoon_window() {
+    fn completed_beaver_survives_autosave_and_preserves_raccoon_window() {
         let mut db = Database::open_in_memory().unwrap();
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
 
-        // The Beaver is pending: the original doubler must decide Take,
-        // Drop, or Raccoon. Autosave must preserve that exact decision state.
-        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        // Beaver completes the double at 4x; the original doubler is on roll
+        // and may immediately raccoon. Autosave preserves that exact position.
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(state.turn, crate::core::Player::White);
         assert_eq!(state.cube.value, 4);
         assert_eq!(state.cube.owner, Some(crate::core::Player::Black));
-        assert_eq!(state.cube.offered_by, Some(crate::core::Player::Black));
+        assert_eq!(state.cube.offered_by, None);
         assert!(state.can_raccoon());
         assert!(is_unfinished_resumable(&state, &[]));
         db.save_autosave(&state, &[], false, true).unwrap();
 
         let restored = db.load_autosave().unwrap().unwrap();
-        assert_eq!(restored.state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(restored.state.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(restored.state.turn, crate::core::Player::White);
         assert_eq!(restored.state.cube.value, 4);
         assert_eq!(restored.state.cube.owner, Some(crate::core::Player::Black));
-        assert_eq!(restored.state.cube.offered_by, Some(crate::core::Player::Black));
+        assert_eq!(restored.state.cube.offered_by, None);
         assert!(restored.state.can_raccoon());
         assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
     }
