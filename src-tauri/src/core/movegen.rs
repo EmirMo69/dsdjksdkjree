@@ -436,3 +436,47 @@ mod hedgehog_hit_and_blocking_parity_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod hedgehog_dice_usage_parity_tests {
+    use super::*;
+
+    #[test]
+    fn both_non_double_dice_are_used_when_a_two_step_turn_exists_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 13;
+            board.off[opponent.index()] = 15;
+            board.set_relative_at(player, 8, 1);
+            board.set_relative_at(player, 6, 1);
+            assert!(board.is_valid());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+        }
+    }
+
+    #[test]
+    fn higher_die_is_mandatory_when_only_one_die_can_be_played_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 14;
+            board.off[opponent.index()] = 11;
+            board.set_relative_at(player, 8, 1);
+            board.set_relative_at(player, 7, -2);
+            board.set_relative_at(player, 1, -2);
+            assert!(board.is_valid());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| {
+                sequence.steps.len() == 1
+                    && sequence.steps[0] == CheckerStep { from: 8, to: 2, hit: false }
+            }));
+        }
+    }
+}
