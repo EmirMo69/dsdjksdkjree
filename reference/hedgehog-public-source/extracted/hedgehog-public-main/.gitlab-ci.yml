@@ -1,0 +1,96 @@
+# The OGXM codec's release: on an `ogxm-v<version>` tag, a manylinux wheel and a
+# tools tarball (libogxm.so, ogxm_convert, ogxm_stream) for each architecture,
+# kept as the tag's artifacts. python/release.sh does the work and refuses a tag
+# that does not name the version the library reports. publish:pypi then uploads
+# both wheels to PyPI with PYPI_API_TOKEN, a masked variable that is protected,
+# so it reaches only protected tags (ogxm-v* is one).
+#
+# The same tag builds the npm package (npm/build.sh: libogxm to WebAssembly, web
+# and node links) and publish:npm publishes it with npm's trusted publishing:
+# the job's GitLab OIDC token is the credential, so no npm token is stored here.
+# npm checks it against the trusted publisher configured on the package
+# (this project, .gitlab-ci.yml), and signs provenance through Sigstore.
+#
+# Every push to main also builds the engine and runs the smoke tests; it and every
+# release tag run the view layer's suite (js/ogxm-view) under plain node.
+
+stages: [test, release, publish]
+
+smoke:
+  stage: test
+  image: gcc:13
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - make -j"$(nproc)" NATIVE=0 run-tests ogxm
+
+view:
+  stage: test
+  image: node:24
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^ogxm-v\d+\.\d+\.\d+$/
+  script:
+    - node --test js/ogxm-view/tests/*.test.mjs
+
+.release:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^ogxm-v\d+\.\d+\.\d+$/
+  script:
+    - bash python/release.sh
+  artifacts:
+    name: "$CI_COMMIT_TAG-$CI_JOB_NAME"
+    paths: [dist/]
+    expire_in: never
+
+release:x86_64:
+  extends: .release
+  image: quay.io/pypa/manylinux_2_28_x86_64
+
+release:aarch64:
+  extends: .release
+  image: quay.io/pypa/manylinux_2_28_aarch64
+  tags: [saas-linux-small-arm64]
+
+publish:pypi:
+  stage: publish
+  image: python:3.12-slim
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^ogxm-v\d+\.\d+\.\d+$/
+  needs: [release:x86_64, release:aarch64]
+  script:
+    - test -n "$PYPI_API_TOKEN" || { echo "PYPI_API_TOKEN is not set for this ref" >&2; exit 1; }
+    - pip install -q twine
+    - twine check dist/ogxm-*.whl
+    - TWINE_USERNAME=__token__ TWINE_PASSWORD="$PYPI_API_TOKEN" twine upload --non-interactive dist/ogxm-*.whl
+
+release:npm:
+  stage: release
+  image: emscripten/emsdk:6.0.3
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^ogxm-v\d+\.\d+\.\d+$/
+  script:
+    - test "$CI_COMMIT_TAG" = "ogxm-v$(node -p "require('./npm/package.json').version")"
+    - bash npm/build.sh
+  artifacts:
+    name: "$CI_COMMIT_TAG-npm"
+    paths: [npm/src/libogxm.web.mjs, npm/src/libogxm.node.mjs, npm/LICENSE]
+    expire_in: never
+
+publish:npm:
+  stage: publish
+  image: node:24
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^ogxm-v\d+\.\d+\.\d+$/
+  needs: [release:npm]
+  id_tokens:
+    NPM_ID_TOKEN:
+      aud: "npm:registry.npmjs.org"
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  script:
+    - npm install -g npm@latest
+    - cd npm
+    - npm test
+    - npm publish --provenance --access public

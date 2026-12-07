@@ -1,0 +1,45 @@
+{
+  "name": "@ogxm/codec",
+  "version": "2.3.2",
+  "description": "OGXM, the backgammon match format: codec, streams and signature checks",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "imports": {
+    "#libogxm": {
+      "node": "./src/libogxm.node.mjs",
+      "default": "./src/libogxm.web.mjs"
+    }
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "src/*.js",
+    "src/libogxm.*.mjs",
+    "index.d.ts"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "backgammon",
+    "ogxm",
+    "match",
+    "codec",
+    "wasm"
+  ],
+  "homepage": "https://gitlab.com/eranlambooij/hedgehog-public/-/tree/main/npm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://gitlab.com/eranlambooij/hedgehog-public.git",
+    "directory": "npm"
+  }
+}

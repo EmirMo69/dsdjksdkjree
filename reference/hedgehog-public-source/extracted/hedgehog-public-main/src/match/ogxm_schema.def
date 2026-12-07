@@ -1,0 +1,654 @@
+// OGXM schema: the single declaration of every OGXM v2 record, enum and limit.
+//
+// X-macro rows (docs/documentation/OGXM_FORMAT_SPEC.md 13.1). Every consumer includes this
+// file after defining the row macros it wants; a macro left undefined expands
+// to nothing, and every one is #undef'd at the end, so the file can be
+// included any number of times.
+//
+// What is generated from these rows:
+//   - src/match/ogxm_schema.hpp: the C++ enums, action, dice and placement
+//     tables, limits, classification ladder, opening boards and field
+//     descriptors;
+//   - tools/gen_ogxm_schema.cpp: the JS and Python constant modules and the
+//     tables of OGXM_FORMAT_SPEC.md and OGXM_JSON_SPEC.md, gated by
+//     `make test_ogxm_spec_fresh`.
+//
+// Rules a row must keep:
+//   - a field's text column is the spec's "Encoding and meaning" cell, verbatim;
+//   - a presence bit is never reused or renumbered (spec 12);
+//   - an action id above 37 declares move_bytes 0 (P1, a static_assert in
+//     ogxm_schema.hpp);
+//   - a JSON key of "" means the field has no key of its own, and the row's
+//     text says where it is projected;
+//   - an OGXM_JSON row replaces the key and value cells the generator derives
+//     from a field's Kind, for a field that keeps v1's key or encoding (J0).
+//
+// The OGXM_V1_* rows describe two v1.6 structs and exist only to prove the
+// generator against the hand-written v1 code (tests/test_ogxm_schema.cpp).
+// They are deleted when the v1 writer is (OGXM_V2.md phase 1).
+
+#ifndef OGXM_ENUM
+#define OGXM_ENUM(Id, sec, title, note)
+#endif
+#ifndef OGXM_BITS
+#define OGXM_BITS(Id, sec, title, note)
+#endif
+#ifndef OGXM_VALUE
+#define OGXM_VALUE(Id, value, json, text)
+#endif
+#ifndef OGXM_ACTION
+#define OGXM_ACTION(id, json, text, move_bytes, effect)
+#endif
+#ifndef OGXM_ACTION_RANGE
+#define OGXM_ACTION_RANGE(lo, hi, text, move_bytes_text, effect)
+#endif
+#ifndef OGXM_DICE
+#define OGXM_DICE(id, d1, d2)
+#endif
+#ifndef OGXM_CLASS
+#define OGXM_CLASS(min_loss_micro, json)
+#endif
+#ifndef OGXM_PLACEMENT
+#define OGXM_PLACEMENT(action, modifier, kind, owner, role, json, minor)
+#endif
+#ifndef OGXM_LIMIT
+#define OGXM_LIMIT(NAME, value, text, applies)
+#endif
+#ifndef OGXM_OPENING
+#define OGXM_OPENING(variant, point, count)
+#endif
+#ifndef OGXM_RECORD
+#define OGXM_RECORD(Id, sec, title)
+#endif
+#ifndef OGXM_MANDATORY
+#define OGXM_MANDATORY(Id, name, Kind, arg, json, text)
+#endif
+#ifndef OGXM_FIELD
+#define OGXM_FIELD(Id, bit, name, Kind, arg, json, text)
+#endif
+#ifndef OGXM_JSON
+#define OGXM_JSON(Id, name, key, value)
+#endif
+#ifndef OGXM_V1_STRUCT
+#define OGXM_V1_STRUCT(Name, size)
+#endif
+#ifndef OGXM_V1_MEMBER
+#define OGXM_V1_MEMBER(Name, type, member, count)
+#endif
+#ifndef OGXM_V1_END
+#define OGXM_V1_END(Name)
+#endif
+
+// ============================================================================
+// Enums (spec 9). OGXM_VALUE's value is a bit index under OGXM_BITS.
+// ============================================================================
+
+OGXM_ENUM(Variant, "9.1", "Variant", "")
+OGXM_VALUE(Variant, 0, backgammon, "backgammon")
+OGXM_VALUE(Variant, 1, nackgammon, "nackgammon")
+OGXM_VALUE(Variant, 2, hypergammon, "hypergammon")
+OGXM_VALUE(Variant, 3, longgammon, "longgammon")
+
+OGXM_BITS(Rules, "9.2", "Rules bitfield", "")
+OGXM_VALUE(Rules, 0, crawford, "Crawford")
+OGXM_VALUE(Rules, 1, jacoby, "Jacoby")
+OGXM_VALUE(Rules, 2, beavers, "beavers allowed")
+OGXM_VALUE(Rules, 3, raccoons, "raccoons allowed")
+OGXM_VALUE(Rules, 4, auto_doubles, "automatic doubles allowed")
+
+OGXM_ENUM(Result, "9.3", "Result", "0 is invalid and a hard error: an unfinished match has no `result`.")
+OGXM_VALUE(Result, 1, white_won, "White won")
+OGXM_VALUE(Result, 2, black_won, "Black won")
+OGXM_VALUE(Result, 3, abandoned, "abandoned")
+
+OGXM_ENUM(Source, "9.4", "Source", "")
+OGXM_VALUE(Source, 0, play, "play")
+OGXM_VALUE(Source, 1, mat_import, "mat import")
+OGXM_VALUE(Source, 2, xg_import, "xg import")
+OGXM_VALUE(Source, 3, transcribed, "transcribed")
+OGXM_VALUE(Source, 4, bgf_import, "bgf import")
+OGXM_VALUE(Source, 5, sgf_import, "sgf import")
+
+OGXM_ENUM(Seat, "9.5", "Seat", "The ply's seat bit (5.1) uses values 0 and 1.")
+OGXM_VALUE(Seat, 0, white, "White")
+OGXM_VALUE(Seat, 1, black, "Black")
+OGXM_VALUE(Seat, 2, centred, "neither (centred)")
+
+OGXM_ENUM(Winner, "9.6", "Winner", "A game with no winner has no `winner` field.")
+OGXM_VALUE(Winner, 0, white, "White")
+OGXM_VALUE(Winner, 1, black, "Black")
+
+OGXM_ENUM(Termination, "9.7", "Termination", "An unfinished game has no `termination`.")
+OGXM_VALUE(Termination, 0, played_out, "played out")
+OGXM_VALUE(Termination, 1, dropped, "dropped")
+OGXM_VALUE(Termination, 2, resigned, "resigned")
+OGXM_VALUE(Termination, 3, settled, "settled")
+OGXM_VALUE(Termination, 4, forfeited, "forfeited")
+
+OGXM_ENUM(ResignValue, "9.8", "Resign value", "The value is the factor of M7.")
+OGXM_VALUE(ResignValue, 0, none, "none")
+OGXM_VALUE(ResignValue, 1, single, "single")
+OGXM_VALUE(ResignValue, 2, gammon, "gammon")
+OGXM_VALUE(ResignValue, 3, backgammon, "backgammon")
+
+OGXM_ENUM(Producer, "9.9", "Producer", "")
+OGXM_VALUE(Producer, 0, ogx, "OGX")
+OGXM_VALUE(Producer, 1, xg, "eXtreme Gammon")
+OGXM_VALUE(Producer, 2, external, "External engine")
+OGXM_VALUE(Producer, 3, bgblitz, "BGBlitz")
+OGXM_VALUE(Producer, 4, human, "human annotation")
+
+OGXM_ENUM(Currency, "9.10", "Currency", "")
+OGXM_VALUE(Currency, 0, cubeless, "cubeless equity")
+OGXM_VALUE(Currency, 1, cubeful, "cubeful equity")
+OGXM_VALUE(Currency, 2, cubeful_match, "cubeful match winning chance")
+OGXM_VALUE(Currency, 3, cubeless_match, "cubeless match winning chance")
+
+OGXM_ENUM(VarianceReduction, "9.11", "Variance reduction", "")
+OGXM_VALUE(VarianceReduction, 0, none, "none")
+OGXM_VALUE(VarianceReduction, 1, standard, "standard")
+OGXM_VALUE(VarianceReduction, 2, extended, "extended")
+
+OGXM_ENUM(DecisionKind, "9.12", "Decision kind", "")
+OGXM_VALUE(DecisionKind, 0, checker, "checker")
+OGXM_VALUE(DecisionKind, 1, cube, "cube")
+OGXM_VALUE(DecisionKind, 2, resign, "resign")
+OGXM_VALUE(DecisionKind, 3, roll, "roll")
+
+OGXM_ENUM(Verdict, "9.13", "Cube verdict / action", "")
+OGXM_VALUE(Verdict, 0, no_double, "no double")
+OGXM_VALUE(Verdict, 1, double, "double")
+OGXM_VALUE(Verdict, 2, take, "take")
+OGXM_VALUE(Verdict, 3, pass, "pass")
+OGXM_VALUE(Verdict, 4, too_good, "too good")
+OGXM_VALUE(Verdict, 5, beaver, "beaver")
+OGXM_VALUE(Verdict, 6, raccoon, "raccoon")
+
+OGXM_ENUM(ChecksumAlgorithm, "9.15", "Checksum algorithm", "Values 1 and 2 are unassigned.")
+OGXM_VALUE(ChecksumAlgorithm, 0, crc32, "CRC32")
+OGXM_VALUE(ChecksumAlgorithm, 3, sha256, "SHA-256")
+
+OGXM_ENUM(SignatureAlgorithm, "9.16", "Signature algorithm (`SIGN`, `MSIG`)", "0 is invalid and a hard error.")
+OGXM_VALUE(SignatureAlgorithm, 1, ed25519, "Ed25519")
+
+OGXM_ENUM(VideoKind, "9.18", "Video kind", "")
+OGXM_VALUE(VideoKind, 0, unknown, "unknown")
+OGXM_VALUE(VideoKind, 1, youtube, "YouTube")
+OGXM_VALUE(VideoKind, 2, twitch, "Twitch")
+OGXM_VALUE(VideoKind, 3, file, "file")
+
+OGXM_ENUM(Unused919, "9.19", "", "Unused; never to be assigned.")
+
+OGXM_ENUM(AnnotationScope, "9.20", "Annotation scope", "")
+OGXM_VALUE(AnnotationScope, 0, match, "match")
+OGXM_VALUE(AnnotationScope, 1, game, "game")
+OGXM_VALUE(AnnotationScope, 2, ply, "ply")
+OGXM_VALUE(AnnotationScope, 3, decision, "decision")
+OGXM_VALUE(AnnotationScope, 4, alternative, "alternative")
+
+OGXM_ENUM(ResolutionMode, "9.21", "Resolution mode", "")
+OGXM_VALUE(ResolutionMode, 0, auto, "auto")
+OGXM_VALUE(ResolutionMode, 1, forced_on, "forced on")
+OGXM_VALUE(ResolutionMode, 2, forced_off, "forced off")
+
+OGXM_ENUM(CubeRule, "9.22", "Cube rule", "")
+OGXM_VALUE(CubeRule, 0, unavailable, "unavailable")
+OGXM_VALUE(CubeRule, 1, janowski, "Janowski")
+OGXM_VALUE(CubeRule, 2, scalar_equity, "Scalar equity")
+
+OGXM_ENUM(MatchPolicy, "9.23", "Match policy", "")
+OGXM_VALUE(MatchPolicy, 0, money, "money")
+OGXM_VALUE(MatchPolicy, 1, match_aware, "match-aware")
+
+OGXM_ENUM(DrawingColour, "9.24", "Drawing colour", "")
+OGXM_VALUE(DrawingColour, 0, green, "green")
+OGXM_VALUE(DrawingColour, 1, red, "red")
+OGXM_VALUE(DrawingColour, 2, blue, "blue")
+OGXM_VALUE(DrawingColour, 3, yellow, "yellow")
+
+OGXM_ENUM(DrawingShape, "9.25", "Drawing shape", "")
+OGXM_VALUE(DrawingShape, 0, highlight, "highlight")
+OGXM_VALUE(DrawingShape, 1, arrow, "arrow")
+
+OGXM_BITS(MatchSignatureCoverage, "9.26", "Match signature coverage bitfield", "Unknown bits are preserved; a verifier that does not know a set bit reports the signature as unverifiable.")
+OGXM_VALUE(MatchSignatureCoverage, 0, clck, "`CLCK`")
+
+OGXM_ENUM(DatePrecision, "9.27", "Date precision", "Absent = `started_at` is an exact instant.")
+OGXM_VALUE(DatePrecision, 0, day, "day")
+OGXM_VALUE(DatePrecision, 1, month, "month")
+OGXM_VALUE(DatePrecision, 2, year, "year")
+
+OGXM_ENUM(PlayerKind, "9.28", "Player kind", "Absent = not stated.")
+OGXM_VALUE(PlayerKind, 0, human, "human")
+OGXM_VALUE(PlayerKind, 1, bot, "bot")
+OGXM_VALUE(PlayerKind, 2, engine, "engine")
+
+OGXM_ENUM(ClockRule, "9.29", "Clock rule (`CLCK`)", "An unknown value is preserved, and a reader shows that clock as it shows `unspecified`.")
+OGXM_VALUE(ClockRule, 0, unspecified, "unspecified")
+OGXM_VALUE(ClockRule, 1, opengammon, "OpenGammon (8.2.1)")
+
+// ============================================================================
+// Action ids (spec 9.14). A dice action's move_bytes comes from OGXM_DICE.
+// ============================================================================
+
+OGXM_ACTION_RANGE(0, 20, "dice roll, table below", "2, or 4 for doubles", "checker play (5.4.3)")
+OGXM_ACTION(21, double, "double", 0, "offers the cube (M6)")
+OGXM_ACTION(22, take, "take", 0, "accepts (M6)")
+OGXM_ACTION(23, drop, "drop", 0, "refuses; the game ends (M7)")
+OGXM_ACTION(24, game_over, "game over", 0, "marker; no effect")
+OGXM_ACTION(25, match_over, "match over", 0, "marker; no effect")
+OGXM_ACTION(26, final, "final", 0, "marker; no effect")
+OGXM_ACTION(27, resign_game, "resign game", 0, "5.4.5; uses `resign_value`")
+OGXM_ACTION(28, resign_match, "resign match", 0, "5.4.5; uses `resign_value`")
+OGXM_ACTION(29, forfeit, "forfeit", 0, "the seat forfeits; the game ends (M7)")
+OGXM_ACTION(30, null, "null", 0, "marker; no effect")
+OGXM_ACTION(31, set_position, "set position", 0, "replaces the board with `extras.board` (required); may carry `dice` and `illegal` (5.4.7)")
+OGXM_ACTION(32, beaver, "beaver", 0, "M6")
+OGXM_ACTION(33, raccoon, "raccoon", 0, "M6")
+OGXM_ACTION(34, settle, "settle", 0, "the game ends by agreement at `extras.settle_value` (M7)")
+OGXM_ACTION(35, reserved, "reserved", 0, "MUST NOT be written; a hard error on read")
+OGXM_ACTION(36, cube_set, "cube set", 0, "sets the cube to `extras.cube_value`, owned by `extras.cube_owner` (M6)")
+OGXM_ACTION(37, pass, "pass", 0, "a turn whose roll was not recorded (5.4.3)")
+OGXM_ACTION_RANGE(38, 62, "unassigned", "0 (P2)", "")
+OGXM_ACTION(63, escape, "escape", 0, "the real id is `extras.action_ext`")
+
+// Dice actions, id -> (d1, d2) with d1 <= d2.
+OGXM_DICE(0, 1, 1)
+OGXM_DICE(1, 1, 2)
+OGXM_DICE(2, 1, 3)
+OGXM_DICE(3, 1, 4)
+OGXM_DICE(4, 1, 5)
+OGXM_DICE(5, 1, 6)
+OGXM_DICE(6, 2, 2)
+OGXM_DICE(7, 2, 3)
+OGXM_DICE(8, 2, 4)
+OGXM_DICE(9, 2, 5)
+OGXM_DICE(10, 2, 6)
+OGXM_DICE(11, 3, 3)
+OGXM_DICE(12, 3, 4)
+OGXM_DICE(13, 3, 5)
+OGXM_DICE(14, 3, 6)
+OGXM_DICE(15, 4, 4)
+OGXM_DICE(16, 4, 5)
+OGXM_DICE(17, 4, 6)
+OGXM_DICE(18, 5, 5)
+OGXM_DICE(19, 5, 6)
+OGXM_DICE(20, 6, 6)
+
+// ============================================================================
+// Decision placement (spec 7): the decisions a ply may carry, whose they are,
+// a cube decision's role (7.4), where the JSON projection lays each one out
+// ("" = keys on the ply's analysis object, otherwise the nested key), and the
+// minor version that allows it (a reader of an older minor refuses it, so it
+// sets the file's version_minor and min_reader_minor, 2.1).
+//
+// `action` is an action's json name, or `roll` for every dice action. A row
+// matches a ply of its action whose modifier is `modifier`: `unplayed` for an
+// unplayed roll (5.4.5), `illegal` for a `set position` with `illegal`
+// (5.4.7), `none` otherwise. A known kind with no row is a hard error on that
+// ply; an unknown kind may sit on any ply (I7). `owner` is `seat`, the ply's
+// own, or `other`, the other seat.
+// ============================================================================
+
+OGXM_PLACEMENT(roll, none, checker, seat, none, "", 0)
+OGXM_PLACEMENT(roll, none, cube, seat, offer, "cube_decision", 0)
+OGXM_PLACEMENT(roll, none, roll, seat, none, "roll", 0)
+OGXM_PLACEMENT(roll, unplayed, cube, seat, offer, "cube_decision", 0)
+OGXM_PLACEMENT(roll, unplayed, roll, seat, none, "roll", 0)
+OGXM_PLACEMENT(double, none, cube, seat, offer, "", 0)
+OGXM_PLACEMENT(take, none, cube, seat, response, "", 0)
+OGXM_PLACEMENT(drop, none, cube, seat, response, "", 0)
+OGXM_PLACEMENT(beaver, none, cube, seat, response, "", 0)
+OGXM_PLACEMENT(raccoon, none, cube, seat, response, "", 0)
+OGXM_PLACEMENT(resign_game, none, resign, seat, none, "", 0)
+OGXM_PLACEMENT(resign_match, none, resign, seat, none, "", 0)
+OGXM_PLACEMENT(forfeit, none, resign, seat, none, "", 3)
+OGXM_PLACEMENT(set_position, illegal, checker, other, none, "", 3)
+OGXM_PLACEMENT(set_position, illegal, cube, other, offer, "cube_decision", 3)
+OGXM_PLACEMENT(set_position, illegal, roll, other, none, "roll", 3)
+
+// ============================================================================
+// Classification (spec 9.17), highest band first, on the 1e-6 integer loss.
+// ============================================================================
+
+OGXM_CLASS(200000, double_whopper)
+OGXM_CLASS(120000, whopper)
+OGXM_CLASS(80000, blunder)
+OGXM_CLASS(50000, error)
+OGXM_CLASS(20000, inaccuracy)
+OGXM_CLASS(10000, minor)
+
+// ============================================================================
+// Limits (spec 10)
+// ============================================================================
+
+OGXM_LIMIT(MAX_FILE_SIZE, 64u * 1024 * 1024, "64 MiB", "`file_size`")
+OGXM_LIMIT(MAX_SECTION_SIZE, 16u * 1024 * 1024, "16 MiB", "any section payload")
+OGXM_LIMIT(MAX_SECTIONS, 4096, "4096", "sections in a file")
+OGXM_LIMIT(MAX_GAMES, 1000, "1000", "`GAME` sections")
+OGXM_LIMIT(MAX_PLIES_PER_GAME, 1500, "1500", "plies in one `GAME`")
+OGXM_LIMIT(MAX_TOTAL_PLIES, 100000, "100000", "plies in the file")
+OGXM_LIMIT(MAX_ALTS_PER_DECISION, 1024, "1024", "alternatives in one checker decision")
+OGXM_LIMIT(MAX_ANALYSES, 64, "64", "`ANAL` sections")
+OGXM_LIMIT(MAX_STRING, 4096, "4096", "bytes in any varint-prefixed string")
+OGXM_LIMIT(MAX_VIDEO_URL, 512, "512", "`VIDO`'s `url_len`")
+OGXM_LIMIT(MAX_ANNO_TOTAL, 256u * 1024, "256 KiB", "the `ANNO` payload")
+OGXM_LIMIT(MAX_ANNOTATIONS, 4096, "4096", "records in `ANNO`")
+OGXM_LIMIT(MAX_DRAWINGS, 256, "256", "drawings in one `ANNO` record")
+OGXM_LIMIT(MAX_DECISIONS, 300000, "300000", "records in one `DECS` (3 × `MAX_TOTAL_PLIES`)")
+OGXM_LIMIT(MAX_COVERAGE, 100000, "100000", "entries in `ANAL` bit 4")
+OGXM_LIMIT(MAX_MATCH_SIGNATURES, 16, "16", "`MSIG` sections")
+
+// ============================================================================
+// Opening positions (spec 5.2): (Variant value, point, signed count).
+// ============================================================================
+
+OGXM_OPENING(0, 1, 2)
+OGXM_OPENING(0, 12, 5)
+OGXM_OPENING(0, 17, 3)
+OGXM_OPENING(0, 19, 5)
+OGXM_OPENING(0, 24, -2)
+OGXM_OPENING(0, 13, -5)
+OGXM_OPENING(0, 8, -3)
+OGXM_OPENING(0, 6, -5)
+
+OGXM_OPENING(1, 1, 2)
+OGXM_OPENING(1, 2, 2)
+OGXM_OPENING(1, 12, 4)
+OGXM_OPENING(1, 17, 3)
+OGXM_OPENING(1, 19, 4)
+OGXM_OPENING(1, 24, -2)
+OGXM_OPENING(1, 23, -2)
+OGXM_OPENING(1, 13, -4)
+OGXM_OPENING(1, 8, -3)
+OGXM_OPENING(1, 6, -4)
+
+OGXM_OPENING(2, 1, 1)
+OGXM_OPENING(2, 2, 1)
+OGXM_OPENING(2, 3, 1)
+OGXM_OPENING(2, 24, -1)
+OGXM_OPENING(2, 23, -1)
+OGXM_OPENING(2, 22, -1)
+
+OGXM_OPENING(3, 1, 15)
+OGXM_OPENING(3, 24, -15)
+
+// ============================================================================
+// Records (spec 4-8). Kinds are spec 3.3's, plus the composite encodings
+// named in the tool's Kind enum. A nested record precedes every record that
+// holds it, because ogxm2_types.hpp declares the C++ structs in row order.
+// ============================================================================
+
+OGXM_RECORD(Player, "4.1", "player")
+OGXM_FIELD(Player, 0, user_id, STRING, _, user_id, "string, at most 64 bytes: the platform's stable user id, scoped by `MTCH.site`. Never an email address or a login name that can change")
+OGXM_FIELD(Player, 1, rating, RATING, _, rating, "rating: the player's rating before the match (4.2)")
+OGXM_FIELD(Player, 2, rating_system, STRING, _, rating_system, "string, at most 32 bytes of `a-z`, `0-9` and `-`: the system `rating` is on (`opengammon`, `fibs`, `elo`). Present exactly when `rating` is")
+OGXM_FIELD(Player, 3, country, STRING, _, country, "string: an ISO 3166-1 alpha-2 code, two upper-case ASCII letters")
+OGXM_FIELD(Player, 4, kind, ENUM, PlayerKind, kind, "varint, 9.28")
+
+OGXM_RECORD(Mtch, "4", "MTCH")
+OGXM_MANDATORY(Mtch, match_length, VARINT, _, match_length, "varint, 0 = money session")
+OGXM_MANDATORY(Mtch, variant, ENUM, Variant, variant, "varint, 9.1")
+OGXM_FIELD(Mtch, 0, white_name, STRING, _, player_white, "string")
+OGXM_FIELD(Mtch, 1, black_name, STRING, _, player_black, "string")
+OGXM_FIELD(Mtch, 2, rules, BITS, Rules, rules, "varint bitfield, 9.2")
+OGXM_FIELD(Mtch, 3, cube_limit, VARINT, _, cube_limit, "varint: the highest cube value allowed, as the value itself. Absent = no limit")
+OGXM_FIELD(Mtch, 4, score_start, SCORE_PAIR, _, score_start, "two varints, White then Black: the score before the first recorded game")
+OGXM_FIELD(Mtch, 5, score_final, SCORE_PAIR, _, score, "two varints, White then Black. Verified (section 11)")
+OGXM_FIELD(Mtch, 6, result, ENUM, Result, result, "varint, 9.3. Present only when the score does not decide it: in a match, a player whose final score (M8) reaches `match_length` has won, and that result is never stored. Absent otherwise = unfinished")
+OGXM_FIELD(Mtch, 7, source, ENUM, Source, source, "varint, 9.4")
+OGXM_FIELD(Mtch, 8, started_at, INSTANT, _, started_at, "instant")
+OGXM_FIELD(Mtch, 9, completed_at, INSTANT, _, completed_at, "instant")
+OGXM_FIELD(Mtch, 10, player_seat, ENUM, Seat, player_seat, "varint, 9.5: the seat a human occupied")
+OGXM_FIELD(Mtch, 11, crawford_before_start, FLAG, _, crawford_played_before_start, "flag: the Crawford game was played before the first recorded game")
+OGXM_FIELD(Mtch, 12, event, STRING, _, event, "string, at most 120 bytes: the event's name without its year (`Nordic Open`, `Daily Arena`)")
+OGXM_FIELD(Mtch, 13, event_year, VARINT, _, event_year, "varint: the event's year. Only with `event`")
+OGXM_FIELD(Mtch, 14, date_precision, ENUM, DatePrecision, date_precision, "varint, 9.27: `started_at` is known only to the day, month or year, and holds that period's first instant, 00:00 UTC. Only with `started_at`")
+OGXM_FIELD(Mtch, 15, stage, STRING, _, stage, "string, at most 60 bytes: the stage within the event, free text (`Final`, `Swiss round 5`)")
+OGXM_FIELD(Mtch, 16, round, VARINT, _, round, "varint, 1-99: the round as an ordinal, beside the stage's prose")
+OGXM_FIELD(Mtch, 17, table, STRING, _, table, "string, at most 24 bytes: the table within the event")
+OGXM_FIELD(Mtch, 18, city, STRING, _, city, "string, at most 80 bytes: where the match was played")
+OGXM_FIELD(Mtch, 19, country, STRING, _, country, "string: an ISO 3166-1 alpha-2 code, two upper-case ASCII letters")
+OGXM_FIELD(Mtch, 20, event_url, STRING, _, event_url, "string, at most 512 printable ASCII bytes beginning `https://`: the event's own page")
+OGXM_FIELD(Mtch, 21, site, STRING, _, site, "string, at most 253 bytes of `a-z`, `0-9`, `-` and `.`: the host name of the platform the match was played on (`opengammon.com`). Scopes `match_ref` and every `user_id`")
+OGXM_FIELD(Mtch, 22, match_ref, STRING, _, match_ref, "string, at most 64 bytes of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and neither `.` nor `..`: the platform's own id for the match. Only with `site`")
+OGXM_FIELD(Mtch, 23, white_profile, RECORD, Player, white_profile, "nested record, 4.1: White beyond the name")
+OGXM_FIELD(Mtch, 24, black_profile, RECORD, Player, black_profile, "nested record, 4.1: Black beyond the name")
+OGXM_FIELD(Mtch, 25, rated, FLAG, _, rated, "flag: the match counted for the platform's rating. Absent = not rated, or not known")
+
+OGXM_RECORD(Game, "5", "GAME")
+OGXM_FIELD(Game, 0, winner, ENUM, Winner, winner, "varint, 9.6. Absent = the game has no winner: unfinished, or settled at zero")
+OGXM_FIELD(Game, 1, points_won, VARINT, _, points_won, "varint. Present exactly when `winner` is, except for a money-session settlement (5.4.5)")
+OGXM_FIELD(Game, 2, is_last_game, FLAG, _, is_lastgame, "flag: the game was announced as the last of the session or match, so no game follows it")
+OGXM_FIELD(Game, 3, initial_board, BOARD, _, initial_board, "board. Absent = the variant's opening position (5.2)")
+OGXM_FIELD(Game, 4, initial_cube_value, VARINT, _, initial_cube_value, "varint. Absent = 1")
+OGXM_FIELD(Game, 5, initial_cube_owner, ENUM, Seat, initial_cube_owner, "varint, 9.5. Absent = centred")
+OGXM_FIELD(Game, 6, auto_doubles, VARINT, _, auto_doubles, "varint: automatic doubles applied before the first ply (5.3)")
+OGXM_FIELD(Game, 7, termination, ENUM, Termination, termination, "varint, 9.7. Absent = not recorded, or unfinished")
+
+// The ply is table-framed (5.1): its first byte and steps are mandatory.
+OGXM_RECORD(Ply, "5.1", "ply")
+OGXM_MANDATORY(Ply, action, ACTION, _, action_id, "b0 bits 0-5, 9.14")
+OGXM_MANDATORY(Ply, seat, SEAT_BIT, _, color, "b0 bit 6, 9.5")
+OGXM_MANDATORY(Ply, steps, STEPS, _, moves, "move_bytes(action) step bytes, zero-terminated")
+
+OGXM_RECORD(Extras, "5.1", "extras")
+OGXM_FIELD(Extras, 0, dice, DICE, _, d, "two uint8, each 1-6, first die then second: the roll behind an illegal play (5.4.7)")
+OGXM_FIELD(Extras, 1, resign_value, ENUM, ResignValue, resign_value, "varint, 9.8")
+OGXM_FIELD(Extras, 2, cube_value, VARINT, _, cube_value, "varint: the cube value set by `cube set`")
+OGXM_FIELD(Extras, 3, illegal, FLAG, _, illegal, "flag: the recorded play was illegal and `board` holds the correction (5.4.7)")
+OGXM_FIELD(Extras, 4, settle_value, EQUITY, _, settle_value, "equity: the settlement in points, cube included, from the ply's seat's view; positive means that seat receives it")
+OGXM_FIELD(Extras, 5, steps, STEPS, _, moves, "varint count, then that many step bytes, for an action with `move_bytes = 0`")
+OGXM_FIELD(Extras, 6, board, BOARD, _, set_position, "board, e.g. the position set by `set position`")
+OGXM_FIELD(Extras, 7, action_ext, ACTION_EXT, _, action_id, "varint: the real action id when `action = 63`")
+OGXM_FIELD(Extras, 8, cube_owner, ENUM, Seat, cube_owner, "varint, 9.5: the cube's owner after `cube set`. Absent = centred")
+
+OGXM_RECORD(Rollout, "6.2", "rollout")
+OGXM_FIELD(Rollout, 0, trials, VARINT, _, trials, "varint, at least 1")
+OGXM_FIELD(Rollout, 1, truncation_depth, VARINT, _, truncation_depth, "varint, plies; 0 = played to completion")
+OGXM_FIELD(Rollout, 2, move_ply, VARINT, _, move_ply, "varint: search depth for moves inside the rollout")
+OGXM_FIELD(Rollout, 3, variance_reduction, ENUM, VarianceReduction, variance_reduction, "varint, 9.11")
+OGXM_FIELD(Rollout, 4, seed, U64, _, seed, "uint64: the seed the run drew from OS entropy")
+OGXM_FIELD(Rollout, 5, budget_ms, DURATION, _, budget_ms, "duration: the time cap the run ran under")
+OGXM_FIELD(Rollout, 6, match_policy, ENUM, MatchPolicy, match_policy, "varint, 9.23")
+
+OGXM_RECORD(Dials, "6.3", "dials")
+OGXM_FIELD(Dials, 0, jacoby_resolved, FLAG, _, jacoby_resolved, "flag: the Jacoby rule was in force")
+OGXM_FIELD(Dials, 1, jacoby_mode, ENUM, ResolutionMode, jacoby_mode, "varint, 9.21")
+OGXM_FIELD(Dials, 2, cube_limit_resolved, VARINT, _, cube_limit_resolved, "varint, the value itself")
+OGXM_FIELD(Dials, 3, cube_limit_mode, ENUM, ResolutionMode, cube_limit_mode, "varint, 9.21")
+OGXM_FIELD(Dials, 4, exact_bearoff, FLAG, _, exact_bearoff, "flag")
+OGXM_FIELD(Dials, 5, race_order, FLAG, _, race_order, "flag: the one-sided bearoff overlay was enabled")
+OGXM_FIELD(Dials, 6, top_deep, FLAG, _, top_deep, "flag")
+OGXM_FIELD(Dials, 7, top_deep_threshold, EQUITY_LOSS, _, top_deep_threshold, "equity loss: past `top_deep_accept`, a play is searched deep while within this gap of the best")
+OGXM_FIELD(Dials, 8, rollout_budget_on, FLAG, _, rollout_budget_on, "flag")
+OGXM_FIELD(Dials, 9, cube_rule, ENUM, CubeRule, cube_rule, "varint, 9.22: the cube model used")
+OGXM_FIELD(Dials, 10, top_deep_keep, VARINT, _, top_deep_keep, "varint: the most plays searched deep, before the played one is added")
+OGXM_FIELD(Dials, 11, top_deep_accept, VARINT, _, top_deep_accept, "varint: the plays searched deep whatever their gap")
+
+OGXM_RECORD(Level, "6.4", "level")
+OGXM_FIELD(Level, 0, preset, STRING, _, preset, "string: the preset name as the producer called it (`1ply`, `+`, `++`, ...)")
+OGXM_FIELD(Level, 1, checker_ply, VARINT, _, checker_ply, "varint")
+OGXM_FIELD(Level, 2, cube_ply, VARINT, _, cube_ply, "varint")
+OGXM_FIELD(Level, 3, rollout, RECORD, Rollout, rollout, "nested record, 6.2")
+OGXM_FIELD(Level, 4, no_rollout, FLAG, _, , "flag: this tier has no rollout, clearing one inherited from the tier above. Not together with bit 3")
+
+OGXM_RECORD(Met, "6.6", "met")
+OGXM_MANDATORY(Met, pre_crawford, MWC_LIST, _, pre_crawford, "varint count, then that many varints, match winning chances in 1e-6 units: `P(i, j)` for `1 <= i < j <= K`, `j` ascending, then `i`")
+OGXM_FIELD(Met, 0, post_crawford, MWC_LIST, _, post_crawford, "varint count, then that many varints, match winning chances in 1e-6 units: `P(1, j)` after the Crawford game for `2 <= j <= K`, `j` ascending. Present exactly when the match plays the Crawford rule")
+
+OGXM_RECORD(Anal, "6", "ANAL")
+OGXM_MANDATORY(Anal, analysis_id, IDENT, _, analysis_id, "identifier")
+OGXM_FIELD(Anal, 0, match_digest, DIGEST, _, match_digest, "digest, 6.1. Required in Analysis shape, optional in Combined")
+OGXM_FIELD(Anal, 1, producer, ENUM, Producer, producer, "varint, 9.9")
+OGXM_FIELD(Anal, 2, level, RECORD, Level, level, "nested record, 6.4: the default level for every decision in the block")
+OGXM_FIELD(Anal, 3, complete, FLAG, _, complete, "flag: a full-match analysis was intended, as opposed to an incremental partial one")
+OGXM_FIELD(Anal, 4, coverage, PLY_LIST, _, coverage, "ply list (below): the plies whose decisions this block attempted (6.5). Absent = every ply of the match")
+OGXM_FIELD(Anal, 5, model_id, STRING, _, model_id, "string")
+OGXM_FIELD(Anal, 6, model_name, STRING, _, model_name, "string")
+OGXM_FIELD(Anal, 7, model_digest, DIGEST, _, model_digest, "digest of the model file used")
+OGXM_FIELD(Anal, 8, engine_build, STRING, _, engine_build, "string")
+OGXM_FIELD(Anal, 9, currency, ENUM, Currency, currency, "varint, 9.10: the equity currency of the block. Absent = not recorded")
+OGXM_FIELD(Anal, 10, cube_efficiency, PROB, _, cube_efficiency, "probability: the Janowski cube-efficiency parameter x")
+OGXM_FIELD(Anal, 11, met_id, STRING, _, met_id, "string: the match equity table used")
+OGXM_FIELD(Anal, 12, tables, STRING, _, tables, "string: the endgame-table provisioning fingerprint")
+OGXM_FIELD(Anal, 13, dials, RECORD, Dials, dials, "nested record, 6.3")
+OGXM_FIELD(Anal, 14, started_at, INSTANT, _, started_at, "instant")
+OGXM_FIELD(Anal, 15, completed_at, INSTANT, _, completed_at, "instant")
+OGXM_FIELD(Anal, 16, duration_ms, DURATION, _, duration_ms, "duration")
+OGXM_FIELD(Anal, 17, sources, IDENT_LIST, _, sources, "varint count, then that many identifiers: the `analysis_id`s of the runs this block was merged from, indexed by `producer_ref` (7.1 bit 8). Absent = one run")
+OGXM_FIELD(Anal, 18, met, RECORD, Met, met, "nested record, 6.6: the match equity table the block's match-play numbers were computed on, cut at the match length. Absent = not stored")
+
+// The two mandatory fields every DECS record opens with (7).
+OGXM_RECORD(Decision, "7", "decision")
+OGXM_MANDATORY(Decision, ply_ref, VARINT, _, ply_ref, "varint")
+OGXM_MANDATORY(Decision, kind, ENUM, DecisionKind, kind, "varint, 9.12")
+
+OGXM_RECORD(Alternative, "7.2", "alternative")
+OGXM_MANDATORY(Alternative, steps, STEPS, _, move, "varint step_count, then step_count step bytes (5.1)")
+OGXM_MANDATORY(Alternative, equity, EQUITY, _, equity, "equity")
+OGXM_FIELD(Alternative, 0, probs, PROBS, _, eval, "probabilities")
+OGXM_FIELD(Alternative, 1, level, RECORD, Level, level, "6.4")
+OGXM_FIELD(Alternative, 2, is_played, FLAG, _, is_played, "flag: this is the move that was played")
+OGXM_FIELD(Alternative, 3, rollout_se, EQUITY, _, rollout_se, "equity: standard error of a rolled-out `equity`")
+OGXM_FIELD(Alternative, 4, cubeless_equity, EQUITY, _, cubeless_equity, "equity, when the block currency is `cubeful` or `cubeful_match` and the producer also computed the cubeless value")
+
+OGXM_RECORD(Checker, "7.1", "CHECKER")
+OGXM_FIELD(Checker, 0, alternatives, RECORD_LIST, Alternative, alternatives, "varint count, 1 to `MAX_ALTS_PER_DECISION`, then that many alternative records (7.2)")
+OGXM_FIELD(Checker, 1, alternatives_total, VARINT, _, alternatives_total, "varint: the number of legal plays before the list was truncated. Present only when it was truncated, and then greater than the `alternatives` count")
+OGXM_FIELD(Checker, 2, best_equity, EQUITY, _, best_equity, "equity. Present only when `alternatives` is absent; otherwise derived as `alternatives[0].equity`")
+OGXM_FIELD(Checker, 3, equity_loss, EQUITY_LOSS, _, equity_loss, "equity loss. Present only when no alternative has `is_played`; otherwise derived as `best_equity` minus the played alternative's `equity`")
+OGXM_FIELD(Checker, 4, level, RECORD, Level, level, "6.4")
+OGXM_FIELD(Checker, 5, rollouts_done, VARINT, _, rollouts_done, "varint: alternatives rolled out. Present only when the list was truncated; otherwise derived as the number of alternatives whose effective level has a `rollout`")
+OGXM_FIELD(Checker, 6, deep_searched, VARINT, _, deep_searched, "varint: alternatives searched at the leading level. Present only when the list was truncated; otherwise derived as the length of the first level block (A1)")
+OGXM_FIELD(Checker, 7, position_tags, VARINT, _, position_tags, "varint bitfield, opaque to this format (section 11)")
+OGXM_FIELD(Checker, 8, producer_ref, VARINT, _, producer_ref, "varint, 0-based index into the block's `sources` (6 bit 17). Absent = the block's own `analysis_id`. A hard error if the block has no `sources` or the index is past its end")
+OGXM_FIELD(Checker, 9, source_band, VARINT, _, source_band, "varint: the producing engine's own skill rating, opaque to this format")
+
+OGXM_RECORD(Cube, "7.4", "CUBE")
+OGXM_MANDATORY(Cube, verdict, ENUM, Verdict, correct_action, "varint, 9.13")
+OGXM_FIELD(Cube, 0, no_double_equity, EQUITY, _, no_double_equity, "equity")
+OGXM_FIELD(Cube, 1, double_take_equity, EQUITY, _, double_take_equity, "equity")
+OGXM_FIELD(Cube, 2, double_pass_equity, EQUITY, _, double_pass_equity, "equity")
+OGXM_FIELD(Cube, 3, probs, PROBS, _, eval, "probabilities")
+OGXM_FIELD(Cube, 4, equity_loss, EQUITY_LOSS, _, equity_loss, "equity loss")
+OGXM_FIELD(Cube, 5, take_point, PROB, _, take_point, "probability")
+OGXM_FIELD(Cube, 6, window_searched, FLAG, _, window_static, "flag: the verdict came from a search, so the take point is a static estimate")
+OGXM_FIELD(Cube, 7, level, RECORD, Level, level, "6.4")
+OGXM_FIELD(Cube, 8, is_optional, FLAG, _, is_optional, "flag: either action is acceptable")
+OGXM_FIELD(Cube, 9, is_free_cube, FLAG, _, is_free_cube, "flag")
+OGXM_FIELD(Cube, 10, cubeful_take_value, EQUITY, _, cubeful_take_value, "equity")
+OGXM_FIELD(Cube, 11, currency, ENUM, Currency, currency, "varint, 9.10: overrides the block's currency for this decision. Absent = the block's")
+OGXM_FIELD(Cube, 12, producer_ref, VARINT, _, producer_ref, "varint, as 7.1 bit 8")
+
+OGXM_RECORD(Resign, "7.5", "RESIGN")
+OGXM_FIELD(Resign, 0, correct_value, ENUM, ResignValue, correct_value, "varint, 9.8")
+OGXM_FIELD(Resign, 1, resign_error, EQUITY, _, resign_error, "equity: the signed error of resigning")
+OGXM_FIELD(Resign, 2, take_resign_error, EQUITY, _, take_resign_error, "equity: the signed error of accepting")
+OGXM_FIELD(Resign, 3, probs, PROBS, _, eval, "probabilities of the position resigned in")
+OGXM_FIELD(Resign, 4, equity_loss, EQUITY_LOSS, _, equity_loss, "equity loss: the magnitude used for `classification`")
+OGXM_FIELD(Resign, 5, level, RECORD, Level, level, "6.4")
+OGXM_FIELD(Resign, 6, producer_ref, VARINT, _, producer_ref, "varint, as 7.1 bit 8")
+
+OGXM_RECORD(Roll, "7.6", "ROLL")
+OGXM_MANDATORY(Roll, luck, EQUITY, _, luck, "equity")
+OGXM_FIELD(Roll, 0, level, RECORD, Level, level, "6.4")
+OGXM_FIELD(Roll, 1, producer_ref, VARINT, _, producer_ref, "varint, as 7.1 bit 8")
+
+OGXM_RECORD(Sign, "8.1", "SIGN")
+OGXM_MANDATORY(Sign, algorithm, ENUM, SignatureAlgorithm, algorithm, "varint, 9.16")
+OGXM_MANDATORY(Sign, signature, BYTES, _, signature, "varint byte length, then the bytes")
+OGXM_FIELD(Sign, 0, key_id, STRING, _, key_id, "string: signer identity or key fingerprint")
+OGXM_FIELD(Sign, 1, public_key, BYTES, _, public_key, "varint byte length, then the bytes. Absent when the key is obtained out of band")
+OGXM_FIELD(Sign, 2, signed_at, INSTANT, _, signed_at, "instant")
+
+OGXM_RECORD(Drawing, "8.4.3", "drawing")
+OGXM_MANDATORY(Drawing, shape, ENUM, DrawingShape, shape, "varint, 9.25")
+OGXM_MANDATORY(Drawing, at, DRAWING_POINT, _, at, "uint8, drawing point: the highlighted point, or the arrow's tail")
+OGXM_FIELD(Drawing, 0, to, DRAWING_POINT, _, to, "uint8, drawing point: the arrow's head")
+OGXM_FIELD(Drawing, 1, color, ENUM, DrawingColour, color, "varint, 9.24. Absent = the renderer's default colour")
+
+OGXM_RECORD(Anno, "8.4", "ANNO")
+OGXM_MANDATORY(Anno, scope, ENUM, AnnotationScope, scope, "varint, 9.20")
+OGXM_MANDATORY(Anno, ref, VARINT, _, ref, "varint: the target within that scope")
+OGXM_MANDATORY(Anno, value, STRING, _, value, "string")
+OGXM_FIELD(Anno, 0, key, STRING, _, key, "string. Absent = prose; present = a key/value pair with value `value`")
+OGXM_FIELD(Anno, 1, kind, ENUM, DecisionKind, kind, "varint, 9.12: which decision at `ref`. Required at decision and alternative scope, forbidden otherwise")
+OGXM_FIELD(Anno, 2, alt_index, VARINT, _, alt_index, "varint, 0-based into that decision's alternatives. Required at alternative scope, forbidden otherwise")
+OGXM_FIELD(Anno, 3, lang, STRING, _, lang, "string: a BCP 47 language tag")
+OGXM_FIELD(Anno, 4, author, STRING, _, author, "string: display name or opaque producer identity")
+OGXM_FIELD(Anno, 5, at, INSTANT, _, at, "instant")
+OGXM_FIELD(Anno, 6, drawings, RECORD_LIST, Drawing, drawings, "varint count, then that many drawing records (8.4.3), at most `MAX_DRAWINGS`")
+OGXM_FIELD(Anno, 7, analysis, IDENT, _, analysis, "identifier: the `analysis_id` of the block holding the decision. Required at decision and alternative scope, forbidden otherwise")
+
+OGXM_RECORD(Csum, "8.5", "CSUM")
+OGXM_MANDATORY(Csum, algorithm, ENUM, ChecksumAlgorithm, checksum, "varint, 9.15")
+OGXM_MANDATORY(Csum, digest, BYTES, _, , "varint byte length, then the bytes. Verified, not projected")
+
+OGXM_RECORD(Msig, "8.6", "MSIG")
+OGXM_MANDATORY(Msig, algorithm, ENUM, SignatureAlgorithm, algorithm, "varint, 9.16")
+OGXM_MANDATORY(Msig, signature, BYTES, _, signature, "varint byte length, then the bytes")
+OGXM_FIELD(Msig, 0, key_id, STRING, _, key_id, "string: signer identity and key version, e.g. the platform's domain and a key label")
+OGXM_FIELD(Msig, 1, public_key, BYTES, _, public_key, "varint byte length, then the bytes. Absent when the key is obtained out of band")
+OGXM_FIELD(Msig, 2, signed_at, INSTANT, _, signed_at, "instant")
+OGXM_FIELD(Msig, 3, covers, BITS, MatchSignatureCoverage, covers, "varint bitfield, 9.26: the optional sections included in the payload. Absent = none")
+
+// ============================================================================
+// JSON cells for the fields that keep v1's key or encoding (spec A.1 J0).
+// An empty key keeps the one the field row derives.
+// ============================================================================
+
+OGXM_JSON(Mtch, rules, "`crawford`, `jacoby`, `beavers`, `raccoons`, `auto_doubles`, `rules_unknown`", "booleans: `crawford` and `jacoby` both written when the field is present, `false` included (J0); the other three `true`, omitted when clear; unknown set bits as `rules_unknown`, an array of bit indices")
+OGXM_JSON(Mtch, result, "", "integer, 9.3, always written: 0 when absent (J0), and derived from the score when the score decides it (J10)")
+OGXM_JSON(Mtch, source, "", "integer, 9.4 (J0)")
+OGXM_JSON(Game, winner, "", "integer, 9.6; 255 when absent (J0)")
+OGXM_JSON(Game, is_last_game, "", "boolean, `false` when absent (J0)")
+OGXM_JSON(Ply, action, "", "integer id, 9.14; an escaped action's real id (J0)")
+OGXM_JSON(Ply, seat, "", "integer in v1's polarity, 1 = White, 0 = Black; omitted on a marker (J0)")
+OGXM_JSON(Extras, dice, "`d1`, `d2`", "two integers, each 1-6, in stored order (J0)")
+OGXM_JSON(Extras, action_ext, "(none)", "folded into the ply's `action_id`")
+OGXM_JSON(Checker, best_equity, "", "number, 6 decimal places (J4); also written, derived, when `alternatives` is present (J10)")
+OGXM_JSON(Checker, equity_loss, "", "number >= 0, 6 decimal places (J4); also written, derived, when an alternative is played (J10)")
+OGXM_JSON(Alternative, is_played, "", "boolean, `false` when absent (J0)")
+OGXM_JSON(Alternative, probs, "", "`eval` object: the five probabilities, 4 decimal places (J4), and a derived `equity` (7)")
+OGXM_JSON(Cube, probs, "", "`eval` object, as the alternative's")
+OGXM_JSON(Resign, probs, "", "`eval` object, as the alternative's")
+
+// ============================================================================
+// v1.6 proof rows: GameHeader and AltEntry as ogxm_format.hpp lays them out.
+// ============================================================================
+
+OGXM_V1_STRUCT(GameHeader, 8)
+OGXM_V1_MEMBER(GameHeader, uint8_t, game_index, 1)
+OGXM_V1_MEMBER(GameHeader, uint16_t, num_plies, 1)
+OGXM_V1_MEMBER(GameHeader, uint8_t, winner, 1)
+OGXM_V1_MEMBER(GameHeader, uint8_t, points_won, 1)
+OGXM_V1_MEMBER(GameHeader, uint8_t, flags, 1)
+OGXM_V1_MEMBER(GameHeader, uint8_t, first_to_move, 1)
+OGXM_V1_MEMBER(GameHeader, uint8_t, reserved, 1)
+OGXM_V1_END(GameHeader)
+
+OGXM_V1_STRUCT(AltEntry, 17)
+OGXM_V1_MEMBER(AltEntry, uint8_t, move, 4)
+OGXM_V1_MEMBER(AltEntry, int16_t, equity, 1)
+OGXM_V1_MEMBER(AltEntry, uint16_t, probs, 5)
+OGXM_V1_MEMBER(AltEntry, uint8_t, flags, 1)
+OGXM_V1_END(AltEntry)
+
+#undef OGXM_ENUM
+#undef OGXM_BITS
+#undef OGXM_VALUE
+#undef OGXM_ACTION
+#undef OGXM_ACTION_RANGE
+#undef OGXM_DICE
+#undef OGXM_CLASS
+#undef OGXM_PLACEMENT
+#undef OGXM_LIMIT
+#undef OGXM_OPENING
+#undef OGXM_RECORD
+#undef OGXM_MANDATORY
+#undef OGXM_FIELD
+#undef OGXM_JSON
+#undef OGXM_V1_STRUCT
+#undef OGXM_V1_MEMBER
+#undef OGXM_V1_END

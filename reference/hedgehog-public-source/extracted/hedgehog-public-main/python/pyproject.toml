@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ogxm"
+# The codec's release (`ogxm_version()`, the mirror's `ogxm-v` tag): the wheel
+# bundles exactly that libogxm, and `tests/test_codec.py` holds the two equal.
+version = "2.3.2"
+description = "OGXM, the backgammon match format: codec, streams and signature checks"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+verify = ["cryptography>=42"]
+zstd = ["zstandard"]
+
+[tool.setuptools]
+packages = ["ogxm"]
+
+[tool.setuptools.package-data]
+ogxm = ["libogxm.so"]
