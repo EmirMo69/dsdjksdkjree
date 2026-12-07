@@ -164,6 +164,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             board_after: m.board_after,
         })
         .collect();
+    state.normalize_legacy_beaver_phase();
     Ok(state)
 }
 
@@ -837,5 +838,31 @@ mod pre_action_board_ogxm_tests {
         value.as_object_mut().unwrap().remove("current_phase");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod legacy_beaver_ogxm_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_pending_beaver_ogxm_import_normalizes_to_the_hedgehog_position() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        // Recreate the legacy app format that serialized Beaver as a pending decision.
+        state.phase = TurnPhase::BeaverOffered;
+        state.cube.offered_by = Some(Player::Black);
+
+        let raw = encode_ogxm(&state).unwrap();
+        let restored = decode_ogxm(&raw).unwrap();
+        assert_eq!(restored.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(restored.turn, Player::White);
+        assert_eq!(restored.cube.value, 4);
+        assert_eq!(restored.cube.owner, Some(Player::Black));
+        assert_eq!(restored.cube.offered_by, None);
+        assert!(restored.can_raccoon());
     }
 }
