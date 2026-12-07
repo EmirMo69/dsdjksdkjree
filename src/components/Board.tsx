@@ -263,12 +263,12 @@ export const Board: React.FC<BoardProps> = ({
     return timer;
   };
 
-  const clearBoardTimeouts = () => {
+  const clearBoardTimeouts = useCallback(() => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
-  };
+  }, []);
 
-  useEffect(() => () => clearBoardTimeouts(), []);
+  useEffect(() => () => clearBoardTimeouts(), [clearBoardTimeouts]);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
     w: number;
