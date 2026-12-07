@@ -448,7 +448,7 @@ export const Board: React.FC<BoardProps> = ({
       }
     }
     return [leftUsed, rightUsed];
-  }, [dice, diceOrder, activePendingSteps]);
+  }, [dice, diceOrder, activePendingSteps, legalMoves]);
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];
