@@ -196,7 +196,7 @@ export function computePlayableNextSteps(
         if (!res || res.step.to !== st.to || res.step.hit !== st.hit) continue;
         const remainingDice = [...path.remainingDice];
         remainingDice.splice(i, 1);
-        const key = `${boardHash(res.board)}|${remainingDice.join(",")`;
+        const key = `${boardHash(res.board)}|${remainingDice.join(",")}`;
         if (seenPaths.has(key)) continue;
         seenPaths.add(key);
         nextPaths.push({ board: res.board, remainingDice });
