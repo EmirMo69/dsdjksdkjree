@@ -341,16 +341,22 @@ export const Board: React.FC<BoardProps> = ({
   );
   const boardKeyRef = useRef(boardKey);
   boardKeyRef.current = boardKey;
+  const previousBoardKeyRef = useRef(boardKey);
 
   useEffect(() => {
     // Timers belong to the previous position/turn; never let delayed sounds,
     // animation cleanup, or auto-confirm callbacks leak into a new board state.
+    const boardPositionChanged = previousBoardKeyRef.current !== boardKey;
+    previousBoardKeyRef.current = boardKey;
     clearBoardTimeouts();
-    // Any new position invalidates an in-flight confirmation from the old board.
-    // Release the lock here; its late async completion is guarded by boardKeyRef.
-    autoConfirmScheduledRef.current = false;
-    confirmInFlightRef.current = false;
-    setIsConfirmingMove(false);
+    // A changed position invalidates every old confirmation. An interaction-mode
+    // change only cancels a still-scheduled auto-confirm; an already submitted
+    // manual confirmation remains valid while the board itself is unchanged.
+    if (boardPositionChanged || autoConfirmScheduledRef.current) {
+      autoConfirmScheduledRef.current = false;
+      confirmInFlightRef.current = false;
+      setIsConfirmingMove(false);
+    }
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
