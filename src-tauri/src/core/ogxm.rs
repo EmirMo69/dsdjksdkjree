@@ -125,60 +125,148 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> {
     use super::movegen::generate_legal_moves;
     use serde_json::Value;
-    let doc: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid HedgeHog OGXM projection: {e}"))?;
-    if doc.get("replay_complete").and_then(Value::as_bool) == Some(false) { return Err("HedgeHog OGXM reports an incomplete match replay.".into()); }
-    let games = doc.get("games").and_then(Value::as_array).ok_or("HedgeHog OGXM projection has no games array.")?;
-    if games.is_empty() { return Err("OGXM match contains no games.".into()); }
+
+    let doc: Value = serde_json::from_str(raw)
+        .map_err(|e| format!("Invalid HedgeHog OGXM projection: {e}"))?;
+    if doc.get("replay_complete").and_then(Value::as_bool) == Some(false) {
+        return Err("HedgeHog OGXM reports an incomplete match replay.".into());
+    }
+    let variant = doc.get("variant").and_then(Value::as_str).unwrap_or("backgammon");
+    if variant != "backgammon" && variant != "0" {
+        return Err(format!("Unsupported HedgeHog OGXM variant '{variant}'; this board supports standard 15-checker backgammon only."));
+    }
+    let games = doc.get("games").and_then(Value::as_array)
+        .ok_or("HedgeHog OGXM projection has no games array.")?;
+    if games.is_empty() {
+        return Err("OGXM match contains no games.".into());
+    }
+
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
     let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
     let mut crawford_used = false;
+    let mut pending_beaver = false;
+
     for (game_offset, game) in games.iter().enumerate() {
-        let plies = game.get("plies").and_then(Value::as_array).ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
-        if plies.is_empty() { return Err(format!("OGXM game {} has no plies.", game_offset + 1)); }
-        let game_number = game.get("game_index").and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
+        let plies = game.get("plies").and_then(Value::as_array)
+            .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
+        let game_number = game.get("game_index").and_then(Value::as_u64)
+            .map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
         let is_crawford = game.get("is_crawford").and_then(Value::as_bool).unwrap_or(false);
         crawford_used |= is_crawford;
+
         for (ply_offset, ply) in plies.iter().enumerate() {
-            let before_id = ply.get("ogid_before").and_then(Value::as_str).ok_or_else(|| format!("Game {game_number}, ply {} has no ogid_before.", ply_offset + 1))?;
-            let after_id = ply.get("ogid_after").and_then(Value::as_str).ok_or_else(|| format!("Game {game_number}, ply {} has no ogid_after.", ply_offset + 1))?;
-            let before = decode_ogid(before_id).map_err(|e| format!("Game {game_number}, ply {}: invalid pre-move OGID: {e}", ply_offset + 1))?;
-            let after = decode_ogid(after_id).map_err(|e| format!("Game {game_number}, ply {}: invalid post-move OGID: {e}", ply_offset + 1))?;
-            if !before.board.is_valid() || !after.board.is_valid() { return Err(format!("Game {game_number}, ply {} contains an invalid checker count.", ply_offset + 1)); }
-            // HedgeHog's projection uses color 1 for White and 0 for Black.
-            let color = ply.get("color").and_then(Value::as_u64).ok_or_else(|| format!("Game {game_number}, ply {} has no player color.", ply_offset + 1))?;
-            let player = match color { 1 => Player::White, 0 => Player::Black, _ => return Err(format!("Game {game_number}, ply {} has invalid color {color}.", ply_offset + 1)) };
-            if before.turn != player { return Err(format!("Game {game_number}, ply {} player/color disagrees with ogid_before (expected {:?}, got {:?}).", ply_offset + 1, before.turn, player)); }
+            let context = format!("Game {game_number}, ply {}", ply_offset + 1);
+            let before_id = ply.get("ogid_before").and_then(Value::as_str)
+                .ok_or_else(|| format!("{context} has no ogid_before."))?;
+            let after_id = ply.get("ogid_after").and_then(Value::as_str)
+                .ok_or_else(|| format!("{context} has no ogid_after."))?;
+            let before = decode_ogid(before_id)
+                .map_err(|e| format!("{context}: invalid pre-move OGID: {e}"))?;
+            let mut after = decode_ogid(after_id)
+                .map_err(|e| format!("{context}: invalid post-move OGID: {e}"))?;
+            if !before.board.is_valid() || !after.board.is_valid() {
+                return Err(format!("{context} contains an invalid checker count."));
+            }
+
+            let action_id = ply.get("action_id").and_then(Value::as_u64)
+                .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
+
+            // OGXM 2.3 markers carry no color and do not represent a played action.
+            if matches!(action_id, 24 | 25 | 26 | 30) {
+                final_state = Some(after);
+                continue;
+            }
+
+            // JSON color is v1 polarity (1 = White, 0 = Black). An illegal
+            // set-position belongs to decision_color, not its editing seat.
+            let color_value = if action_id == 31 && ply.get("illegal").and_then(Value::as_bool) == Some(true) {
+                ply.get("decision_color").and_then(Value::as_u64)
+                    .or_else(|| ply.get("color").and_then(Value::as_u64))
+            } else {
+                ply.get("color").and_then(Value::as_u64)
+            }.ok_or_else(|| format!("{context} has no player color."))?;
+            let player = match color_value {
+                1 => Player::White,
+                0 => Player::Black,
+                _ => return Err(format!("{context} has invalid color {color_value}.")),
+            };
+            if before.turn != player {
+                return Err(format!("{context} player/color disagrees with ogid_before (expected {:?}, got {:?}).", before.turn, player));
+            }
+
             let d1 = ply.get("d1").and_then(Value::as_u64).unwrap_or(0) as u8;
             let d2 = ply.get("d2").and_then(Value::as_u64).unwrap_or(0) as u8;
-            let (action_type, dice, steps) = if (1..=6).contains(&d1) && (1..=6).contains(&d2) {
+            let (action_type, dice, steps) = if action_id <= 20 {
+                if !(1..=6).contains(&d1) || !(1..=6).contains(&d2) {
+                    return Err(format!("{context} has invalid dice for OGXM roll action {action_id}."));
+                }
                 let roll = DiceRoll::new(d1, d2)?;
-                let legal = generate_legal_moves(&before.board, player, roll);
-                let matched = legal.into_iter().find(|candidate| candidate.resulting_board == after.board)
-                    .ok_or_else(|| format!("Game {game_number}, ply {} is not a legal {d1}-{d2} play or its resulting OGID does not match.", ply_offset + 1))?;
-                ("move".to_string(), Some(roll), matched.steps)
+                if ply.get("unplayed_roll").and_then(Value::as_bool) == Some(true) {
+                    ("unplayed_roll".to_string(), Some(roll), Vec::new())
+                } else {
+                    let legal = generate_legal_moves(&before.board, player, roll);
+                    let matched = legal.into_iter().find(|candidate| candidate.resulting_board == after.board)
+                        .ok_or_else(|| format!("{context} is not a legal {d1}-{d2} play or its resulting OGID does not match."))?;
+                    ("move".to_string(), Some(roll), matched.steps)
+                }
             } else {
-                if before.board != after.board { return Err(format!("Game {game_number}, ply {} changes the board without checker dice.", ply_offset + 1)); }
-                let action = match (before.phase, after.phase) {
-                    (TurnPhase::NeedRollOrDouble, TurnPhase::CubeOffered) => "double_offer",
-                    (TurnPhase::CubeOffered, TurnPhase::NeedRollOrDouble) if after.cube.value == before.cube.value => "beaver_take",
-                    (TurnPhase::CubeOffered, TurnPhase::NeedRollOrDouble) => "double_take",
-                    (TurnPhase::CubeOffered, TurnPhase::GameOver | TurnPhase::MatchOver) if before.cube.value > 1 => "beaver_pass",
-                    (TurnPhase::CubeOffered, TurnPhase::GameOver | TurnPhase::MatchOver) => "double_pass",
-                    (TurnPhase::CubeOffered, TurnPhase::CubeOffered) => "beaver_offer",
-                    _ => return Err(format!("Game {game_number}, ply {} is an unsupported non-checker OGXM action.", ply_offset + 1)),
+                if action_id != 31 && action_id != 36 && before.board != after.board {
+                    return Err(format!("{context} changes the board without a checker-play or position-edit action."));
+                }
+                let action = match action_id {
+                    21 => "double_offer",
+                    22 if pending_beaver => "beaver_take",
+                    22 => "double_take",
+                    23 if pending_beaver => "beaver_pass",
+                    23 => "double_pass",
+                    27 => "resign_game",
+                    28 => "resign_match",
+                    29 => "forfeit",
+                    31 if ply.get("illegal").and_then(Value::as_bool) == Some(true) => "illegal_move",
+                    31 => "position_edit",
+                    32 => "beaver_offer",
+                    33 => "raccoon_offer",
+                    34 => "settle",
+                    36 => "cube_set",
+                    37 => "pass",
+                    _ => return Err(format!("{context} uses unsupported OGXM action_id {action_id}.")),
                 };
-                (action.to_string(), None, Vec::new())
+                match action_id {
+                    32 | 33 => {
+                        // OGXM's replay view writes the post-beaver/raccoon OGID
+                        // as AFTER_TAKE; restore the pending response explicitly.
+                        after.phase = TurnPhase::BeaverOffered;
+                        after.cube.offered_by = Some(player);
+                        pending_beaver = true;
+                    }
+                    22 | 23 => pending_beaver = false,
+                    _ => {}
+                }
+                let dice = if action_id == 31 && (1..=6).contains(&d1) && (1..=6).contains(&d2) {
+                    Some(DiceRoll::new(d1, d2)?)
+                } else {
+                    None
+                };
+                (action.to_string(), dice, Vec::new())
             };
+
             history.push(TurnRecord {
-                game_number, turn_index: before.turn_index.saturating_add(1), player, action_type, dice, steps,
-                board_before: Some(before.board.clone()), cube_context_before: Some(before.cube_decision_context()),
+                game_number,
+                turn_index: before.turn_index.saturating_add(1),
+                player,
+                action_type,
+                dice,
+                steps,
+                board_before: Some(before.board.clone()),
+                cube_context_before: Some(before.cube_decision_context()),
                 board_after: after.board.clone(),
             });
             final_state = Some(after);
         }
     }
+
     let mut state = final_state.ok_or("OGXM match has no replayable plies.")?;
     state.mode = mode;
     state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
@@ -187,15 +275,24 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
         doc.get("black_score").and_then(Value::as_u64).unwrap_or(state.score[1] as u64) as u32,
     ];
     state.jacoby = doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
-    state.beaver = doc.get("beaver").and_then(Value::as_bool).unwrap_or(false);
-    state.is_crawford = games.last().and_then(|g| g.get("is_crawford")).and_then(Value::as_bool).unwrap_or(false);
+    // OGXM 2.x names the rule "beavers" (plural); accept the older projection key too.
+    state.beaver = doc.get("beavers").and_then(Value::as_bool)
+        .or_else(|| doc.get("beaver").and_then(Value::as_bool)).unwrap_or(false);
+    state.is_crawford = games.last().and_then(|g| g.get("is_crawford"))
+        .and_then(Value::as_bool).unwrap_or(false);
     state.crawford_used = crawford_used;
-    state.game_number = games.last().and_then(|g| g.get("game_index")).and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
+    state.game_number = games.last().and_then(|g| g.get("game_index"))
+        .and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
     state.move_history = history;
     if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
         if let Some(last_game) = games.last() {
             if let Some(winner_code) = last_game.get("winner").and_then(Value::as_u64) {
-                let winner = match winner_code { 1 => Player::White, 0 => Player::Black, _ => return Err("OGXM final game has an invalid winner code.".into()) };
+                // OGXM Winner enum: 0 = White, 1 = Black (not the ply color polarity).
+                let winner = match winner_code {
+                    0 => Player::White,
+                    1 => Player::Black,
+                    _ => return Err("OGXM final game has an invalid winner code.".into()),
+                };
                 let outcome = state.board.outcome().map(|(_, kind)| kind).unwrap_or(GameOutcomeType::Normal);
                 let points = last_game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32;
                 state.last_game_winner = Some((winner, outcome, points));
@@ -205,7 +302,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.normalize_legacy_resignation();
     Ok(state)
 }
-
 
 #[cfg(test)]
 mod hedgehog_projection_tests {
