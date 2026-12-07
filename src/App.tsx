@@ -1815,6 +1815,7 @@ export function App() {
                 ? getReplayCube(state.move_history[replayIndex], state.cube)
                 : state.cube
             }
+            cubeEnabled={replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
             pipWhite={

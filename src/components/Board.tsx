@@ -94,6 +94,7 @@ interface BoardProps {
   phase: TurnPhase;
   dice: DiceRoll | null;
   cube: CubeState;
+  cubeEnabled?: boolean;
   canDouble: boolean;
   beaverAllowed: boolean;
   pipWhite: number;
@@ -204,6 +205,7 @@ export const Board: React.FC<BoardProps> = ({
   phase,
   dice,
   cube,
+  cubeEnabled = true,
   canDouble,
   beaverAllowed,
   pipWhite,
@@ -862,14 +864,14 @@ export const Board: React.FC<BoardProps> = ({
               </div>
             )}
           </div>
-          <div
-            className={`cube-badge ${
-              cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
-            }`}
-            title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
-          >
-            {cubeDisplay}
-          </div>
+          {cubeEnabled && (            <div
+                        className={`cube-badge ${
+                          cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
+                        }`}
+                        title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
+                      >
+                        {cubeDisplay}
+                      </div>)}
           <div className="bar-checkers-bottom">
             {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
               <div className="checker checker-white">

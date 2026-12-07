@@ -268,6 +268,11 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
+  it("hides the doubling cube during a Crawford game", () => {
+    const { container } = renderBoard({ cubeEnabled: false });
+    expect(container.querySelector(".cube-badge")).toBeNull();
+  });
+
   it("shows separate take and drop actions for a pending Beaver offer", () => {
     const { onRespondBeaver } = renderBoard({ phase: "BeaverOffered" });
 
