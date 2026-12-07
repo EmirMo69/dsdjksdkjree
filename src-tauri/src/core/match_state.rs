@@ -1164,10 +1164,11 @@ mod cube_limit_tests {
     fn stale_double_offer_cannot_be_taken_beyond_the_configured_limit() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.cube_limit = 2;
+        state.cube.value = 2;
         state.phase = TurnPhase::CubeOffered;
         state.cube.offered_by = Some(Player::White);
         assert!(state.respond_double(true, false).is_err());
-        assert_eq!(state.cube.value, 1);
+        assert_eq!(state.cube.value, 2);
         assert_eq!(state.phase, TurnPhase::CubeOffered);
     }
 
