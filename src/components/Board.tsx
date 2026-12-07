@@ -610,6 +610,12 @@ export const Board: React.FC<BoardProps> = ({
     }
   };
 
+  const handlePointerCancel = () => {
+    // A canceled touch/pen gesture must never be completed by a later pointer-up.
+    dragRef.current = null;
+    suppressClickRef.current = false;
+  };
+
   const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     dragRef.current = null;
@@ -856,6 +862,7 @@ export const Board: React.FC<BoardProps> = ({
         onContextMenu={handleBoardContextMenu}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;

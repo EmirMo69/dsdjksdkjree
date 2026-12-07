@@ -416,6 +416,18 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
   });
 
+  it("discards an in-progress drag when the pointer is canceled", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const board = screen.getByLabelText(/Backgammon board/);
+    fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerCancel(board);
+    fireEvent.pointerUp(destination, { button: 0, clientX: 40, clientY: 40 });
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
   it("supports dragging a checker directly to a legal destination", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
