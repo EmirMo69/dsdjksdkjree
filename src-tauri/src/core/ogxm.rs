@@ -129,6 +129,53 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 
 /// Imports HedgeHog's official OGXM JSON projection. Boards are reconstructed from
 /// the codec's OGIDs and every checker play is matched against native legal moves.
+/// HedgeHog score.js matchStartScores/capPointsWon/matchScoreWalk port.
+fn clean_match_start_score(doc: &serde_json::Value, key: &str, match_length: u32) -> u32 {
+    let raw = doc.get(key).and_then(|v| {
+        v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+    }).unwrap_or(0.0);
+    let rounded = if raw.is_finite() { raw.round().max(0.0) as u32 } else { 0 };
+    if match_length > 0 { rounded.min(match_length) } else { rounded }
+}
+
+fn cap_points_won(match_length: u32, winner_score_before: u32, raw_points: u32) -> u32 {
+    if match_length > 0 {
+        raw_points.min(match_length.saturating_sub(winner_score_before))
+    } else {
+        raw_points
+    }
+}
+
+fn match_score_walk(
+    games: &[serde_json::Value],
+    match_length: u32,
+    start: [u32; 2],
+) -> (Vec<[u32; 2]>, Vec<Option<u32>>, [u32; 2]) {
+    let mut score = start;
+    let mut score_after_games = Vec::with_capacity(games.len());
+    let mut points_awarded = Vec::with_capacity(games.len());
+    for game in games {
+        let winner = game.get("winner").and_then(serde_json::Value::as_u64);
+        let raw_points = game.get("points_won").and_then(serde_json::Value::as_u64).unwrap_or(1) as u32;
+        let awarded = match winner {
+            Some(0) => {
+                let points = cap_points_won(match_length, score[0], raw_points);
+                score[0] = score[0].saturating_add(points);
+                Some(points)
+            }
+            Some(1) => {
+                let points = cap_points_won(match_length, score[1], raw_points);
+                score[1] = score[1].saturating_add(points);
+                Some(points)
+            }
+            _ => None,
+        };
+        points_awarded.push(awarded);
+        score_after_games.push(score);
+    }
+    (score_after_games, points_awarded, score)
+}
+
 pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> {
     use super::movegen::generate_legal_moves;
     use serde_json::Value;
@@ -160,6 +207,12 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
     let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
+    let start_score = [
+        clean_match_start_score(&doc, "white_score_start", match_length),
+        clean_match_start_score(&doc, "black_score_start", match_length),
+    ];
+    let (score_after_games, points_awarded, walked_score) =
+        match_score_walk(games, match_length, start_score);
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
     let mut crawford_used = false;
@@ -298,14 +351,13 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     1 => Player::Black,
                     _ => return Err(format!("Game {game_number} has invalid winner code {winner_code}.")),
                 };
-                let points = game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32;
-                let final_white = doc.get("white_score").and_then(Value::as_u64)
-                    .unwrap_or(game_end.score[0] as u64) as u32;
-                let final_black = doc.get("black_score").and_then(Value::as_u64)
-                    .unwrap_or(game_end.score[1] as u64) as u32;
+                let points = points_awarded[game_offset].unwrap_or_else(|| {
+                    game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32
+                });
+                let score_after = score_after_games[game_offset];
                 let match_reached = mode == GameMode::MatchPlay
                     && game_offset + 1 == games.len()
-                    && (final_white >= match_length || final_black >= match_length);
+                    && (score_after[0] >= match_length || score_after[1] >= match_length);
                 game_end.phase = if game_last_action_id == Some(28) || match_reached {
                     TurnPhase::MatchOver
                 } else {
@@ -322,10 +374,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     let mut state = final_state.ok_or("OGXM match has no replayable plies.")?;
     state.mode = mode;
     state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
-    state.score = [
-        doc.get("white_score").and_then(Value::as_u64).unwrap_or(state.score[0] as u64) as u32,
-        doc.get("black_score").and_then(Value::as_u64).unwrap_or(state.score[1] as u64) as u32,
-    ];
+    state.score = walked_score;
     state.jacoby = doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
     // OGXM 2.x names the rule "beavers" (plural); accept the older projection key too.
     state.beaver = doc.get("beavers").and_then(Value::as_bool)
@@ -343,6 +392,31 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 #[cfg(test)]
 mod hedgehog_projection_tests {
     use super::*;
+
+    #[test]
+    fn match_score_walk_caps_overshoot_and_seeds_from_transcription_start() {
+        let games = serde_json::json!([
+            {"winner":0,"points_won":4},
+            {"winner":1,"points_won":2},
+            {"winner":0,"points_won":3}
+        ]);
+        let (after, awarded, final_score) = match_score_walk(
+            games.as_array().unwrap(), 7, [3, 2],
+        );
+        assert_eq!(after, vec![[7, 2], [7, 4], [7, 4]]);
+        assert_eq!(awarded, vec![Some(4), Some(2), Some(0)]);
+        assert_eq!(final_score, [7, 4]);
+    }
+
+    #[test]
+    fn match_score_walk_keeps_money_session_points_uncapped() {
+        let games = serde_json::json!([{"winner":0,"points_won":4}]);
+        let (after, awarded, final_score) =
+            match_score_walk(games.as_array().unwrap(), 0, [3, 2]);
+        assert_eq!(after, vec![[7, 2]]);
+        assert_eq!(awarded, vec![Some(4)]);
+        assert_eq!(final_score, [7, 2]);
+    }
 
     #[test]
     fn imports_real_hedgehog_projection_ply_and_reconstructs_legal_steps() {
