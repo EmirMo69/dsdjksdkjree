@@ -356,16 +356,25 @@ mod rule_regression_tests {
     }
 
     #[test]
-    fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 12;
-        board.set_relative_at(Player::White, 4, 1);
-        board.set_relative_at(Player::White, 6, 1);
-        board.set_relative_at(Player::White, 1, 1);
-        board.off[Player::Black.index()] = 15;
+    fn overshoot_bear_off_matches_hedgehog_for_both_players_and_exact_rolls() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 12;
+            board.off[opponent.index()] = 15;
+            board.set_relative_at(player, 4, 1);
+            board.set_relative_at(player, 6, 1);
+            board.set_relative_at(player, 1, 1);
 
-        assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
-        assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
-        assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
+            // HedgeHog bg_canmove: an overshoot from point 4 is illegal
+            // while a checker remains on a higher home point (point 6).
+            assert!(try_apply_step(&board, player, 4, 6).is_none());
+            // The checker on the highest occupied point may overshoot.
+            assert!(try_apply_step(&board, player, 6, 6).is_some());
+            // Exact bear-off is always legal, even with a checker farther out.
+            assert!(try_apply_step(&board, player, 4, 4).is_some());
+            // A lower point cannot use an overshoot while point 6 is occupied.
+            assert!(try_apply_step(&board, player, 1, 6).is_none());
+        }
     }
 }
