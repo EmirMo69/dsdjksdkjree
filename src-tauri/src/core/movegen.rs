@@ -463,8 +463,6 @@ mod hedgehog_dice_usage_parity_tests {
     }
 
     #[test]
-
-    #[test]
     fn doubles_are_applied_up_to_four_times_for_both_players() {
         for player in [Player::White, Player::Black] {
             let opponent = player.opponent();
@@ -501,6 +499,7 @@ mod hedgehog_dice_usage_parity_tests {
         }
     }
 
+    #[test]
     fn higher_die_is_mandatory_when_only_one_die_can_be_played_for_both_players() {
         for player in [Player::White, Player::Black] {
             let opponent = player.opponent();
@@ -508,7 +507,9 @@ mod hedgehog_dice_usage_parity_tests {
             board.off[player.index()] = 14;
             board.off[opponent.index()] = 11;
             board.set_relative_at(player, 8, 1);
-            board.set_relative_at(player, 7, -2);
+            // Both dice are individually playable from point 8, but after either
+            // move the remaining die would land on the opponent's blocked point 1.
+            // Therefore HedgeHog's higher-die rule requires the 6.
             board.set_relative_at(player, 1, -2);
             assert!(board.is_valid());
 
