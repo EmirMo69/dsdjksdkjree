@@ -597,6 +597,8 @@ fn same_match_decision_position(
         && current.crawford_used == expected.crawford_used
         && current.jacoby == expected.jacoby
         && current.beaver == expected.beaver
+        && current.raccoon == expected.raccoon
+        && current.cube_limit == expected.cube_limit
         && current.turn == expected.turn
         && current.phase == phase
         && expected.phase == phase
@@ -1960,6 +1962,15 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Raccoon is immediate in HedgeHog OGXM: compare the current 4x position
+/// with the 8x position directly; ties keep the cube at 4x.
+fn should_ai_raccoon_from_equities(continue_equity: f64, raccoon_equity: f64) -> Option<bool> {
+    if !continue_equity.is_finite() || !raccoon_equity.is_finite() {
+        return None;
+    }
+    Some(raccoon_equity > continue_equity)
+}
+
 /// Chooses the responder's best action when MoneyGame Beaver is enabled.
 /// Outcomes are compared from the original doubler's perspective.
 fn choose_ai_cube_response_with_beaver(
@@ -2005,34 +2016,29 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     };
 
     let gnubg = Arc::clone(&app.gnubg);
-    let mut analysis_state = cube_state.clone();
-    if raccoon_decision {
-        // Evaluate the immediate 8x raccoon as a fresh cube decision. The
-        // engine must see the cube as centered for the player on roll.
-        analysis_state.cube.owner = None;
-        analysis_state.cube.offered_by = None;
-        analysis_state.beaver = false;
-        analysis_state.raccoon = false;
-    }
+    let analysis_state = cube_state.clone();
     let should_double = tauri::async_runtime::spawn_blocking(move || {
-        if !raccoon_decision {
-            let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
-                && analysis_state.beaver
-                && analysis_state.cube.value <= 16;
-            if beaver_enabled {
-                let (cube_hint, beaver_take_equity) = gnubg
-                    .analyze_cube_hint_with_beaver(&analysis_state, 0)
-                    .ok()?;
-                let beaver_drop_equity =
-                    -(analysis_state.cube.value.saturating_mul(2) as f64);
-                return should_ai_offer_double_with_beaver(
-                    cube_hint.no_double_equity,
-                    cube_hint.double_pass_equity,
-                    cube_hint.double_take_equity,
-                    beaver_take_equity,
-                    beaver_drop_equity,
-                );
-            }
+        if raccoon_decision {
+            let (continue_equity, raccoon_equity) =
+                gnubg.analyze_raccoon_equities(&analysis_state, 0).ok()?;
+            return should_ai_raccoon_from_equities(continue_equity, raccoon_equity);
+        }
+        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
+            && analysis_state.beaver
+            && analysis_state.cube.value <= 16;
+        if beaver_enabled {
+            let (cube_hint, beaver_take_equity) = gnubg
+                .analyze_cube_hint_with_beaver(&analysis_state, 0)
+                .ok()?;
+            let beaver_drop_equity =
+                -(analysis_state.cube.value.saturating_mul(2) as f64);
+            return should_ai_offer_double_with_beaver(
+                cube_hint.no_double_equity,
+                cube_hint.double_pass_equity,
+                cube_hint.double_take_equity,
+                beaver_take_equity,
+                beaver_drop_equity,
+            );
         }
         let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
         Some(should_ai_offer_double(cube_hint.proper_cube_action.as_deref()))
@@ -2980,6 +2986,15 @@ mod hedgehog_tutor_match_tests {
 #[cfg(test)]
 mod ai_cube_response_tests {
     use super::*;
+
+    #[test]
+    fn ai_raccoon_requires_a_strict_equity_improvement_and_rejects_invalid_values() {
+        assert_eq!(should_ai_raccoon_from_equities(0.12, 0.15), Some(true));
+        assert_eq!(should_ai_raccoon_from_equities(0.12, 0.12), Some(false));
+        assert_eq!(should_ai_raccoon_from_equities(0.12, 0.09), Some(false));
+        assert_eq!(should_ai_raccoon_from_equities(f64::NAN, 0.15), None);
+        assert_eq!(should_ai_raccoon_from_equities(0.12, f64::INFINITY), None);
+    }
 
     #[test]
     fn ai_roll_rejects_stale_cube_checked_position_without_mutating_current_state() {

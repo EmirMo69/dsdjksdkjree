@@ -519,6 +519,62 @@ impl GnuBgAdapter {
         Self::parse_no_double_equity(&raw_output)
     }
 
+    /// Compares continuing after a Beaver with the immediate 8x Raccoon.
+    /// Both values are static cubeful equities from the original doubler's
+    /// perspective; HedgeHog's Raccoon action has no second Take/Drop phase.
+    pub fn analyze_raccoon_equities(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Result<(f64, f64), String> {
+        if state.mode != crate::core::GameMode::MoneyGame
+            || !state.can_raccoon()
+            || state.dice.is_some()
+        {
+            return Err("A legal no-dice Raccoon decision is required.".into());
+        }
+        let doubled_value = state.cube.value.checked_mul(2)
+            .ok_or("Raccoon cube value overflowed.")?;
+        if state.cube_limit == 0 || doubled_value > state.cube_limit {
+            return Err("Raccoon exceeds the configured cube limit.".into());
+        }
+
+        let mut raccoon_state = state.clone();
+        raccoon_state.cube.value = doubled_value;
+        raccoon_state.cube.owner = Some(state.turn);
+        raccoon_state.cube.offered_by = None;
+        raccoon_state.beaver = false;
+        raccoon_state.raccoon = false;
+
+        let current_xgid = encode_xgid(state);
+        let raccoon_xgid = encode_xgid(&raccoon_state);
+        let plies = lookahead_rolls.min(4);
+        let script = format!(
+            "set confirm new off\n\\
+             set evaluation cubedecision evaluation plies {plies}\n\\
+             set xgid {current_xgid}\n\\
+             eval\n\\
+             set xgid {raccoon_xgid}\n\\
+             eval",
+            plies = plies,
+            current_xgid = current_xgid,
+            raccoon_xgid = raccoon_xgid,
+        );
+        let (raw_output, _) = self.run_cli_session(&script)?;
+        Self::parse_two_static_equities(&raw_output)
+    }
+
+    fn parse_two_static_equities(raw: &str) -> Result<(f64, f64), String> {
+        let lower = raw.to_ascii_lowercase();
+        let starts: Vec<usize> = lower.match_indices("static:").map(|(index, _)| index).collect();
+        if starts.len() < 2 {
+            return Err(format!("GNU Backgammon did not return both static Raccoon evaluations. Raw output:\n{raw}"));
+        }
+        let current_equity = Self::parse_no_double_equity(&raw[starts[0]..starts[1]])?;
+        let raccoon_equity = Self::parse_no_double_equity(&raw[starts[1]..])?;
+        Ok((current_equity, raccoon_equity))
+    }
+
     /// Extracts the current-position equity from either a cube hint or an
     /// eval report. The latter is required when the opponent owns the cube:
     /// GNUbg then suppresses cube-action rows but still prints its static
