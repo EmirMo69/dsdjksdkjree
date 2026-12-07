@@ -47,6 +47,7 @@ export interface CubeDecisionContext {
   is_crawford: boolean;
   jacoby: boolean;
   beaver: boolean;
+  raccoon?: boolean;
   cube: CubeState;
 }
 
@@ -76,6 +77,7 @@ export interface MatchState {
   ogid_cube_owner_code?: string | null;
   jacoby: boolean;
   beaver: boolean;
+  raccoon?: boolean;
   cube_limit?: number;
   turn: Player;
   phase: TurnPhase;

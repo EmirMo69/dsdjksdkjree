@@ -118,7 +118,6 @@ interface BoardProps {
   onRollDice: () => void;
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
-  onRespondBeaver: (take: boolean) => void;
   onOfferRaccoon?: () => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
@@ -240,7 +239,6 @@ export const Board: React.FC<BoardProps> = ({
   onRollDice,
   onOfferDouble,
   onRespondDouble,
-  onRespondBeaver,
   onOfferRaccoon = () => {},
   onStartNextGame,
   onNewMatch,
@@ -930,21 +928,19 @@ export const Board: React.FC<BoardProps> = ({
               className={`cube-badge ${
                 cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
               }`}
-              disabled={!interactiveTurn || !(phase === "NeedRollOrDouble" && canDouble) && phase !== "CubeOffered" && phase !== "BeaverOffered"}
+              disabled={!interactiveTurn || !(phase === "NeedRollOrDouble" && canDouble) && phase !== "CubeOffered"}
               onClick={() => {
                 if (!interactiveTurn) return;
                 if (phase === "NeedRollOrDouble" && canDouble) onOfferDouble();
                 else if (phase === "CubeOffered") onRespondDouble(true, false);
-                else if (phase === "BeaverOffered") onRespondBeaver(true);
               }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
                 if (!interactiveTurn) return;
                 if (phase === "CubeOffered") onRespondDouble(false, false);
-                else if (phase === "BeaverOffered") onRespondBeaver(false);
               }}
-              title={phase === "CubeOffered" ? "Left-click to take; right-click to pass" : phase === "BeaverOffered" ? "Left-click to take Beaver; right-click to drop" : "Click to offer a double"}
+              title={phase === "CubeOffered" ? "Left-click to take; right-click to pass" : "Click to offer a double"}
               aria-label={phase === "CubeOffered" ? "Doubling cube: take or right-click to pass" : "Doubling cube"}
             >
               {cubeDisplay}
@@ -1058,11 +1054,18 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "NeedRollOrDouble" && interactiveTurn && (
           <>
-            {canDouble && (
-              <div className="board-center-btn center-left">
-                <button type="button" className="btn-board-action" onClick={onOfferDouble}>
-                  Double
-                </button>
+            {(canDouble || canRaccoon) && (
+              <div className="board-center-btn center-left cube-response-group">
+                {canDouble && (
+                  <button type="button" className="btn-board-action" onClick={onOfferDouble}>
+                    Double
+                  </button>
+                )}
+                {canRaccoon && (
+                  <button type="button" className="btn-board-action" onClick={onOfferRaccoon}>
+                    Raccoon (8x)
+                  </button>
+                )}
               </div>
             )}
             <div className="board-center-btn center-right">
@@ -1096,34 +1099,6 @@ export const Board: React.FC<BoardProps> = ({
                 onClick={() => onRespondDouble(true, true)}
               >
                 Beaver
-              </button>
-            )}
-          </div>
-        )}
-
-        {phase === "BeaverOffered" && interactiveTurn && (
-          <div className="board-center-btn center-right cube-response-group">
-            <button
-              type="button"
-              className="btn-board-action btn-board-primary"
-              onClick={() => onRespondBeaver(true)}
-            >
-              Take Beaver
-            </button>
-            <button
-              type="button"
-              className="btn-board-action btn-board-danger"
-              onClick={() => onRespondBeaver(false)}
-            >
-              Drop Beaver
-            </button>
-            {canRaccoon && (
-              <button
-                type="button"
-                className="btn-board-action"
-                onClick={onOfferRaccoon}
-              >
-                Raccoon (8x)
               </button>
             )}
           </div>

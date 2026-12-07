@@ -147,6 +147,7 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [cubeLimit, setCubeLimit] = useState(64);
   const [moneyJacoby, setMoneyJacoby] = useState(true);
+  const [moneyRaccoon, setMoneyRaccoon] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -492,7 +493,7 @@ export function App() {
     // Do not race it with the Auto-play loop.
     if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" || phase === "BeaverOffered"
+      phase === "CubeOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
         : turn;
     if (
@@ -548,7 +549,7 @@ export function App() {
           }
           return;
         }
-        if (phase === "CubeOffered" || phase === "BeaverOffered") {
+        if (phase === "CubeOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
           const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
@@ -578,7 +579,7 @@ export function App() {
           // Jacoby/Beaver Money Games retain the verified GNUbg path.
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
-            (snapshot.state.jacoby || snapshot.state.beaver);
+            (snapshot.state.jacoby || snapshot.state.beaver || snapshot.state.raccoon);
           let cubeSnap: MatchSnapshot;
           if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
             try {
@@ -797,7 +798,7 @@ export function App() {
         }
       } else if (cmd === "offer_double") {
         playCubeOfferSound();
-      } else if (cmd === "respond_double" || cmd === "respond_beaver") {
+      } else if cmd === "respond_double" {
         if (args?.take) {
           playCubeTakeSound();
         } else {
@@ -1390,11 +1391,8 @@ export function App() {
     double_offer: "Double offered",
     double_take: "Take",
     double_pass: "Pass",
-    beaver: "Beaver",
     beaver_offer: "Beaver",
-    beaver_take: "Beaver taken",
     raccoon_offer: "Raccoon",
-    beaver_pass: "Beaver dropped",
     pass_no_legal_move: "Forced pass",
   } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
 
@@ -1654,7 +1652,7 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false, cubeLimit }, "Started Free Play");
+              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false, raccoon: false, cubeLimit }, "Started Free Play");
               setShowMatchMenu(false);
             }}
           >
@@ -1679,7 +1677,7 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false, cubeLimit }, `Started ${matchLength}-pt Match`);
+                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false, raccoon: false, cubeLimit }, `Started ${matchLength}-pt Match`);
                 setShowMatchMenu(false);
               }}
             >
@@ -1690,14 +1688,18 @@ export function App() {
             <input type="checkbox" checked={moneyJacoby} onChange={(e) => setMoneyJacoby(e.target.checked)} />
             Jacoby rule for Money Game
           </label>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyRaccoon} onChange={(e) => setMoneyRaccoon(e.target.checked)} />
+            Raccoon rule for Money Game
+          </label>
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: true, cubeLimit }, "Started Money Game (Jacoby + Beaver)");
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: true, raccoon: moneyRaccoon, cubeLimit }, "Started Money Game (Jacoby + Beaver + Raccoon)");
               setShowMatchMenu(false);
             }}
           >
-            Money Game ({moneyJacoby ? "Jacoby + " : ""}Beaver)
+            Money Game ({moneyJacoby ? "Jacoby + " : ""}Beaver{moneyRaccoon ? " + Raccoon" : ""})
           </button>
         </div>
       )}
@@ -1904,7 +1906,6 @@ export function App() {
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
             }
-            onRespondBeaver={(take) => runAction("respond_beaver", { take })}
             onOfferRaccoon={() => runAction("offer_raccoon")}
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
