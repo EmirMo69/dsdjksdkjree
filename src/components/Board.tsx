@@ -720,6 +720,8 @@ export const Board: React.FC<BoardProps> = ({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!canInteract || matchedCompleteMove || event.button !== 0) return;
+    // A previous drag may not have produced a click event; never suppress the next gesture.
+    suppressClickRef.current = false;
     // Keep keyboard follow-up controls (Space to confirm) available after a board move.
     event.currentTarget.focus();
     const target = event.target;
