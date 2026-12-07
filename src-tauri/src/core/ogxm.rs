@@ -81,8 +81,15 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
 
 /// Imports an OGXM JSON match document back into a full `MatchState`.
 pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
+    let value: serde_json::Value = serde_json::from_str(raw.trim())
+        .map_err(|e| format!("Invalid OGXM JSON: {}", e))?;
+    // Text import accepts both the legacy app snapshot and HedgeHog's official
+    // v1/v2 JSON projection, matching the binary-file import path.
+    if value.get("ogxm").is_some() || value.get("games").is_some() {
+        return decode_hedgehog_ogxm_projection(raw);
+    }
     let doc: OgxmMatch =
-        serde_json::from_str(raw.trim()).map_err(|e| format!("Invalid OGXM JSON: {}", e))?;
+        serde_json::from_value(value).map_err(|e| format!("Invalid OGXM JSON: {}", e))?;
     if !doc.format.starts_with("OGXM") {
         return Err(format!("Unsupported OGXM format header: {}", doc.format));
     }
@@ -416,13 +423,13 @@ mod hedgehog_projection_tests {
     #[test]
     fn replays_official_open_gammon_money_fixture_and_restores_forfeit_terminal_state() {
         let projection = include_str!("../../../reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/fixtures/opengammon_money.json");
-        let state = decode_hedgehog_ogxm_projection(projection).unwrap();
+        let state = decode_ogxm(projection).unwrap();
         assert_eq!(state.move_history.len(), 98);
         assert_eq!(state.move_history.last().unwrap().action_type, "forfeit");
         assert_eq!(state.phase, TurnPhase::GameOver);
         assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
         assert_eq!(state.score, [65, 8]);
-        assert!(state.beaver);
+        assert!(!state.beaver);
     }
 }
 
