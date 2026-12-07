@@ -310,7 +310,7 @@ export const Board: React.FC<BoardProps> = ({
     const ext = externalPendingSteps ?? [];
     if (ext.length > prevExtLenRef.current) {
       const latest = ext[ext.length - 1];
-      triggerStepAnimation(latest);
+      triggerStepAnimation(latest, ext.slice(0, -1));
     }
     prevExtLenRef.current = ext.length;
   }, [interactiveTurn, externalPendingSteps]);
@@ -459,7 +459,7 @@ export const Board: React.FC<BoardProps> = ({
     return [usedFlags[0] ? 1 : 0, usedFlags[1] ? 1 : 0];
   }, [dice, activePendingSteps.length, usedFlags]);
 
-  const triggerStepAnimation = (st: CheckerStep) => {
+  const triggerStepAnimation = (st: CheckerStep, priorSteps?: CheckerStep[]) => {
     const frameEl = boardFrameRef.current;
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
@@ -481,8 +481,14 @@ export const Board: React.FC<BoardProps> = ({
       };
     };
     const sourceCenter = getCheckerCenter(st.from, turn, 0);
+    // AI steps arrive through externalPendingSteps after they have already
+    // entered previewBoard. Rebuild the board immediately before this step so
+    // the flying checker lands in the correct stack slot, just like a human move.
+    const animationBoard = priorSteps
+      ? applyStepsPreview(board, turn, priorSteps)
+      : previewBoard;
     const destinationCount = st.to > 0 && !st.hit
-      ? Math.max(0, relativeAt(previewBoard, turn, st.to))
+      ? Math.max(0, relativeAt(animationBoard, turn, st.to))
       : 0;
     const destinationCenter = getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
     const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
