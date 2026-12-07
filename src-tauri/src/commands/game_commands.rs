@@ -455,7 +455,7 @@ pub fn prepare_new_match_and_persist(
     beaver: bool,
 ) -> Result<MatchState, String> {
     prepare_new_match_and_persist_with_cube_limit(
-        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 64,
+        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 32,
     )
 }
 
@@ -518,7 +518,7 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
-            cube_limit.unwrap_or(64),
+            cube_limit.unwrap_or(32),
         )?
     };
 

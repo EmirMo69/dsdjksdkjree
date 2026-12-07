@@ -1832,6 +1832,7 @@ export function App() {
                 : state.cube
             }
             cubeEnabled={state.cube_limit !== 0 && (replayIndex !== null ? state.move_history[replayIndex]?.cube_context_before?.is_crawford !== true : !state.is_crawford)}
+            forcedPass={replayIndex === null && state.move_history[state.move_history.length - 1]?.action_type === "pass_no_legal_move" && state.move_history[state.move_history.length - 1]?.game_number === state.game_number}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16 && state.cube_limit !== 0 && state.cube.value * 4 <= (state.cube_limit ?? 64)}
             pipWhite={

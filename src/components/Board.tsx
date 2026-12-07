@@ -95,6 +95,7 @@ interface BoardProps {
   dice: DiceRoll | null;
   cube: CubeState;
   cubeEnabled?: boolean;
+  forcedPass?: boolean;
   canDouble: boolean;
   beaverAllowed: boolean;
   pipWhite: number;
@@ -214,6 +215,7 @@ export const Board: React.FC<BoardProps> = ({
   dice,
   cube,
   cubeEnabled = true,
+  forcedPass = false,
   canDouble,
   beaverAllowed,
   pipWhite,
@@ -677,7 +679,6 @@ export const Board: React.FC<BoardProps> = ({
     if (pendingSteps.length === 0) return;
     playUndoSound();
     const next = pendingSteps.slice(0, -1);
-    setSelectedSource(null);
     setPendingSteps(next);
     onPendingStateChange?.(next, swapped);
   };
@@ -689,7 +690,6 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || !dice) return;
     if (pendingSteps.length > 0) {
       playUndoSound();
-      setSelectedSource(null);
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
       return;
@@ -794,7 +794,6 @@ export const Board: React.FC<BoardProps> = ({
     if (!matchedCompleteMove) return;
     const ok = await onPlayMove(matchedCompleteMove.steps);
     if (ok !== false) {
-      setSelectedSource(null);
       setPendingSteps([]);
       onPendingStateChange?.([], false);
     } else {
@@ -833,7 +832,7 @@ export const Board: React.FC<BoardProps> = ({
     );
   };
 
-  const cubeDisplay = cube.value === 1 ? 64 : cube.value;
+  const cubeDisplay = phase === "CubeOffered" ? cube.value * 2 : cube.value === 1 ? 64 : cube.value;
 
   return (
     <div className="board-wrapper" dir="ltr" style={{ direction: "ltr" }}>
@@ -900,14 +899,30 @@ export const Board: React.FC<BoardProps> = ({
             )}
           </div>
           {cubeEnabled && (
-            <div
+            <button
+              type="button"
               className={`cube-badge ${
                 cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
               }`}
-              title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
+              disabled={!interactiveTurn || !(phase === "NeedRollOrDouble" && canDouble) && phase !== "CubeOffered" && phase !== "BeaverOffered"}
+              onClick={() => {
+                if (!interactiveTurn) return;
+                if (phase === "NeedRollOrDouble" && canDouble) onOfferDouble();
+                else if (phase === "CubeOffered") onRespondDouble(true, false);
+                else if (phase === "BeaverOffered") onRespondBeaver(true);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!interactiveTurn) return;
+                if (phase === "CubeOffered") onRespondDouble(false, false);
+                else if (phase === "BeaverOffered") onRespondBeaver(false);
+              }}
+              title={phase === "CubeOffered" ? "Left-click to take; right-click to pass" : phase === "BeaverOffered" ? "Left-click to take Beaver; right-click to drop" : "Click to offer a double"}
+              aria-label={phase === "CubeOffered" ? "Doubling cube: take or right-click to pass" : "Doubling cube"}
             >
               {cubeDisplay}
-            </div>
+            </button>
           )}
           <div className="bar-checkers-bottom">
             {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
@@ -923,6 +938,13 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{topRight.map((i) => renderPoint(i, true))}</div>
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
+
+        {forcedPass && (
+          <div className="forced-pass-banner" role="status" aria-live="polite">
+            <strong>Forced</strong>
+            <span>No legal move — turn passed</span>
+          </div>
+        )}
 
         <div
           data-testid="bearoff-tray"

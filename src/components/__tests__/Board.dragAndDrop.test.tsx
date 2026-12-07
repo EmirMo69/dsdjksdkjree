@@ -109,7 +109,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
+  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondDouble, onRespondBeaver };
 }
 
 describe("HedgeHog-style greedy bear-off selection", () => {
@@ -282,6 +282,24 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.keyDown(board, { code: "Space" });
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
     expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
+  it("shows a visible Forced banner after a forced pass", () => {
+    renderBoard({ forcedPass: true });
+    expect(screen.getByText("Forced")).toBeTruthy();
+    expect(screen.getByText("No legal move — turn passed")).toBeTruthy();
+  });
+
+  it("offers a double by clicking the cube and accepts a take/pass response on the cube", () => {
+    const { container, onOfferDouble } = renderBoard({ phase: "NeedRollOrDouble", canDouble: true });
+    fireEvent.click(container.querySelector(".cube-badge") as Element);
+    expect(onOfferDouble).toHaveBeenCalledTimes(1);
+
+    const offered = renderBoard({ phase: "CubeOffered" });
+    fireEvent.click(offered.container.querySelector(".cube-badge") as Element);
+    expect(offered.onRespondDouble).toHaveBeenCalledWith(true, false);
+    fireEvent.contextMenu(offered.container.querySelector(".cube-badge") as Element);
+    expect(offered.onRespondDouble).toHaveBeenCalledWith(false, false);
   });
 
   it("hides the doubling cube during a Crawford game", () => {

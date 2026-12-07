@@ -146,7 +146,7 @@ impl MatchState {
             crawford_used: false,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
-            cube_limit: 64,
+            cube_limit: 32,
             turn: Player::White,
             phase: TurnPhase::OpeningRoll,
             dice: None,
@@ -712,6 +712,7 @@ mod beaver_tests {
     #[test]
     fn beaver_cannot_increase_the_cube_above_sixty_four() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.cube_limit = 64;
         state.phase = TurnPhase::NeedRollOrDouble;
         state.cube.value = 32;
         state.offer_double().unwrap();
@@ -1130,6 +1131,12 @@ mod crawford_tests {
 #[cfg(test)]
 mod cube_limit_tests {
     use super::*;
+
+    #[test]
+    fn new_matches_default_to_hedgehog_cube_limit_32() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert_eq!(state.cube_limit, 32);
+    }
 
     #[test]
     fn no_cube_setting_disables_all_doubling() {
