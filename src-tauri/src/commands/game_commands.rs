@@ -1962,44 +1962,48 @@ fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Opti
 
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
-    let cube_state = {
+    let (cube_state, raccoon_decision) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if can_auto_offer_cube(&guard) {
-            Some(guard.clone())
+            (guard.clone(), false)
+        } else if guard.turn == Player::Black && guard.can_raccoon() {
+            (guard.clone(), true)
         } else {
             return Ok(build_snapshot(&guard));
         }
     };
 
-    let cube_state = cube_state.expect("eligible cube state was just cloned");
     let gnubg = Arc::clone(&app.gnubg);
-    let analysis_state = cube_state.clone();
+    let mut analysis_state = cube_state.clone();
+    if raccoon_decision {
+        // Evaluate the immediate 8x raccoon as a fresh cube decision. The
+        // engine must see the cube as centered for the player on roll.
+        analysis_state.cube.owner = None;
+        analysis_state.cube.offered_by = None;
+        analysis_state.beaver = false;
+    }
     let should_double = tauri::async_runtime::spawn_blocking(move || {
-        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
-            && analysis_state.beaver
-            && analysis_state.cube.value <= 16;
-        if beaver_enabled {
-            // GNUbg's ordinary cube hint omits Beaver as a third response.
-            // Fetch both evaluations in one CLI session to keep Auto-play
-            // responsive while still modelling the nested four-times cube.
-            let (cube_hint, beaver_take_equity) = gnubg
-                .analyze_cube_hint_with_beaver(&analysis_state, 0)
-                .ok()?;
-            let beaver_drop_equity =
-                -(analysis_state.cube.value.saturating_mul(2) as f64);
-            should_ai_offer_double_with_beaver(
-                cube_hint.no_double_equity,
-                cube_hint.double_pass_equity,
-                cube_hint.double_take_equity,
-                beaver_take_equity,
-                beaver_drop_equity,
-            )
-        } else {
-            let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
-            Some(should_ai_offer_double(
-                cube_hint.proper_cube_action.as_deref(),
-            ))
+        if !raccoon_decision {
+            let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
+                && analysis_state.beaver
+                && analysis_state.cube.value <= 16;
+            if beaver_enabled {
+                let (cube_hint, beaver_take_equity) = gnubg
+                    .analyze_cube_hint_with_beaver(&analysis_state, 0)
+                    .ok()?;
+                let beaver_drop_equity =
+                    -(analysis_state.cube.value.saturating_mul(2) as f64);
+                return should_ai_offer_double_with_beaver(
+                    cube_hint.no_double_equity,
+                    cube_hint.double_pass_equity,
+                    cube_hint.double_take_equity,
+                    beaver_take_equity,
+                    beaver_drop_equity,
+                );
+            }
         }
+        let cube_hint = gnubg.analyze_cube_hint(&analysis_state, 0).ok()?;
+        Some(should_ai_offer_double(cube_hint.proper_cube_action.as_deref()))
     })
     .await
     .ok()
@@ -2010,11 +2014,18 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let still_same_decision =
             same_match_decision_position(&guard, &cube_state, TurnPhase::NeedRollOrDouble)
-                && guard.can_double()
-                && can_auto_offer_cube(&guard);
+                && if raccoon_decision {
+                    guard.can_raccoon()
+                } else {
+                    guard.can_double() && can_auto_offer_cube(&guard)
+                };
 
         if should_double && still_same_decision {
-            guard.offer_double()?;
+            if raccoon_decision {
+                guard.offer_raccoon()?;
+            } else {
+                guard.offer_double()?;
+            }
             (build_snapshot(&guard), true)
         } else {
             (build_snapshot(&guard), false)

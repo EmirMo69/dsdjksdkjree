@@ -104,6 +104,7 @@ export interface MatchSnapshot {
   pip_white: number;
   pip_black: number;
   can_double: boolean;
+  can_raccoon: boolean;
   legal_moves: MoveSequence[];
 }
 
