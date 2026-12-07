@@ -1275,8 +1275,8 @@ export function App() {
     setHintResult(null);
     setSelectedHintIdx(0);
     setIsAnalyzing(false);
-    const positionBefore = snapshotRef.current?.state ?? snapshot?.state;
-    const positionOgid = snapshotRef.current?.ogid ?? snapshot?.ogid ?? "";
+    const positionBefore = snapshot?.state;
+    const positionOgid = snapshot?.ogid ?? "";
     if (!positionBefore) return false;
 
     if (tutorMode !== "hands_off") {
