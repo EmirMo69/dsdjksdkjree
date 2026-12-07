@@ -22,8 +22,12 @@ describe("bar checker animation geometry", () => {
   it("uses the actual bar rectangle and the correct player lane", () => {
     const bar = { left: 420, top: 100, width: 60, height: 540 } as DOMRect;
     const frame = { left: 100, top: 40 } as DOMRect;
-    expect(getBarCheckerCenter(bar, frame, "White")).toEqual({ x: 350, y: 448.8 });
-    expect(getBarCheckerCenter(bar, frame, "Black")).toEqual({ x: 350, y: 211.20000000000002 });
+    const white = getBarCheckerCenter(bar, frame, "White");
+    const black = getBarCheckerCenter(bar, frame, "Black");
+    expect(white.x).toBe(350);
+    expect(white.y).toBeCloseTo(448.8);
+    expect(black.x).toBe(350);
+    expect(black.y).toBeCloseTo(211.2);
   });
 });
 
@@ -31,8 +35,12 @@ describe("bear-off tray animation geometry", () => {
   it("uses the actual tray rectangle and the correct player lane", () => {
     const tray = { left: 900, top: 100, width: 68, height: 540 } as DOMRect;
     const frame = { left: 100, top: 40 } as DOMRect;
-    expect(getBearOffTrayCheckerCenter(tray, frame, "White")).toEqual({ x: 834, y: 481.2 });
-    expect(getBearOffTrayCheckerCenter(tray, frame, "Black")).toEqual({ x: 834, y: 178.8 });
+    const white = getBearOffTrayCheckerCenter(tray, frame, "White");
+    const black = getBearOffTrayCheckerCenter(tray, frame, "Black");
+    expect(white.x).toBe(834);
+    expect(white.y).toBeCloseTo(481.2);
+    expect(black.x).toBe(834);
+    expect(black.y).toBeCloseTo(178.8);
   });
 });
 
