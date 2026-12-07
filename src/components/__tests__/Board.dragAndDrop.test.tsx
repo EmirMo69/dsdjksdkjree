@@ -380,6 +380,23 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
+  it("supports selecting a checker then clicking its legal destination", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+
+    fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(source, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.click(source);
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(destination, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(destination, { button: 0, clientX: 30, clientY: 30 });
+    fireEvent.click(destination);
+    expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
+  });
+
   it("supports dragging a checker directly to a legal destination", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
