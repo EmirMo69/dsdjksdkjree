@@ -1397,11 +1397,6 @@ export function App() {
     raccoon_offer: "Raccoon",
     beaver_pass: "Beaver dropped",
     pass_no_legal_move: "Forced pass",
-    resignation_offer: "Resignation offered",
-    resignation_accept: "Resignation accepted",
-    resignation_reject: "Resignation declined",
-    match_resignation_accept: "Match resignation accepted",
-    match_resignation_reject: "Match resignation declined",
   } as Record<string, string>)[action] ?? action.replace(/_/g, " ");
 
   return (
