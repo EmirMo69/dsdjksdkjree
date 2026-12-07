@@ -577,7 +577,8 @@ export const Board: React.FC<BoardProps> = ({
             stack.getBoundingClientRect(),
             frameEl.getBoundingClientRect(),
             turn,
-            animationBoard.off[playerIndex]
+            animationBoard.off[playerIndex],
+            priorSteps !== undefined
           );
         })()
       : getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
