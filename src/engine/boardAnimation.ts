@@ -36,14 +36,19 @@ export function getBarCheckerCenter(
 }
 
 
-/** Resolve a bear-off tray landing lane in board-frame coordinates. */
+/** Resolve the next chip slot from the rendered tray stack in board-frame coordinates. */
 export function getBearOffTrayCheckerCenter(
-  trayRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  stackRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
   frameRect: Pick<DOMRect, "left" | "top">,
   player: "White" | "Black",
+  existingCount: number,
 ): { x: number; y: number } {
+  const hasExistingChips = existingCount > 0;
+  const y = player === "White"
+    ? (hasExistingChips ? stackRect.top - 5 : stackRect.bottom - 5)
+    : (hasExistingChips ? stackRect.bottom + 5 : stackRect.top + 5);
   return {
-    x: trayRect.left - frameRect.left + trayRect.width / 2,
-    y: trayRect.top - frameRect.top + trayRect.height * (player === "White" ? 0.78 : 0.22),
+    x: stackRect.left - frameRect.left + stackRect.width / 2,
+    y: y - frameRect.top,
   };
 }
