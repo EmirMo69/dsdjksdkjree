@@ -629,6 +629,10 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleBearOffClick = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
     const exact = playableRemainingSteps.find((st) => st.to === 0);
     if (exact) {
