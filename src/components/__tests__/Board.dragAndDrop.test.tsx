@@ -645,6 +645,28 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("cancels the delayed final bear-off commit when the player presses Undo", () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const { onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+    expect(vi.getTimerCount()).toBe(3);
+    fireEvent.click(screen.getByText("Undo"));
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(1000);
+    expect(onPlayMove).not.toHaveBeenCalled();
+  });
+
   it("cancels every pending checker flight and sound when right-click reverts the turn", () => {
     vi.useFakeTimers();
     const first: CheckerStep = { from: 8, to: 5, hit: false };
