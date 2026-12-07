@@ -274,6 +274,42 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledTimes(pendingChangeCount);
   });
 
+  it("does not clear a newer board's pending state when an old confirmation succeeds late", async () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    let resolvePlay!: (value: boolean) => void;
+    const pendingPlay = new Promise<boolean>((resolve) => { resolvePlay = resolve; });
+    const onPlayMove = vi.fn(() => pendingPlay);
+    const { props, rerender, onPendingStateChange } = renderBoard({
+      legalMoves: [makeSeq([step])],
+      onPlayMove,
+    });
+    const board = screen.getByLabelText(/Backgammon board/);
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    const pendingChangeCount = onPendingStateChange.mock.calls.length;
+
+    const nextBoard = standardBoard();
+    nextBoard.points[1] += 1;
+    nextBoard.points[7] -= 1;
+    rerender(
+      <Board
+        {...props}
+        board={nextBoard}
+        phase="NeedRollOrDouble"
+        dice={null}
+        legalMoves={[]}
+      />
+    );
+
+    await act(async () => {
+      resolvePlay(true);
+      await pendingPlay;
+    });
+
+    expect(onPendingStateChange).toHaveBeenCalledTimes(pendingChangeCount);
+  });
+
   it("submits a completed move only once while the first confirmation is pending", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const onPlayMove = vi.fn(() => new Promise<boolean>(() => {}));

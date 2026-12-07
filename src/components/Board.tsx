@@ -700,8 +700,10 @@ export const Board: React.FC<BoardProps> = ({
             try {
               const ok = await onPlayMove(nextSteps);
               if (ok !== false) {
-                setPendingSteps([]);
-                onPendingStateChange?.([], false);
+                if (boardKeyRef.current === autoConfirmBoardKey) {
+                  setPendingSteps([]);
+                  onPendingStateChange?.([], false);
+                }
               } else {
                 // A Tutor block or backend rejection leaves this move pending.
                 if (boardKeyRef.current === autoConfirmBoardKey) {
@@ -709,8 +711,10 @@ export const Board: React.FC<BoardProps> = ({
                 }
               }
             } finally {
-              confirmInFlightRef.current = false;
-              setIsConfirmingMove(false);
+              if (boardKeyRef.current === autoConfirmBoardKey) {
+                confirmInFlightRef.current = false;
+                setIsConfirmingMove(false);
+              }
             }
           })();
         }, checkerAnimationDurationMs + 40);
@@ -977,8 +981,10 @@ export const Board: React.FC<BoardProps> = ({
     try {
       const ok = await onPlayMove(matchedCompleteMove.steps);
       if (ok !== false) {
-        setPendingSteps([]);
-        onPendingStateChange?.([], false);
+        if (boardKeyRef.current === confirmationBoardKey) {
+          setPendingSteps([]);
+          onPendingStateChange?.([], false);
+        }
       } else {
         // Keep autosave/recovery aligned with the still-visible completed move.
         if (boardKeyRef.current === confirmationBoardKey) {
@@ -987,8 +993,10 @@ export const Board: React.FC<BoardProps> = ({
         logMoveDiag("confirm_move_rejected_or_paused", null, null);
       }
     } finally {
-      confirmInFlightRef.current = false;
-      setIsConfirmingMove(false);
+      if (boardKeyRef.current === confirmationBoardKey) {
+        confirmInFlightRef.current = false;
+        setIsConfirmingMove(false);
+      }
     }
   }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag, boardKey]);
 
