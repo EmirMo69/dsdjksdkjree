@@ -197,7 +197,7 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
 }
 
 /**
- * Tray clicks bear off the highest legal checker, as in HedgeHog.
+ * Tray clicks bear off the highest legal checker, following this app's board interaction policy.
  * Legal-step generation remains authoritative for exact/oversize die rules.
  */
 export function getGreedyBearOffStep(steps: CheckerStep[]): CheckerStep | undefined {
