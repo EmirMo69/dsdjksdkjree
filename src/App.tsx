@@ -1661,12 +1661,14 @@ export function App() {
             Free Play
           </button>
           <div className="match-group">
-            <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
-              <option value={3}>3 pt</option>
-              <option value={5}>5 pt</option>
-              <option value={7}>7 pt</option>
-              <option value={11}>11 pt</option>
-            </select>
+            <label className="settings-field">
+              <span>Match length</span>
+              <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
+                {Array.from({ length: 50 }, (_, index) => index * 2 + 1).map((score) => (
+                  <option key={score} value={score}>{score} pt</option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => {
