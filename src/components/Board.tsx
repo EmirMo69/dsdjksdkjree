@@ -515,12 +515,15 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getPointPercentXY(opp, oppFromRel);
+      // The blot is the only checker on this point. Animate it from its
+      // actual rendered slot instead of the point's generic percentage center.
+      const hitCheckerCenter = getCheckerCenter(oppFromRel, opp, 0);
+      const hitStart = hitCheckerCenter ?? getPointPercentXY(opp, oppFromRel);
       const hitBar = getPointPercentXY(opp, 25);
       items.push({
         batchId,
-        fromX: (hitStart.x / 100) * width,
-        fromY: (hitStart.y / 100) * height,
+        fromX: hitCheckerCenter?.x ?? (hitStart.x / 100) * width,
+        fromY: hitCheckerCenter?.y ?? (hitStart.y / 100) * height,
         toX: (hitBar.x / 100) * width,
         toY: (hitBar.y / 100) * height,
         player: opp,
