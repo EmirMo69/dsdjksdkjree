@@ -150,9 +150,10 @@
         (character) => character.charCodeAt(0)
        );
        const movegenFixture = JSON.parse(new TextDecoder().decode(movegenBytes));
-       const parityDice = new Set(["1:1", "1:6", "3:4", "6:6"]);
+       // Check every distinct unordered dice pair (21 combinations) across
+       // all curated positions, including doubles, bar entry, hits and bear-off.
        const parityResults = movegenFixture.results.filter((fixture) =>
-        parityDice.has(fixture.dice.join(":"))
+        fixture.dice[0] <= fixture.dice[1]
        );
        const movegenMismatches = [];
        let movegenComparisons = 0;
