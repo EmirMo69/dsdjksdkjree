@@ -110,7 +110,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.crawford_used = doc.crawford_used;
     state.is_last_game = doc.is_last_game;
     state.max_games = doc.max_games;
-    state.jacoby = doc.jacoby;
+    state.jacoby = state.mode == GameMode::MoneyGame && doc.jacoby;
     state.beaver = doc.beaver;
     state.game_number = doc.game_number;
     state.turn_index = doc.turn_index;
@@ -432,7 +432,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
     state.score = walked_score;
     state.ogxm_score_micropoints = ogxm_score_micropoints;
-    state.jacoby = doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
+    state.jacoby = mode == GameMode::MoneyGame
+        && doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
     // OGXM 2.x names the rule "beavers" (plural); accept the older projection key too.
     state.beaver = doc.get("beavers").and_then(Value::as_bool)
         .or_else(|| doc.get("beaver").and_then(Value::as_bool)).unwrap_or(false);

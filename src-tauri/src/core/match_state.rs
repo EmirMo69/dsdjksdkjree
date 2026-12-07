@@ -530,7 +530,7 @@ impl MatchState {
 
         if let Some((winner, mut outcome_type)) = self.board.outcome() {
             // Jacoby rule: in MoneyGame, if cube is still 1 (never doubled), gammons/BGs count as 1
-            if self.jacoby && self.cube.value == 1 {
+            if self.mode == GameMode::MoneyGame && self.jacoby && self.cube.value == 1 {
                 outcome_type = GameOutcomeType::Normal;
             }
             let pts = self.cube.value * (outcome_type as u32);
@@ -602,6 +602,36 @@ mod beaver_tests {
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
         state
+    }
+
+    #[test]
+    fn jacoby_only_suppresses_gammons_in_money_games() {
+        let mut match_state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        match_state.jacoby = true; // Imported flags must not activate Jacoby in match play.
+        match_state.phase = TurnPhase::NeedMove;
+        match_state.dice = Some(DiceRoll::new(1, 1).unwrap());
+        match_state.board = Board::empty();
+        match_state.board.off[Player::White.index()] = 14;
+        match_state.board.set_relative_at(Player::White, 1, 1);
+        match_state.board.set_relative_at(Player::Black, 19, 15);
+        match_state.apply_move(vec![CheckerStep { from: 1, to: 0, hit: false }]).unwrap();
+        assert_eq!(
+            match_state.last_game_winner,
+            Some((Player::White, GameOutcomeType::Backgammon, 3))
+        );
+
+        let mut money_state = MatchState::new(GameMode::MoneyGame, 0, true, false);
+        money_state.phase = TurnPhase::NeedMove;
+        money_state.dice = Some(DiceRoll::new(1, 1).unwrap());
+        money_state.board = Board::empty();
+        money_state.board.off[Player::White.index()] = 14;
+        money_state.board.set_relative_at(Player::White, 1, 1);
+        money_state.board.set_relative_at(Player::Black, 19, 15);
+        money_state.apply_move(vec![CheckerStep { from: 1, to: 0, hit: false }]).unwrap();
+        assert_eq!(
+            money_state.last_game_winner,
+            Some((Player::White, GameOutcomeType::Normal, 1))
+        );
     }
 
     #[test]
