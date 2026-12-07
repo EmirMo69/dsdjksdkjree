@@ -121,7 +121,30 @@
               value && typeof value === "object" ? { keys: Object.keys(value).sort() } : value];
           })
       );
-// Compare Rust's generated legal boards with the actual HedgeHog Fox WASM.
+       const modelLoaded = await hedgeHog.isModelLoaded();
+      const ensemble = await hedgeHog.isEnsemble();
+      const networkConfig = await hedgeHog.getNetworkConfig();
+      const modelMetadata = await hedgeHog.getModelMetadata();
+      const loadError = await hedgeHog.getLastLoadError();
+      const startingPosition = await hedgeHog.getStartingPosition();
+      const openingRoll = await hedgeHog.getOpeningRoll();
+      const startingPositionValid = await hedgeHog.isValidOgid(startingPosition);
+      const directMoves = await hedgeHog.getMoves(ogid, 3, 1);
+      const legalMoveCount = await hedgeHog.countMoves(ogid, 3, 1);
+      const expertFeatures = await hedgeHog.getExpertFeatures(ogid);
+      const activations = await hedgeHog.getActivations(ogid);
+      if (!modelLoaded || typeof ensemble !== "boolean" ||
+          !(typeof networkConfig === "string" || (networkConfig && typeof networkConfig === "object")) ||
+          !modelMetadata || typeof modelMetadata !== "object" || typeof loadError !== "string" ||
+          !startingPositionValid || ![0, 1].includes(openingRoll.startingColor) || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
+          !openingRoll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6) ||
+          directMoves.length !== legalMoveCount || !directMoves.length ||
+          !expertFeatures || typeof expertFeatures !== "object" ||
+          !activations.arch || !activations.input || !activations.output) {
+        throw new Error("One or more documented HedgeHog model/position/feature APIs returned an invalid result.");
+      }
+
+       // Compare Rust's generated legal boards with the actual HedgeHog Fox WASM.
        const movegenBytes = Uint8Array.from(
          atob(window.__movegenFixtureBase64),
          (character) => character.charCodeAt(0)
@@ -161,29 +184,8 @@
          throw new Error("Rust/HedgeHog move-generation parity failed: " +
            JSON.stringify(movegenMismatches.slice(0, 5)));
        }
+       
 
-       const modelLoaded = await hedgeHog.isModelLoaded();
-      const ensemble = await hedgeHog.isEnsemble();
-      const networkConfig = await hedgeHog.getNetworkConfig();
-      const modelMetadata = await hedgeHog.getModelMetadata();
-      const loadError = await hedgeHog.getLastLoadError();
-      const startingPosition = await hedgeHog.getStartingPosition();
-      const openingRoll = await hedgeHog.getOpeningRoll();
-      const startingPositionValid = await hedgeHog.isValidOgid(startingPosition);
-      const directMoves = await hedgeHog.getMoves(ogid, 3, 1);
-      const legalMoveCount = await hedgeHog.countMoves(ogid, 3, 1);
-      const expertFeatures = await hedgeHog.getExpertFeatures(ogid);
-      const activations = await hedgeHog.getActivations(ogid);
-      if (!modelLoaded || typeof ensemble !== "boolean" ||
-          !(typeof networkConfig === "string" || (networkConfig && typeof networkConfig === "object")) ||
-          !modelMetadata || typeof modelMetadata !== "object" || typeof loadError !== "string" ||
-          !startingPositionValid || ![0, 1].includes(openingRoll.startingColor) || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
-          !openingRoll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6) ||
-          directMoves.length !== legalMoveCount || !directMoves.length ||
-          !expertFeatures || typeof expertFeatures !== "object" ||
-          !activations.arch || !activations.input || !activations.output) {
-        throw new Error("One or more documented HedgeHog model/position/feature APIs returned an invalid result.");
-      }
 
       // Published OGX cube API: benchmark static and 2-ply decisions, and
       // verify that a Crawford position disables the cube.
