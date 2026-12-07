@@ -1084,14 +1084,6 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         )}
 
-        {phase === "NeedRollOrDouble" && interactiveTurn && canRaccoon && (
-          <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"} cube-response-group`}>
-            <button type="button" className="btn-board-action btn-board-primary" onClick={onOfferRaccoon}>
-              Raccoon (8x)
-            </button>
-          </div>
-        )}
-
         {phase === "BeaverOffered" && interactiveTurn && (
           <div className="board-center-btn center-right cube-response-group">
             <button
@@ -1108,6 +1100,15 @@ export const Board: React.FC<BoardProps> = ({
             >
               Drop Beaver
             </button>
+            {canRaccoon && (
+              <button
+                type="button"
+                className="btn-board-action"
+                onClick={onOfferRaccoon}
+              >
+                Raccoon (8x)
+              </button>
+            )}
           </div>
         )}
 
