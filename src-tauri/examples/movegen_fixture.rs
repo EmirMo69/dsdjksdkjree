@@ -30,6 +30,18 @@ fn bearoff_position(player: Player) -> Board {
     board
 }
 
+fn bearoff_overshoot_position(player: Player, blocked_by_higher_checker: bool) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = if blocked_by_higher_checker { 13 } else { 14 };
+    board.off[player.opponent().index()] = 15;
+    board.set_relative_at(player, 4, 1);
+    if blocked_by_higher_checker {
+        board.set_relative_at(player, 6, 1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
 fn contact_position(player: Player, target_count: i8) -> Board {
     let mut board = Board::empty();
     board.off[player.index()] = 14;
@@ -69,6 +81,10 @@ fn main() {
         ("bar-black", bar_position(Player::Black), Player::Black),
         ("bearoff-white", bearoff_position(Player::White), Player::White),
         ("bearoff-black", bearoff_position(Player::Black), Player::Black),
+        ("bearoff-overshoot-white", bearoff_overshoot_position(Player::White, false), Player::White),
+        ("bearoff-overshoot-black", bearoff_overshoot_position(Player::Black, false), Player::Black),
+        ("bearoff-overshoot-blocked-white", bearoff_overshoot_position(Player::White, true), Player::White),
+        ("bearoff-overshoot-blocked-black", bearoff_overshoot_position(Player::Black, true), Player::Black),
         ("contact-blot-white", contact_position(Player::White, 1), Player::White),
         ("contact-blot-black", contact_position(Player::Black, 1), Player::Black),
         ("contact-block-white", contact_position(Player::White, 2), Player::White),
