@@ -147,6 +147,7 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [cubeLimit, setCubeLimit] = useState(64);
   const [moneyJacoby, setMoneyJacoby] = useState(true);
+  const [moneyBeaver, setMoneyBeaver] = useState(true);
   const [moneyRaccoon, setMoneyRaccoon] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -1689,17 +1690,22 @@ export function App() {
             Jacoby rule for Money Game
           </label>
           <label className="settings-field">
-            <input type="checkbox" checked={moneyRaccoon} onChange={(e) => setMoneyRaccoon(e.target.checked)} />
+            <input type="checkbox" checked={moneyBeaver} onChange={(e) => setMoneyBeaver(e.target.checked)} />
+            Beaver rule for Money Game
+          </label>
+          <label className="settings-field">
+            <input type="checkbox" checked={moneyRaccoon} disabled={!moneyBeaver} onChange={(e) => setMoneyRaccoon(e.target.checked)} />
             Raccoon rule for Money Game
           </label>
           <button
             type="button"
             onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: true, raccoon: moneyRaccoon, cubeLimit }, "Started Money Game (Jacoby + Beaver + Raccoon)");
+              const enabledRules = [moneyJacoby ? "Jacoby" : null, moneyBeaver ? "Beaver" : null, moneyBeaver && moneyRaccoon ? "Raccoon" : null].filter(Boolean).join(" + ") || "standard rules";
+              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: moneyJacoby, beaver: moneyBeaver, raccoon: moneyBeaver && moneyRaccoon, cubeLimit }, "Started Money Game (" + enabledRules + ")");
               setShowMatchMenu(false);
             }}
           >
-            Money Game ({moneyJacoby ? "Jacoby + " : ""}Beaver{moneyRaccoon ? " + Raccoon" : ""})
+            Money Game ({[moneyJacoby ? "Jacoby" : null, moneyBeaver ? "Beaver" : null, moneyBeaver && moneyRaccoon ? "Raccoon" : null].filter(Boolean).join(" + ") || "Standard"})
           </button>
         </div>
       )}
