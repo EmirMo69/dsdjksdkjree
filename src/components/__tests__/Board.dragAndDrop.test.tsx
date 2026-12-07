@@ -292,8 +292,8 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
     const take = screen.getByRole("button", { name: "Take" });
     const pass = screen.getByRole("button", { name: "Pass" });
-    expect(take).toBeDisabled();
-    expect(pass).toBeEnabled();
+    expect((take as HTMLButtonElement).disabled).toBe(true);
+    expect((pass as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(take);
     expect(onRespondDouble).not.toHaveBeenCalled();
   });
