@@ -269,3 +269,51 @@ impl MatchEquityTable {
         })
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hedge_hog_rockwell_kazaross_pre_crawford_values_match_source_table() {
+        let met = MatchEquityTable::kazaross_xg2();
+        let result = met.lookup(1, 3, false);
+        assert_eq!(result.status, MetLookupStatus::Exact);
+        assert!((result.mwc.unwrap() - 0.751179).abs() < 1e-9);
+        assert_eq!(met.exact_max_away, 25);
+    }
+
+    #[test]
+    fn post_crawford_vector_is_trailer_mwc_and_leader_is_its_complement() {
+        let met = MatchEquityTable::kazaross_xg2();
+        let leader = met.lookup(1, 3, true).mwc.unwrap();
+        let trailer = met.lookup(3, 1, true).mwc.unwrap();
+        assert!((leader - 0.67736).abs() < 1e-9);
+        assert!((trailer - 0.32264).abs() < 1e-9);
+        assert!((leader + trailer - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn hedge_hog_post_crawford_tail_is_marked_approximate() {
+        let met = MatchEquityTable::kazaross_xg2();
+        assert_eq!(met.lookup(1, 24, true).status, MetLookupStatus::Exact);
+        assert_eq!(met.lookup(1, 25, true).status, MetLookupStatus::Approximate);
+        assert_eq!(met.lookup(25, 25, false).status, MetLookupStatus::Exact);
+    }
+
+    #[test]
+    fn emg_anchors_and_mwc_conversion_match_hedgehog_formula() {
+        let met = MatchEquityTable::kazaross_xg2();
+        let anchors = met.emg_anchors(1, 3, 2, false).unwrap();
+        assert!((anchors[0] - 0.5).abs() < 1e-9);
+        assert!((anchors[1] - 1.0).abs() < 1e-9);
+        assert!((MatchEquityTable::mwc_to_equity(0.75, anchors[0], anchors[1])).abs() < 1e-9);
+        assert!((met.unit_mwc(1, 3, 2, false).unwrap() - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mwc_to_equity_preserves_value_for_degenerate_anchor_span() {
+        assert_eq!(MatchEquityTable::mwc_to_equity(0.42, 0.5, 0.50001), 0.42);
+    }
+}
