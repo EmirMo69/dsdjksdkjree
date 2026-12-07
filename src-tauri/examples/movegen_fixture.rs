@@ -91,7 +91,12 @@ fn main() {
                 state.dice = Some(dice);
                 state.turn_index = 1;
                 let input_ogid = encode_ogid(&state);
-                let mut expected_board_keys: Vec<String> = generate_legal_moves(board, *player, dice)
+                let legal_sequences = generate_legal_moves(board, *player, dice);
+                let boards: Vec<Value> = legal_sequences
+                    .iter()
+                    .map(|sequence| serde_json::to_value(&sequence.resulting_board).expect("serialize board"))
+                    .collect();
+                let mut expected_board_keys: Vec<String> = legal_sequences
                     .into_iter()
                     .map(|sequence| {
                         let mut successor = state.clone();
@@ -113,6 +118,7 @@ fn main() {
                     "player": if *player == Player::White { "White" } else { "Black" },
                     "dice": [d1, d2],
                     "input_ogid": input_ogid,
+                    "boards": boards,
                     "expected_board_keys": expected_board_keys,
                 }));
             }

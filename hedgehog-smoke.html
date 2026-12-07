@@ -146,43 +146,43 @@
 
        // Compare Rust's generated legal boards with the actual HedgeHog Fox WASM.
        const movegenBytes = Uint8Array.from(
-         atob(window.__movegenFixtureBase64),
-         (character) => character.charCodeAt(0)
+        atob(window.__movegenFixtureBase64),
+        (character) => character.charCodeAt(0)
        );
        const movegenFixture = JSON.parse(new TextDecoder().decode(movegenBytes));
        const parityDice = new Set(["1:1", "1:6", "2:5", "3:4", "4:4", "6:6"]);
        const parityResults = movegenFixture.results.filter((fixture) =>
-         parityDice.has(fixture.dice.join(":"))
+        parityDice.has(fixture.dice.join(":"))
        );
        const movegenMismatches = [];
        let movegenComparisons = 0;
        for (const fixture of parityResults) {
-         const candidates = await hedgeHog.getMoves(
-           fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
-         );
-         const actualBoardKeys = [...new Set(candidates.map((candidate) => {
-           const fields = String(candidate.resulting_ogid ?? "").split(":");
-           if (fields.length < 2) throw new Error("HedgeHog candidate has no valid resulting OGID.");
-           return fields.slice(0, 2).join(":");
-         }))].sort();
-         const expectedBoardKeys = [...fixture.expected_board_keys].sort();
-         movegenComparisons += 1;
-         if (JSON.stringify(actualBoardKeys) !== JSON.stringify(expectedBoardKeys)) {
-           movegenMismatches.push({
-             position: fixture.position, player: fixture.player, dice: fixture.dice,
-             expected: expectedBoardKeys, actual: actualBoardKeys
-           });
-         }
+        const candidates = await hedgeHog.getMoves(
+          fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
+        );
+        const actualBoardKeys = [...new Set(candidates.map((candidate) => {
+          const fields = String(candidate.resulting_ogid ?? "").split(":");
+          if (fields.length < 2) throw new Error("HedgeHog candidate has no valid resulting OGID.");
+          return fields.slice(0, 2).join(":");
+        }))].sort();
+        const expectedBoardKeys = [...fixture.expected_board_keys].sort();
+        movegenComparisons += 1;
+        if (JSON.stringify(actualBoardKeys) !== JSON.stringify(expectedBoardKeys)) {
+          movegenMismatches.push({
+            position: fixture.position, player: fixture.player, dice: fixture.dice,
+            expected: expectedBoardKeys, actual: actualBoardKeys
+          });
+        }
        }
        diagnostics.movegenParity = {
-         oracle: "HedgeHog Fox v1.0 bundled WASM getMoves",
-         positions: new Set(parityResults.map((fixture) => fixture.position)).size,
-         diceCases: movegenComparisons,
-         mismatches: movegenMismatches
+        oracle: "HedgeHog Fox v1.0 bundled WASM getMoves",
+        positions: new Set(parityResults.map((fixture) => fixture.position)).size,
+        diceCases: movegenComparisons,
+        mismatches: movegenMismatches
        };
        if (movegenMismatches.length) {
-         throw new Error("Rust/HedgeHog move-generation parity failed: " +
-           JSON.stringify(movegenMismatches.slice(0, 5)));
+        throw new Error("Rust/HedgeHog move-generation parity failed: " +
+          JSON.stringify(movegenMismatches.slice(0, 5)));
        }
        
 
