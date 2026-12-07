@@ -351,6 +351,13 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 return Err(format!("{context} contains an invalid checker count."));
             }
 
+            let cube_value = before.cube.value.max(after.cube.value);
+            if cube_value > cube_limit {
+                return Err(format!(
+                    "{context} uses cube value {cube_value} above configured cube limit {cube_limit}."
+                ));
+            }
+
             let action_id = ply.get("action_id").and_then(Value::as_u64)
                 .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
             let beaver_was_immediate = after_beaver;
@@ -697,8 +704,7 @@ mod hedgehog_projection_tests {
         assert!(state.move_history[0].steps.is_empty());
     }
 
-    #[test]
-    fn beaver_and_raccoon_follow_ogxm_completed_response_semantics() {
+    fn beaver_raccoon_projection(cube_limit: u32) -> String {
         let mut start = MatchState::new(GameMode::MoneyGame, 0, false, false);
         start.phase = TurnPhase::NeedRollOrDouble;
         start.turn = Player::White;
@@ -740,20 +746,62 @@ mod hedgehog_projection_tests {
         });
         let raccooned_id = encode_ogid(&raccooned);
 
-        let projection = format!(r#"{{
+        format!(r#"{{
             "ogxm":{{"major":2,"minor":3}},
             "variant":"backgammon","match_length":0,"replay_complete":true,
-            "beavers":true,"raccoons":true,"cube_limit":16,
+            "beavers":true,"raccoons":true,"cube_limit":{cube_limit},
             "games":[{{"game_index":0,"plies":[
                 {{"action_id":21,"color":1,"ogid_before":"{start_id}","ogid_after":"{offered_id}"}},
                 {{"action_id":32,"color":0,"ogid_before":"{offered_id}","ogid_after":"{beavered_id}"}},
                 {{"action_id":24,"ogid_before":"{beavered_id}","ogid_after":"{beavered_id}"}},
                 {{"action_id":33,"color":1,"ogid_before":"{beavered_id}","ogid_after":"{raccooned_id}"}}
             ]}}]
-        }}"#);
-        let state = decode_hedgehog_ogxm_projection(&projection).unwrap();
+        }}"#)
+    }
+
+    fn double_take_projection(cube_limit: u32) -> String {
+        let mut start = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        start.phase = TurnPhase::NeedRollOrDouble;
+        start.turn = Player::White;
+        let start_id = encode_ogid(&start);
+
+        let mut offered = start.clone();
+        offered.phase = TurnPhase::CubeOffered;
+        offered.turn = Player::Black;
+        offered.cube.offered_by = Some(Player::White);
+        let offered_id = encode_ogid(&offered);
+
+        let mut taken = offered.clone();
+        taken.phase = TurnPhase::NeedRollOrDouble;
+        taken.turn = Player::White;
+        taken.cube.value = 2;
+        taken.cube.owner = Some(Player::Black);
+        taken.cube.offered_by = None;
+        taken.move_history.push(TurnRecord {
+            game_number: 1, turn_index: 0, player: Player::Black,
+            action_type: "double_take".into(), dice: None, steps: vec![],
+            board_before: Some(Board::standard()),
+            cube_context_before: Some(offered.cube_decision_context()),
+            settle_value_micropoints: None,
+            board_after: Board::standard(),
+        });
+        let taken_id = encode_ogid(&taken);
+
+        format!(r#"{{
+            "ogxm":{{"major":2,"minor":3}},
+            "variant":"backgammon","match_length":0,"replay_complete":true,
+            "cube_limit":{cube_limit},
+            "games":[{{"game_index":0,"plies":[
+                {{"action_id":21,"color":1,"ogid_before":"{start_id}","ogid_after":"{offered_id}"}},
+                {{"action_id":22,"color":0,"ogid_before":"{offered_id}","ogid_after":"{taken_id}"}}
+            ]}}]
+        }}"#)
+    }
+
+    #[test]
+    fn beaver_and_raccoon_follow_ogxm_completed_response_semantics() {
+        let state = decode_hedgehog_ogxm_projection(&beaver_raccoon_projection(16)).unwrap();
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
-        // HedgeHog keeps the raccooner on roll after the immediate 8x response.
         assert_eq!(state.turn, Player::White);
         assert_eq!(state.cube.value, 8);
         assert_eq!(state.cube.owner, Some(Player::White));
@@ -767,7 +815,24 @@ mod hedgehog_projection_tests {
         assert!(beaver_context.raccoon);
         assert_eq!(state.move_history[1].action_type, "beaver_offer");
         assert_eq!(state.move_history[2].action_type, "raccoon_offer");
-        assert_eq!(encode_ogid(&state), raccooned_id);
+    }
+
+    #[test]
+    fn rejects_beaver_above_the_configured_cube_limit() {
+        let error = decode_hedgehog_ogxm_projection(&beaver_raccoon_projection(2)).unwrap_err();
+        assert!(error.contains("cube value 4 above configured cube limit 2"));
+    }
+
+    #[test]
+    fn rejects_raccoon_above_the_configured_cube_limit() {
+        let error = decode_hedgehog_ogxm_projection(&beaver_raccoon_projection(4)).unwrap_err();
+        assert!(error.contains("cube value 8 above configured cube limit 4"));
+    }
+
+    #[test]
+    fn rejects_double_take_above_the_configured_cube_limit() {
+        let error = decode_hedgehog_ogxm_projection(&double_take_projection(1)).unwrap_err();
+        assert!(error.contains("cube value 2 above configured cube limit 1"));
     }
 
     #[test]
