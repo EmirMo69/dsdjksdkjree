@@ -166,6 +166,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             .map(|n| n as u32 + 1).unwrap_or(game_offset as u32 + 1);
         let is_crawford = game.get("is_crawford").and_then(Value::as_bool).unwrap_or(false);
         crawford_used |= is_crawford;
+        let mut game_last_action_id: Option<u32> = None;
 
         for (ply_offset, ply) in plies.iter().enumerate() {
             let context = format!("Game {game_number}, ply {}", ply_offset + 1);
@@ -192,6 +193,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
             // JSON color is v1 polarity (1 = White, 0 = Black). An illegal
             // set-position belongs to decision_color, not its editing seat.
+            game_last_action_id = Some(action_id);
+
             let color_value = if action_id == 31 && ply.get("illegal").and_then(Value::as_bool) == Some(true) {
                 ply.get("decision_color").and_then(Value::as_u64)
                     .or_else(|| ply.get("color").and_then(Value::as_u64))
@@ -276,6 +279,35 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
             });
             final_state = Some(after);
         }
+
+        // OGXM's replay view leaves a forfeit/resignation ply's OGID in its
+        // pre-action phase. The GAME record is authoritative for the result.
+        if let Some(mut game_end) = final_state.take() {
+            if let Some(winner_code) = game.get("winner").and_then(Value::as_u64) {
+                let winner = match winner_code {
+                    0 => Player::White,
+                    1 => Player::Black,
+                    _ => return Err(format!("Game {game_number} has invalid winner code {winner_code}.")),
+                };
+                let points = game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32;
+                let final_white = doc.get("white_score").and_then(Value::as_u64)
+                    .unwrap_or(game_end.score[0] as u64) as u32;
+                let final_black = doc.get("black_score").and_then(Value::as_u64)
+                    .unwrap_or(game_end.score[1] as u64) as u32;
+                let match_reached = mode == GameMode::MatchPlay
+                    && game_offset + 1 == games.len()
+                    && (final_white >= match_length || final_black >= match_length);
+                game_end.phase = if game_last_action_id == Some(28) || match_reached {
+                    TurnPhase::MatchOver
+                } else {
+                    TurnPhase::GameOver
+                };
+                let outcome = game_end.board.outcome()
+                    .map(|(_, kind)| kind).unwrap_or(GameOutcomeType::Normal);
+                game_end.last_game_winner = Some((winner, outcome, points));
+            }
+            final_state = Some(game_end);
+        }
     }
 
     let mut state = final_state.ok_or("OGXM match has no replayable plies.")?;
@@ -295,21 +327,6 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.game_number = games.last().and_then(|g| g.get("game_index"))
         .and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
     state.move_history = history;
-    if matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
-        if let Some(last_game) = games.last() {
-            if let Some(winner_code) = last_game.get("winner").and_then(Value::as_u64) {
-                // OGXM Winner enum: 0 = White, 1 = Black (not the ply color polarity).
-                let winner = match winner_code {
-                    0 => Player::White,
-                    1 => Player::Black,
-                    _ => return Err("OGXM final game has an invalid winner code.".into()),
-                };
-                let outcome = state.board.outcome().map(|(_, kind)| kind).unwrap_or(GameOutcomeType::Normal);
-                let points = last_game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32;
-                state.last_game_winner = Some((winner, outcome, points));
-            }
-        }
-    }
     state.normalize_legacy_resignation();
     Ok(state)
 }
@@ -396,6 +413,18 @@ mod hedgehog_projection_tests {
             .unwrap_err().contains("variant"));
     }
 
+    #[test]
+    fn replays_official_open_gammon_money_fixture_and_restores_forfeit_terminal_state() {
+        let projection = include_str!("../../../reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/fixtures/opengammon_money.json");
+        let state = decode_hedgehog_ogxm_projection(projection).unwrap();
+        assert_eq!(state.move_history.len(), 98);
+        assert_eq!(state.move_history.last().unwrap().action_type, "forfeit");
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.score, [65, 8]);
+        assert!(state.beaver);
+    }
+}
 
 #[cfg(test)]
 mod pre_action_board_ogxm_tests {
