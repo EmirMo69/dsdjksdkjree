@@ -197,15 +197,22 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(getComputedStyle(frame as Element).direction).toBe("ltr");
   });
 
-  it("swaps dice order with Space when the board is focused", () => {
-    const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+  it("confirms a completed move with Space when the board is focused", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move.");
 
-    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPlayMove).not.toHaveBeenCalled();
     fireEvent.keyDown(board, { code: "Space" });
+    expect(onPlayMove).toHaveBeenCalledWith([step]);
+  });
 
-    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
-    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  it("rolls during NeedRollOrDouble with Space when the board is focused", () => {
+    const { onRollDice } = renderBoard({ phase: "NeedRollOrDouble", dice: null });
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move.");
+    fireEvent.keyDown(board, { code: "Space" });
+    expect(onRollDice).toHaveBeenCalledTimes(1);
   });
 
   it("switches the active die with right-click anywhere when no move is pending", () => {

@@ -771,16 +771,23 @@ export const Board: React.FC<BoardProps> = ({
         style={{ direction: "ltr" }}
         ref={boardFrameRef}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Press Space to roll or confirm a completed move; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
-          event.preventDefault();
-          swapDiceOrder();
+          if (!interactiveTurn) return;
+          if (phase === "NeedRollOrDouble" || phase === "OpeningRoll") {
+            event.preventDefault();
+            onRollDice();
+            return;
+          }
+          if (phase === "NeedMove" && matchedCompleteMove) {
+            event.preventDefault();
+            void handleConfirmPendingMove();
+          }
         }}
       >
         <div className="board-half">
