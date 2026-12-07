@@ -463,6 +463,44 @@ mod hedgehog_dice_usage_parity_tests {
     }
 
     #[test]
+
+    #[test]
+    fn doubles_are_applied_up_to_four_times_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 11;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 8, 4);
+            board.set_relative_at(opponent, 1, 1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 1).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| sequence.steps.len() == 4));
+        }
+    }
+
+    #[test]
+    fn doubles_stop_after_all_checkers_are_borne_off_mid_turn_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let opponent = player.opponent();
+            let mut board = Board::empty();
+            board.off[player.index()] = 13;
+            board.off[opponent.index()] = 14;
+            board.set_relative_at(player, 2, 2);
+            board.set_relative_at(opponent, 1, 1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(6, 6).unwrap());
+            assert_eq!(legal.len(), 1);
+            assert_eq!(legal[0].steps.len(), 2);
+            assert_eq!(legal[0].resulting_board.off[player.index()], 15);
+        }
+    }
+
     fn higher_die_is_mandatory_when_only_one_die_can_be_played_for_both_players() {
         for player in [Player::White, Player::Black] {
             let opponent = player.opponent();
