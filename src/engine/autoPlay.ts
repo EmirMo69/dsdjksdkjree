@@ -89,3 +89,8 @@ export function canHumanInteractWithBoard(
   if (autoPlay) return false;
   return !vsComputer || phase === "OpeningRoll" || activeDecisionPlayer === "White";
 }
+
+/** Keyboard shortcuts that change the live game must not bypass auto-play ownership. */
+export function canUseManualGameplayShortcut(autoPlay: boolean): boolean {
+  return !autoPlay;
+}

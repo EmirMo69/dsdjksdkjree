@@ -3,6 +3,7 @@ import {
   DEFAULT_AI_STEP_DELAY_MS,
   INSTANT_AI_STEP_DELAY_MS,
   canHumanInteractWithBoard,
+  canUseManualGameplayShortcut,
   clampAutoPlayDelay,
   createCancellableSleep,
   getAutoPlayStepWaitMs,
@@ -86,6 +87,16 @@ describe("AI checker animation pacing", () => {
 
   it("uses safe defaults for invalid timing values", () => {
     expect(getAutoPlayStepWaitMs(Number.NaN, Number.NaN)).toBe(185);
+  });
+});
+
+describe("Manual gameplay keyboard shortcuts", () => {
+  it("blocks roll and undo shortcuts during auto-play", () => {
+    expect(canUseManualGameplayShortcut(true)).toBe(false);
+  });
+
+  it("keeps manual gameplay shortcuts available outside auto-play", () => {
+    expect(canUseManualGameplayShortcut(false)).toBe(true);
   });
 });
 

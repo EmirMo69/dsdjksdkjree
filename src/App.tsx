@@ -15,7 +15,7 @@ import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent,
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, canHumanInteractWithBoard, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, canHumanInteractWithBoard, canUseManualGameplayShortcut, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -352,7 +352,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        if (!canUseManualGameplayShortcut(autoPlay) || e.repeat || replayIndex !== null) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -362,6 +362,7 @@ export function App() {
           runAction("roll_dice");
         }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
+        if (!canUseManualGameplayShortcut(autoPlay)) return;
         if (snapshot.state.phase === "NeedMove") {
           e.preventDefault();
           setUndoTrigger((c) => c + 1);
@@ -398,7 +399,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, autoPlay, historyGameFilter]);
 
   // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
   useEffect(() => {
