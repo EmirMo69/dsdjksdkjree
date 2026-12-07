@@ -752,6 +752,10 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || matchedCompleteMove) return;
     const moved = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 5;
     if (!moved) return;
+    // A real drag must never fall through to the click-to-move handler,
+    // even when its destination is invalid or is the original source point.
+    suppressClickRef.current = true;
+    scheduleBoardTimeout(() => { suppressClickRef.current = false; }, 350);
     const target = event.target;
     if (!(target instanceof Element)) return;
     const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
@@ -764,8 +768,6 @@ export const Board: React.FC<BoardProps> = ({
     if (destination === null || destination === drag.from) return;
     const candidates = playableRemainingSteps.filter((step) => step.from === drag.from && step.to === destination);
     if (candidates.length === 0) return;
-    suppressClickRef.current = true;
-    scheduleBoardTimeout(() => { suppressClickRef.current = false; }, 350);
     playOneClickFrom(drag.from, destination);
   };
 
