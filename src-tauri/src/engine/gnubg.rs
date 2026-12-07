@@ -1291,6 +1291,31 @@ Proper cube action: No double, take (24.2%)";
             .expect("GNUbg should evaluate the matching eight-times cube state");
         assert!(scaled_cube.double_take_equity.is_finite());
         assert!((scaled_beaver_equity - standalone_beaver_equity).abs() < 1e-6);
+
+        // Raccoon is an immediate 8x cube state, not another pending
+        // Take/Drop decision. Compare both values against standalone evals.
+        let mut after_beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        after_beaver.phase = TurnPhase::NeedRollOrDouble;
+        after_beaver.offer_double().unwrap();
+        after_beaver.respond_double(true, true).unwrap();
+        let (continue_equity, raccoon_equity) = adapter
+            .analyze_raccoon_equities(&after_beaver, 0)
+            .expect("GNUbg should compare the 4x continuation with immediate 8x Raccoon");
+        let standalone_continue = adapter
+            .analyze_no_double_equity(&after_beaver, 0)
+            .expect("GNUbg should evaluate the 4x continuation position");
+        let mut expected_raccoon = after_beaver.clone();
+        expected_raccoon.cube.value = 8;
+        expected_raccoon.cube.owner = Some(Player::White);
+        expected_raccoon.cube.offered_by = None;
+        expected_raccoon.beaver = false;
+        expected_raccoon.raccoon = false;
+        let standalone_raccoon = adapter
+            .analyze_no_double_equity(&expected_raccoon, 0)
+            .expect("GNUbg should evaluate the exact 8x Raccoon position");
+        assert!(continue_equity.is_finite() && raccoon_equity.is_finite());
+        assert!((continue_equity - standalone_continue).abs() < 1e-6);
+        assert!((raccoon_equity - standalone_raccoon).abs() < 1e-6);
     }
 
     #[test]
@@ -1377,5 +1402,20 @@ mod resignation_probability_tests {
         assert!(GnuBgAdapter::parse_static_probability_vector(
             "static: 0.4 0.1 0.2 0.5 0.6"
         ).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod raccoon_static_equity_parser_tests {
+    use super::*;
+
+    #[test]
+    fn parses_current_and_immediate_8x_static_equities() {
+        let raw = "static: 0.60 0.10 0.02 0.20 0.03 (0.01) 0.012\nstatic: 0.65 0.12 0.03 0.16 0.02 (0.02) 0.027";
+        let (current, raccoon) = GnuBgAdapter::parse_two_static_equities(raw).unwrap();
+        assert!((current - 0.012).abs() < 1e-9);
+        assert!((raccoon - 0.027).abs() < 1e-9);
+        assert!(GnuBgAdapter::parse_two_static_equities("static: 0.01").is_err());
     }
 }
