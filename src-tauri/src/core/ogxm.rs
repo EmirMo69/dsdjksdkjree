@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::{Board, GameOutcomeType};
 use super::dice::DiceRoll;
-use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationOffer, TurnPhase, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord};
 use super::movegen::CheckerStep;
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -534,7 +534,7 @@ mod pre_action_board_ogxm_tests {
         state.phase = TurnPhase::ResignationOffered;
         state.resignation_offer = Some(ResignationOffer {
             offered_by,
-            level: super::match_state::ResignationLevel::Gammon,
+            level: ResignationLevel::Gammon,
             resume_phase: TurnPhase::NeedMove,
         });
         state.turn_index += 1;
