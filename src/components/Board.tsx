@@ -248,7 +248,7 @@ export const Board: React.FC<BoardProps> = ({
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
-  const dragRef = useRef<{ from: number; x: number; y: number } | null>(null);
+  const dragRef = useRef<{ from: number; x: number; y: number; pointerId: number } | null>(null);
   const suppressClickRef = useRef(false);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
@@ -608,20 +608,22 @@ export const Board: React.FC<BoardProps> = ({
       from = 25;
     }
     if (from !== null && availableSources.has(from)) {
-      dragRef.current = { from, x: event.clientX, y: event.clientY };
+      dragRef.current = { from, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
     }
   };
 
-  const handlePointerCancel = () => {
-    // A canceled touch/pen gesture must never be completed by a later pointer-up.
+  const handlePointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Ignore cancellation from a different finger/pen than the active drag.
+    if (dragRef.current?.pointerId !== event.pointerId) return;
     dragRef.current = null;
     suppressClickRef.current = false;
   };
 
   const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (!drag || !canInteract || matchedCompleteMove) return;
+    if (!canInteract || matchedCompleteMove) return;
     const moved = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 5;
     if (!moved) return;
     const target = event.target;

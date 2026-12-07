@@ -434,6 +434,18 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
   });
 
+  it("ignores pointer-up events from a different touch pointer", () => {
+    const step: CheckerStep = { from: 8, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    fireEvent.pointerDown(source, { button: 0, pointerId: 11, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(destination, { button: 0, pointerId: 12, clientX: 40, clientY: 40 });
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(destination, { button: 0, pointerId: 11, clientX: 40, clientY: 40 });
+    expect(onPendingStateChange).toHaveBeenCalledWith([step], false);
+  });
+
   it("discards an in-progress drag when the pointer is canceled", () => {
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { onPendingStateChange } = renderBoard({ legalMoves: [makeSeq([step])] });
