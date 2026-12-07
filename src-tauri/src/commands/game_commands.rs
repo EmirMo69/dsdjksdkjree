@@ -593,8 +593,12 @@ fn same_match_decision_position(
         && current.mode == expected.mode
         && current.target_score == expected.target_score
         && current.score == expected.score
+        && current.ogxm_score_micropoints == expected.ogxm_score_micropoints
         && current.is_crawford == expected.is_crawford
         && current.crawford_used == expected.crawford_used
+        && current.is_last_game == expected.is_last_game
+        && current.max_games == expected.max_games
+        && current.ogid_cube_owner_code == expected.ogid_cube_owner_code
         && current.jacoby == expected.jacoby
         && current.beaver == expected.beaver
         && current.raccoon == expected.raccoon
@@ -607,11 +611,38 @@ fn same_match_decision_position(
         && current.cube == expected.cube
         && current.game_number == expected.game_number
         && current.turn_index == expected.turn_index
+        && current.last_game_winner == expected.last_game_winner
         && current.move_history.len() == expected.move_history.len()
 }
 
 fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
     same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
+}
+
+#[cfg(test)]
+mod guarded_move_regression_tests {
+    use super::*;
+
+    #[test]
+    fn guarded_move_rejects_stale_board_and_match_context() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        expected.phase = TurnPhase::NeedMove;
+        expected.dice = Some(crate::core::DiceRoll::new(6, 1).unwrap());
+        expected.turn_index = 1;
+        assert!(same_match_decision_position(&expected, &expected, TurnPhase::NeedMove));
+
+        let mut changed_board = expected.clone();
+        changed_board.board.points[0] += 1;
+        assert!(!same_match_decision_position(&changed_board, &expected, TurnPhase::NeedMove));
+
+        let mut changed_rules = expected.clone();
+        changed_rules.cube_limit = 32;
+        assert!(!same_match_decision_position(&changed_rules, &expected, TurnPhase::NeedMove));
+
+        let mut changed_match = expected.clone();
+        changed_match.is_last_game = true;
+        assert!(!same_match_decision_position(&changed_match, &expected, TurnPhase::NeedMove));
+    }
 }
 
 /// Atomic Auto-play roll: if any part of the pre-analysis position changed,
@@ -645,9 +676,16 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
 }
 
 #[tauri::command]
-pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
+pub fn apply_move(
+    app: State<AppState>,
+    steps: Vec<CheckerStep>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove) {
+            return Err("موقعیت بازی پیش از ثبت حرکت تغییر کرده است؛ حرکت قدیمی ثبت نشد.".into());
+        }
         guard.apply_move(steps)?;
         build_snapshot(&guard)
     };

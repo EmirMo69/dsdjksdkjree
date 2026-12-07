@@ -90,6 +90,7 @@ export function App() {
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
+    positionBefore: MatchState;
     committed: boolean;
   } | null>(null);
   const [pendingHint, setPendingHint] = useState<{
@@ -723,7 +724,10 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_move", {
+            steps: aiSteps,
+            expectedState: snapshot.state,
+          });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
@@ -1271,14 +1275,15 @@ export function App() {
     setHintResult(null);
     setSelectedHintIdx(0);
     setIsAnalyzing(false);
-    const positionBefore = snapshot?.state;
-    const positionOgid = snapshot?.ogid ?? "";
+    const positionBefore = snapshotRef.current?.state ?? snapshot?.state;
+    const positionOgid = snapshotRef.current?.ogid ?? snapshot?.ogid ?? "";
+    if (!positionBefore) return false;
 
-    if (tutorMode !== "hands_off" && positionBefore) {
+    if (tutorMode !== "hands_off") {
       if (tutorMode === "hints") {
         // Commit first, then start the non-blocking evaluation. This keeps
         // both checker movement and its commit animation free of engine load.
-        const committed = await runAction("apply_move", { steps }, undefined, true);
+        const committed = await runAction("apply_move", { steps, expectedState: positionBefore }, undefined, true);
         if (committed) {
           // Queue the post-move grade. In a vs-computer game the AI gets
           // exclusive use of the shared engine worker first.
@@ -1300,6 +1305,7 @@ export function App() {
         setTutorWarning({
           messageFa: "موتور نتوانست کیفیت این حرکت را با اطمینان ارزیابی کند؛ این به معنی اشتباه بودن حرکت نیست. حرکت فعلاً ثبت نشده و برای جلوگیری از ثبت بدون ارزیابی معتبر متوقف مانده است.",
           pendingSteps: steps,
+          positionBefore,
           committed: false,
         });
         return false;
@@ -1311,16 +1317,18 @@ export function App() {
             ? `حرکت هنوز ثبت نشده است. ${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
             : `حرکت هنوز ثبت نشده است. ${label}`,
           pendingSteps: steps,
+          positionBefore,
           committed: false,
         });
         return false;
       }
       if (policy === "commit_with_warning" && evaluation?.score_label === "افت MWC") {
-        const committed = await runAction("apply_move", { steps });
+        const committed = await runAction("apply_move", { steps, expectedState: positionBefore });
         if (committed) {
           setTutorWarning({
             messageFa: `اختلاف MWC در Match Play. ${evaluation.explanation_fa} شدت این اختلاف با آستانه‌های Equity طبقه‌بندی نمی‌شود؛ حرکت قانونی شما ثبت شد.`,
             pendingSteps: steps,
+            positionBefore,
             committed: true,
           });
         }
@@ -1328,7 +1336,7 @@ export function App() {
       }
     }
 
-    return runAction("apply_move", { steps });
+    return runAction("apply_move", { steps, expectedState: positionBefore });
   };
 
   useEffect(() => {
@@ -1361,6 +1369,7 @@ export function App() {
       setTutorWarning({
         messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
         pendingSteps: queued.steps,
+        positionBefore: queued.positionBefore,
         committed: true,
       });
     });
@@ -1810,7 +1819,10 @@ export function App() {
                       type="button"
                       className="btn-small btn-warn"
                       onClick={async () => {
-                        const committed = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
+                        const committed = await runAction("apply_move", {
+                           steps: tutorWarning.pendingSteps,
+                           expectedState: tutorWarning.positionBefore,
+                         });
                         if (committed) setTutorWarning(null);
                       }}
                     >
