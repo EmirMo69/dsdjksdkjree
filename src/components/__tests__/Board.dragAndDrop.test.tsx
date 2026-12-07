@@ -249,7 +249,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.keyDown(board, { code: "Space" });
 
     expect(onPlayMove).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Left die value 1")).toBeDisabled();
+    expect((screen.getByLabelText("Left die value 1") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("rolls during NeedRollOrDouble with Space when the board is focused", () => {
