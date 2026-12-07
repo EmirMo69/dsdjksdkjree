@@ -17,3 +17,8 @@ export function clampCheckerAnimationDuration(value: number): number {
   const clamped = Math.min(MAX_CHECKER_ANIMATION_DURATION_MS, Math.max(MIN_CHECKER_ANIMATION_DURATION_MS, value));
   return Math.round(clamped / CHECKER_ANIMATION_DURATION_STEP_MS) * CHECKER_ANIMATION_DURATION_STEP_MS;
 }
+
+/** The moving checker is the center-side (last visible) checker in its stack. */
+export function getSourceCheckerSlot(checkerCount: number): number {
+  return Math.min(4, Math.max(0, Math.floor(checkerCount) - 1));
+}

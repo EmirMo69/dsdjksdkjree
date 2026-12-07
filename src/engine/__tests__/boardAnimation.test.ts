@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHECKER_ANIMATION_DURATION_MS,
+  getSourceCheckerSlot,
   clampCheckerAnimationDuration,
   parseCheckerAnimationDuration,
 } from "../boardAnimation";
+
+describe("checker animation source slot", () => {
+  it("starts from the center-side checker, clamped to the five rendered slots", () => {
+    expect(getSourceCheckerSlot(0)).toBe(0);
+    expect(getSourceCheckerSlot(1)).toBe(0);
+    expect(getSourceCheckerSlot(3)).toBe(2);
+    expect(getSourceCheckerSlot(5)).toBe(4);
+    expect(getSourceCheckerSlot(15)).toBe(4);
+  });
+});
 
 describe("checker animation duration", () => {
   it("uses the responsive baseline when no saved preference exists", () => {

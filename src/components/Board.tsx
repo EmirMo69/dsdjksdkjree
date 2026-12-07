@@ -12,6 +12,7 @@ import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
+import { getSourceCheckerSlot } from "../engine/boardAnimation";
 
 interface FlyingItem {
   batchId: number;
@@ -480,13 +481,16 @@ export const Board: React.FC<BoardProps> = ({
           : pointRect.bottom - frameEl.getBoundingClientRect().top - checkerHeight / 2 - slot * checkerHeight,
       };
     };
-    const sourceCenter = getCheckerCenter(st.from, turn, 0);
     // AI steps arrive through externalPendingSteps after they have already
     // entered previewBoard. Rebuild the board immediately before this step so
-    // the flying checker lands in the correct stack slot, just like a human move.
+    // both source and destination slots use the exact pre-step position.
     const animationBoard = priorSteps
       ? applyStepsPreview(board, turn, priorSteps)
       : previewBoard;
+    const sourceCheckerCount = st.from > 0 && st.from <= 24
+      ? Math.max(0, relativeAt(animationBoard, turn, st.from))
+      : 0;
+    const sourceCenter = getCheckerCenter(st.from, turn, getSourceCheckerSlot(sourceCheckerCount));
     const destinationCount = st.to > 0 && !st.hit
       ? Math.max(0, relativeAt(animationBoard, turn, st.to))
       : 0;
