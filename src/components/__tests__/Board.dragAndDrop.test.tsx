@@ -645,6 +645,27 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("cancels every pending checker flight and sound when right-click reverts the turn", () => {
+    vi.useFakeTimers();
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 8, to: 7, hit: false };
+    const { container } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const board = screen.getByLabelText(/Backgammon board/);
+
+    fireEvent.click(source);
+    fireEvent.click(source);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(4);
+
+    fireEvent.contextMenu(board);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("handles repeated Undo -> dice swap -> move -> Undo -> Undo cleanly back to empty pendingSteps", () => {
     const s8to4: CheckerStep = { from: 8, to: 4, hit: false };
     const s8to6: CheckerStep = { from: 8, to: 6, hit: false };
