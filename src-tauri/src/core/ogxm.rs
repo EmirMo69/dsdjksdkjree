@@ -353,7 +353,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
             let action_id = ply.get("action_id").and_then(Value::as_u64)
                 .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
-            let raccoon_is_legal = after_beaver && raccoon_enabled;
+            let beaver_was_immediate = after_beaver;
+            let raccoon_is_legal = beaver_was_immediate && raccoon_enabled;
             after_beaver = false;
 
             // OGXM 2.3 markers carry no color and do not represent a played action.
@@ -401,9 +402,9 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                 }
                 let action = match action_id {
                     21 => "double_offer",
-                    22 if raccoon_is_legal => return Err(format!("{context} cannot take after a beaver; OGXM records the beaver as the completed response.")),
+                    22 if beaver_was_immediate => return Err(format!("{context} cannot take after a beaver; OGXM records the beaver as the completed response.")),
                     22 => "double_take",
-                    23 if raccoon_is_legal => return Err(format!("{context} cannot drop after a beaver; OGXM records the beaver as the completed response.")),
+                    23 if beaver_was_immediate => return Err(format!("{context} cannot drop after a beaver; OGXM records the beaver as the completed response.")),
                     23 => "double_pass",
                     29 => "forfeit",
                     31 if ply.get("illegal").and_then(Value::as_bool) == Some(true) => "illegal_move",
