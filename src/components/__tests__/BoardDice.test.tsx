@@ -25,10 +25,11 @@ describe("BoardDice context menu", () => {
 
     fireEvent.contextMenu(screen.getByLabelText("Right die value 1"));
 
-    expect(onSwapDice).toHaveBeenCalledOnce();
+    expect(onSwapDice).toHaveBeenCalledTimes(1);
     expect(onBoardContextMenu).not.toHaveBeenCalled();
   });
 
+  // A completed move cannot swap dice; its right-click must reach Board's whole-turn undo handler.
   it("lets a completed move's context menu bubble to the board undo handler", () => {
     const onBoardContextMenu = vi.fn();
     const onSwapDice = vi.fn();
@@ -41,6 +42,6 @@ describe("BoardDice context menu", () => {
     fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
 
     expect(onSwapDice).not.toHaveBeenCalled();
-    expect(onBoardContextMenu).toHaveBeenCalledOnce();
+    expect(onBoardContextMenu).toHaveBeenCalledTimes(1);
   });
 });
