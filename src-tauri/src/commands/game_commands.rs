@@ -471,7 +471,7 @@ pub fn prepare_new_match_and_persist(
     beaver: bool,
 ) -> Result<MatchState, String> {
     prepare_new_match_and_persist_with_cube_limit(
-        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, 64,
+        db, current, pending, vs_computer, mode, target_score, jacoby, beaver, beaver, 64,
     )
 }
 
@@ -494,10 +494,12 @@ pub fn prepare_new_match_and_persist_with_cube_limit(
     target_score: u32,
     jacoby: bool,
     beaver: bool,
+    raccoon: bool,
     cube_limit: u32,
 ) -> Result<MatchState, String> {
     archive_before_new_match(db, current, pending)?;
     let mut next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    next_state.raccoon = mode == GameMode::MoneyGame && raccoon;
     next_state.cube_limit = validated_cube_limit(cube_limit);
     db.save_autosave(&next_state, &[], false, vs_computer)?;
     Ok(next_state)
@@ -510,6 +512,7 @@ pub fn new_match(
     target_score: u32,
     jacoby: bool,
     beaver: bool,
+    raccoon: Option<bool>,
     cube_limit: Option<u32>,
 ) -> Result<MatchSnapshot, String> {
     // Cancel any background rollout or GNUbg analysis before switching matches.
@@ -541,6 +544,7 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
+            raccoon.unwrap_or(beaver),
             cube_limit.unwrap_or(64),
         )?
     };
@@ -862,20 +866,6 @@ pub fn offer_raccoon(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.offer_raccoon()?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
-}
-
-#[tauri::command]
-pub fn respond_beaver(
-    app: State<AppState>,
-    take: bool,
-) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_beaver(take)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -2001,27 +1991,6 @@ fn choose_ai_cube_response_with_beaver(
 /// Reconstructs the position after a Beaver has been offered, from the
 /// original doubler's perspective. The beaverer owns the four-times cube;
 /// the original doubler is now on roll and must choose take or drop.
-fn beaver_response_analysis_position(state: &MatchState) -> Option<MatchState> {
-    if state.phase != TurnPhase::BeaverOffered || state.dice.is_some() {
-        return None;
-    }
-    let beaverer = state.cube.offered_by?;
-    let mut position = state.clone();
-    position.phase = TurnPhase::NeedRollOrDouble;
-    position.turn = beaverer.opponent();
-    position.cube.offered_by = None;
-    Some(position)
-}
-
-/// Compare continuing at the Beaver value with dropping the Beaver.
-/// GNUbg's no-double equity is from the original doubler's perspective.
-fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Option<bool> {
-    if !take_equity.is_finite() || !drop_equity.is_finite() {
-        return None;
-    }
-    Some(take_equity >= drop_equity)
-}
-
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
     let (cube_state, raccoon_decision) = {
@@ -2043,6 +2012,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
         analysis_state.cube.owner = None;
         analysis_state.cube.offered_by = None;
         analysis_state.beaver = false;
+        analysis_state.raccoon = false;
     }
     let should_double = tauri::async_runtime::spawn_blocking(move || {
         if !raccoon_decision {
@@ -2148,53 +2118,6 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
     // the actual four-times cube position first. If GNUbg is unavailable,
     // retain the explicit pip-count fallback so Auto-play can still finish;
     // that fallback is heuristic, not an engine-grade cube evaluation.
-    let pending_beaver_offer = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        (guard.phase == TurnPhase::BeaverOffered).then(|| guard.clone())
-    };
-
-    if let Some(offered_state) = pending_beaver_offer {
-        let analysis_state = beaver_response_analysis_position(&offered_state)
-            .ok_or("Could not reconstruct the position after the Beaver offer.")?;
-        let gnubg = Arc::clone(&app.gnubg);
-        let hint_state = analysis_state;
-        let take_equity = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_no_double_equity(&hint_state, 0).ok()
-        })
-        .await
-        .ok()
-        .flatten();
-        // The pending Beaver cube is already 4x. GNUbg normalizes the
-        // no-double equity to that displayed cube, so dropping half of it
-        // is -0.5 in the same normalized units.
-        let drop_equity = -0.5;
-        let take = take_equity
-            .and_then(|equity| should_ai_take_beaver_from_equity(equity, drop_equity))
-            .unwrap_or_else(|| {
-                let pip_white = offered_state.board.pip_count(Player::White);
-                let pip_black = offered_state.board.pip_count(Player::Black);
-                let responder = offered_state.cube.offered_by
-                    .map(Player::opponent)
-                    .unwrap_or(offered_state.turn);
-                should_ai_take_cube(responder, pip_white, pip_black)
-            });
-
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if !same_match_decision_position(
-                &guard,
-                &offered_state,
-                TurnPhase::BeaverOffered,
-            ) {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_beaver(take)?;
-            build_snapshot(&guard)
-        };
-        persist_autosave_state(&app, true)?;
-        return Ok(snapshot);
-    }
-
     let pending_cube_offer = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         (guard.phase == TurnPhase::CubeOffered).then(|| guard.clone())
@@ -3081,15 +3004,15 @@ mod ai_cube_response_tests {
     #[test]
     fn async_cube_decision_rejects_changed_board_or_match_score() {
         let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
-        expected.phase = TurnPhase::BeaverOffered;
+        expected.phase = TurnPhase::NeedRollOrDouble;
         expected.turn = Player::White;
         expected.cube.value = 4;
         expected.cube.owner = Some(Player::Black);
-        expected.cube.offered_by = Some(Player::Black);
+        expected.cube.offered_by = None;
         assert!(same_match_decision_position(
             &expected,
             &expected,
-            TurnPhase::BeaverOffered
+            TurnPhase::NeedRollOrDouble
         ));
 
         let mut changed = expected.clone();
@@ -3097,7 +3020,7 @@ mod ai_cube_response_tests {
         assert!(!same_match_decision_position(
             &changed,
             &expected,
-            TurnPhase::BeaverOffered
+            TurnPhase::NeedRollOrDouble
         ));
 
         changed = expected.clone();
@@ -3105,7 +3028,7 @@ mod ai_cube_response_tests {
         assert!(!same_match_decision_position(
             &changed,
             &expected,
-            TurnPhase::BeaverOffered
+            TurnPhase::NeedRollOrDouble
         ));
     }
 
