@@ -800,7 +800,7 @@ mod hedgehog_projection_tests {
     #[test]
     fn beaver_and_raccoon_follow_ogxm_completed_response_semantics() {
         let projection = beaver_raccoon_projection(16);
-        let expected_final_ogid = serde_json::from_str::<Value>(&projection).unwrap()["games"][0]["plies"][3]["ogid_after"]
+        let expected_final_ogid = serde_json::from_str::<serde_json::Value>(&projection).unwrap()["games"][0]["plies"][3]["ogid_after"]
             .as_str().unwrap().to_string();
         let state = decode_hedgehog_ogxm_projection(&projection).unwrap();
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
