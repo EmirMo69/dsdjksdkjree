@@ -181,35 +181,42 @@ export function computePlayableNextSteps(
 
   const targetLen = legalMoves[0].steps.length;
   const available = dice.d1 === dice.d2 ? [dice.d1, dice.d1, dice.d1, dice.d1] : [dice.d1, dice.d2];
-  let curBoard = cloneBoard(initialBoard);
+  type PendingPath = { board: Board; remainingDice: number[] };
+  let pendingPaths: PendingPath[] = [{ board: cloneBoard(initialBoard), remainingDice: available }];
 
+  // A bear-off from the highest occupied home point can legally use either
+  // die when both overshoot it. Do not greedily consume the first matching die:
+  // a later step may require that die while the other die can only bear off.
   for (const st of pendingSteps) {
-    let matchedIdx = -1;
-    let nextBoard: Board | null = null;
-    for (let i = 0; i < available.length; i++) {
-      const res = tryApplyStep(curBoard, player, st.from, available[i]);
-      if (res && res.step.to === st.to && res.step.hit === st.hit) {
-        matchedIdx = i;
-        nextBoard = res.board;
-        break;
+    const nextPaths: PendingPath[] = [];
+    const seenPaths = new Set<string>();
+    for (const path of pendingPaths) {
+      for (let i = 0; i < path.remainingDice.length; i++) {
+        const res = tryApplyStep(path.board, player, st.from, path.remainingDice[i]);
+        if (!res || res.step.to !== st.to || res.step.hit !== st.hit) continue;
+        const remainingDice = [...path.remainingDice];
+        remainingDice.splice(i, 1);
+        const key = `${boardHash(res.board)}|${remainingDice.join(",")`;
+        if (seenPaths.has(key)) continue;
+        seenPaths.add(key);
+        nextPaths.push({ board: res.board, remainingDice });
       }
     }
-    if (matchedIdx === -1 || !nextBoard) {
+    pendingPaths = nextPaths;
+    if (pendingPaths.length === 0) {
       return { playableSteps: [], remainingDice: available, isMoveComplete: false };
     }
-    available.splice(matchedIdx, 1);
-    curBoard = nextBoard;
   }
 
   const legalHashes = getLegalBoardHashes(legalMoves);
-  const curHash = boardHash(curBoard);
   const stepsRemaining = targetLen - pendingSteps.length;
 
   if (stepsRemaining <= 0) {
     return {
       playableSteps: [],
-      remainingDice: available,
-      isMoveComplete: pendingSteps.length > 0 && legalHashes.has(curHash),
+      remainingDice: pendingPaths[0]?.remainingDice ?? available,
+      isMoveComplete: pendingSteps.length > 0 &&
+        pendingPaths.some((path) => legalHashes.has(boardHash(path.board))),
     };
   }
 
@@ -248,32 +255,34 @@ export function computePlayableNextSteps(
 
   const playableSteps: CheckerStep[] = [];
   const seenStepKey = new Set<string>();
-  const triedFirstDice = new Set<number>();
-  const sources = getAvailableSources(curBoard, player);
 
-  for (let i = 0; i < available.length; i++) {
-    const die = available[i];
-    if (triedFirstDice.has(die)) continue;
-    triedFirstDice.add(die);
+  for (const path of pendingPaths) {
+    const triedFirstDice = new Set<number>();
+    const sources = getAvailableSources(path.board, player);
+    for (let i = 0; i < path.remainingDice.length; i++) {
+      const die = path.remainingDice[i];
+      if (triedFirstDice.has(die)) continue;
+      triedFirstDice.add(die);
 
-    const nextDice = [...available];
-    nextDice.splice(i, 1);
+      const nextDice = [...path.remainingDice];
+      nextDice.splice(i, 1);
 
-    for (const from of sources) {
-      const applied = tryApplyStep(curBoard, player, from, die);
-      if (!applied) continue;
-      const stepKey = `${applied.step.from}->${applied.step.to}`;
-      if (seenStepKey.has(stepKey)) continue;
-      if (canReachLegalBoard(applied.board, nextDice, stepsRemaining - 1)) {
-        seenStepKey.add(stepKey);
-        playableSteps.push(applied.step);
+      for (const from of sources) {
+        const applied = tryApplyStep(path.board, player, from, die);
+        if (!applied) continue;
+        const stepKey = `${applied.step.from}->${applied.step.to}:${Number(applied.step.hit)}`;
+        if (seenStepKey.has(stepKey)) continue;
+        if (canReachLegalBoard(applied.board, nextDice, stepsRemaining - 1)) {
+          seenStepKey.add(stepKey);
+          playableSteps.push(applied.step);
+        }
       }
     }
   }
 
   return {
     playableSteps,
-    remainingDice: available,
+    remainingDice: pendingPaths[0]?.remainingDice ?? available,
     isMoveComplete: false,
   };
 }
