@@ -149,6 +149,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     let mut pending_beaver = false;
 
     for (game_offset, game) in games.iter().enumerate() {
+        pending_beaver = false;
         let plies = game.get("plies").and_then(Value::as_array)
             .ok_or_else(|| format!("OGXM game {} has no plies array.", game_offset + 1))?;
         let game_number = game.get("game_index").and_then(Value::as_u64)
