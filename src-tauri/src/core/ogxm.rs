@@ -355,6 +355,47 @@ mod hedgehog_projection_tests {
     }
 }
 
+    #[test]
+    fn imports_official_unplayed_roll_and_plural_beavers_rule() {
+        let mut before = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        before.phase = TurnPhase::NeedMove;
+        before.turn = Player::White;
+        before.dice = Some(DiceRoll::new(4, 6).unwrap());
+        let before_id = encode_ogid(&before);
+
+        let mut after = before.clone();
+        after.phase = TurnPhase::NeedRollOrDouble;
+        after.turn = Player::Black;
+        after.dice = None;
+        after.turn_index = 1;
+        let after_id = encode_ogid(&after);
+
+        let projection = format!(r#"{{
+            "ogxm":{{"major":2,"minor":3}},
+            "variant":"backgammon",
+            "match_length":0,
+            "beavers":true,
+            "replay_complete":true,
+            "games":[{{"game_index":0,"plies":[{{
+                "action_id":17,"color":1,"d1":4,"d2":6,"moves":[],
+                "unplayed_roll":true,
+                "ogid_before":"{before_id}",
+                "ogid_after":"{after_id}"
+            }}]}}]
+        }}"#);
+        let state = decode_hedgehog_ogxm_projection(&projection).unwrap();
+        assert!(state.beaver);
+        assert_eq!(state.move_history[0].action_type, "unplayed_roll");
+        assert!(state.move_history[0].steps.is_empty());
+    }
+
+    #[test]
+    fn rejects_unsupported_ogxm_variants_instead_of_importing_them_as_backgammon() {
+        let projection = r#"{"variant":"hypergammon","games":[]}"#;
+        assert!(decode_hedgehog_ogxm_projection(projection)
+            .unwrap_err().contains("variant"));
+    }
+
 
 #[cfg(test)]
 mod pre_action_board_ogxm_tests {
