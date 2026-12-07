@@ -104,7 +104,8 @@ export interface MatchSnapshot {
   pip_white: number;
   pip_black: number;
   can_double: boolean;
-  can_raccoon: boolean;
+  /** Optional for legacy/offline study snapshots; live backend snapshots include this flag. */
+  can_raccoon?: boolean;
   legal_moves: MoveSequence[];
 }
 

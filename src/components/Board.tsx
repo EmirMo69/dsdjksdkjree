@@ -98,7 +98,7 @@ interface BoardProps {
   forcedPass?: boolean;
   canDouble: boolean;
   beaverAllowed: boolean;
-  canRaccoon: boolean;
+  canRaccoon?: boolean;
   pipWhite: number;
   pipBlack: number;
   legalMoves: MoveSequence[];
@@ -119,7 +119,7 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
-  onOfferRaccoon: () => void;
+  onOfferRaccoon?: () => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -220,7 +220,7 @@ export const Board: React.FC<BoardProps> = ({
   forcedPass = false,
   canDouble,
   beaverAllowed,
-  canRaccoon,
+  canRaccoon = false,
   pipWhite,
   pipBlack,
   legalMoves,
@@ -241,7 +241,7 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
-  onOfferRaccoon,
+  onOfferRaccoon = () => {},
   onStartNextGame,
   onNewMatch,
 }) => {
