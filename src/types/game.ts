@@ -84,7 +84,7 @@ export interface MatchState {
   crawford_used: boolean;
   jacoby: boolean;
   beaver: boolean;
-  cube_limit: number;
+  cube_limit?: number;
   turn: Player;
   phase: TurnPhase;
   dice: DiceRoll | null;
