@@ -176,9 +176,8 @@ impl Database {
             )
             .map_err(|e| format!("Match '{}' not found: {}", id, e))?;
 
-        let mut state: MatchState = serde_json::from_str(&json_str)
+        let state: MatchState = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to deserialize MatchState: {}", e))?;
-        state.normalize_legacy_resignation();
         Ok(state)
     }
 
@@ -363,9 +362,8 @@ impl Database {
         );
         match res {
             Ok((state_json, pending_json, dice_swapped, vs_computer, updated_at)) => {
-                let mut state: MatchState = serde_json::from_str(&state_json)
+                let state: MatchState = serde_json::from_str(&state_json)
                     .map_err(|e| format!("Corrupted autosave MatchState: {}", e))?;
-                state.normalize_legacy_resignation();
                 let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
                     .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
                 Ok(Some(AutoSaveRecord {

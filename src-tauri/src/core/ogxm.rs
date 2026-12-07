@@ -31,6 +31,10 @@ pub struct OgxmMatch {
     pub score: [u32; 2],
     pub is_crawford: bool,
     pub crawford_used: bool,
+    #[serde(default)]
+    pub is_last_game: bool,
+    #[serde(default)]
+    pub max_games: Option<u32>,
     pub jacoby: bool,
     pub beaver: bool,
     pub game_number: u32,
@@ -51,6 +55,8 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         score: state.score,
         is_crawford: state.is_crawford,
         crawford_used: state.crawford_used,
+        is_last_game: state.is_last_game,
+        max_games: state.max_games,
         jacoby: state.jacoby,
         beaver: state.beaver,
         game_number: state.game_number,
@@ -98,6 +104,8 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.score = doc.score;
     state.is_crawford = doc.is_crawford;
     state.crawford_used = doc.crawford_used;
+    state.is_last_game = doc.is_last_game;
+    state.max_games = doc.max_games;
     state.jacoby = doc.jacoby;
     state.beaver = doc.beaver;
     state.game_number = doc.game_number;
@@ -125,10 +133,13 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
 /// Imports HedgeHog's official OGXM JSON projection. Boards are reconstructed from
 /// the codec's OGIDs and every checker play is matched against native legal moves.
 /// Port of HedgeHog `js/ogxm-view/score.js` score helpers (MIT License).
-fn clean_match_start_score(doc: &serde_json::Value, key: &str, match_length: u32) -> u32 {
-    let raw = doc.get(key).and_then(|v| {
-        v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
-    }).unwrap_or(0.0);
+fn clean_match_start_score(doc: &serde_json::Value, key: &str, index: usize, match_length: u32) -> u32 {
+    let raw = doc.get("score_start")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|scores| scores.get(index))
+        .or_else(|| doc.get(key))
+        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())))
+        .unwrap_or(0.0);
     let rounded = if raw.is_finite() { raw.round().max(0.0) as u32 } else { 0 };
     if match_length > 0 { rounded.min(match_length) } else { rounded }
 }
@@ -203,14 +214,14 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
     let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
     let start_score = [
-        clean_match_start_score(&doc, "white_score_start", match_length),
-        clean_match_start_score(&doc, "black_score_start", match_length),
+        clean_match_start_score(&doc, "white_score_start", 0, match_length),
+        clean_match_start_score(&doc, "black_score_start", 1, match_length),
     ];
     let (score_after_games, points_awarded, walked_score) =
         match_score_walk(games, match_length, start_score);
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
-    let mut crawford_used = false;
+    let mut crawford_used = doc.get("crawford_before_start").and_then(Value::as_bool).unwrap_or(false);
     let mut after_beaver = false;
 
     for (game_offset, game) in games.iter().enumerate() {
@@ -373,6 +384,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.is_crawford = games.last().and_then(|g| g.get("is_crawford"))
         .and_then(Value::as_bool).unwrap_or(false);
     state.crawford_used = crawford_used;
+    state.is_last_game = doc.get("is_last_game").and_then(Value::as_bool).unwrap_or(false);
+    state.max_games = doc.get("max_games").and_then(Value::as_u64).map(|n| n as u32);
     state.game_number = games.last().and_then(|g| g.get("game_index"))
         .and_then(Value::as_u64).map(|n| n as u32 + 1).unwrap_or(games.len() as u32);
     state.move_history = history;
@@ -396,6 +409,17 @@ mod hedgehog_projection_tests {
         assert_eq!(after, vec![[7, 2], [7, 4], [7, 4]]);
         assert_eq!(awarded, vec![Some(4), Some(2), Some(0)]);
         assert_eq!(final_score, [7, 4]);
+    }
+
+    #[test]
+    fn ogxm2_score_start_array_takes_precedence_and_is_clamped() {
+        let doc = serde_json::json!({
+            "score_start": [9, -2],
+            "white_score_start": 3,
+            "black_score_start": 4
+        });
+        assert_eq!(clean_match_start_score(&doc, "white_score_start", 0, 7), 7);
+        assert_eq!(clean_match_start_score(&doc, "black_score_start", 1, 7), 0);
     }
 
     #[test]

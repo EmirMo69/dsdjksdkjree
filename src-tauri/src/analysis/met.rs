@@ -77,36 +77,14 @@ impl MatchEquityTable {
     }
 
     pub fn lookup(&self, away_a: u32, away_b: u32, is_post_crawford: bool) -> MetLookupResult {
-        if away_a == 0 {
-            return MetLookupResult {
-                mwc: Some(1.0),
-                status: MetLookupStatus::Exact,
-                source_note: "Match already won by player A (0-away).".into(),
-            };
-        }
-        if away_b == 0 {
-            return MetLookupResult {
-                mwc: Some(0.0),
-                status: MetLookupStatus::Exact,
-                source_note: "Match already lost by player A (opponent 0-away).".into(),
-            };
-        }
-
-        let a = away_a as usize;
-        let b = away_b as usize;
-        if a > self.max_away || b > self.max_away {
-            return MetLookupResult {
-                mwc: None,
-                status: MetLookupStatus::Unavailable,
-                source_note: format!(
-                    "Score ({}-away, {}-away) exceeds MET maximum ({}-away).",
-                    a, b, self.max_away
-                ),
-            };
-        }
+        // HedgeHog met_get_ex clamps both aways into 1..=MET_MAX_AWAY.
+        // Inputs above 25 are therefore approximate edge lookups, not unavailable.
+        let was_clamped = away_a > self.max_away as u32 || away_b > self.max_away as u32;
+        let a = away_a.clamp(1, self.max_away as u32) as usize;
+        let b = away_b.clamp(1, self.max_away as u32) as usize;
 
         if is_post_crawford && a == 1 && b >= 2 {
-            let is_exact = b <= self.exact_post_crawford_max;
+            let is_exact = !was_clamped && b <= self.exact_post_crawford_max;
             return MetLookupResult {
                 mwc: Some(1.0 - self.post_crawford[b]),
                 status: if is_exact {
@@ -123,7 +101,7 @@ impl MatchEquityTable {
         }
 
         if is_post_crawford && b == 1 && a >= 2 {
-            let is_exact = a <= self.exact_post_crawford_max;
+            let is_exact = !was_clamped && a <= self.exact_post_crawford_max;
             return MetLookupResult {
                 mwc: Some(self.post_crawford[a]),
                 status: if is_exact {
@@ -132,14 +110,14 @@ impl MatchEquityTable {
                     MetLookupStatus::Approximate
                 },
                 source_note: if is_exact {
-                    "Kazaross-XG2 Post-Crawford exact table".into()
+                    "HedgeHog Rockwell-Kazaross Post-Crawford table".into()
                 } else {
-                    "Post-Crawford exponential extrapolation (>10-away, Approximate)".into()
+                    "HedgeHog Post-Crawford 25-away tail recursion or clamped lookup (Approximate)".into()
                 },
             };
         }
 
-        let is_exact = a <= self.exact_max_away && b <= self.exact_max_away;
+        let is_exact = !was_clamped && a <= self.exact_max_away && b <= self.exact_max_away;
         MetLookupResult {
             mwc: Some(self.table[a][b]),
             status: if is_exact {
@@ -150,7 +128,7 @@ impl MatchEquityTable {
             source_note: if is_exact {
                 self.name.clone()
             } else {
-                "HedgeHog Rockwell-Kazaross MET exact table through 25-away".into()
+                "HedgeHog Rockwell-Kazaross MET clamped to 25-away (Approximate)".into()
             },
         }
     }
@@ -292,6 +270,15 @@ mod tests {
         assert!((leader - 0.67736).abs() < 1e-9);
         assert!((trailer - 0.32264).abs() < 1e-9);
         assert!((leader + trailer - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn met_lookup_clamps_away_values_like_hedgehog() {
+        let met = MatchEquityTable::kazaross_xg2();
+        assert_eq!(met.lookup(0, 3, false).mwc, met.lookup(1, 3, false).mwc);
+        let beyond = met.lookup(26, 3, false);
+        assert_eq!(beyond.status, MetLookupStatus::Approximate);
+        assert_eq!(beyond.mwc, met.lookup(25, 3, false).mwc);
     }
 
     #[test]

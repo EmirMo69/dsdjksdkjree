@@ -127,6 +127,10 @@ pub fn encode_ogid(state: &MatchState) -> String {
 
     let match_length_str = if state.is_crawford {
         format!("{}C", state.target_score)
+    } else if state.is_last_game {
+        format!("{}L", state.target_score)
+    } else if let Some(max_games) = state.max_games {
+        format!("{}G{}", state.target_score, max_games)
     } else {
         state.target_score.to_string()
     };
@@ -276,16 +280,33 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         "IW" => TurnPhase::OpeningRoll,
         "IB" | "R" => TurnPhase::NeedMove,
         "D" => TurnPhase::CubeOffered,
-        "P" | "G" | "RG" => TurnPhase::GameOver,
-        "M" | "F" | "RM" | "FF" => TurnPhase::MatchOver,
+        "P" | "G" => TurnPhase::GameOver,
+        "M" | "F" | "FF" => TurnPhase::MatchOver,
         other => return Err(format!("Invalid OGID game-state code: '{}'.", other)),
     };
     let match_length_field = parts[8];
-    let is_crawford = match_length_field.ends_with('C');
-    let target_score: u32 = match_length_field
-        .trim_end_matches(|ch| ch == 'C' || ch == 'L')
-        .parse()
-        .map_err(|_| "Invalid OGID match length.")?;
+    let digit_count = match_length_field.bytes().take_while(u8::is_ascii_digit).count();
+    let (length_digits, modifier_and_suffix) = match_length_field.split_at(digit_count);
+    let target_score = if length_digits.is_empty() {
+        0
+    } else {
+        length_digits.parse().map_err(|_| "Invalid OGID match length.")?
+    };
+    let mut modifier_chars = modifier_and_suffix.chars();
+    let modifier = modifier_chars.next();
+    let suffix: String = modifier_chars.collect();
+    let (is_crawford, is_last_game, max_games) = match modifier {
+        None if suffix.is_empty() => (false, false, None),
+        Some('C') if suffix.is_empty() => (true, false, None),
+        Some('L') if suffix.is_empty() => (false, true, None),
+        Some('G') => {
+            let count = if suffix.is_empty() { 0 } else {
+                suffix.parse().map_err(|_| "Invalid OGID max-games value.")?
+            };
+            (false, false, Some(count))
+        }
+        _ => return Err("Invalid OGID match-length modifier.".into()),
+    };
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
     let score_b: u32 = parts[7].parse().map_err(|_| "Invalid OGID Black score.")?;
     // OGID field 10 is the move counter, not the game number.
@@ -310,6 +331,8 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.score = [score_w, score_b];
     state.turn_index = move_id;
     state.is_crawford = is_crawford;
+    state.is_last_game = is_last_game;
+    state.max_games = max_games;
     state.phase = phase;
 
     Ok(state)
@@ -441,6 +464,28 @@ mod tests {
         assert_eq!(decoded.target_score, 5);
         assert!(decoded.is_crawford);
         assert_eq!(encode_ogid(&decoded).split(':').nth(8), Some("5C"));
+    }
+
+    #[test]
+    fn ogid_last_game_and_fixed_game_modifiers_round_trip() {
+        for (field, is_last_game, max_games) in [
+            ("0L", true, None),
+            ("0G5", false, Some(5)),
+        ] {
+            let ogid = format!("11jjjjjhhhccccc:ooddddd88866666:N0N::B:R:0:0:{field}:1");
+            let decoded = decode_ogid(&ogid).unwrap();
+            assert_eq!(decoded.is_last_game, is_last_game);
+            assert_eq!(decoded.max_games, max_games);
+            assert_eq!(encode_ogid(&decoded).split(':').nth(8), Some(field));
+        }
+    }
+
+    #[test]
+    fn ogid_resignation_terminal_codes_are_not_supported() {
+        for code in ["RG", "RM"] {
+            let ogid = format!("11jjjjjhhhccccc:ooddddd88866666:N0N::B:{code}:0:0:7:1");
+            assert!(decode_ogid(&ogid).is_err());
+        }
     }
 
     #[test]

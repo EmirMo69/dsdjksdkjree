@@ -71,6 +71,8 @@ export interface MatchState {
   score: [number, number];
   is_crawford: boolean;
   crawford_used: boolean;
+  is_last_game?: boolean;
+  max_games?: number | null;
   jacoby: boolean;
   beaver: boolean;
   cube_limit?: number;

@@ -669,20 +669,35 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
     let met = MatchEquityTable::kazaross_xg2();
     let met_name = met.name.clone();
 
-    let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
-        let away_white = state.target_score.saturating_sub(score[0]);
-        let away_black = state.target_score.saturating_sub(score[1]);
-        let post_crawford = state.crawford_used && !state.is_crawford && (away_white == 1 || away_black == 1);
-        let result = met.lookup(away_white, away_black, post_crawford);
-        let white_mwc = result.mwc?;
-        let value = if responder == Player::White { white_mwc } else { 1.0 - white_mwc };
-        Some((value, format!("{:?}", result.status)))
+    let away_white = state.target_score.saturating_sub(state.score[0]);
+    let away_black = state.target_score.saturating_sub(state.score[1]);
+    let (responder_away, opponent_away) = if responder == Player::White {
+        (away_white, away_black)
+    } else {
+        (away_black, away_white)
     };
+    let post_crawford = state.crawford_used
+        && !state.is_crawford
+        && (away_white == 1 || away_black == 1);
 
-    let (before, before_status) = responder_mwc(state.score)?;
-    let mut pass_score = state.score;
-    pass_score[offerer.index()] = pass_score[offerer.index()].saturating_add(state.cube.value);
-    let (after_pass, after_status) = responder_mwc(pass_score)?;
+    let before_result = met.lookup(responder_away, opponent_away, post_crawford);
+    let before = before_result.mwc?;
+    // A pass awards the current cube value to the offerer. In responder units
+    // this is a loss of that many points; HedgeHog's met_after_points_ex owns
+    // the match-won short circuit and the Post-Crawford lookup.
+    let after_pass = met.met_after_points_ex(
+        responder_away,
+        opponent_away,
+        -(state.cube.value as i32),
+        post_crawford,
+    ).ok()?;
+    let after_opponent_away = opponent_away.saturating_sub(state.cube.value);
+    let after_status = if opponent_away <= state.cube.value {
+        "Exact".to_string()
+    } else {
+        format!("{:?}", met.lookup(responder_away, after_opponent_away, post_crawford).status)
+    };
+    let before_status = format!("{:?}", before_result.status);
     let status = if before_status == after_status {
         before_status
     } else {

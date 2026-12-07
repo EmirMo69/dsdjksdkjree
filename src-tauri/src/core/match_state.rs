@@ -80,6 +80,10 @@ pub struct MatchState {
     pub score: [u32; 2],
     pub is_crawford: bool,
     pub crawford_used: bool,
+    #[serde(default)]
+    pub is_last_game: bool,
+    #[serde(default)]
+    pub max_games: Option<u32>,
     pub jacoby: bool,
     pub beaver: bool,
     #[serde(default = "default_cube_limit")]
@@ -104,6 +108,8 @@ impl MatchState {
             score: [0, 0],
             is_crawford: false,
             crawford_used: false,
+            is_last_game: false,
+            max_games: None,
             jacoby: mode == GameMode::MoneyGame && jacoby,
             beaver: mode == GameMode::MoneyGame && beaver,
             cube_limit: 32,
