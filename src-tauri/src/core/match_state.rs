@@ -550,8 +550,15 @@ impl MatchState {
     }
 
     fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
-        self.score[winner.index()] += pts;
-        self.last_game_winner = Some((winner, outcome_type, pts));
+        // HedgeHog score.js capPointsWon: a match award cannot exceed the
+        // points the winner still needs; money-session scores remain uncapped.
+        let awarded = if self.mode == GameMode::MatchPlay && self.target_score > 0 {
+            pts.min(self.target_score.saturating_sub(self.score[winner.index()]))
+        } else {
+            pts
+        };
+        self.score[winner.index()] = self.score[winner.index()].saturating_add(awarded);
+        self.last_game_winner = Some((winner, outcome_type, awarded));
 
         if self.mode == GameMode::MatchPlay
             && self.target_score > 0
@@ -602,6 +609,25 @@ mod beaver_tests {
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
         state
+    }
+
+    #[test]
+    fn match_score_award_is_capped_at_the_winners_remaining_points() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [6, 1];
+        state.award_game(Player::White, GameOutcomeType::Backgammon, 6);
+        assert_eq!(state.score, [7, 1]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Backgammon, 1)));
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+    }
+
+    #[test]
+    fn money_game_score_awards_are_not_capped() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.score = [6, 1];
+        state.award_game(Player::White, GameOutcomeType::Backgammon, 6);
+        assert_eq!(state.score, [12, 1]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Backgammon, 6)));
     }
 
     #[test]
