@@ -313,6 +313,23 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(screen.queryByText("Undo")).toBeNull();
   });
 
+  it("right-clicking a die cancels a completed but unconfirmed move", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
+
+    fireEvent.contextMenu(screen.getByLabelText("Left die value 3"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+    expect(screen.queryByText("Undo")).toBeNull();
+  });
+
   it("preserves the selected die when right-click cancels a partial move", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
