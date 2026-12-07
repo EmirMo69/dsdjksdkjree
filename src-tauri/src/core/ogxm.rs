@@ -504,7 +504,7 @@ mod hedgehog_projection_tests {
         assert_eq!(after, vec![[7, 2]]);
         assert_eq!(awarded, vec![Some(4)]);
         assert_eq!(final_score, [7, 2]);
-        assert_eq!(micros, [4_000_000, 2_000_000]);
+        assert_eq!(micros, [7_000_000, 2_000_000]);
         assert_eq!(crawford_flags, vec![false]);
         assert!(!crawford_used);
     }
