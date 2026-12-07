@@ -492,9 +492,11 @@ export const Board: React.FC<BoardProps> = ({
       : 0;
     const getBarCenter = (player: Player): { x: number; y: number } | null => {
       if (!frameEl) return null;
-      const bar = frameEl.querySelector<HTMLElement>('[data-testid="bar"]');
-      if (!bar) return null;
-      return getBarCheckerCenter(bar.getBoundingClientRect(), frameEl.getBoundingClientRect(), player);
+      const lane = frameEl.querySelector<HTMLElement>(
+        player === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top"
+      );
+      if (!lane) return null;
+      return getBarCheckerCenter(lane.getBoundingClientRect(), frameEl.getBoundingClientRect());
     };
     const sourceCenter = st.from === 25
       ? getBarCenter(turn)

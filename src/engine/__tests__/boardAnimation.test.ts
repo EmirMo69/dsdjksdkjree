@@ -20,14 +20,15 @@ describe("checker animation source slot", () => {
 
 describe("bar checker animation geometry", () => {
   it("uses the actual bar rectangle and the correct player lane", () => {
-    const bar = { left: 420, top: 100, width: 60, height: 540 } as DOMRect;
+    const whiteLane = { left: 420, top: 420, width: 60, height: 44 } as DOMRect;
+    const blackLane = { left: 420, top: 110, width: 60, height: 0 } as DOMRect;
     const frame = { left: 100, top: 40 } as DOMRect;
-    const white = getBarCheckerCenter(bar, frame, "White");
-    const black = getBarCheckerCenter(bar, frame, "Black");
+    const white = getBarCheckerCenter(whiteLane, frame);
+    const black = getBarCheckerCenter(blackLane, frame);
     expect(white.x).toBe(350);
-    expect(white.y).toBeCloseTo(448.8);
+    expect(white.y).toBe(402);
     expect(black.x).toBe(350);
-    expect(black.y).toBeCloseTo(211.2);
+    expect(black.y).toBe(92);
   });
 });
 

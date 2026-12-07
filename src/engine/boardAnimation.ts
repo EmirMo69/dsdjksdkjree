@@ -24,15 +24,14 @@ export function getSourceCheckerSlot(checkerCount: number): number {
 }
 
 
-/** Resolve the player's rendered bar-checker lane in board-frame coordinates. */
+/** Resolve the actual checker lane, including cube-owner-dependent flex layout. */
 export function getBarCheckerCenter(
-  barRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  laneRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
   frameRect: Pick<DOMRect, "left" | "top">,
-  player: "White" | "Black",
 ): { x: number; y: number } {
   return {
-    x: barRect.left - frameRect.left + barRect.width / 2,
-    y: barRect.top - frameRect.top + barRect.height * (player === "White" ? 0.72 : 0.28),
+    x: laneRect.left - frameRect.left + laneRect.width / 2,
+    y: laneRect.top - frameRect.top + (laneRect.height > 0 ? laneRect.height / 2 : 22),
   };
 }
 
