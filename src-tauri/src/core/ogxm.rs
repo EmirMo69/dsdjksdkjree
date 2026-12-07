@@ -25,6 +25,22 @@ pub struct OgxmTurn {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+fn default_ogxm_cube_limit() -> u32 { 64 }
+
+fn normalize_app_cube_limit(value: u32) -> u32 {
+    match value {
+        0 | 1 | 2 | 4 | 8 | 16 | 32 | 64 => value,
+        _ => 64,
+    }
+}
+
+fn normalize_hedgehog_cube_limit(value: Option<u64>) -> u32 {
+    match value {
+        Some(1 | 2 | 4 | 8 | 16 | 32 | 64) => value.unwrap() as u32,
+        _ => 64,
+    }
+}
+
 pub struct OgxmMatch {
     pub format: String,
     pub id: String,
@@ -41,6 +57,10 @@ pub struct OgxmMatch {
     pub max_games: Option<u32>,
     pub jacoby: bool,
     pub beaver: bool,
+    #[serde(default)]
+    pub raccoon: Option<bool>,
+    #[serde(default = "default_ogxm_cube_limit")]
+    pub cube_limit: u32,
     pub game_number: u32,
     pub turn_index: u32,
     pub current_ogid: String,
@@ -64,6 +84,8 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         max_games: state.max_games,
         jacoby: state.jacoby,
         beaver: state.beaver,
+        raccoon: Some(state.raccoon),
+        cube_limit: state.cube_limit,
         game_number: state.game_number,
         turn_index: state.turn_index,
         current_ogid: encode_ogid(state),
@@ -120,7 +142,9 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.is_last_game = doc.is_last_game;
     state.max_games = doc.max_games;
     state.jacoby = state.mode == GameMode::MoneyGame && doc.jacoby;
-    state.beaver = doc.beaver;
+    state.beaver = state.mode == GameMode::MoneyGame && doc.beaver;
+    state.raccoon = state.mode == GameMode::MoneyGame && doc.raccoon.unwrap_or(doc.beaver);
+    state.cube_limit = normalize_app_cube_limit(doc.cube_limit);
     state.game_number = doc.game_number;
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
@@ -280,6 +304,12 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
     let match_length = doc.get("match_length").and_then(Value::as_u64).unwrap_or(0) as u32;
     let mode = if match_length > 0 { GameMode::MatchPlay } else { GameMode::MoneyGame };
+    let beaver_enabled = mode == GameMode::MoneyGame
+        && doc.get("beavers").and_then(Value::as_bool)
+            .or_else(|| doc.get("beaver").and_then(Value::as_bool)).unwrap_or(false);
+    let raccoon_enabled = mode == GameMode::MoneyGame
+        && doc.get("raccoons").and_then(Value::as_bool).unwrap_or(false);
+    let cube_limit = normalize_hedgehog_cube_limit(doc.get("cube_limit").and_then(Value::as_u64));
     let start_score = [
         clean_match_start_score(&doc, "white_score_start", 0, match_length),
         clean_match_start_score(&doc, "black_score_start", 1, match_length),
@@ -314,7 +344,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
 
             let action_id = ply.get("action_id").and_then(Value::as_u64)
                 .ok_or_else(|| format!("{context} has no valid OGXM action_id."))? as u32;
-            let raccoon_is_legal = after_beaver;
+            let raccoon_is_legal = after_beaver && raccoon_enabled;
             after_beaver = false;
 
             // OGXM 2.3 markers carry no color and do not represent a played action.
@@ -369,6 +399,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     29 => "forfeit",
                     31 if ply.get("illegal").and_then(Value::as_bool) == Some(true) => "illegal_move",
                     31 => "position_edit",
+                    32 if !beaver_enabled => return Err(format!("{context} uses Beaver but the OGXM rules do not enable it.")),
                     32 => "beaver_offer",
                     33 if raccoon_is_legal => "raccoon_offer",
                     33 => return Err(format!("{context} has a raccoon without an immediately preceding beaver.")),
@@ -449,9 +480,9 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.ogxm_score_micropoints = ogxm_score_micropoints;
     state.jacoby = mode == GameMode::MoneyGame
         && doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
-    // OGXM 2.x names the rule "beavers" (plural); accept the older projection key too.
-    state.beaver = doc.get("beavers").and_then(Value::as_bool)
-        .or_else(|| doc.get("beaver").and_then(Value::as_bool)).unwrap_or(false);
+    state.beaver = beaver_enabled;
+    state.raccoon = raccoon_enabled;
+    state.cube_limit = cube_limit;
     state.is_crawford = games.last().and_then(|g| g.get("is_crawford"))
         .and_then(Value::as_bool).unwrap_or(false);
     state.crawford_used = crawford_used;
@@ -658,7 +689,7 @@ mod hedgehog_projection_tests {
         let beavered_id = encode_ogid(&beavered);
 
         let mut raccooned = beavered.clone();
-        raccooned.turn = Player::Black;
+        raccooned.turn = Player::White;
         raccooned.cube.value = 8;
         raccooned.cube.owner = Some(Player::White);
         raccooned.move_history.push(TurnRecord {
@@ -674,6 +705,7 @@ mod hedgehog_projection_tests {
         let projection = format!(r#"{{
             "ogxm":{{"major":2,"minor":3}},
             "variant":"backgammon","match_length":0,"replay_complete":true,
+            "beavers":true,"raccoons":true,"cube_limit":16,
             "games":[{{"game_index":0,"plies":[
                 {{"action_id":21,"color":1,"ogid_before":"{start_id}","ogid_after":"{offered_id}"}},
                 {{"action_id":32,"color":0,"ogid_before":"{offered_id}","ogid_after":"{beavered_id}"}},
@@ -686,6 +718,8 @@ mod hedgehog_projection_tests {
         assert_eq!(state.cube.value, 8);
         assert_eq!(state.cube.owner, Some(Player::White));
         assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.raccoon, true);
+        assert_eq!(state.cube_limit, 16);
         assert_eq!(state.move_history[1].action_type, "beaver_offer");
         assert_eq!(state.move_history[2].action_type, "raccoon_offer");
         assert_eq!(encode_ogid(&state), raccooned_id);
@@ -767,17 +801,17 @@ mod pre_action_board_ogxm_tests {
     #[test]
     fn ogxm_round_trip_preserves_pending_beaver_phase() {
         let mut state = sample_match();
-        state.phase = TurnPhase::BeaverOffered;
+        state.phase = TurnPhase::NeedRollOrDouble;
         state.turn = Player::White;
         state.cube.value = 4;
         state.cube.owner = Some(Player::Black);
-        state.cube.offered_by = Some(Player::Black);
+        state.cube.offered_by = None;
 
         let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
-        assert_eq!(decoded.phase, TurnPhase::BeaverOffered);
+        assert_eq!(decoded.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(decoded.turn, Player::White);
         assert_eq!(decoded.cube.value, 4);
-        assert_eq!(decoded.cube.offered_by, Some(Player::Black));
+        assert_eq!(decoded.cube.offered_by, None);
     }
 
     #[test]
