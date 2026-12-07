@@ -29,6 +29,8 @@ pub struct OgxmMatch {
     pub mode: GameMode,
     pub target_score: u32,
     pub score: [u32; 2],
+    #[serde(default)]
+    pub ogxm_score_micropoints: [i64; 2],
     pub is_crawford: bool,
     pub crawford_used: bool,
     #[serde(default)]
@@ -53,6 +55,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         mode: state.mode,
         target_score: state.target_score,
         score: state.score,
+        ogxm_score_micropoints: state.ogxm_score_micropoints,
         is_crawford: state.is_crawford,
         crawford_used: state.crawford_used,
         is_last_game: state.is_last_game,
@@ -102,6 +105,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.mode = doc.mode;
     state.target_score = doc.target_score;
     state.score = doc.score;
+    state.ogxm_score_micropoints = doc.ogxm_score_micropoints;
     state.is_crawford = doc.is_crawford;
     state.crawford_used = doc.crawford_used;
     state.is_last_game = doc.is_last_game;
@@ -152,6 +156,16 @@ fn cap_points_won(match_length: u32, winner_score_before: u32, raw_points: u32) 
     }
 }
 
+fn fixed_micro_points(value: &serde_json::Value) -> Option<i64> {
+    // HedgeHog OGXM JSON spec J4: settlement equity is expressed to six decimals.
+    // Match `fixed_of` in ogxm2_json.cpp (EQUITY_SCALE = 1e6, llround, finite/range check).
+    let scaled = value.as_f64()? * 1_000_000.0;
+    if !scaled.is_finite() || scaled.abs() > 9.0e15 {
+        return None;
+    }
+    Some(scaled.round() as i64)
+}
+
 fn is_crawford_game(
     match_length: u32,
     white_score: u32,
@@ -168,8 +182,10 @@ fn match_score_walk(
     match_length: u32,
     start: [u32; 2],
     crawford_before_start: bool,
-) -> (Vec<[u32; 2]>, Vec<Option<u32>>, [u32; 2], Vec<bool>, bool) {
+) -> (Vec<[u32; 2]>, Vec<Option<u32>>, [u32; 2], Vec<bool>, bool, [i64; 2]) {
+    const SCORE_UNIT: i64 = 1_000_000;
     let mut score = start;
+    let mut score_micropoints = [start[0] as i64 * SCORE_UNIT, start[1] as i64 * SCORE_UNIT];
     let mut crawford_used = crawford_before_start;
     let mut score_after_games = Vec::with_capacity(games.len());
     let mut points_awarded = Vec::with_capacity(games.len());
@@ -180,25 +196,46 @@ fn match_score_walk(
         crawford_used |= at_crawford;
 
         let winner = game.get("winner").and_then(serde_json::Value::as_u64);
-        // score.js uses Number(points_won) || 0; a missing value is not a one-point win.
-        let raw_points = game.get("points_won").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+        let raw_points = game.get("points_won").and_then(serde_json::Value::as_u64).map(|n| n as u32);
         let awarded = match winner {
             Some(0) => {
-                let points = cap_points_won(match_length, score[0], raw_points);
-                score[0] = score[0].saturating_add(points);
-                Some(points)
+                if let Some(raw_points) = raw_points {
+                    let points = cap_points_won(match_length, score[0], raw_points);
+                    score[0] = score[0].saturating_add(points);
+                    score_micropoints[0] = score_micropoints[0].saturating_add(points as i64 * SCORE_UNIT);
+                    Some(points)
+                } else {
+                    score_micropoints[0] = score_micropoints[0].saturating_add(settlement_micropoints(game));
+                    None
+                }
             }
             Some(1) => {
-                let points = cap_points_won(match_length, score[1], raw_points);
-                score[1] = score[1].saturating_add(points);
-                Some(points)
+                if let Some(raw_points) = raw_points {
+                    let points = cap_points_won(match_length, score[1], raw_points);
+                    score[1] = score[1].saturating_add(points);
+                    score_micropoints[1] = score_micropoints[1].saturating_add(points as i64 * SCORE_UNIT);
+                    Some(points)
+                } else {
+                    score_micropoints[1] = score_micropoints[1].saturating_add(settlement_micropoints(game));
+                    None
+                }
             }
             _ => None,
         };
         points_awarded.push(awarded);
         score_after_games.push(score);
     }
-    (score_after_games, points_awarded, score, crawford_by_game, crawford_used)
+    (score_after_games, points_awarded, score, crawford_by_game, crawford_used, score_micropoints)
+}
+
+fn settlement_micropoints(game: &serde_json::Value) -> i64 {
+    game.get("plies")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|ply| ply.get("action_id").and_then(serde_json::Value::as_u64) == Some(34))
+        .filter_map(|ply| ply.get("settle_value").and_then(fixed_micro_points))
+        .fold(0i64, |total, value| total.saturating_add(value.saturating_abs()))
 }
 
 pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> {
@@ -237,7 +274,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
         clean_match_start_score(&doc, "black_score_start", 1, match_length),
     ];
     let crawford_before_start = doc.get("crawford_before_start").and_then(Value::as_bool).unwrap_or(false);
-    let (score_after_games, points_awarded, walked_score, crawford_by_game, crawford_used) =
+    let (score_after_games, points_awarded, walked_score, crawford_by_game, crawford_used, ogxm_score_micropoints) =
         match_score_walk(games, match_length, start_score, crawford_before_start);
     let mut history: Vec<TurnRecord> = Vec::new();
     let mut final_state: Option<MatchState> = None;
@@ -371,9 +408,8 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
                     1 => Player::Black,
                     _ => return Err(format!("Game {game_number} has invalid winner code {winner_code}.")),
                 };
-                let points = points_awarded[game_offset].unwrap_or_else(|| {
-                    game.get("points_won").and_then(Value::as_u64).unwrap_or(1) as u32
-                });
+                // A settled game has no `points_won`; do not invent a one-point result.
+                let points = points_awarded[game_offset].unwrap_or(0);
                 let score_after = score_after_games[game_offset];
                 let match_reached = mode == GameMode::MatchPlay
                     && game_offset + 1 == games.len()
@@ -395,6 +431,7 @@ pub fn decode_hedgehog_ogxm_projection(raw: &str) -> Result<MatchState, String> 
     state.mode = mode;
     state.target_score = if mode == GameMode::MatchPlay { match_length.max(1) } else { 0 };
     state.score = walked_score;
+    state.ogxm_score_micropoints = ogxm_score_micropoints;
     state.jacoby = doc.get("jacoby").and_then(Value::as_bool).unwrap_or(false);
     // OGXM 2.x names the rule "beavers" (plural); accept the older projection key too.
     state.beaver = doc.get("beavers").and_then(Value::as_bool)
@@ -421,7 +458,7 @@ mod hedgehog_projection_tests {
             {"winner":1,"points_won":2},
             {"winner":0,"points_won":3}
         ]);
-        let (after, awarded, final_score, crawford_flags, crawford_used) = match_score_walk(
+        let (after, awarded, final_score, crawford_flags, crawford_used, _) = match_score_walk(
             games.as_array().unwrap(), 7, [3, 2], false,
         );
         assert_eq!(after, vec![[7, 2], [7, 4], [7, 4]]);
@@ -445,13 +482,35 @@ mod hedgehog_projection_tests {
     #[test]
     fn match_score_walk_keeps_money_session_points_uncapped() {
         let games = serde_json::json!([{"winner":0,"points_won":4}]);
-        let (after, awarded, final_score, crawford_flags, crawford_used) =
+        let (after, awarded, final_score, crawford_flags, crawford_used, micros) =
             match_score_walk(games.as_array().unwrap(), 0, [3, 2], false);
         assert_eq!(after, vec![[7, 2]]);
         assert_eq!(awarded, vec![Some(4)]);
         assert_eq!(final_score, [7, 2]);
+        assert_eq!(micros, [4_000_000, 2_000_000]);
         assert_eq!(crawford_flags, vec![false]);
         assert!(!crawford_used);
+    }
+
+    #[test]
+    fn score_walk_preserves_settlement_to_six_decimal_places_and_uses_game_winner() {
+        let games = serde_json::json!([{
+            "winner": 1,
+            "plies": [
+                {"action_id": 34, "color": 0, "settle_value": -1.234567},
+                {"action_id": 21, "color": 1, "settle_value": 9.876543}
+            ]
+        }]);
+        let (after, awarded, final_score, flags, used, micros) =
+            match_score_walk(games.as_array().unwrap(), 0, [0, 0], false);
+        assert_eq!(after, vec![[0, 0]]);
+        assert_eq!(awarded, vec![None]);
+        assert_eq!(final_score, [0, 0]);
+        assert_eq!(flags, vec![false]);
+        assert!(!used);
+        // HedgeHog walk_scores adds abs(settle_value) only for Action_settle,
+        // to the game winner's score, in SCORE_UNIT=1_000_000 units.
+        assert_eq!(micros, [0, 1_234_567]);
     }
 
     #[test]
@@ -460,14 +519,14 @@ mod hedgehog_projection_tests {
             {"winner":0,"points_won":1},
             {"winner":1,"points_won":1}
         ]);
-        let (after, _, final_score, flags, used) =
+        let (after, _, final_score, flags, used, _) =
             match_score_walk(games.as_array().unwrap(), 7, [6, 3], false);
         assert_eq!(flags, vec![true, false]);
         assert!(used);
         assert_eq!(after, vec![[7, 3], [7, 4]]);
         assert_eq!(final_score, [7, 4]);
 
-        let (_, _, _, flags_after_crawford, used_after_crawford) =
+        let (_, _, _, flags_after_crawford, used_after_crawford, _) =
             match_score_walk(games.as_array().unwrap(), 7, [6, 3], true);
         assert_eq!(flags_after_crawford, vec![false, false]);
         assert!(used_after_crawford);
@@ -476,10 +535,11 @@ mod hedgehog_projection_tests {
     #[test]
     fn score_walk_does_not_invent_a_point_when_points_won_is_missing() {
         let games = serde_json::json!([{"winner":0}]);
-        let (_, awarded, final_score, _, _) =
+        let (_, awarded, final_score, _, _, micros) =
             match_score_walk(games.as_array().unwrap(), 0, [0, 0], false);
-        assert_eq!(awarded, vec![Some(0)]);
+        assert_eq!(awarded, vec![None]);
         assert_eq!(final_score, [0, 0]);
+        assert_eq!(micros, [0, 0]);
     }
 
     #[test]

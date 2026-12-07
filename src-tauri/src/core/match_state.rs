@@ -49,6 +49,10 @@ pub struct CubeDecisionContext {
     pub cube_limit: u32,
     pub target_score: u32,
     pub score: [u32; 2],
+    /// Exact OGXM score walk in micro-points (1 point = 1,000,000 units).
+    /// Keeps fractional money-session settlements without rounding them into match points.
+    #[serde(default)]
+    pub ogxm_score_micropoints: [i64; 2],
     pub is_crawford: bool,
     pub jacoby: bool,
     pub beaver: bool,
@@ -108,6 +112,7 @@ impl MatchState {
             mode,
             target_score: if mode == GameMode::MatchPlay { target_score.max(1) } else { 0 },
             score: [0, 0],
+            ogxm_score_micropoints: [0, 0],
             is_crawford: false,
             crawford_used: false,
             is_last_game: false,
