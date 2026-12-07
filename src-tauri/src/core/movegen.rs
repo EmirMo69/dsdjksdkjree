@@ -448,10 +448,13 @@ mod hedgehog_dice_usage_parity_tests {
             let opponent = player.opponent();
             let mut board = Board::empty();
             board.off[player.index()] = 13;
-            board.off[opponent.index()] = 15;
+            board.off[opponent.index()] = 14;
             board.set_relative_at(player, 8, 1);
             board.set_relative_at(player, 6, 1);
+            // Keep the opponent in play: an all-off opponent makes the position terminal.
+            board.set_relative_at(player, 24, -1);
             assert!(board.is_valid());
+            assert!(!board.is_game_over());
 
             let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
             assert!(!legal.is_empty());
