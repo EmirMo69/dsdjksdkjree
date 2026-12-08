@@ -175,6 +175,13 @@ describe("cube decision advice", () => {
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterOffer, meta)).toBe(true);
     expect(isCubeDecisionActionRecorded(afterOffer, meta)).toBe(true);
+    const afterTake = {
+      ...afterOffer,
+      phase: "NeedRollOrDouble",
+      turn: "Black",
+    } as unknown as MatchState;
+    expect(isCubeOfferAdviceRelevant(afterTake, meta)).toBe(false);
+    expect(isCubeDecisionActionRecorded(afterTake, meta)).toBe(false);
     const afterNoDouble = {
       ...state,
       turn_index: state.turn_index + 1,
@@ -189,6 +196,14 @@ describe("cube decision advice", () => {
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterNoDouble, meta)).toBe(true);
     expect(isCubeDecisionActionRecorded(afterNoDouble, meta)).toBe(true);
+    const nextTurn = {
+      ...afterNoDouble,
+      turn_index: state.turn_index + 2,
+      turn: "Black",
+      phase: "NeedRollOrDouble",
+    } as unknown as MatchState;
+    expect(isCubeOfferAdviceRelevant(nextTurn, meta)).toBe(false);
+    expect(isCubeDecisionActionRecorded(nextTurn, meta)).toBe(false);
     const afterRoll = {
       ...state,
       turn_index: state.turn_index + 1,
