@@ -1993,11 +1993,20 @@ export function App() {
                   const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
                   if (ok) { setResumePrompt(null); setHomeScreen(false); }
                 }}>بازی آزاد</button>
-                <button type="button" onClick={async () => {
-                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ ۵ امتیازی جدید شروع شود؟")) return;
-                  const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: 5, jacoby: false, beaver: false }, "Started 5-point Match");
-                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
-                }}>مسابقهٔ ۵ امتیازی</button>
+                <label className="match-group" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span>مسابقه تا</span>
+                  <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
+                    <option value={3}>۳ امتیاز</option>
+                    <option value={5}>۵ امتیاز</option>
+                    <option value={7}>۷ امتیاز</option>
+                    <option value={11}>۱۱ امتیاز</option>
+                  </select>
+                  <button type="button" onClick={async () => {
+                    if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ جدید شروع شود؟")) return;
+                    const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, "Started Match");
+                    if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                  }}>شروع مسابقه</button>
+                </label>
                 <button type="button" onClick={async () => {
                   if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. Money Game جدید شروع شود؟")) return;
                   const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game");
