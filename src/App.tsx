@@ -2091,14 +2091,16 @@ export function App() {
                     >
                       Play Anyway — ثبت همین حرکت
                     </button>
-                    <label className="tutor-warning-continue">
-                      <input
-                        type="checkbox"
-                        checked={tutorMode === "tutor"}
-                        onChange={(event) => changeTutorMode(event.target.checked ? "tutor" : "hands_off")}
-                      />
-                      ادامهٔ Tutor برای تصمیم‌های بعدی
-                    </label>
+                    {tutorMode === "tutor" && (
+                      <label className="tutor-warning-continue">
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={(event) => changeTutorMode(event.target.checked ? "tutor" : "hands_off")}
+                        />
+                        ادامهٔ Tutor برای تصمیم‌های بعدی
+                      </label>
+                    )}
                   </>
                 )}
               </div>
