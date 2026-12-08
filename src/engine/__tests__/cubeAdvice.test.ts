@@ -51,6 +51,21 @@ describe("cube decision advice", () => {
     expect(formatCubeEquity(0.53, "MWC")).toBe("53.0٪");
   });
 
+  it("does not grade Match Play cube decisions from MWC when normalized EMG is missing", () => {
+    const incomplete = {
+      ...decision,
+      noDoubleNormEq: undefined,
+      doubleTakeNormEq: undefined,
+      doublePassNormEq: undefined,
+    };
+    const advice = buildHedgeHogCubeOfferAdvice(incomplete, state);
+    expect(advice.primary_unit).toBe("MWC");
+    expect(advice.grade_unit).toBe("EMG");
+    expect(advice.no_double_equity).toBe(0.53);
+    expect(advice.equity_loss_if_double).toBeNull();
+    expect(advice.equity_loss_if_no_double).toBeNull();
+  });
+
   it("uses EMG values for Money Game when normalized match fields are absent", () => {
     const moneyState = { ...state, mode: "MoneyGame" } as MatchState;
     const moneyDecision = {
