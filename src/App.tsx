@@ -471,7 +471,7 @@ export function App() {
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
-    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2 && !autoPlay) return;
     const activeDecisionPlayer =
       phase === "ResignationOffered" && resignation_offer
         ? (resignation_offer.offered_by === "White" ? "Black" : "White")
