@@ -496,10 +496,9 @@ export function App() {
   useEffect(() => {
     if (tutorMode !== "tutor" || tutorHelpFor === "checker" || replayIndex !== null || autoPlay) {
       cubeOfferRunIdRef.current += 1;
-      if (cubeOfferAdviceLoading) {
-        if (cubeOfferEngineRef.current === "hedgehog") hedgeHog.dispose();
-        else if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
-      }
+      if (cubeOfferEngineRef.current === "hedgehog") hedgeHog.dispose();
+      else if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
+      cubeOfferEngineRef.current = null;
       setCubeOfferAdvice(null);
       setCubeOfferAdviceLoading(false);
       setCubeOfferAdviceError(null);
@@ -513,6 +512,7 @@ export function App() {
         !sourceSnapshot.can_double || (vsComputer && sourceState.turn !== "White")) return;
 
     const metadata = {
+      decision_match_id: sourceState.id,
       decision_game_number: sourceState.game_number,
       decision_turn_index: sourceState.turn_index,
       decision_player: sourceState.turn,
@@ -528,6 +528,7 @@ export function App() {
     setCubeOfferAdviceLoading(true);
 
     const analyzeWithHedgeHog = async (): Promise<CubeOfferAdvice> => {
+      if (!sourceSnapshot.ogid) throw new Error("OGID is unavailable for HedgeHog cube analysis.");
       const owner: HedgeHogCubeOwner = sourceState.cube.owner === null
         ? "center"
         : sourceState.cube.owner === sourceState.turn ? "self" : "opponent";
@@ -567,7 +568,10 @@ export function App() {
         if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceError(String(error));
       })
       .finally(() => {
-        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceLoading(false);
+        if (!cancelled && runId === cubeOfferRunIdRef.current) {
+          setCubeOfferAdviceLoading(false);
+          cubeOfferEngineRef.current = null;
+        }
       });
 
     return () => {
@@ -577,8 +581,10 @@ export function App() {
           cubeOfferRunIdRef.current += 1;
           setCubeOfferAdviceLoading(false);
           setCubeOfferAdvice(null);
-          if (useHedgeHog) hedgeHog.dispose();
-          else invoke("cancel_engine_analysis").catch(() => {});
+          setCubeOfferAdviceError(null);
+          if (cubeOfferEngineRef.current === "hedgehog") hedgeHog.dispose();
+          else if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
+          cubeOfferEngineRef.current = null;
         }
       }
     };
@@ -1530,7 +1536,7 @@ export function App() {
         showHint: false,
       });
     });
-  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, activeEngine, hedgehogModel, lookaheadRolls]);
+  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, tutorHelpFor, activeEngine, hedgehogModel, lookaheadRolls]);
 
   const handleSave = async (): Promise<boolean> => {
     try {
@@ -2190,7 +2196,6 @@ export function App() {
                   tutorEvaluationRef.current = null;
                   setPendingHint(null);
                   setIsTutorAnalyzing(false);
-                  cubeOfferRunIdRef.current += 1;
                   setCubeOfferAdvice(null);
                   setCubeOfferAdviceLoading(false);
                   setCubeOfferAdviceError(null);
