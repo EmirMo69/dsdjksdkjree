@@ -1402,7 +1402,6 @@ export function App() {
       : []),
     ...(state.mode === "MatchPlay" ? ["Match" as const] : []),
   ];
-  const activeDecisionPlayer = currentDecisionPlayer;
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
