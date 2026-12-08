@@ -2058,7 +2058,7 @@ export function App() {
               {tutorWarning.messageFa}
               {!tutorWarning.committed && (
                 <p className="muted" style={{ margin: "6px 0 0" }}>
-                  "حرکت هنوز ثبت نشده و فقط پیش‌نمایش است. می‌توانید اصلاحش کنید، Hint را ببینید یا آگاهانه همین حرکت را ثبت کنید."
+                  حرکت هنوز ثبت نشده و فقط پیش‌نمایش است. می‌توانید اصلاحش کنید، Hint را ببینید یا آگاهانه همین حرکت را ثبت کنید.
                 </p>
               )}
               <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" }}>
