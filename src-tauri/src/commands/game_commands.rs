@@ -1103,11 +1103,27 @@ pub fn respond_beaver(
 
 #[tauri::command]
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
+    // A new game invalidates any analysis still attached to the completed game.
+    app.rollout_cancel.store(true, Ordering::SeqCst);
+    app.gnubg.cancel_active();
+
     let snap = {
+        // Match the lock order used by new_match/load_saved_match.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.start_next_game()?;
+        pending.clear();
         build_snapshot(&guard)
     };
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
+    }
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
     persist_autosave_state(&app, true)?;
     Ok(snap)
 }
