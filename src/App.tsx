@@ -638,6 +638,10 @@ export function App() {
 
   useEffect(() => {
     if (!pendingCubeAdvice) return;
+    if (tutorMode !== "tutor" || tutorHelpFor === "checker" || replayIndex !== null || autoPlay) {
+      setPendingCubeAdvice(null);
+      return;
+    }
     const currentState = snapshotRef.current?.state;
     if (!isCubeOfferAdviceRelevant(currentState, pendingCubeAdvice.metadata)) {
       setPendingCubeAdvice(null);
@@ -685,7 +689,7 @@ export function App() {
         }
       }
     };
-  }, [pendingCubeAdvice, isAiThinking, vsComputer]);
+  }, [pendingCubeAdvice, isAiThinking, vsComputer, tutorMode, tutorHelpFor, replayIndex, autoPlay]);
 
   // Checker analysis starts when a complete legal move is assembled; cube
   // analysis starts before the roll so Double/No Double guidance is ready.
