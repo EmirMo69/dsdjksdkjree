@@ -759,7 +759,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null || showMatchMenu) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Equal opening dice are re-rolled by the dedicated tie handler below.
     // Do not race it with the Auto-play loop.
@@ -887,7 +887,17 @@ export function App() {
           }
 
           if (!cancelled) {
-            if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
+            if (phase === "ResignationOffered") {
+              if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
+                playGameEndSound(
+                  nextSnap.state.last_game_winner?.[0] === "White",
+                  nextSnap.state.phase === "MatchOver"
+                );
+                setStatusMsg("رایانه استعفا را پذیرفت.");
+              } else {
+                setStatusMsg("رایانه استعفا را نپذیرفت.");
+              }
+            } else if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
               if (nextSnap.state.last_game_winner) {
                 playGameEndSound(
@@ -1112,7 +1122,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel, showMatchMenu]);
 
   const runAction = async (
     cmd: string,
@@ -1911,6 +1921,23 @@ export function App() {
           </button>
           <button type="button" onClick={handleSave}>
             ذخیره
+          </button>
+          <button
+            type="button"
+            className="tutor-pill"
+            title="بازگشت به منوی مسابقه؛ بدون تغییر نتیجه و با حفظ ذخیرهٔ خودکار"
+            onClick={() => {
+              setAutoPlay(false);
+              aiRunIdRef.current += 1;
+              aiRunningRef.current = false;
+              setIsAiThinking(false);
+              hedgeHog.interrupt();
+              hedgeHogSharded.interrupt();
+              invoke("cancel_engine_analysis").catch(() => {});
+              setShowMatchMenu(true);
+            }}
+          >
+            خروج از مسابقه
           </button>
           <button
             type="button"
