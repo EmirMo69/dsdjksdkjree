@@ -587,6 +587,10 @@ fn ai_move_position_matches(current: &MatchState, expected: &MatchState) -> bool
     same_match_decision_position(current, expected, TurnPhase::NeedMove)
 }
 
+fn ai_next_game_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::GameOver)
+}
+
 fn resolve_ai_turn_steps(
     state: &MatchState,
     chosen_steps: Option<Vec<CheckerStep>>,
@@ -1076,6 +1080,28 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Advances Auto-play only if the exact game-over state it observed is still current.
+/// A stop/new-match action while the pacing delay is pending must not advance a newer game.
+#[tauri::command]
+pub fn start_next_game_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let (snap, advanced) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_next_game_position_matches(&guard, &expected_state) {
+            (build_snapshot(&guard), false)
+        } else {
+            guard.start_next_game()?;
+            (build_snapshot(&guard), true)
+        }
+    };
+    if advanced {
+        persist_autosave_state(&app, true)?;
+    }
     Ok(snap)
 }
 
@@ -3356,6 +3382,38 @@ mod ai_cube_response_tests {
         current = expected.clone();
         current.phase = TurnPhase::CubeOffered;
         assert!(!ai_roll_position_matches(&current, &expected));
+    }
+
+    #[test]
+    fn auto_play_next_game_requires_the_exact_game_over_state() {
+        let mut expected = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        expected.phase = TurnPhase::GameOver;
+        expected.score = [3, 5];
+        expected.last_game_winner = Some((Player::Black, crate::core::GameOutcomeType::Normal, 2));
+        assert!(ai_next_game_position_matches(&expected, &expected));
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!ai_next_game_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.game_number += 1;
+        assert!(!ai_next_game_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.phase = TurnPhase::MatchOver;
+        assert!(!ai_next_game_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.move_history.push(crate::core::TurnRecord {
+            game_number: expected.game_number,
+            turn_index: 1,
+            player: Player::White,
+            action_type: "stale".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        assert!(!ai_next_game_position_matches(&changed, &expected));
     }
 
     #[test]
