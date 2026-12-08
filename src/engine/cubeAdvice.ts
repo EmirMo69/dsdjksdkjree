@@ -75,9 +75,7 @@ export function buildHedgeHogCubeOfferAdvice(
   const bestDoubleGrade = doubleTakeGrade !== null && doublePassGrade !== null
     ? Math.min(doubleTakeGrade, doublePassGrade)
     : null;
-  const bestGrade = noDoubleGrade !== null && bestDoubleGrade !== null
-    ? Math.max(noDoubleGrade, bestDoubleGrade)
-    : null;
+  const bestGrade = decision.shouldDouble ? bestDoubleGrade : noDoubleGrade;
 
   return {
     recommended_action: decision.shouldDouble ? "Double" : "No double",
@@ -90,10 +88,10 @@ export function buildHedgeHogCubeOfferAdvice(
     beaver_take_equity: null,
     beaver_drop_equity: null,
     equity_loss_if_double: bestGrade !== null && bestDoubleGrade !== null
-      ? Math.max(0, bestGrade - bestDoubleGrade)
+      ? (decision.shouldDouble ? 0 : Math.max(0, bestGrade - bestDoubleGrade))
       : null,
     equity_loss_if_no_double: bestGrade !== null && noDoubleGrade !== null
-      ? Math.max(0, bestGrade - noDoubleGrade)
+      ? (decision.shouldDouble ? Math.max(0, bestGrade - noDoubleGrade) : 0)
       : null,
     primary_unit: state.mode === "MatchPlay" ? "MWC" : "EMG",
     grade_unit: hasNormalized ? "EMG" : state.mode === "MatchPlay" ? "MWC" : "EMG",
