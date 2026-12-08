@@ -9,7 +9,7 @@ import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId } from "./engine/hedgehog";
+import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
 import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
@@ -64,6 +64,15 @@ import "./styles/app.css";
 
 function makeTutorMoveKey(positionOgid: string, steps: CheckerStep[]): string {
   return `${positionOgid}|${steps.map((step) => `${step.from}:${step.to}:${step.hit ? 1 : 0}`).join(",")}`;
+}
+
+function toHedgeHogTutorCandidates(candidates: HedgeHogMove[]) {
+  return candidates.map((candidate, index) => {
+    const equity = [candidate.equity_nply, candidate.cubeless_equity, candidate.eval?.equity]
+      .find((value): value is number => typeof value === "number" && Number.isFinite(value));
+    if (equity === undefined) throw new Error(`HedgeHog candidate ${index + 1} has no finite equity score.`);
+    return { resulting_ogid: candidate.resulting_ogid, move_notation: candidate.move_notation, equity, mwc: candidate.mwc ?? null };
+  });
 }
 
 export function App() {
@@ -1255,12 +1264,7 @@ export function App() {
       playedSteps: steps,
       depthLabel: "2-ply",
       engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
-      candidates: candidates.map((candidate) => ({
-        resulting_ogid: candidate.resulting_ogid,
-        move_notation: candidate.move_notation,
-        equity: candidate.equity_nply,
-        mwc: candidate.mwc ?? null,
-      })),
+      candidates: toHedgeHogTutorCandidates(candidates),
     });
   };
 
@@ -1346,12 +1350,7 @@ export function App() {
           playedSteps: steps,
           depthLabel: `${tutorPly}-ply`,
           engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
-          candidates: candidates.map((candidate) => ({
-            resulting_ogid: candidate.resulting_ogid,
-            move_notation: candidate.move_notation,
-            equity: candidate.equity_nply,
-            mwc: candidate.mwc ?? null,
-          })),
+          candidates: toHedgeHogTutorCandidates(candidates),
         });
       } else {
         result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
