@@ -31,13 +31,28 @@ export function isCubeDecisionActionRecorded(
   const player = advice.decision_player;
   if (!current || !matchId || current.id !== matchId ||
       gameNumber == null || turnIndex == null ||
-      !player || current.game_number !== gameNumber) return false;
-  return current.move_history.some((record) =>
+      !player || current.game_number !== gameNumber ||
+      current.turn_index !== turnIndex + 1) return false;
+
+  const action = current.move_history.find((record) =>
     record.game_number === gameNumber &&
     record.turn_index === turnIndex + 1 &&
     record.player === player &&
     (record.action_type === "double_offer" || record.action_type === "no_double")
   );
+  if (!action) return false;
+
+  // A Double recommendation is relevant only while that exact offer is
+  // awaiting the opponent's response. Once Take/Pass is resolved, hide it.
+  if (action.action_type === "double_offer") {
+    return current.phase === "CubeOffered" && current.turn !== player;
+  }
+
+  // A No Double decision remains visible while the same player is playing
+  // the resulting roll, then expires as soon as the turn advances.
+  return action.action_type === "no_double" &&
+    current.phase === "NeedMove" &&
+    current.turn === player;
 }
 
 export function isCubeOfferAdviceRelevant(
