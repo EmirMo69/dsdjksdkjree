@@ -552,6 +552,33 @@ mod tests {
     }
 
     #[test]
+    fn failed_new_match_autosave_rolls_back_the_previous_match_archive() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut current = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        current.turn_index = 1;
+        current.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&current, &[], false, true).unwrap();
+
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_new_match_autosave
+             BEFORE INSERT ON active_autosave
+             WHEN NEW.id = 'current'
+             BEGIN SELECT RAISE(ABORT, 'forced autosave failure'); END;"
+        ).unwrap();
+
+        let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let result = db.archive_and_save_new_match(&current, &[], &next, true);
+        assert!(result.is_err());
+
+        // The archive write ran first inside the transaction, but must be rolled
+        // back when installing the replacement autosave fails.
+        assert!(db.load_match(&current.id).is_err());
+        let autosave = db.load_autosave().unwrap().unwrap();
+        assert_eq!(autosave.state.id, current.id);
+        assert_eq!(autosave.state, current);
+    }
+
+    #[test]
     fn test_corrupted_autosave_returns_error_without_losing_matches_and_recovers() {
         let mut db = Database::open_in_memory().unwrap();
         let saved = MatchState::new(GameMode::MatchPlay, 5, false, false);
