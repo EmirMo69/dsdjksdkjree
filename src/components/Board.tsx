@@ -229,6 +229,8 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
+  resignationOffer,
+  onRespondResignation,
   onStartNextGame,
   onNewMatch,
 }) => {
