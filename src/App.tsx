@@ -2130,6 +2130,10 @@ export function App() {
 
       {showMatchMenu && (
         <div className="match-drawer">
+          <div className="match-drawer-header">
+            <strong>منوی مسابقه</strong>
+            <button type="button" className="btn-small" onClick={() => setShowMatchMenu(false)}>بازگشت به بازی</button>
+          </div>
           <button
             type="button"
             onClick={() => {
