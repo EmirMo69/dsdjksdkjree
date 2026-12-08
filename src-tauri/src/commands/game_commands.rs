@@ -615,10 +615,9 @@ fn resolve_ai_turn_steps(
     }
 }
 
-/// Atomic Auto-play roll: if any part of the pre-analysis position changed,
-/// return the fresh snapshot without rolling. Manual roll_dice remains unchanged.
+/// Atomically rolls only if the exact no-dice turn observed by the UI or Auto-play is still current.
 #[tauri::command]
-pub fn roll_ai_dice_if_unchanged(
+pub fn roll_dice_if_unchanged(
     app: State<AppState>,
     expected_state: MatchState,
 ) -> Result<MatchSnapshot, String> {
@@ -645,9 +644,9 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
     Ok(snap)
 }
 
-/// Rolls the opening dice for Auto-play only when the observed opening state is unchanged.
+/// Rolls opening dice only when the exact opening state observed by the UI or Auto-play is unchanged.
 #[tauri::command]
-pub fn roll_ai_opening_dice_if_unchanged(
+pub fn roll_opening_dice_if_unchanged(
     app: State<AppState>,
     expected_state: MatchState,
 ) -> Result<MatchSnapshot, String> {
@@ -708,6 +707,24 @@ pub fn apply_move_if_unchanged(
             return Err("موقعیت بازی هنگام ثبت حرکت تغییر کرده است؛ حرکت قدیمی ثبت نشد.".into());
         }
         guard.apply_move(steps)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Commits a manual cube offer only against the exact pre-roll state shown to the player.
+#[tauri::command]
+pub fn offer_double_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble) {
+            return Err("موقعیت بازی هنگام پیشنهاد دوبرابر کردن تغییر کرده است.".into());
+        }
+        guard.offer_double()?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -1063,6 +1080,45 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         elapsed_ms: analysis.elapsed_ms,
         engine_version: analysis.engine_version,
     })
+}
+
+/// Applies a human Take/Pass/Beaver choice only to the exact pending double shown.
+#[tauri::command]
+pub fn respond_double_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    take: bool,
+    is_beaver: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::CubeOffered) {
+            return Err("پیشنهاد کیوب هنگام ثبت پاسخ تغییر کرده است.".into());
+        }
+        guard.respond_double(take, is_beaver)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Applies a human Beaver Take/Pass choice only to the exact pending Beaver shown.
+#[tauri::command]
+pub fn respond_beaver_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    take: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::BeaverOffered) {
+            return Err("پیشنهاد Beaver هنگام ثبت پاسخ تغییر کرده است.".into());
+        }
+        guard.respond_beaver(take)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
 }
 
 #[tauri::command]

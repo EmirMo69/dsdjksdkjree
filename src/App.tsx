@@ -403,10 +403,10 @@ export function App() {
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
-          runAction("roll_opening_dice");
+          runAction("roll_opening_dice_if_unchanged", { expectedState: snapshot.state });
         } else if (phase === "NeedRollOrDouble" && (!vsComputer || turn === "White")) {
           e.preventDefault();
-          runAction("roll_dice");
+          runAction("roll_dice_if_unchanged", { expectedState: snapshot.state });
         }
       } else if ((e.key === "z" || e.key === "Z") && replayIndex === null) {
         if (snapshot.state.phase === "NeedMove") {
@@ -454,7 +454,7 @@ export function App() {
     if (phase !== "OpeningRoll" || !dice || dice.d1 !== dice.d2) return;
 
     const timer = setTimeout(() => {
-      runAction("roll_opening_dice");
+      runAction("roll_opening_dice_if_unchanged", { expectedState: snapshot.state });
     }, 700);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -814,7 +814,7 @@ export function App() {
         if (phase === "OpeningRoll") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const openingSnap = await invoke<MatchSnapshot>("roll_ai_opening_dice_if_unchanged", { expectedState: snapshot.state });
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice_if_unchanged", { expectedState: snapshot.state });
           if (!cancelled) {
             handleRollResultFeedback(openingSnap);
             setSnapshot(openingSnap);
@@ -977,7 +977,7 @@ export function App() {
           // Revalidate and roll atomically in Rust. A cube offer, board
           // edit, turn change, or score change after analysis must not
           // allow this stale Auto-play cycle to roll the new position.
-          const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
+          const rolledSnap = await invoke<MatchSnapshot>("roll_dice_if_unchanged", {
             expectedState: snapshot.state,
           });
           if (cancelled) return;
@@ -1131,9 +1131,9 @@ export function App() {
       // Most state changes invalidate older Tutor work. Hints deliberately
       // keeps its just-committed move evaluation alive to show the warning.
       if (!preserveTutorState) tutorRunIdRef.current += 1;
-      if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
+      if (cmd === "roll_dice_if_unchanged" || cmd === "roll_opening_dice_if_unchanged") {
         handleRollResultFeedback(snap);
-        if (cmd === "roll_opening_dice" && snap.state.dice) {
+        if (cmd === "roll_opening_dice_if_unchanged" && snap.state.dice) {
           const { d1, d2 } = snap.state.dice;
           if (snap.state.phase === "OpeningRoll") {
             msg = `Opening roll tie (${d1} vs ${d2})! Both players must roll again.`;
@@ -1147,9 +1147,9 @@ export function App() {
             msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
           }
         }
-      } else if (cmd === "offer_double") {
+      } else if (cmd === "offer_double_if_unchanged") {
         playCubeOfferSound();
-      } else if (cmd === "respond_double" || cmd === "respond_beaver") {
+      } else if (cmd === "respond_double_if_unchanged" || cmd === "respond_beaver_if_unchanged") {
         if (args?.take) {
           playCubeTakeSound();
         } else {
@@ -1186,7 +1186,7 @@ export function App() {
       if (!preserveTutorState) setTutorWarning(null);
       setAnalysisError(null);
       setErrorMsg(null);
-      if (msg && cmd !== "roll_opening_dice") setStatusMsg(msg);
+      if (msg && cmd !== "roll_opening_dice_if_unchanged") setStatusMsg(msg);
       return true;
     } catch (e) {
       setErrorMsg(String(e));
@@ -2349,15 +2349,15 @@ export function App() {
             }}
             onRollDice={() =>
               state.phase === "OpeningRoll"
-                ? runAction("roll_opening_dice")
-                : runAction("roll_dice")
+                ? runAction("roll_opening_dice_if_unchanged", { expectedState: state })
+                : runAction("roll_dice_if_unchanged", { expectedState: state })
             }
-            onOfferDouble={() => runAction("offer_double")}
+            onOfferDouble={() => runAction("offer_double_if_unchanged", { expectedState: state })}
             onRespondDouble={(take, isBeaver) =>
-              runAction("respond_double", { take, isBeaver })
+              runAction("respond_double_if_unchanged", { expectedState: state, take, isBeaver })
             }
-            onRespondBeaver={(take) => runAction("respond_beaver", { take })}
-            onStartNextGame={() => runAction("start_next_game")}
+            onRespondBeaver={(take) => runAction("respond_beaver_if_unchanged", { expectedState: state, take })}
+            onStartNextGame={() => runAction("start_next_game_if_unchanged", { expectedState: state })}
             onNewMatch={() => setShowMatchMenu(true)}
           />
           </div>
