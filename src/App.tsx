@@ -560,7 +560,6 @@ export function App() {
         2,
         sourceState.is_crawford,
         hedgehogModel,
-        "low",
       );
       return buildHedgeHogCubeOfferAdvice(decision, sourceState);
     };
