@@ -97,5 +97,10 @@ describe("cube decision advice", () => {
       dice: { d1: 6, d2: 1 },
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterRoll, meta)).toBe(false);
+    const nextGame = {
+      ...afterOffer,
+      game_number: state.game_number + 1,
+    } as unknown as MatchState;
+    expect(isCubeOfferAdviceRelevant(nextGame, meta)).toBe(false);
   });
 });
