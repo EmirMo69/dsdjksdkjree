@@ -136,7 +136,6 @@ export function App() {
     runId: number;
     promise: Promise<MoveDecisionEvaluation | null>;
   } | null>(null);
-  const preserveHintsAfterCommitRef = useRef(false);
   const cubeOfferRunIdRef = useRef(0);
   const cubeOfferEngineRef = useRef<"hedgehog" | "gnubg" | null>(null);
   const cubeDecisionSourceRef = useRef<PendingCubeDecisionAdvice | null>(null);
@@ -2183,23 +2182,18 @@ export function App() {
                 ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps)
                 : null;
               const activeKey = tutorEvaluationRef.current?.key ?? null;
-              const preserveCommittedHints = preserveHintsAfterCommitRef.current && steps.length === 0;
-              if (preserveCommittedHints) {
-                preserveHintsAfterCommitRef.current = false;
-              } else {
-                if ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey)) {
-                  tutorRunIdRef.current += 1;
-                  tutorEvaluationRef.current = null;
-                  setPendingHint(null);
-                  if (isTutorAnalyzing) {
-                    const tutorEngine = snapshot ? getTutorAnalysisEngine(snapshot.state.mode, activeEngine) : activeEngine;
-                    if (tutorEngine === "hedgehog") hedgeHog.dispose();
-                    else invoke("cancel_engine_analysis").catch(() => {});
-                    setIsTutorAnalyzing(false);
-                  }
+              if ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey)) {
+                tutorRunIdRef.current += 1;
+                tutorEvaluationRef.current = null;
+                setPendingHint(null);
+                if (isTutorAnalyzing) {
+                  const tutorEngine = snapshot ? getTutorAnalysisEngine(snapshot.state.mode, activeEngine) : activeEngine;
+                  if (tutorEngine === "hedgehog") hedgeHog.dispose();
+                  else invoke("cancel_engine_analysis").catch(() => {});
+                  setIsTutorAnalyzing(false);
                 }
-                setTutorWarning(null);
               }
+              setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
