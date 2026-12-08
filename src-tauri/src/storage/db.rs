@@ -388,6 +388,59 @@ impl Database {
         Ok(())
     }
 
+    /// Atomically archives the active unfinished game and installs the new match autosave.
+    /// A failure in either write rolls back both changes, so Home/New Match cannot leave
+    /// the saved-match list and active autosave describing different transitions.
+    pub fn archive_and_save_new_match(
+        &mut self,
+        current: &MatchState,
+        pending_steps: &[CheckerStep],
+        next_state: &MatchState,
+        vs_computer: bool,
+    ) -> Result<(), String> {
+        // Decode the autosave before opening the write transaction. The caller holds
+        // the application DB mutex, so no other app operation can change it meanwhile.
+        let autosave = self.load_autosave()?;
+        let archived_state = match autosave {
+            Some(record) if is_unfinished_resumable(&record.state, &record.pending_steps) => {
+                Some(record.state)
+            }
+            _ if is_unfinished_resumable(current, pending_steps) => Some(current.clone()),
+            _ => None,
+        };
+
+        if !next_state.board.is_valid() {
+            return Err("Refusing to autosave an invalid board state.".into());
+        }
+        let now = Utc::now().to_rfc3339();
+        let next_json = serde_json::to_string(next_state)
+            .map_err(|e| format!("Failed to serialize autosave MatchState: {}", e))?;
+        let pending_json = serde_json::to_string(&[] as &[CheckerStep])
+            .map_err(|e| format!("Failed to serialize autosave pending_steps: {}", e))?;
+
+        let tx = self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start new-match transaction: {}", e))?;
+
+        if let Some(state) = archived_state {
+            let state_json = serde_json::to_string(&state)
+                .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
+            let mode_str = format!("{:?}", state.mode);
+            tx.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)\n                 ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, target_score = excluded.target_score,\n                 score_white = excluded.score_white, score_black = excluded.score_black, game_number = excluded.game_number,\n                 state_json = excluded.state_json, updated_at = excluded.updated_at",
+                params![state.id, mode_str, state.target_score, state.score[0], state.score[1], state.game_number, state_json, now],
+            ).map_err(|e| format!("Failed to archive previous match: {}", e))?;
+        }
+
+        tx.execute(
+            "INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)\n             VALUES ('current', ?1, ?2, ?3, 0, ?4, ?5)\n             ON CONFLICT(id) DO UPDATE SET match_id = excluded.match_id, state_json = excluded.state_json,\n             pending_steps_json = excluded.pending_steps_json, dice_swapped = 0, vs_computer = excluded.vs_computer,\n             updated_at = excluded.updated_at",
+            params![next_state.id, next_json, pending_json, if vs_computer { 1i64 } else { 0i64 }, now],
+        ).map_err(|e| format!("Failed to write new-match autosave: {}", e))?;
+
+        tx.commit().map_err(|e| format!("Failed to commit new-match transaction: {}", e))?;
+        Ok(())
+    }
+
     /// Preserves the current unfinished autosave in the `matches` table so starting a new game
     /// never deletes the user's previous game.
     pub fn archive_autosave_to_matches(&self) -> Result<Option<String>, String> {
