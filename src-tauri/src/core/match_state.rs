@@ -288,8 +288,17 @@ impl MatchState {
         if self.phase != TurnPhase::BeaverOffered {
             return Err("No beaver offer is currently pending.".into());
         }
-        let cube_context_before = self.cube_decision_context();
         let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        if self.mode != GameMode::MoneyGame
+            || !self.beaver
+            || !(4..=64).contains(&self.cube.value)
+            || !self.cube.value.is_power_of_two()
+            || self.cube.owner != Some(beaverer)
+            || self.turn != beaverer.opponent()
+        {
+            return Err("The pending Beaver offer is not valid for this game state.".into());
+        }
+        let cube_context_before = self.cube_decision_context();
         let responder = beaverer.opponent();
 
         self.turn_index += 1;
