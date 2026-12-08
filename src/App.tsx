@@ -578,7 +578,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    if ((!vsComputer && !autoPlay) || !snapshot || homeScreen || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
@@ -864,7 +864,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, homeScreen, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
