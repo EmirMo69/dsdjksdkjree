@@ -713,17 +713,16 @@ const CUBE_TUTOR_LOOKAHEAD_ROLLS: u8 = 2;
 /// Evaluates the current player's own Double/No Double decision before the offer is made.
 /// The same result remains valid if that exact decision is subsequently recorded as double_offer.
 #[tauri::command]
-pub async fn get_cube_offer_advice(app: State<'_, AppState>) -> Result<CubeOfferAdvice, String> {
-    let decision_state = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.mode != GameMode::MoneyGame {
-            return Err("Match Play cube advice is evaluated by the MET-aware HedgeHog engine.".into());
-        }
-        if guard.phase != TurnPhase::NeedRollOrDouble || !guard.can_double() || guard.dice.is_some() {
-            return Err("در این وضعیت تصمیم Double/No Double در دسترس نیست.".into());
-        }
-        guard.clone()
-    };
+pub async fn get_cube_offer_advice(
+    app: State<'_, AppState>,
+    decision_state: MatchState,
+) -> Result<CubeOfferAdvice, String> {
+    if decision_state.mode != GameMode::MoneyGame {
+        return Err("Match Play cube advice is evaluated by the MET-aware HedgeHog engine.".into());
+    }
+    if decision_state.phase != TurnPhase::NeedRollOrDouble || !decision_state.can_double() || decision_state.dice.is_some() {
+        return Err("در این وضعیت تصمیم Double/No Double در دسترس نیست.".into());
+    }
 
     let beaver_enabled = decision_state.beaver;
     let original_cube_value = decision_state.cube.value;
@@ -784,15 +783,15 @@ pub async fn get_cube_offer_advice(app: State<'_, AppState>) -> Result<CubeOffer
         &decision_state,
         TurnPhase::NeedRollOrDouble,
     );
-    let was_offered = current.id == decision_state.id &&
+    let decision_was_recorded = current.id == decision_state.id &&
         current.game_number == decision_state.game_number &&
         current.move_history.iter().any(|record| {
-        record.game_number == decision_state.game_number &&
-        record.turn_index == decision_state.turn_index.saturating_add(1) &&
-        record.player == decision_state.turn &&
-        record.action_type == "double_offer"
-    });
-    if !same_live_decision && !was_offered {
+            record.game_number == decision_state.game_number &&
+            record.turn_index == decision_state.turn_index.saturating_add(1) &&
+            record.player == decision_state.turn &&
+            (record.action_type == "double_offer" || record.action_type == "no_double")
+        });
+    if !same_live_decision && !decision_was_recorded {
         return Err("موقعیت بازی هنگام تحلیل تصمیم کیوب تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
     }
 
