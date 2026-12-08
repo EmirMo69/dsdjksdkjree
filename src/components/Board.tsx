@@ -983,6 +983,9 @@ export const Board: React.FC<BoardProps> = ({
             <span className="status-pill pill-warn">
               {resignationOffer.offered_by} offers {resignationOffer.level === "Match" ? "whole-match" : resignationOffer.level.toLowerCase()} resignation
             </span>
+            <span className="status-pill" data-testid="resignation-responder">
+              {resignationOffer.offered_by === "White" ? "Black" : "White"} must respond
+            </span>
             {interactiveTurn ? (
               <>
                 <button
