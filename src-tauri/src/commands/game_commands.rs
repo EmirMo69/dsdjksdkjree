@@ -1616,6 +1616,10 @@ pub fn save_current_match(app: State<AppState>) -> Result<String, String> {
     Ok(guard.id.clone())
 }
 
+fn is_reselecting_active_match(active_id: &str, selected_id: &str) -> bool {
+    active_id == selected_id
+}
+
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
     let (snap, switched_match) = {
@@ -1626,7 +1630,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             .map_err(|_| "Pending lock poisoned")?
             .clone();
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if current.id == id {
+        if is_reselecting_active_match(&current.id, &id) {
             // Selecting the active match is a no-op: preserve its live state,
             // including an in-progress checker sequence and dice orientation.
             (build_snapshot(&current), false)
@@ -3834,6 +3838,12 @@ mod resignation_response_command_tests {
 #[cfg(test)]
 mod saved_match_switch_tests {
     use super::*;
+
+    #[test]
+    fn selecting_the_active_match_is_a_no_op_not_a_transient_state_reset() {
+        assert!(is_reselecting_active_match("match-1", "match-1"));
+        assert!(!is_reselecting_active_match("match-1", "match-2"));
+    }
 
     #[test]
     fn archiving_before_loading_another_match_preserves_the_active_match() {
