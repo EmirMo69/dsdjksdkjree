@@ -538,7 +538,7 @@ export function App() {
     const runId = ++cubeOfferRunIdRef.current;
     let cancelled = false;
     const specialMoneyRules = sourceState.mode === "MoneyGame" && (sourceState.jacoby || sourceState.beaver);
-    const useHedgeHog = sourceState.mode === "MatchPlay" || (activeEngine === "hedgehog" && !specialMoneyRules);
+    const useHedgeHog = sourceState.mode === "MatchPlay" || (activeEngine !== "gnubg" && !specialMoneyRules);
     cubeOfferEngineRef.current = useHedgeHog ? "hedgehog" : "gnubg";
     setCubeOfferAdvice(null);
     setCubeOfferAdviceError(null);
@@ -629,7 +629,7 @@ export function App() {
     const specialMoneyRules = source.decisionState.mode === "MoneyGame" &&
       (source.decisionState.jacoby || source.decisionState.beaver);
     const usesHedgeHog = source.decisionState.mode === "MatchPlay" ||
-      (activeEngine === "hedgehog" && !specialMoneyRules);
+      (activeEngine !== "gnubg" && !specialMoneyRules);
     if (usesHedgeHog) return;
     const alreadyGraded = cubeOfferAdvice?.decision_match_id === source.metadata.decision_match_id &&
       cubeOfferAdvice?.decision_turn_index === source.metadata.decision_turn_index;
@@ -2327,19 +2327,39 @@ export function App() {
               </p>
             )}
 
-            {tutorMode === "tutor" && tutorHelpFor !== "checker" && (cubeOfferAdviceLoading || cubeOfferAdviceError || cubeOfferAdvice) && (
+            {tutorMode === "tutor" && tutorHelpFor !== "checker" && (cubeOfferAdviceLoading || cubeOfferAdviceError || cubeOfferAdvice || pendingCubeAdvice) && (
               <div className="tutor-feedback-line" data-testid="cube-offer-advice" role="status">
                 <strong>تحلیل تصمیم Double / No Double</strong>
-                {cubeOfferAdviceLoading && <span>در حال ارزیابی cubeful موقعیت پیش از رول…</span>}
+                {cubeOfferAdviceLoading && <span>در حال ارزیابی cubeful موقعیت…</span>}
+                {pendingCubeAdvice && !cubeOfferAdviceLoading && <span>تصمیم ثبت شد؛ برای جلوگیری از تأخیر نوبت حریف، تحلیل پس از پایان نوبت او انجام می‌شود.</span>}
                 {cubeOfferAdviceError && <span className="muted-inline">{cubeOfferAdviceError.replace(/^Error: /, "")}</span>}
                 {cubeOfferAdvice && isCubeOfferAdviceRelevant(snapshot?.state, cubeOfferAdvice) && (
                   <>
-                    <strong>پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</strong>
+                    <strong>
+                      {state.move_history.some((record) =>
+                        record.game_number === cubeOfferAdvice.decision_game_number &&
+                        record.turn_index === (cubeOfferAdvice.decision_turn_index ?? -1) + 1 &&
+                        record.player === cubeOfferAdvice.decision_player &&
+                        record.action_type === "double_offer"
+                      )
+                        ? (cubeOfferAdvice.recommended_action === "Double" ? "ارزیابی Double ثبت‌شده: درست" : "ارزیابی Double ثبت‌شده: بهتر بود No Double")
+                        : state.move_history.some((record) =>
+                            record.game_number === cubeOfferAdvice.decision_game_number &&
+                            record.turn_index === (cubeOfferAdvice.decision_turn_index ?? -1) + 1 &&
+                            record.player === cubeOfferAdvice.decision_player &&
+                            record.action_type === "no_double"
+                          )
+                          ? (cubeOfferAdvice.recommended_action === "No double" ? "ارزیابی No Double ثبت‌شده: درست" : "ارزیابی No Double ثبت‌شده: بهتر بود Double")
+                          : (cubeOfferAdvice.recommended_action === "Double" ? "پیشنهاد مربی: Double" : "پیشنهاد مربی: No Double")}
+                    </strong>
                     <span>No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</b></span>
                     <span>Double / Take: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</b></span>
                     <span>Double / Pass: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</b></span>
                     {cubeOfferAdvice.beaver_take_equity !== null && (
                       <span>Double / Beaver: <b className="mono">{formatCubeEquity(cubeOfferAdvice.beaver_take_equity, "EMG")}</b></span>
+                    )}
+                    {cubeOfferAdvice.beaver_drop_equity !== null && (
+                      <span>Beaver / Drop: <b className="mono">{formatCubeEquity(cubeOfferAdvice.beaver_drop_equity, "EMG")}</b></span>
                     )}
                     {cubeOfferAdvice.primary_unit === "MWC" && cubeOfferAdvice.no_double_norm_eq !== null && (
                       <span>Normalized EMG — No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.no_double_norm_eq, "EMG")}</b> · Double/Take: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_take_norm_eq, "EMG")}</b> · Double/Pass: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_pass_norm_eq, "EMG")}</b></span>
