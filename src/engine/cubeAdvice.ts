@@ -73,9 +73,13 @@ export function buildHedgeHogCubeOfferAdvice(
   const doublePassNorm = finiteOrNull(decision.doublePassNormEq);
   const hasNormalized = noDoubleNorm !== null && doubleTakeNorm !== null && doublePassNorm !== null;
 
-  const noDoubleGrade = hasNormalized ? noDoubleNorm : noDouble;
-  const doubleTakeGrade = hasNormalized ? doubleTakeNorm : doubleTake;
-  const doublePassGrade = hasNormalized ? doublePassNorm : doublePass;
+  // Match Play decisions must be graded in normalized EMG, never in MWC.
+  // If HedgeHog omits any normalized component, keep the MWC display values
+  // but do not manufacture an error grade from a different unit.
+  const hasGradeInputs = state.mode !== "MatchPlay" || hasNormalized;
+  const noDoubleGrade = hasGradeInputs ? (hasNormalized ? noDoubleNorm : noDouble) : null;
+  const doubleTakeGrade = hasGradeInputs ? (hasNormalized ? doubleTakeNorm : doubleTake) : null;
+  const doublePassGrade = hasGradeInputs ? (hasNormalized ? doublePassNorm : doublePass) : null;
   const bestDoubleGrade = doubleTakeGrade !== null && doublePassGrade !== null
     ? Math.min(doubleTakeGrade, doublePassGrade)
     : null;
@@ -98,7 +102,7 @@ export function buildHedgeHogCubeOfferAdvice(
       ? (decision.shouldDouble ? Math.max(0, bestGrade - noDoubleGrade) : 0)
       : null,
     primary_unit: state.mode === "MatchPlay" ? "MWC" : "EMG",
-    grade_unit: hasNormalized ? "EMG" : state.mode === "MatchPlay" ? "MWC" : "EMG",
+    grade_unit: "EMG",
     explanation_fa: decision.reason || (decision.shouldDouble
       ? "ارزیابی cubeful موتور HedgeHog نشان می‌دهد Double در این موقعیت بهتر است."
       : "ارزیابی cubeful موتور HedgeHog نشان می‌دهد فعلاً No Double بهتر است."),
