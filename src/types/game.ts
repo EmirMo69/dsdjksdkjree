@@ -249,6 +249,7 @@ export interface CubeOfferAdvice {
   lookahead_rolls: number;
   elapsed_ms: number | null;
   engine_version: string | null;
+  decision_match_id?: string;
   decision_game_number?: number;
   decision_turn_index?: number;
   decision_player?: Player;
