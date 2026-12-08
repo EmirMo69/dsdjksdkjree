@@ -934,7 +934,7 @@ export const Board: React.FC<BoardProps> = ({
                 </button>
               )}
               <button type="button" className="btn-board-action btn-board-danger" onClick={() => setShowResignationChoices((shown) => !shown)}>
-                Resign
+                انصراف
               </button>
             </div>
             <div className="board-center-btn center-right">
@@ -946,19 +946,19 @@ export const Board: React.FC<BoardProps> = ({
         )}
 
         {showResignationChoices && interactiveTurn && (phase === "NeedMove" || phase === "NeedRollOrDouble") && (
-          <div className="board-center-btn resignation-choice-group cube-response-group" role="group" aria-label="Resignation level">
-            <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Single"); }}>Single</button>
-            {canOfferGammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Gammon"); }}>Gammon</button>}
-            {canOfferBackgammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Backgammon"); }}>Backgammon</button>}
-            <button type="button" className="btn-board-action" onClick={() => setShowResignationChoices(false)}>Cancel</button>
+          <div className="board-center-btn resignation-choice-group cube-response-group" role="group" aria-label="سطح انصراف">
+            <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Single"); }}>تک</button>
+            {canOfferGammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Gammon"); }}>گامون</button>}
+            {canOfferBackgammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Backgammon"); }}>بک‌گامون</button>}
+            <button type="button" className="btn-board-action" onClick={() => setShowResignationChoices(false)}>لغو</button>
           </div>
         )}
 
         {phase === "ResignationOffered" && interactiveTurn && resignationOffer && (
           <div className="board-center-btn resignation-choice-group cube-response-group resignation-response-group" role="group" aria-label="Resignation response">
-            <span className="status-pill pill-warn">{resignationOffer.offered_by} offers {resignationOffer.level} resignation</span>
-            <button type="button" className="btn-board-action btn-board-primary" onClick={() => onRespondResignation(true)}>Accept</button>
-            <button type="button" className="btn-board-action btn-board-danger" onClick={() => onRespondResignation(false)}>Reject</button>
+            <span className="status-pill pill-warn">{resignationOffer.offered_by === "White" ? "سفید" : "سیاه"} پیشنهاد {resignationOffer.level === "Single" ? "انصراف تک" : resignationOffer.level === "Gammon" ? "انصراف گامون" : resignationOffer.level === "Backgammon" ? "انصراف بک‌گامون" : "انصراف از مسابقه"} داده است</span>
+            <button type="button" className="btn-board-action btn-board-primary" onClick={() => onRespondResignation(true)}>پذیرفتن</button>
+            <button type="button" className="btn-board-action btn-board-danger" onClick={() => onRespondResignation(false)}>رد کردن</button>
           </div>
         )}
 
