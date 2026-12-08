@@ -448,6 +448,38 @@ impl Database {
         Ok(())
     }
 
+    /// Archives the resumable autosave and removes it in one transaction for the
+    /// explicit Home-screen "start fresh" action.
+    pub fn archive_and_clear_autosave(&mut self) -> Result<Option<String>, String> {
+        let autosave = self.load_autosave()?;
+        let Some(record) = autosave else {
+            return Ok(None);
+        };
+        let archive = is_unfinished_resumable(&record.state, &record.pending_steps);
+        let archived_id = archive.then(|| record.state.id.clone());
+        let tx = self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start archive-and-clear transaction: {}", e))?;
+
+        if archive {
+            let state = record.state;
+            let state_json = serde_json::to_string(&state)
+                .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
+            let now = Utc::now().to_rfc3339();
+            let mode_str = format!("{:?}", state.mode);
+            tx.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)\n                 ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, target_score = excluded.target_score,\n                 score_white = excluded.score_white, score_black = excluded.score_black, game_number = excluded.game_number,\n                 state_json = excluded.state_json, updated_at = excluded.updated_at",
+                params![state.id, mode_str, state.target_score, state.score[0], state.score[1], state.game_number, state_json, now],
+            ).map_err(|e| format!("Failed to archive autosaved match: {}", e))?;
+        }
+
+        tx.execute("DELETE FROM active_autosave WHERE id = 'current'", [])
+            .map_err(|e| format!("Failed to clear active autosave: {}", e))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit archive-and-clear transaction: {}", e))?;
+        Ok(archived_id)
+    }
+
     /// Preserves the current unfinished autosave in the `matches` table so starting a new game
     /// never deletes the user's previous game.
     pub fn archive_autosave_to_matches(&self) -> Result<Option<String>, String> {
