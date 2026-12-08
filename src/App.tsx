@@ -1977,11 +1977,13 @@ export function App() {
                   const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
                   if (ok) { setResumePrompt(null); setHomeScreen(false); }
                 }}>بازی آزاد</button>
-                <button type="button" onClick={async () => {
-                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ ۵ امتیازی جدید شروع شود؟")) return;
-                  const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: 5, jacoby: false, beaver: false }, "Started 5-point Match");
-                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
-                }}>مسابقهٔ ۵ امتیازی</button>
+                {[3, 5, 7, 11].map((targetScore) => (
+                  <button key={targetScore} type="button" onClick={async () => {
+                    if (!window.confirm(`بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ ${targetScore} امتیازی جدید شروع شود؟`)) return;
+                    const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore, jacoby: false, beaver: false }, `Started ${targetScore}-point Match`);
+                    if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                  }}>مسابقهٔ {targetScore} امتیازی</button>
+                ))}
                 <button type="button" onClick={async () => {
                   if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. Money Game جدید شروع شود؟")) return;
                   const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game");
