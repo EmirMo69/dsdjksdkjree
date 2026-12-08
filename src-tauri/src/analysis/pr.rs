@@ -38,6 +38,11 @@ pub fn classify_error(loss: f64, t: ErrorThresholds) -> ErrorClass {
     }
 }
 
+/// GNUbg Money Game equities are normalized to a one-point cube.
+/// Dropping a Beaver loses two units of the original cube, regardless of displayed cube value.
+pub const BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS: f64 = -2.0;
+
+
 /// XG2 excludes a "No double" choice from the PR denominator when it is
 /// an obvious non-double: the no-double equity is not positive, or it is
 /// at least 0.200 EMG better than the best double response.

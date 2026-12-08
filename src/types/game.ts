@@ -231,6 +231,38 @@ export interface CubeResponseAdvice {
   engine_version: string | null;
 }
 
+export interface CubeResponseMatchMwc {
+  before: number;
+  after_pass: number;
+  status: string;
+  met: string;
+}
+
+export interface CubeOfferAdvice {
+  recommended_action: "Double" | "No double" | string;
+  no_double_equity: number | null;
+  double_take_equity: number | null;
+  double_pass_equity: number | null;
+  no_double_norm_eq: number | null;
+  double_take_norm_eq: number | null;
+  double_pass_norm_eq: number | null;
+  beaver_take_equity: number | null;
+  beaver_drop_equity: number | null;
+  equity_loss_if_double: number | null;
+  equity_loss_if_no_double: number | null;
+  primary_unit: "MWC" | "EMG";
+  grade_unit: "MWC" | "EMG";
+  explanation_fa: string;
+  lookahead_rolls: number;
+  elapsed_ms: number | null;
+  engine_version: string | null;
+  decision_match_id?: string;
+  decision_game_number?: number;
+  decision_turn_index?: number;
+  decision_player?: Player;
+  position_key?: string;
+}
+
 export interface MatchMwcInfo {
   met_name: string;
   status: string;
