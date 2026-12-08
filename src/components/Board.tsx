@@ -6,6 +6,7 @@ import {
   DiceRoll,
   MoveSequence,
   Player,
+  ResignationOffer,
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
@@ -116,6 +117,8 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
+  resignationOffer?: ResignationOffer | null;
+  onRespondResignation?: (accept: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -970,6 +973,36 @@ export const Board: React.FC<BoardProps> = ({
             >
               Drop Beaver
             </button>
+          </div>
+        )}
+
+        {phase === "ResignationOffered" && resignationOffer && (
+          <div className="board-center-btn center-right cube-response-group" data-testid="resignation-response">
+            <span className="status-pill pill-warn">
+              {resignationOffer.level === "Match" ? "Whole match" : resignationOffer.level} resignation
+            </span>
+            {interactiveTurn ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-board-action btn-board-primary"
+                  onClick={() => onRespondResignation?.(true)}
+                  data-testid="btn-accept-resignation"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  className="btn-board-action btn-board-danger"
+                  onClick={() => onRespondResignation?.(false)}
+                  data-testid="btn-decline-resignation"
+                >
+                  Decline
+                </button>
+              </>
+            ) : (
+              <span className="status-pill">Waiting for opponent</span>
+            )}
           </div>
         )}
 
