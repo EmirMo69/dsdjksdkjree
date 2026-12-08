@@ -571,7 +571,8 @@ fn same_match_decision_position(
         && current.cube == expected.cube
         && current.game_number == expected.game_number
         && current.turn_index == expected.turn_index
-        && current.move_history.len() == expected.move_history.len()
+        && current.move_history == expected.move_history
+        && current.last_game_winner == expected.last_game_winner
 }
 
 fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
@@ -3282,6 +3283,11 @@ mod ai_cube_response_tests {
         assert!(!ai_move_position_matches(&changed, &expected));
         changed = expected.clone();
         changed.game_number += 1;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        // Same board/turn counters are not sufficient if the event history
+        // was replaced or edited while an asynchronous engine search ran.
+        changed = expected.clone();
+        changed.move_history[0].action_type.push_str("_stale");
         assert!(!ai_move_position_matches(&changed, &expected));
     }
 
