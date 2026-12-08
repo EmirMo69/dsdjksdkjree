@@ -96,7 +96,7 @@ interface BoardProps {
   phase: TurnPhase;
   dice: DiceRoll | null;
   cube: CubeState;
-  resignationOffer: ResignationOffer | null;
+  resignationOffer?: ResignationOffer | null;
   canDouble: boolean;
   beaverAllowed: boolean;
   pipWhite: number;
@@ -119,8 +119,8 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
-  onOfferResignation: (level: ResignationLevel) => void;
-  onRespondResignation: (accept: boolean) => void;
+  onOfferResignation?: (level: ResignationLevel) => void;
+  onRespondResignation?: (accept: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -209,7 +209,7 @@ export const Board: React.FC<BoardProps> = ({
   phase,
   dice,
   cube,
-  resignationOffer,
+  resignationOffer = null,
   canDouble,
   beaverAllowed,
   pipWhite,
@@ -232,8 +232,8 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
-  onOfferResignation,
-  onRespondResignation,
+  onOfferResignation = () => {},
+  onRespondResignation = () => {},
   onStartNextGame,
   onNewMatch,
 }) => {
