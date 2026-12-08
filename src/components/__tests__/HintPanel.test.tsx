@@ -65,6 +65,7 @@ describe("HedgeHog HintPanel", () => {
     );
 
     expect((screen.getByRole("button", { name: "تحلیل حرکت" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("تنظیمات موتور و تحلیل پیشرفته"));
     expect((screen.getByLabelText("موتور تحلیل") as HTMLSelectElement).disabled).toBe(true);
     expect((screen.getByLabelText("مدل عصبی محلی") as HTMLSelectElement).disabled).toBe(true);
   });

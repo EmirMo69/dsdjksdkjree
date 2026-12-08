@@ -263,6 +263,9 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .die-grid-mini .die-pip-empty { width: 4px; height: 4px; }
 
 .sidebar { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sidebar > .hint-panel { order: -2; }
+.sidebar > .panel:has(.tab-row) { order: -1; }
+.sidebar > .tutor-feedback { order: 0; }
 .panel { min-width: 0; background: var(--panel); padding: 12px; border-radius: 10px; border: 1px solid var(--border); }
 .score-strip-card {
   display: flex; justify-content: space-between; align-items: center;
@@ -429,6 +432,10 @@ body, button, select, input, textarea {
 .settings-toggle, .settings-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 13px; }
 .settings-toggle input { width: 17px; height: 17px; accent-color: var(--accent); }
 .settings-field select { min-width: 150px; }
+.analysis-advanced-settings { border-top: 1px solid var(--border); padding-top: 7px; }
+.analysis-advanced-settings > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 3px 0; }
+.analysis-advanced-settings[open] { display: grid; gap: 9px; }
+.analyze-controls button { order: -1; }
 .analysis-engine-select { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
 .analysis-engine-select select { width: 100%; }
 @media (max-width: 900px) {
@@ -731,12 +738,3 @@ body, button, select, input, textarea {
 .study-position-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 .cube-badge:disabled { opacity: 1; cursor: default; }
-.forced-pass-banner {
-  position: absolute; z-index: 45; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 8px 16px; border: 1px solid rgba(255,255,255,.28); border-radius: 9px;
-  background: rgba(20, 17, 14, .92); color: #fff; text-align: center; pointer-events: none;
-  box-shadow: 0 5px 18px rgba(0,0,0,.4);
-}
-.forced-pass-banner strong { font-size: 15px; letter-spacing: .06em; }
-.forced-pass-banner span { font-size: 11px; color: rgba(255,255,255,.78); }

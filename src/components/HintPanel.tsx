@@ -75,58 +75,63 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
-      <label className="analysis-engine-select">
-        موتور تحلیل
-        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
-          <option value="auto">خودکار (GNUbg / ابتکاری)</option>
-          <option value="gnubg">GNU Backgammon</option>
-          <option value="heuristic">موتور ابتکاری داخلی</option>
-          <option value="hedgehog">HedgeHog محلی (FOX / Aureus · ۲-ply)</option>
-        </select>
-      </label>
-
-      {isHedgeHog && (
+      <details className="analysis-advanced-settings">
+        <summary>تنظیمات موتور و تحلیل پیشرفته</summary>
         <label className="analysis-engine-select">
-          مدل عصبی محلی
-          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing || engineBusy}>
-            <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
-            <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
+          موتور تحلیل
+          <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
+            <option value="auto">خودکار (GNUbg / ابتکاری)</option>
+            <option value="gnubg">GNU Backgammon</option>
+            <option value="heuristic">موتور ابتکاری داخلی</option>
+            <option value="hedgehog">HedgeHog محلی (FOX / Aureus · ۲-ply)</option>
           </select>
         </label>
-      )}
-
-      {uiMode === "expert" && (
-        <>
-          <div className="engine-meta">
-            <div>
-              <strong>موتور:</strong>{" "}
-              {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
+  
+        {isHedgeHog && (
+          <label className="analysis-engine-select">
+            مدل عصبی محلی
+            <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing || engineBusy}>
+              <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
+              <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
+            </select>
+          </label>
+        )}
+  
+        {uiMode === "expert" && (
+          <>
+            <div className="engine-meta">
+              <div>
+                <strong>موتور:</strong>{" "}
+                {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
+              </div>
+              <div>
+                <strong>نسخه:</strong>{" "}
+                {isHedgeHog ? (hedgehogModel === "aureus" ? "Aureus v0.12 · ۲-ply max" : "Fox v1.0 · ۲-ply max") : engineInfo?.capabilities.version ?? "Unavailable"}
+              </div>
             </div>
-            <div>
-              <strong>نسخه:</strong>{" "}
-              {isHedgeHog ? (hedgehogModel === "aureus" ? "Aureus v0.12 · ۲-ply max" : "Fox v1.0 · ۲-ply max") : engineInfo?.capabilities.version ?? "Unavailable"}
-            </div>
-          </div>
-
-          {!isHedgeHog && <div className="engine-path-row">
-            <input
-              type="text"
-              placeholder="مسیر gnubg-cli.exe (در صورت خالی‌بودن، تشخیص خودکار)"
-              value={enginePathInput}
-              onChange={(e) => onEnginePathInputChange(e.target.value)}
-            />
-            <button onClick={onSaveEnginePath}>ثبت مسیر</button>
-          </div>}
-        </>
-      )}
-
-      {!isReady && (
-        <p className="muted">
-          GNU Backgammon شناسایی نشد؛ تحلیل حرکت و شبیه‌سازی با موتور ابتکاری داخلی انجام می‌شود. برای محاسبهٔ Equity با شبکهٔ عصبی، gnubg-cli.exe را نصب کنید.
-        </p>
-      )}
-
-      {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
+  
+            {!isHedgeHog && <div className="engine-path-row">
+              <input
+                type="text"
+                placeholder="مسیر gnubg-cli.exe (در صورت خالی‌بودن، تشخیص خودکار)"
+                value={enginePathInput}
+                onChange={(e) => onEnginePathInputChange(e.target.value)}
+              />
+              <button onClick={onSaveEnginePath}>ثبت مسیر</button>
+            </div>}
+          </>
+        )}
+  
+        {!isReady && (
+          <p className="muted">
+            GNU Backgammon شناسایی نشد؛ تحلیل حرکت و شبیه‌سازی با موتور ابتکاری داخلی انجام می‌شود. برای محاسبهٔ Equity با شبکهٔ عصبی، gnubg-cli.exe را نصب کنید.
+          </p>
+        )}
+  
+        {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
+  
+  
+      </details>
 
       <div className="analyze-controls">
         {isHedgeHog ? (
@@ -247,74 +252,77 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         </div>
       )}
 
-      {uiMode === "expert" && (
-        <div className="rollout-box">
-          <div className="rollout-actions">
-            <strong title="شبیه‌سازی مونت‌کارلو با heuristic-playout-v1 (نه شبکهٔ عصبی آموزش‌دیده)">
-              شبیه‌سازی (موتور ابتکاری):
-            </strong>
-            {!isRollingOut ? (
-              <>
-                <button className="btn-small" onClick={() => onRunRollout("NativeFast")}>
-                  {canResumeRollout && rolloutLastProfile === "NativeFast" ? "ادامهٔ سریع" : "سریع"} (42)
+      <details className="analysis-advanced-settings">
+        <summary>شبیه‌سازی پیشرفته</summary>
+        {uiMode === "expert" && (
+          <div className="rollout-box">
+            <div className="rollout-actions">
+              <strong title="شبیه‌سازی مونت‌کارلو با heuristic-playout-v1 (نه شبکهٔ عصبی آموزش‌دیده)">
+                شبیه‌سازی (موتور ابتکاری):
+              </strong>
+              {!isRollingOut ? (
+                <>
+                  <button className="btn-small" onClick={() => onRunRollout("NativeFast")}>
+                    {canResumeRollout && rolloutLastProfile === "NativeFast" ? "ادامهٔ سریع" : "سریع"} (42)
+                  </button>
+                  <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
+                    {canResumeRollout && rolloutLastProfile === "NativeStandard" ? "ادامهٔ استاندارد" : "استاندارد"} (180–360)
+                  </button>
+                  <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
+                    {canResumeRollout && rolloutLastProfile === "NativeDeep" ? "ادامهٔ عمیق" : "عمیق"} (216–576)
+                  </button>
+                  <label className="rollout-custom-control">
+                    <span>{canResumeRollout && rolloutLastProfile === "Custom" ? "ادامهٔ سفارشی" : "سفارشی"}</span>
+                    <input
+                      type="number"
+                      min={100}
+                      max={10000}
+                      step={100}
+                      value={rolloutTrials}
+                      onChange={(e) => onRolloutTrialsChange(Math.max(100, Math.min(10000, Number(e.target.value) || 100)))}
+                      aria-label="تعداد شبیه‌سازی سفارشی"
+                    />
+                    <button className="btn-small" onClick={() => onRunRollout("Custom")}>اجرا</button>
+                  </label>
+                </>
+              ) : (
+                <button className="btn-small btn-danger" onClick={onCancelRollout}>
+                  توقف و ذخیره
                 </button>
-                <button className="btn-small" onClick={() => onRunRollout("NativeStandard")}>
-                  {canResumeRollout && rolloutLastProfile === "NativeStandard" ? "ادامهٔ استاندارد" : "استاندارد"} (180–360)
-                </button>
-                <button className="btn-small" onClick={() => onRunRollout("NativeDeep")}>
-                  {canResumeRollout && rolloutLastProfile === "NativeDeep" ? "ادامهٔ عمیق" : "عمیق"} (216–576)
-                </button>
-                <label className="rollout-custom-control">
-                  <span>{canResumeRollout && rolloutLastProfile === "Custom" ? "ادامهٔ سفارشی" : "سفارشی"}</span>
-                  <input
-                    type="number"
-                    min={100}
-                    max={10000}
-                    step={100}
-                    value={rolloutTrials}
-                    onChange={(e) => onRolloutTrialsChange(Math.max(100, Math.min(10000, Number(e.target.value) || 100)))}
-                    aria-label="تعداد شبیه‌سازی سفارشی"
-                  />
-                  <button className="btn-small" onClick={() => onRunRollout("Custom")}>اجرا</button>
-                </label>
-              </>
-            ) : (
-              <button className="btn-small btn-danger" onClick={onCancelRollout}>
-                توقف و ذخیره
-              </button>
+              )}
+            </div>
+            {rolloutResult && (
+              <div className="rollout-stats muted">
+                <div className="rollout-result-actions">
+                  <strong>{rolloutResult.stopped_reason.includes("Paused / Cancelled") ? "نقطهٔ بازیابی ذخیره شد؛ برای ادامه دوباره اجرا کنید" : "نتیجهٔ شبیه‌سازی"}</strong>
+                  <button type="button" className="btn-small" onClick={onResetRollout}>شروع دوباره از ابتدا</button>
+                </div>
+                <div>
+                  <strong>سیاست بازی:</strong> {rolloutResult.policy_name}
+                </div>
+                <div>
+                  <strong>ارزیابی با کیوب:</strong>{" "}
+                  {rolloutResult.cubeful_supported ? "پشتیبانی می‌شود" : "پشتیبانی نمی‌شود (فقط بدون کیوب)"}
+                </div>
+                <div>
+                  تعداد شبیه‌سازی: <strong>{rolloutResult.completed_trials}</strong> (ناتمام:{" "}
+                  {rolloutResult.unfinished_games}) | میانگین Equity:{" "}
+                  <strong>{rolloutResult.mean_equity.toFixed(3)}</strong>
+                </div>
+                <div>
+                  <strong>{rolloutResult.ci_status}:</strong> نیمه‌عرض{" "}
+                  <strong>±{rolloutResult.ci_95_half_width.toFixed(3)}</strong> | عرض کامل{" "}
+                  {rolloutResult.ci_95_full_width.toFixed(3)}
+                </div>
+                <div>
+                  برد: {(rolloutResult.win_rate * 100).toFixed(1)}% | G:{" "}
+                  {(rolloutResult.gammon_rate * 100).toFixed(1)}% | {rolloutResult.stopped_reason}
+                </div>
+              </div>
             )}
           </div>
-          {rolloutResult && (
-            <div className="rollout-stats muted">
-              <div className="rollout-result-actions">
-                <strong>{rolloutResult.stopped_reason.includes("Paused / Cancelled") ? "نقطهٔ بازیابی ذخیره شد؛ برای ادامه دوباره اجرا کنید" : "نتیجهٔ شبیه‌سازی"}</strong>
-                <button type="button" className="btn-small" onClick={onResetRollout}>شروع دوباره از ابتدا</button>
-              </div>
-              <div>
-                <strong>سیاست بازی:</strong> {rolloutResult.policy_name}
-              </div>
-              <div>
-                <strong>ارزیابی با کیوب:</strong>{" "}
-                {rolloutResult.cubeful_supported ? "پشتیبانی می‌شود" : "پشتیبانی نمی‌شود (فقط بدون کیوب)"}
-              </div>
-              <div>
-                تعداد شبیه‌سازی: <strong>{rolloutResult.completed_trials}</strong> (ناتمام:{" "}
-                {rolloutResult.unfinished_games}) | میانگین Equity:{" "}
-                <strong>{rolloutResult.mean_equity.toFixed(3)}</strong>
-              </div>
-              <div>
-                <strong>{rolloutResult.ci_status}:</strong> نیمه‌عرض{" "}
-                <strong>±{rolloutResult.ci_95_half_width.toFixed(3)}</strong> | عرض کامل{" "}
-                {rolloutResult.ci_95_full_width.toFixed(3)}
-              </div>
-              <div>
-                برد: {(rolloutResult.win_rate * 100).toFixed(1)}% | G:{" "}
-                {(rolloutResult.gammon_rate * 100).toFixed(1)}% | {rolloutResult.stopped_reason}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </details>
     </div>
   );
 };

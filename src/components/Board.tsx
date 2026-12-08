@@ -1145,13 +1145,6 @@ export const Board: React.FC<BoardProps> = ({
           <div className="board-row">{bottomRight.map((i) => renderPoint(i, false))}</div>
         </div>
 
-        {forcedPass && phase === "NeedRollOrDouble" && (
-          <div className="forced-pass-banner" role="status" aria-live="polite">
-            <strong>Forced</strong>
-            <span>No legal move — turn passed</span>
-          </div>
-        )}
-
         <div
           data-testid="bearoff-tray"
           className="bearoff-tray"
