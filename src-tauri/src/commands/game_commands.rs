@@ -1103,10 +1103,6 @@ pub fn respond_beaver(
 
 #[tauri::command]
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    // A new game invalidates any analysis still attached to the completed game.
-    app.rollout_cancel.store(true, Ordering::SeqCst);
-    app.gnubg.cancel_active();
-
     let snap = {
         // Match the lock order used by new_match/load_saved_match.
         let mut pending = app
@@ -1114,7 +1110,13 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        // Do not cancel a valid analysis if the transition is rejected (for example,
+        // when the current game is not actually over).
         guard.start_next_game()?;
+
+        // Once the transition succeeds, all analysis belongs to the previous game.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
         pending.clear();
         build_snapshot(&guard)
     };
