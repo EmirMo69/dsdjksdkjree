@@ -2960,18 +2960,39 @@ mod hedgehog_tutor_match_tests {
     }
 
     #[test]
-    fn match_play_tutor_uses_mwc_and_does_not_apply_money_equity_thresholds() {
+    fn match_play_tutor_displays_mwc_and_classifies_from_normalized_emg() {
         let (state, played_steps, candidates) = match_position_and_candidates();
         let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
             .expect("valid HedgeHog MWC candidates should be graded in Match Play");
 
         assert_eq!(result.score_label, "افت MWC");
-        assert_eq!(result.error_class, "NotClassified");
+        assert_eq!(result.error_class, "None");
+        assert_eq!(result.error_loss_emg, 0.0);
         assert!((result.played_equity - 0.61).abs() < 1e-9);
         assert!(result.best_equity > result.played_equity);
         assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
         assert!(result.explanation_fa.contains("MWC"));
         assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+    }
+
+    #[test]
+    fn match_play_tutor_error_labels_use_normalized_emg_not_mwc_loss() {
+        let (state, played_steps, mut candidates) = match_position_and_candidates();
+        for candidate in &mut candidates {
+            candidate.mwc = Some(0.60);
+            candidate.equity = 0.0;
+        }
+        let best_index = candidates.len() - 1;
+        candidates[best_index].mwc = Some(0.61);
+        candidates[best_index].equity = 0.09;
+
+        let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect("valid Match Play candidates should be graded in both currencies");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert_eq!(result.error_class, "Blunder");
+        assert!((result.equity_loss - 0.01).abs() < 1e-9);
+        assert!((result.error_loss_emg - 0.09).abs() < 1e-9);
     }
 
     #[test]
@@ -3052,7 +3073,7 @@ mod hedgehog_tutor_match_tests {
             let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
                 .expect("Tutor grades real HedgeHog browser candidates");
             assert_eq!(result.score_label, "افت MWC");
-            assert_eq!(result.error_class, "NotClassified");
+            assert_eq!(result.error_class, "None");
             assert!(result.best_equity > result.played_equity);
             assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
             assert_eq!(result.best_move, expected_best.unwrap());
