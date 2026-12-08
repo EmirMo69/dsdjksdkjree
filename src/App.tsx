@@ -963,7 +963,7 @@ export function App() {
             } catch (error) {
               if (cancelled) return;
               // Never stall the live turn if the local cube API is unavailable.
-              // GNUbg remains the fallback; no resignation is inferred here.
+              // The independent XG2 resignation check is already running in parallel.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
             }
           } else {

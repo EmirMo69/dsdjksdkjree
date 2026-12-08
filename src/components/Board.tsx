@@ -955,7 +955,7 @@ export const Board: React.FC<BoardProps> = ({
         )}
 
         {phase === "ResignationOffered" && interactiveTurn && resignationOffer && (
-          <div className="board-center-btn center-right cube-response-group resignation-response-group" role="group" aria-label="Resignation response">
+          <div className="board-center-btn resignation-choice-group cube-response-group resignation-response-group" role="group" aria-label="Resignation response">
             <span className="status-pill pill-warn">{resignationOffer.offered_by} offers {resignationOffer.level} resignation</span>
             <button type="button" className="btn-board-action btn-board-primary" onClick={() => onRespondResignation(true)}>Accept</button>
             <button type="button" className="btn-board-action btn-board-danger" onClick={() => onRespondResignation(false)}>Reject</button>

@@ -4119,3 +4119,42 @@ mod hedgehog_cube_offer_guard_tests {
         assert!(!should_apply_hedgehog_cube_offer(&state, true, false));
     }
 }
+
+
+#[cfg(test)]
+mod resignation_match_result_tests {
+    use super::*;
+
+    #[test]
+    fn accepting_a_game_resignation_is_detected_as_match_winning_when_single_points_reach_target() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 4];
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        let offer = state.resignation_offer.unwrap();
+        assert!(resignation_accept_wins_match(&state, offer));
+    }
+
+    #[test]
+    fn accepting_a_resignation_that_does_not_finish_the_match_is_not_misclassified() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [1, 4];
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        let offer = state.resignation_offer.unwrap();
+        assert!(!resignation_accept_wins_match(&state, offer));
+    }
+
+    #[test]
+    fn jacoby_single_cube_turns_a_gammon_resignation_into_single_game_points() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, true, false);
+        state.score = [2, 4];
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        let offer = state.resignation_offer.unwrap();
+        assert!(resignation_accept_wins_match(&state, offer));
+    }
+}
