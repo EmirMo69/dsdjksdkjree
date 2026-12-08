@@ -1957,13 +1957,34 @@ export function App() {
                 </div>
                 <button type="button" className="btn-primary" onClick={handleResumePreviousGame}>ادامهٔ بازی قبلی</button>
               </div>
-            ) : snapshot.state.phase !== "MatchOver" ? (
+            ) : snapshot.state.phase === "GameOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>این دست به پایان رسیده است</strong>
+                <div className="resume-meta">
+                  <span>حالت: {state.mode}</span>
+                  <span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span>
+                  <span>دست {state.game_number}</span>
+                </div>
+                <button type="button" className="btn-primary" onClick={async () => {
+                  const ok = await runAction("start_next_game", undefined, "دست بعدی آغاز شد.");
+                  if (ok) setHomeScreen(false);
+                }}>شروع دست بعدی</button>
+              </div>
+            ) : snapshot.state.phase === "MatchOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>مسابقه به پایان رسیده است</strong>
+                <div className="resume-meta">
+                  <span>امتیاز نهایی: سفید {state.score[0]} – {state.score[1]} سیاه</span>
+                </div>
+                <p className="muted">برای شروع مسابقهٔ تازه، یکی از حالت‌های پایین را انتخاب کنید.</p>
+              </div>
+            ) : (
               <div className="alert" style={{ display: "grid", gap: 10 }}>
                 <strong>بازی جاری</strong>
                 <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
                 <button type="button" className="btn-primary" onClick={() => setHomeScreen(false)}>ادامهٔ بازی</button>
               </div>
-            ) : <p className="muted">بازی ناتمامی برای ادامه وجود ندارد.</p>}
+            )}
             <div style={{ display: "grid", gap: 8 }}>
               <h3 style={{ margin: 0 }}>شروع بازی جدید</h3>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
