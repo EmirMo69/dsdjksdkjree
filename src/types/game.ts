@@ -7,7 +7,7 @@ export type TurnPhase =
   | "NeedRollOrDouble"
   | "CubeOffered"
   | "BeaverOffered"
-  | "ResignationOffered" // Legacy save compatibility; normalized by the Rust loader.
+  | "ResignationOffered"
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -34,10 +34,10 @@ export interface MoveSequence {
   resulting_board: Board;
 }
 
-// Legacy OGXM/autosave schema only; resignation is no longer a live game action.
+// Resignation choices offered by the player whose turn is active.
 export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
 
-// Legacy pending-offer payload retained for old save-file compatibility.
+// Pending resignation offer; only the opponent may accept or decline it.
 export interface ResignationOffer {
   offered_by: Player;
   level: ResignationLevel;
