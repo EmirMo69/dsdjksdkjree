@@ -1144,7 +1144,9 @@ export function App() {
                 : vsComputer
                   ? "Computer (Black)"
                   : "Black";
-            msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+            const whiteDie = snap.state.turn === "White" ? d1 : d2;
+            const blackDie = snap.state.turn === "Black" ? d1 : d2;
+            msg = `Opening roll: White ${whiteDie} vs Black ${blackDie} — ${starter} starts!`;
           }
         }
       } else if (cmd === "offer_double_if_unchanged") {
