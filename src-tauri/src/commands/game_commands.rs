@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -574,6 +574,54 @@ fn same_match_decision_position(
         && current.move_history.len() == expected.move_history.len()
 }
 
+
+fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) -> bool {
+    if current.id != expected.id
+        || current.mode != expected.mode
+        || current.target_score != expected.target_score
+        || current.score != expected.score
+        || current.is_crawford != expected.is_crawford
+        || current.crawford_used != expected.crawford_used
+        || current.jacoby != expected.jacoby
+        || current.beaver != expected.beaver
+        || current.turn != expected.turn
+        || expected.phase != TurnPhase::NeedRollOrDouble
+        || current.dice.is_some() && current.phase != TurnPhase::NeedMove
+        || current.board != expected.board
+        || current.cube.value != expected.cube.value
+        || current.cube.owner != expected.cube.owner
+        || current.game_number != expected.game_number
+        || current.turn_index != expected.turn_index.saturating_add(1)
+    {
+        return false;
+    }
+
+    let Some(action) = current.move_history.iter().find(|record| {
+        record.game_number == expected.game_number
+            && record.turn_index == expected.turn_index.saturating_add(1)
+            && record.player == expected.turn
+            && record.board_before.as_ref() == Some(&expected.board)
+            && (record.action_type == "double_offer" || record.action_type == "no_double")
+    }) else {
+        return false;
+    };
+
+    match action.action_type.as_str() {
+        "double_offer" => {
+            current.phase == TurnPhase::CubeOffered
+                && current.cube.offered_by == Some(expected.turn)
+                && current.dice.is_none()
+        }
+        "no_double" => {
+            current.phase == TurnPhase::NeedMove
+                && current.turn == expected.turn
+                && current.cube.offered_by.is_none()
+                && current.dice.is_some()
+        }
+        _ => false,
+    }
+}
+
 fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
     same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
 }
@@ -660,6 +708,27 @@ pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CubeOfferAdvice {
+    pub recommended_action: String,
+    pub no_double_equity: Option<f64>,
+    pub double_take_equity: Option<f64>,
+    pub double_pass_equity: Option<f64>,
+    pub no_double_norm_eq: Option<f64>,
+    pub double_take_norm_eq: Option<f64>,
+    pub double_pass_norm_eq: Option<f64>,
+    pub beaver_take_equity: Option<f64>,
+    pub beaver_drop_equity: Option<f64>,
+    pub equity_loss_if_double: Option<f64>,
+    pub equity_loss_if_no_double: Option<f64>,
+    pub primary_unit: String,
+    pub grade_unit: String,
+    pub explanation_fa: String,
+    pub lookahead_rolls: u8,
+    pub elapsed_ms: u64,
+    pub engine_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeResponseAdvice {
     pub recommended_action: String,
     pub take_equity: f64,
@@ -715,6 +784,109 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
 /// cube-response advice. Zero-ply is only a static evaluation and is too weak
 /// to present as a teaching recommendation.
 const CUBE_TUTOR_LOOKAHEAD_ROLLS: u8 = 2;
+
+pub async fn get_cube_offer_advice(
+    app: State<'_, AppState>,
+    decision_state: MatchState,
+) -> Result<CubeOfferAdvice, String> {
+    if decision_state.mode != GameMode::MoneyGame {
+        return Err("Match Play cube advice is evaluated by the MET-aware HedgeHog engine.".into());
+    }
+    if decision_state.phase != TurnPhase::NeedRollOrDouble || !decision_state.can_double() || decision_state.dice.is_some() {
+        return Err("در این وضعیت تصمیم Double/No Double در دسترس نیست.".into());
+    }
+
+    let beaver_enabled = decision_state.beaver;
+    let gnubg = Arc::clone(&app.gnubg);
+    let analysis_state = decision_state.clone();
+    let (analysis, beaver_take) = tauri::async_runtime::spawn_blocking(move || {
+        if beaver_enabled {
+            let (cube, beaver) = gnubg.analyze_cube_hint_with_beaver(
+                &analysis_state,
+                CUBE_TUTOR_LOOKAHEAD_ROLLS,
+            )?;
+            Ok::<_, String>((cube, Some(beaver)))
+        } else {
+            Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
+        }
+    })
+    .await
+    .map_err(|error| format!("Cube offer analysis worker failed: {error}"))??;
+
+    let beaver_context = if let Some(beaver) = beaver_take {
+        let take = beaver * 4.0;
+        let drop = BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS;
+        if !take.is_finite() {
+            return Err("GNUbg returned an invalid Beaver equity.".into());
+        }
+        Some((take, drop))
+    } else {
+        None
+    };
+
+    let compare = |action: &str| {
+        if let Some((beaver_take_equity, beaver_drop_equity)) = beaver_context {
+            compare_beaver_enabled_cube_decision(
+                action,
+                analysis.no_double_equity,
+                analysis.double_pass_equity,
+                analysis.double_take_equity,
+                beaver_take_equity,
+                beaver_drop_equity,
+            )
+        } else {
+            compare_cube_decision(
+                action,
+                analysis.no_double_equity,
+                analysis.double_pass_equity,
+                analysis.double_take_equity,
+            )
+        }
+    };
+    let double_comparison = compare("double_offer")
+        .ok_or("GNUbg returned invalid cubeful equities for Double.")?;
+    let no_double_comparison = compare("no_double")
+        .ok_or("GNUbg returned invalid cubeful equities for No Double.")?;
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let same_live_decision = same_match_decision_position(
+        &current,
+        &decision_state,
+        TurnPhase::NeedRollOrDouble,
+    );
+    let decision_was_recorded = cube_decision_action_is_current(&current, &decision_state);
+    if !same_live_decision && !decision_was_recorded {
+        return Err("موقعیت بازی هنگام تحلیل تصمیم کیوب تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    let explanation_fa = if double_comparison.best_action == "Double" {
+        "طبق ارزیابی cubeful موتور GNUbg، ارزش Double از No Double بیشتر است؛ پاسخ حریف می‌تواند Take یا Pass باشد.".to_string()
+    } else {
+        "طبق ارزیابی cubeful موتور GNUbg، نگه‌داشتن کیوب (No Double) از پیشنهاد Double ارزش بیشتری دارد.".to_string()
+    };
+
+    Ok(CubeOfferAdvice {
+        recommended_action: double_comparison.best_action,
+        no_double_equity: analysis.no_double_equity,
+        double_take_equity: analysis.double_take_equity,
+        double_pass_equity: analysis.double_pass_equity,
+        no_double_norm_eq: None,
+        double_take_norm_eq: None,
+        double_pass_norm_eq: None,
+        beaver_take_equity: beaver_context.map(|(take, _)| take),
+        beaver_drop_equity: beaver_context.map(|(_, drop)| drop),
+        equity_loss_if_double: double_comparison.equity_loss_emg,
+        equity_loss_if_no_double: no_double_comparison.equity_loss_emg,
+        primary_unit: "EMG".into(),
+        grade_unit: "EMG".into(),
+        explanation_fa,
+        lookahead_rolls: analysis.lookahead_rolls,
+        elapsed_ms: analysis.elapsed_ms,
+        engine_version: analysis.engine_version,
+    })
+}
+
+
 
 /// Evaluates the human response to a computer cube offer using GNUbg's
 /// cubeful equities. The offer is reconstructed to its exact pre-double

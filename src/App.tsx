@@ -9,7 +9,8 @@ import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
+import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId } from "./engine/hedgehog";
+import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
@@ -41,6 +42,7 @@ import {
   Board as BoardType,
   CheckerStep,
   CubeResponseAdvice,
+  CubeOfferAdvice,
   EngineInfo,
   EngineKind,
   GameMode,
@@ -113,6 +115,10 @@ export function App() {
   const [cubeResponseAdvice, setCubeResponseAdvice] = useState<CubeResponseAdvice | null>(null);
   const [cubeAdviceLoading, setCubeAdviceLoading] = useState(false);
   const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
+  const [cubeOfferAdvice, setCubeOfferAdvice] = useState<CubeOfferAdvice | null>(null);
+  const [cubeOfferAdviceLoading, setCubeOfferAdviceLoading] = useState(false);
+  const [cubeOfferAdviceError, setCubeOfferAdviceError] = useState<string | null>(null);
+  const cubeOfferRunIdRef = useRef(0);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const tutorEvaluationRef = useRef<{
@@ -124,6 +130,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
   snapshotRef.current = snapshot;
+  const cubeDecisionPositionKey = snapshot?.state && snapshot.state.phase === "NeedRollOrDouble" && snapshot.can_double
+    ? getCubeDecisionPositionKey(snapshot.state) : null;
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
@@ -457,6 +465,87 @@ export function App() {
       });
     return () => { cancelled = true; };
   }, [snapshot, replayIndex, tutorMode, vsComputer]);
+
+
+  // Tutor evaluates the current player's Double/No Double decision before it is committed.
+  // Match Play and standard Money Games use HedgeHog; Jacoby/Beaver or an explicitly
+  // selected GNUbg engine use GNUbg's cubeful analysis.
+  useEffect(() => {
+    const state = snapshot?.state;
+    if (tutorMode !== "tutor" || replayIndex !== null || autoPlay || !state ||
+        !cubeDecisionPositionKey || !snapshot?.can_double || (vsComputer && state.turn !== "White")) {
+      const current = snapshotRef.current?.state;
+      if (!current || !cubeOfferAdvice || !isCubeOfferAdviceRelevant(current, cubeOfferAdvice)) {
+        setCubeOfferAdvice(null);
+        setCubeOfferAdviceError(null);
+        setCubeOfferAdviceLoading(false);
+      }
+      return;
+    }
+
+    const metadata: CubeDecisionMetadata = {
+      decision_match_id: state.id,
+      decision_game_number: state.game_number,
+      decision_turn_index: state.turn_index,
+      decision_player: state.turn,
+      position_key: cubeDecisionPositionKey,
+    };
+    const runId = ++cubeOfferRunIdRef.current;
+    let cancelled = false;
+    const specialMoneyRules = state.mode === "MoneyGame" && (state.jacoby || state.beaver);
+    const useHedgeHog = state.mode === "MatchPlay" || (activeEngine !== "gnubg" && !specialMoneyRules);
+    setCubeOfferAdvice(null);
+    setCubeOfferAdviceError(null);
+    setCubeOfferAdviceLoading(true);
+
+    const analyze = async (): Promise<CubeOfferAdvice> => {
+      if (!useHedgeHog) {
+        return invoke<CubeOfferAdvice>("get_cube_offer_advice", { decisionState: state });
+      }
+      if (!snapshot.ogid) throw new Error("OGID برای تحلیل تصمیم کیوب در دسترس نیست.");
+      const owner: HedgeHogCubeOwner = state.cube.owner === null
+        ? "center" : state.cube.owner === state.turn ? "self" : "opponent";
+      const index = state.turn === "White" ? 0 : 1;
+      const decision = await hedgeHog.getCubeDecision(
+        snapshot.ogid, state.cube.value, owner, state.target_score,
+        state.score[index] ?? 0, state.score[1 - index] ?? 0, 2,
+        state.is_crawford, hedgehogModel,
+      );
+      return buildHedgeHogCubeOfferAdvice(decision, state);
+    };
+
+    void analyze()
+      .then((advice) => {
+        if (cancelled || runId !== cubeOfferRunIdRef.current) return;
+        if (isCubeOfferAdviceRelevant(snapshotRef.current?.state, metadata)) {
+          setCubeOfferAdvice({ ...advice, ...metadata });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceLoading(false);
+      });
+
+    return () => {
+      const current = snapshotRef.current?.state;
+      if (!isCubeOfferAdviceRelevant(current, metadata)) {
+        cancelled = true;
+        if (runId === cubeOfferRunIdRef.current) {
+          cubeOfferRunIdRef.current += 1;
+          if (useHedgeHog) hedgeHog.interrupt();
+          else void invoke("cancel_engine_analysis").catch(() => {});
+        }
+      }
+    };
+  }, [cubeDecisionPositionKey, tutorMode, replayIndex, autoPlay, snapshot, vsComputer, activeEngine, hedgehogModel]);
+
+  useEffect(() => {
+    if (cubeOfferAdvice && !isCubeOfferAdviceRelevant(snapshot?.state, cubeOfferAdvice)) {
+      setCubeOfferAdvice(null);
+    }
+  }, [snapshot, cubeOfferAdvice]);
 
   // Deliberately do not run Tutor searches while the player is moving.
   // Analysis starts only after the player submits a move, avoiding background
@@ -2153,6 +2242,27 @@ export function App() {
               </p>
             )}
 
+
+            {tutorMode === "tutor" && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
+              <div className="tutor-feedback-line" data-testid="cube-offer-advice" role="status">
+                <strong>راهنمای تصمیم Double / No Double</strong>
+                <strong>پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</strong>
+                <span>No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                <span>Double / Take: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                <span>Double / Pass: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                {cubeOfferAdvice.beaver_take_equity !== null && <span>Double / Beaver: <b className="mono">{formatCubeEquity(cubeOfferAdvice.beaver_take_equity, "EMG")}</b></span>}
+                {cubeOfferAdvice.equity_loss_if_double !== null && <span>افت در صورت Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_double, cubeOfferAdvice.grade_unit)}</b></span>}
+                {cubeOfferAdvice.equity_loss_if_no_double !== null && <span>افت در صورت No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_no_double, cubeOfferAdvice.grade_unit)}</b></span>}
+                <span>{cubeOfferAdvice.explanation_fa}</span>
+                <span className="muted-inline">{cubeOfferAdvice.engine_version ?? "HedgeHog"} · {cubeOfferAdvice.lookahead_rolls}-ply</span>
+              </div>
+            )}
+            {cubeOfferAdviceLoading && tutorMode === "tutor" && state.phase === "NeedRollOrDouble" && (
+              <div className="tutor-feedback-line muted-inline" data-testid="cube-offer-advice-loading">در حال تحلیل Double / No Double…</div>
+            )}
+            {cubeOfferAdviceError && tutorMode === "tutor" && state.phase === "NeedRollOrDouble" && (
+              <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
+            )}
             {tutorMode === "tutor" && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
                 <strong>راهنمای تصمیم کیوب</strong>
