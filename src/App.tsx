@@ -328,7 +328,6 @@ export function App() {
       setStatusMsg("بازی قبلی با موفقیت بازیابی شد.");
     } catch (e) {
       setErrorMsg(String(e));
-      setResumePrompt(null);
     }
   };
 
@@ -350,7 +349,6 @@ export function App() {
       setStatusMsg("بازی جدید شروع شد (بازی قبلی در لیست Saved ذخیره ماند).");
     } catch (e) {
       setErrorMsg(String(e));
-      setResumePrompt(null);
     }
   };
 
