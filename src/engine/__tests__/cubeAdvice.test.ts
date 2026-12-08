@@ -72,6 +72,7 @@ describe("cube decision advice", () => {
   it("keeps the advice attached to the same decision after a recorded double offer", () => {
     const key = getCubeDecisionPositionKey(state);
     const meta = {
+      decision_match_id: state.id,
       decision_game_number: state.game_number,
       decision_turn_index: state.turn_index,
       decision_player: state.turn,
@@ -99,6 +100,7 @@ describe("cube decision advice", () => {
     expect(isCubeOfferAdviceRelevant(afterRoll, meta)).toBe(false);
     const nextGame = {
       ...afterOffer,
+      id: "another-match",
       game_number: state.game_number + 1,
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(nextGame, meta)).toBe(false);
