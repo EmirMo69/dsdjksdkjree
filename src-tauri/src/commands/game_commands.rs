@@ -235,6 +235,11 @@ pub struct HedgeHogTutorCandidate {
     pub mwc: Option<f64>,
 }
 
+/// HedgeHog Tutor holds from errors at 0.050 normalized EMG or blunders at 0.080.
+fn tutor_error_thresholds() -> ErrorThresholds {
+    ErrorThresholds { inaccuracy: 0.020, mistake: 0.050, blunder: 0.080 }
+}
+
 fn evaluate_hedgehog_move_decision_sync(
     position_before: MatchState,
     played_steps: Vec<CheckerStep>,
@@ -255,11 +260,12 @@ fn evaluate_hedgehog_move_decision_sync(
     // move generator independently confirms that board is legal for these dice.
     // HedgeHog's WASM may leave color/state at its default IW metadata, so
     // only the parsed checker board and cleared dice are authoritative here.
-    let legal_boards: Vec<Board> = generate_legal_moves(
+    let legal_moves = generate_legal_moves(
         &position_before.board,
         position_before.turn,
         dice,
-    ).into_iter().map(|candidate| candidate.resulting_board).collect();
+    );
+    let legal_boards: Vec<Board> = legal_moves.iter().map(|candidate| candidate.resulting_board.clone()).collect();
     let is_match_play = position_before.mode == GameMode::MatchPlay;
     if candidates.is_empty() {
         return Err("HedgeHog returned no candidates for Tutor evaluation.".into());
@@ -270,12 +276,11 @@ fn evaluate_hedgehog_move_decision_sync(
     // successor board; never silently grade against an incomplete shortlist.
     let mut evaluated: Vec<(&HedgeHogTutorCandidate, Board)> = Vec::with_capacity(candidates.len());
     for (index, candidate) in candidates.iter().enumerate() {
-        if is_match_play {
-            if !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc)) {
-                return Err(format!("HedgeHog candidate {} has no valid 0–1 MWC value; no Match Play grade was generated.", index + 1));
-            }
-        } else if !candidate.equity.is_finite() {
-            return Err(format!("HedgeHog candidate {} has a non-finite Equity value; no Tutor grade was generated.", index + 1));
+        if !candidate.equity.is_finite() {
+            return Err(format!("HedgeHog candidate {} has a non-finite normalized Equity value; no Tutor grade was generated.", index + 1));
+        }
+        if is_match_play && !candidate.mwc.is_some_and(|mwc| mwc.is_finite() && (0.0..=1.0).contains(&mwc)) {
+            return Err(format!("HedgeHog candidate {} has no valid 0–1 MWC value; no Match Play grade was generated.", index + 1));
         }
 
         let state = decode_ogid(&candidate.resulting_ogid)
@@ -301,28 +306,36 @@ fn evaluate_hedgehog_move_decision_sync(
             a_score.partial_cmp(&b_score).unwrap_or(std::cmp::Ordering::Equal)
         })
         .ok_or("HedgeHog returned no app-legal ranked moves.")?;
-    let (score_loss, score_label, error_class, explanation_fa) = if is_match_play {
+    let (score_loss, score_label, error_loss_emg, error_class, explanation_fa) = if is_match_play {
         let played_mwc = played.mwc.ok_or("HedgeHog did not return MWC for the played match move.")?;
         let best_mwc = best.mwc.ok_or("HedgeHog did not return MWC for the best match move.")?;
-        let loss = (best_mwc - played_mwc).max(0.0);
+        let mwc_loss = (best_mwc - played_mwc).max(0.0);
+        // HedgeHog displays MWC in match play but grades errors in normalized EMG.
+        let emg_loss = (best.equity - played.equity).max(0.0);
+        let class = format!("{:?}", classify_error(emg_loss, tutor_error_thresholds()));
         let explanation = format!(
-            "در این مسابقه، شانس برد نهایی (MWC) حرکت شما {:.1}٪ و حرکت برتر {:.1}٪ است؛ اختلاف به سود حرکت برتر {:.1} واحد درصد است. این اختلاف مستقیماً با آستانه‌های خطای Equity بازی پولی طبقه‌بندی نشده است.",
+            "در این مسابقه، شانس برد نهایی (MWC) حرکت شما {:.1}٪ و حرکت برتر {:.1}٪ است؛ اختلاف {:.2} واحد درصد است. افت نرمال‌شدهٔ Equity برای درجه‌بندی خطا {:.3} EMG است.",
             played_mwc * 100.0,
             best_mwc * 100.0,
-            loss * 100.0
+            mwc_loss * 100.0,
+            emg_loss
         );
-        (loss, "افت MWC".to_string(), "NotClassified".to_string(), explanation)
+        (mwc_loss, "افت MWC".to_string(), emg_loss, class, explanation)
     } else {
         let loss = (best.equity - played.equity).max(0.0);
-        let class = format!("{:?}", classify_error(loss, ErrorThresholds::default()));
+        let class = format!("{:?}", classify_error(loss, tutor_error_thresholds()));
         let explanation = explain_move_difference_fa(
             &played_board,
             best_board,
             position_before.turn,
             loss,
         );
-        (loss, "افت Equity".to_string(), class, explanation)
+        (loss, "افت Equity".to_string(), loss, class, explanation)
     };
+    let best_steps = legal_moves.iter()
+        .find(|candidate| &candidate.resulting_board == best_board)
+        .map(|candidate| candidate.steps.clone())
+        .ok_or("HedgeHog's best successor could not be mapped back to legal checker steps.")?;
     Ok(MoveDecisionEvaluation {
         match_id: position_before.id,
         game_number: position_before.game_number,
@@ -335,6 +348,8 @@ fn evaluate_hedgehog_move_decision_sync(
         played_equity: if is_match_play { played.mwc.unwrap_or_default() } else { played.equity },
         best_equity: if is_match_play { best.mwc.unwrap_or_default() } else { best.equity },
         equity_loss: score_loss,
+        error_loss_emg,
+        best_steps: Some(best_steps),
         score_label,
         error_class,
         explanation_fa,
@@ -1503,6 +1518,9 @@ pub struct MoveDecisionEvaluation {
     pub played_equity: f64,
     pub best_equity: f64,
     pub equity_loss: f64,
+    /// Normalized EMG loss used for Tutor error labels even when the display unit is MWC.
+    pub error_loss_emg: f64,
+    pub best_steps: Option<Vec<CheckerStep>>,
     pub score_label: String,
     pub error_class: String,
     pub explanation_fa: String,
@@ -1575,7 +1593,7 @@ pub async fn analyze_move_decision(
         .ok_or("GNU Backgammon did not return an equity for the move that was played; no grade was generated.")?;
 
         let equity_loss = (best.engine_equity - played.engine_equity).max(0.0);
-        let error_class = format!("{:?}", classify_error(equity_loss, ErrorThresholds::default()));
+        let error_class = format!("{:?}", classify_error(equity_loss, tutor_error_thresholds()));
         let explanation_fa = explain_move_difference_fa(
             &played_board,
             &best_board,
@@ -1595,6 +1613,8 @@ pub async fn analyze_move_decision(
             played_equity: played.engine_equity,
             best_equity: best.engine_equity,
             equity_loss,
+            error_loss_emg: equity_loss,
+            best_steps: Some(best_steps.clone()),
             score_label: "افت Equity".into(),
             error_class,
             explanation_fa,
@@ -2805,18 +2825,40 @@ mod hedgehog_tutor_match_tests {
     }
 
     #[test]
-    fn match_play_tutor_uses_mwc_and_does_not_apply_money_equity_thresholds() {
+    fn match_play_tutor_displays_mwc_and_classifies_from_normalized_emg() {
         let (state, played_steps, candidates) = match_position_and_candidates();
         let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
             .expect("valid HedgeHog MWC candidates should be graded in Match Play");
 
         assert_eq!(result.score_label, "افت MWC");
-        assert_eq!(result.error_class, "NotClassified");
+        assert_eq!(result.error_class, "None");
+        assert_eq!(result.error_loss_emg, 0.0);
         assert!((result.played_equity - 0.61).abs() < 1e-9);
         assert!(result.best_equity > result.played_equity);
         assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
         assert!(result.explanation_fa.contains("MWC"));
-        assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+        assert!(result.explanation_fa.contains("نرمال‌شده"));
+        assert!(result.explanation_fa.contains("EMG"));
+    }
+
+    #[test]
+    fn match_play_tutor_error_labels_use_normalized_emg_not_mwc_loss() {
+        let (state, played_steps, mut candidates) = match_position_and_candidates();
+        for candidate in &mut candidates {
+            candidate.mwc = Some(0.60);
+            candidate.equity = 0.0;
+        }
+        let best_index = candidates.len() - 1;
+        candidates[best_index].mwc = Some(0.61);
+        candidates[best_index].equity = 0.09;
+
+        let result = evaluate_hedgehog_move_decision_sync(state, played_steps, candidates)
+            .expect("valid Match Play candidates should be graded in both currencies");
+
+        assert_eq!(result.score_label, "افت MWC");
+        assert_eq!(result.error_class, "Blunder");
+        assert!((result.equity_loss - 0.01).abs() < 1e-9);
+        assert!((result.error_loss_emg - 0.09).abs() < 1e-9);
     }
 
     #[test]
@@ -2865,9 +2907,9 @@ mod hedgehog_tutor_match_tests {
             &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
         ).expect("parse real HedgeHog browser smoke fixture");
 
-        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss) in [
-            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053)),
-            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488)),
+        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss, expected_error_class) in [
+            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053), "None"),
+            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488), "Blunder"),
         ] {
             let scenario = &fixture[scenario_name];
             let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
@@ -2897,7 +2939,7 @@ mod hedgehog_tutor_match_tests {
             let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
                 .expect("Tutor grades real HedgeHog browser candidates");
             assert_eq!(result.score_label, "افت MWC");
-            assert_eq!(result.error_class, "NotClassified");
+            assert_eq!(result.error_class, expected_error_class);
             assert!(result.best_equity > result.played_equity);
             assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
             assert_eq!(result.best_move, expected_best.unwrap());
@@ -3242,6 +3284,71 @@ mod study_position_preview_tests {
         let dice_error = preview_study_state(invalid_dice)
             .expect_err("dice outside 1..=6 must be rejected");
         assert!(dice_error.contains("بین ۱ تا ۶"));
+    }
+}
+
+#[cfg(test)]
+mod hedgehog_tutor_match_play_tests {
+    use super::*;
+    use crate::analysis::ErrorClass;
+    use crate::core::{DiceRoll, GameMode, TurnPhase};
+
+    fn candidate_for(
+        position: &MatchState,
+        move_sequence: &MoveSequence,
+        equity: f64,
+        mwc: f64,
+        label: &str,
+    ) -> HedgeHogTutorCandidate {
+        let mut after = position.clone();
+        after.board = move_sequence.resulting_board.clone();
+        after.turn = position.turn.opponent();
+        after.dice = None;
+        after.phase = TurnPhase::NeedRollOrDouble;
+        HedgeHogTutorCandidate {
+            resulting_ogid: encode_ogid(&after),
+            move_notation: label.to_string(),
+            equity,
+            mwc: Some(mwc),
+        }
+    }
+
+    #[test]
+    fn match_play_displays_mwc_but_classifies_tutor_errors_from_normalized_emg() {
+        let mut position = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        position.phase = TurnPhase::NeedMove;
+        let dice = DiceRoll { d1: 6, d2: 1 };
+        position.dice = Some(dice);
+
+        let legal = generate_legal_moves(&position.board, position.turn, dice);
+        let best_move = legal.first().expect("standard position has a legal move");
+        let played_move = legal.iter()
+            .find(|candidate| candidate.resulting_board != best_move.resulting_board)
+            .expect("standard position has a distinct alternative");
+
+        let candidates = vec![
+            candidate_for(&position, best_move, 0.0, 0.55, "best"),
+            candidate_for(&position, played_move, -0.06, 0.54, "played"),
+        ];
+        let evaluation = evaluate_hedgehog_move_decision_sync(
+            position,
+            played_move.steps.clone(),
+            candidates,
+        ).expect("legal Match Play candidates should be graded");
+
+        assert_eq!(evaluation.score_label, "افت MWC");
+        assert_eq!(evaluation.error_class, "Mistake");
+        assert!((evaluation.equity_loss - 0.01).abs() < 1e-9);
+        assert!((evaluation.error_loss_emg - 0.06).abs() < 1e-9);
+        assert!(evaluation.best_steps.is_some());
+    }
+
+    #[test]
+    fn tutor_error_thresholds_match_hedgehog_hold_from_settings() {
+        let thresholds = tutor_error_thresholds();
+        assert_eq!(classify_error(0.049, thresholds), ErrorClass::Inaccuracy);
+        assert_eq!(classify_error(0.050, thresholds), ErrorClass::Mistake);
+        assert_eq!(classify_error(0.080, thresholds), ErrorClass::Blunder);
     }
 }
 

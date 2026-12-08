@@ -38,7 +38,7 @@ describe("TutorFeedbackDetails", () => {
   it("shows detailed Match Play values in expert mode using MWC units", () => {
     render(
       <TutorFeedbackDetails
-        feedback={{ ...feedback, score_label: "افت MWC", played_equity: 0.412, best_equity: 0.438, equity_loss: 0.026 }}
+        feedback={{ ...feedback, score_label: "افت MWC", played_equity: 0.412, best_equity: 0.438, equity_loss: 0.026, error_loss_emg: 0.061 }}
         uiMode="expert"
       />
     );
@@ -46,6 +46,7 @@ describe("TutorFeedbackDetails", () => {
     expect(screen.getByText("0.412 MWC")).toBeTruthy();
     expect(screen.getByText("0.438 MWC")).toBeTruthy();
     expect(screen.getByText("0.026 MWC")).toBeTruthy();
+    expect(screen.getByText("0.061 EMG")).toBeTruthy();
     expect(screen.getByText("2-ply")).toBeTruthy();
   });
 });
