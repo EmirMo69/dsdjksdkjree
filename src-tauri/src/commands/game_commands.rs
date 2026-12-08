@@ -594,7 +594,10 @@ fn resolve_ai_turn_steps(
         Some(steps) => Ok(steps),
         None => {
             let dice = state.dice.ok_or("AI move selection has no active dice.")?;
-            if generate_legal_moves(&state.board, state.turn, dice).is_empty() {
+            let legal_moves = generate_legal_moves(&state.board, state.turn, dice);
+            if legal_moves.is_empty()
+                || (legal_moves.len() == 1 && legal_moves[0].steps.is_empty())
+            {
                 Ok(Vec::new())
             } else {
                 Err("موتور حریف برای این وضعیت حرکت معتبری برنگرداند.".into())
@@ -3294,7 +3297,9 @@ mod ai_cube_response_tests {
         blocked.board.set_relative_at(Player::Black, 18, 3);
         blocked.dice = Some(crate::core::DiceRoll::new(1, 2).unwrap());
         assert!(blocked.board.is_valid());
-        assert!(generate_legal_moves(&blocked.board, blocked.turn, blocked.dice.unwrap()).is_empty());
+        let blocked_moves = generate_legal_moves(&blocked.board, blocked.turn, blocked.dice.unwrap());
+        assert_eq!(blocked_moves.len(), 1);
+        assert!(blocked_moves[0].steps.is_empty());
         assert!(resolve_ai_turn_steps(&blocked, None).unwrap().is_empty());
 
         let mut playable = MatchState::new(GameMode::FreePlay, 0, false, false);
