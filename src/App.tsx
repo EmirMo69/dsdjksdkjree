@@ -1535,30 +1535,40 @@ export function App() {
 
     if (tutorMode !== "hands_off" && positionBefore && positionOgid) {
       if (tutorMode === "hints") {
-        // Hints never holds the move. If its pre-commit search is not ready,
-        // the move is committed and the warning may arrive afterward.
-        if (!shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
-          startTutorEvaluation(positionBefore, steps, positionOgid);
-        }
-        preserveHintsAfterCommitRef.current = true;
-        const committed = await runAction("apply_move", { steps }, undefined, true);
-        if (!committed) {
-          preserveHintsAfterCommitRef.current = false;
+        // Hints evaluates the completed preview before it is committed. A
+        // classified error asks for an explicit choice; unavailable analysis
+        // remains fail-open and never prevents a legal move.
+        if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+          setPendingHint({ positionBefore, steps, positionOgid });
           return false;
         }
-        if (vsComputer && snapshotRef.current?.state.turn !== positionBefore.turn && isTutorAnalyzing) {
-          // Let the live computer move use the shared worker first; retry this
-          // advisory grade once the AI turn has released it.
-          tutorRunIdRef.current += 1;
-          tutorEvaluationRef.current = null;
-          const tutorEngine = getTutorAnalysisEngine(positionBefore.mode, activeEngine);
-          if (tutorEngine === "hedgehog") hedgeHog.dispose();
-          else invoke("cancel_engine_analysis").catch(() => {});
-          setIsTutorAnalyzing(false);
-          setPendingHint({ positionBefore, steps, positionOgid });
+        const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
+        const evaluation = await evaluationEntry.promise;
+        if (
+          evaluationEntry.runId !== tutorRunIdRef.current ||
+          !isTutorPositionCurrent(
+            snapshotRef.current?.ogid ?? null,
+            snapshotRef.current?.state ?? null,
+            positionOgid,
+            positionBefore,
+          )
+        ) return false;
+
+        if (getTutorPolicyAction("hints", evaluation?.error_class) === "commit_with_warning" && evaluation) {
+          const label = evaluation.error_class === "Blunder"
+            ? "اشتباه فاحش (Blunder)"
+            : evaluation.error_class === "Mistake"
+              ? "اشتباه (Mistake)"
+              : "بی‌دقتی (Inaccuracy)";
+          setTutorWarning({
+            messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+            pendingSteps: steps,
+            committed: false,
+            bestSteps: evaluation.best_steps ?? null,
+            showHint: false,
+          });
+          return false;
         }
-        setTutorWarning((current) => current ? { ...current, committed: true } : current);
-        return true;
       }
 
       const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
@@ -2046,17 +2056,11 @@ export function App() {
               {tutorWarning.messageFa}
               {!tutorWarning.committed && (
                 <p className="muted" style={{ margin: "6px 0 0" }}>
-                  {tutorMode === "hints"
-                    ? "این فقط هشدار است؛ حرکت همچنان با تأیید عادی شما ثبت می‌شود و می‌توانید آن را اصلاح کنید."
-                    : "حرکت روی تخته فعلاً پیش‌نمایش است و وارد بازی نشده. می‌توانید آن را اصلاح کنید یا آگاهانه همین حرکت را ثبت کنید."}
+                  "حرکت هنوز ثبت نشده و فقط پیش‌نمایش است. می‌توانید اصلاحش کنید، Hint را ببینید یا آگاهانه همین حرکت را ثبت کنید."
                 </p>
               )}
               <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {tutorWarning.committed ? (
-                  <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                    متوجه شدم
-                  </button>
-                ) : tutorMode === "hints" ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
                     متوجه شدم
                   </button>
