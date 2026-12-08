@@ -19,9 +19,26 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
   });
 }
 
+export type CubeDecisionMetadata = Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">;
+
+export function isCubeDecisionActionRecorded(
+  current: MatchState | null | undefined,
+  advice: CubeDecisionMetadata,
+): boolean {
+  if (!current || !advice.decision_match_id || current.id !== advice.decision_match_id ||
+      advice.decision_game_number == null || advice.decision_turn_index == null ||
+      !advice.decision_player || current.game_number !== advice.decision_game_number) return false;
+  return current.move_history.some((record) =>
+    record.game_number === advice.decision_game_number &&
+    record.turn_index === advice.decision_turn_index + 1 &&
+    record.player === advice.decision_player &&
+    (record.action_type === "double_offer" || record.action_type === "no_double")
+  );
+}
+
 export function isCubeOfferAdviceRelevant(
   current: MatchState | null | undefined,
-  advice: Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">,
+  advice: CubeDecisionMetadata,
 ): boolean {
   if (!current || !advice.decision_match_id || current.id !== advice.decision_match_id ||
       advice.decision_game_number == null || advice.decision_turn_index == null ||
@@ -29,21 +46,11 @@ export function isCubeOfferAdviceRelevant(
       current.game_number !== advice.decision_game_number) return false;
 
   const sameLiveDecision =
-    current.game_number === advice.decision_game_number &&
     current.turn_index === advice.decision_turn_index &&
     current.turn === advice.decision_player &&
     current.phase === "NeedRollOrDouble" &&
     getCubeDecisionPositionKey(current) === advice.position_key;
-  if (sameLiveDecision) return true;
-
-  // Preserve the pre-roll evaluation after the player has actually offered
-  // the cube, including while the opponent is deciding Take/Pass.
-  return current.move_history.some((record) =>
-    record.game_number === advice.decision_game_number &&
-    record.turn_index === advice.decision_turn_index + 1 &&
-    record.player === advice.decision_player &&
-    (record.action_type === "double_offer" || record.action_type === "no_double")
-  );
+  return sameLiveDecision || isCubeDecisionActionRecorded(current, advice);
 }
 
 function finiteOrNull(value: number | undefined): number | null {
