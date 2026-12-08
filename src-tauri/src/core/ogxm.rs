@@ -156,7 +156,13 @@ mod pre_action_board_ogxm_tests {
         state.dice = Some(DiceRoll::new(3, 5).unwrap());
         state.offer_resignation(crate::core::match_state::ResignationLevel::Gammon).unwrap();
 
-        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        // Legacy OGXM files did not persist the live decision metadata. Remove
+        // the newer fields so this test exercises the actual backwards-compatibility path.
+        let encoded = encode_ogxm(&state).unwrap();
+        let mut legacy: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        legacy.as_object_mut().unwrap().remove("current_phase");
+        legacy.as_object_mut().unwrap().remove("resignation_offer");
+        let decoded = decode_ogxm(&legacy.to_string()).unwrap();
         assert_eq!(decoded.phase, TurnPhase::NeedMove);
         assert_eq!(decoded.turn, state.turn);
         assert!(decoded.resignation_offer.is_none());
