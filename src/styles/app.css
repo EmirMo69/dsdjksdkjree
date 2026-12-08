@@ -11,6 +11,9 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Prevent the app layout from shifting when a move makes the page taller. */
+html { scrollbar-gutter: stable; }
 body {
   margin: 0;
   font-family: "Vazirmatn Variable", Tahoma, sans-serif;
