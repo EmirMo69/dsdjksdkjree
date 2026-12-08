@@ -23,7 +23,8 @@ export function isCubeOfferAdviceRelevant(
   advice: Pick<CubeOfferAdvice, "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">,
 ): boolean {
   if (!current || advice.decision_game_number == null || advice.decision_turn_index == null ||
-      !advice.decision_player || !advice.position_key) return false;
+      !advice.decision_player || !advice.position_key ||
+      current.game_number !== advice.decision_game_number) return false;
 
   const sameLiveDecision =
     current.game_number === advice.decision_game_number &&
