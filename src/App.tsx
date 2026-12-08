@@ -346,7 +346,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        if (e.repeat || replayIndex !== null || autoPlay) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -469,8 +469,8 @@ export function App() {
   useEffect(() => {
     if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
-    // Equal opening dice are re-rolled by the dedicated tie handler below.
-    // Do not race it with the Auto-play loop.
+    // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
+    // through this loop. Never run both paths for the same tie.
     if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
       phase === "ResignationOffered" && resignation_offer
@@ -1915,6 +1915,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
+              !autoPlay &&
               (!vsComputer || state.phase === "OpeningRoll" || currentDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
