@@ -3420,7 +3420,7 @@ mod resignation_response_command_tests {
         assert!(should_ai_accept_resignation(
             &state,
             offer(ResignationLevel::Single),
-            Some(probabilities(0.75)),
+            Some(probabilities(0.1)),
         ));
     }
 }
