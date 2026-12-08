@@ -577,6 +577,57 @@ fn same_match_decision_position(
         && current.resignation_offer == expected.resignation_offer
 }
 
+/// Accepts an asynchronously analyzed pre-roll decision only while the exact
+/// action it produced is still the live state. In particular, offer_double
+/// keeps turn on the offerer; CubeOffered + cube.offered_by identifies the
+/// pending response, not a switched turn.
+fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) -> bool {
+    if current.id != expected.id
+        || current.mode != expected.mode
+        || current.target_score != expected.target_score
+        || current.score != expected.score
+        || current.is_crawford != expected.is_crawford
+        || current.crawford_used != expected.crawford_used
+        || current.jacoby != expected.jacoby
+        || current.beaver != expected.beaver
+        || current.turn != expected.turn
+        || expected.phase != TurnPhase::NeedRollOrDouble
+        || current.dice.is_some() && current.phase != TurnPhase::NeedMove
+        || current.board != expected.board
+        || current.cube.value != expected.cube.value
+        || current.cube.owner != expected.cube.owner
+        || current.game_number != expected.game_number
+        || current.turn_index != expected.turn_index.saturating_add(1)
+    {
+        return false;
+    }
+
+    let Some(action) = current.move_history.iter().find(|record| {
+        record.game_number == expected.game_number
+            && record.turn_index == expected.turn_index.saturating_add(1)
+            && record.player == expected.turn
+            && record.board_before.as_ref() == Some(&expected.board)
+            && (record.action_type == "double_offer" || record.action_type == "no_double")
+    }) else {
+        return false;
+    };
+
+    match action.action_type.as_str() {
+        "double_offer" => {
+            current.phase == TurnPhase::CubeOffered
+                && current.cube.offered_by == Some(expected.turn)
+                && current.dice.is_none()
+        }
+        "no_double" => {
+            current.phase == TurnPhase::NeedMove
+                && current.turn == expected.turn
+                && current.cube.offered_by.is_none()
+                && current.dice.is_some()
+        }
+        _ => false,
+    }
+}
+
 fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
     same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
 }
@@ -1168,14 +1219,7 @@ pub async fn get_cube_offer_advice(
         &decision_state,
         TurnPhase::NeedRollOrDouble,
     );
-    let decision_was_recorded = current.id == decision_state.id &&
-        current.game_number == decision_state.game_number &&
-        current.move_history.iter().any(|record| {
-            record.game_number == decision_state.game_number &&
-            record.turn_index == decision_state.turn_index.saturating_add(1) &&
-            record.player == decision_state.turn &&
-            (record.action_type == "double_offer" || record.action_type == "no_double")
-        });
+    let decision_was_recorded = cube_decision_action_is_current(&current, &decision_state);
     if !same_live_decision && !decision_was_recorded {
         return Err("موقعیت بازی هنگام تحلیل تصمیم کیوب تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
     }
@@ -4192,6 +4236,34 @@ mod hedgehog_tutor_match_play_tests {
         assert_eq!(classify_error(0.049, thresholds), ErrorClass::Inaccuracy);
         assert_eq!(classify_error(0.050, thresholds), ErrorClass::Mistake);
         assert_eq!(classify_error(0.080, thresholds), ErrorClass::Blunder);
+    }
+}
+
+#[cfg(test)]
+mod cube_decision_action_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn double_offer_keeps_advice_current_until_take_or_pass_is_resolved() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let decision = state.clone();
+
+        state.offer_double().unwrap();
+        assert_eq!(state.turn, decision.turn, "the offerer retains turn during CubeOffered");
+        assert!(cube_decision_action_is_current(&state, &decision));
+
+        state.respond_double(true, false).unwrap();
+        assert!(!cube_decision_action_is_current(&state, &decision));
+    }
+
+    #[test]
+    fn no_double_advice_is_current_only_for_the_resulting_roll() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let decision = state.clone();
+
+        state.roll_dice(Some(crate::core::DiceRoll { d1: 6, d2: 1 })).unwrap();
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(cube_decision_action_is_current(&state, &decision));
     }
 }
 
