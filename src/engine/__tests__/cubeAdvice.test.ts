@@ -166,6 +166,7 @@ describe("cube decision advice", () => {
       ...state,
       turn_index: state.turn_index + 1,
       phase: "CubeOffered",
+      cube: { ...state.cube, offered_by: "White" },
       move_history: [{
         game_number: state.game_number,
         turn_index: state.turn_index + 1,
@@ -178,7 +179,8 @@ describe("cube decision advice", () => {
     const afterTake = {
       ...afterOffer,
       phase: "NeedRollOrDouble",
-      turn: "Black",
+      turn: "White",
+      cube: { value: 2, owner: "Black", offered_by: null },
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterTake, meta)).toBe(false);
     expect(isCubeDecisionActionRecorded(afterTake, meta)).toBe(false);
