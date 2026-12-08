@@ -69,6 +69,48 @@
       if (!Number.isFinite(beaverProbe.noDoubleEquity) || !validProbabilityVector(beaverProbe.eval)) {
         throw new Error("HedgeHog cube API failed the 4x opponent-owned Beaver probe.");
       }
+
+      // A pending double is represented by cube action O and OGID turn state D.
+      // The offerer is the last mover; the responder is now on roll.
+      const offeredMoneyOgid = "11jjjjjhhhccccc:ooddddd88866666:N0O::W:D:0:0:0:1";
+      const offeredMoneyDecision = await hedgeHog.getCubeDecision(
+        offeredMoneyOgid, 1, "center", 0, 0, 0, 2, false
+      );
+      if (typeof offeredMoneyDecision.action !== "string" ||
+          typeof offeredMoneyDecision.shouldTake !== "boolean" ||
+          offeredMoneyDecision.cubeDisabled ||
+          ![offeredMoneyDecision.noDoubleEquity, offeredMoneyDecision.doubleTakeEquity, offeredMoneyDecision.doublePassEquity].every(Number.isFinite)) {
+        throw new Error("HedgeHog failed to evaluate a pending Money Game cube offer (OGID O/D).");
+      }
+
+      const offeredMoneyTake = await hedgeHog.shouldTake(
+        offeredMoneyOgid, 1, "center", 0, 0, 0, false
+      );
+      if (typeof offeredMoneyTake.shouldTake !== "boolean" || offeredMoneyTake.cubeDisabled ||
+          offeredMoneyTake.shouldTake !== offeredMoneyDecision.shouldTake) {
+        throw new Error("HedgeHog shouldTake disagreed with getCubeDecision for a pending Money Game offer.");
+      }
+
+      // Same pending-offer lifecycle in Match Play, with scores from the responder's perspective.
+      const offeredMatchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0O::W:D:3:2:5:8";
+      const offeredMatchDecision = await hedgeHog.getCubeDecision(
+        offeredMatchOgid, 1, "center", 5, 2, 3, 2, false
+      );
+      if (typeof offeredMatchDecision.action !== "string" ||
+          typeof offeredMatchDecision.shouldTake !== "boolean" ||
+          offeredMatchDecision.cubeDisabled ||
+          ![offeredMatchDecision.noDoubleEquity, offeredMatchDecision.doubleTakeEquity, offeredMatchDecision.doublePassEquity,
+            offeredMatchDecision.noDoubleNormEq, offeredMatchDecision.doubleTakeNormEq, offeredMatchDecision.doublePassNormEq].every(Number.isFinite)) {
+        throw new Error("HedgeHog failed to evaluate a pending Match Play cube offer (OGID O/D) with normalized EMG.");
+      }
+
+      const offeredMatchTake = await hedgeHog.shouldTake(
+        offeredMatchOgid, 1, "center", 5, 2, 3, false
+      );
+      if (typeof offeredMatchTake.shouldTake !== "boolean" || offeredMatchTake.cubeDisabled ||
+          offeredMatchTake.shouldTake !== offeredMatchDecision.shouldTake) {
+        throw new Error("HedgeHog shouldTake disagreed with getCubeDecision for a pending Match Play offer.");
+      }
       const cubeBenchmark = {
         staticMs: Math.round(cubeStaticMs),
         twoPlyMs: Math.round(cubeDeepMs),
@@ -233,6 +275,21 @@
         })),
         shardBenchmark,
         cubeBenchmark,
+        offeredCubeResponse: {
+          moneyGame: {
+            action: offeredMoneyDecision.action,
+            shouldTake: offeredMoneyDecision.shouldTake,
+            shouldTakeApi: offeredMoneyTake.shouldTake,
+            equities: [offeredMoneyDecision.noDoubleEquity, offeredMoneyDecision.doubleTakeEquity, offeredMoneyDecision.doublePassEquity],
+          },
+          matchPlay: {
+            action: offeredMatchDecision.action,
+            shouldTake: offeredMatchDecision.shouldTake,
+            shouldTakeApi: offeredMatchTake.shouldTake,
+            equities: [offeredMatchDecision.noDoubleEquity, offeredMatchDecision.doubleTakeEquity, offeredMatchDecision.doublePassEquity],
+            normalizedEmg: [offeredMatchDecision.noDoubleNormEq, offeredMatchDecision.doubleTakeNormEq, offeredMatchDecision.doublePassNormEq],
+          },
+        },
         opening62Reference: {
           best: { move: referenceBest.move_notation, mwc: referenceBest.mwc },
           second: { move: referenceSecond.move_notation, mwc: referenceSecond.mwc },

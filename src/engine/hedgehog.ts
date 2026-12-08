@@ -20,6 +20,15 @@ export interface HedgeHogEval {
 
 export type HedgeHogCubeOwner = "center" | "self" | "opponent";
 
+export interface HedgeHogTakeDecision {
+  shouldTake: boolean;
+  takePoint?: number;
+  winProb?: number;
+  equity?: number;
+  cubeDisabled: boolean;
+  reason?: string;
+}
+
 export interface HedgeHogCubeDecision {
   action: string;
   shouldDouble: boolean;
@@ -388,6 +397,40 @@ export class HedgeHogClient {
         throw new Error("HedgeHog returned an incomplete cube decision.");
       }
       return result as HedgeHogCubeDecision;
+    }, priority);
+  }
+
+  async shouldTake(
+    ogid: string,
+    cubeValue: number,
+    cubeOwner: HedgeHogCubeOwner,
+    matchLength: number,
+    myScore: number,
+    oppScore: number,
+    isCrawford = false,
+    modelId: HedgeHogModelId = "fox",
+    priority: EngineTaskPriority = "normal"
+  ): Promise<HedgeHogTakeDecision> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (!Number.isInteger(cubeValue) || cubeValue < 1 || cubeValue > 64 || (cubeValue & (cubeValue - 1)) !== 0) {
+      throw new Error("Cube value must be a power of two between 1 and 64.");
+    }
+    if (!Number.isInteger(matchLength) || matchLength < 0 ||
+        !Number.isInteger(myScore) || myScore < 0 ||
+        !Number.isInteger(oppScore) || oppScore < 0) {
+      throw new Error("Match length and scores must be non-negative integers.");
+    }
+
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogTakeDecision>>(
+        "shouldTake",
+        { ogid, cubeValue, cubeOwner, matchLength, myScore, oppScore, isCrawford }
+      );
+      if (!result.success) throw new Error(result.error || "HedgeHog take/pass analysis failed.");
+      if (typeof result.shouldTake !== "boolean" || typeof result.cubeDisabled !== "boolean") {
+        throw new Error("HedgeHog returned an incomplete take/pass decision.");
+      }
+      return result as HedgeHogTakeDecision;
     }, priority);
   }
 
