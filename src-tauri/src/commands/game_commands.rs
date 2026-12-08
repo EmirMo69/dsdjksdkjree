@@ -469,9 +469,8 @@ pub fn prepare_new_match_and_persist(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchState, String> {
-    archive_before_new_match(db, current, pending)?;
     let next_state = MatchState::new(mode, target_score, jacoby, beaver);
-    db.save_autosave(&next_state, &[], false, vs_computer)?;
+    db.archive_and_save_new_match(current, pending, &next_state, vs_computer)?;
     Ok(next_state)
 }
 
