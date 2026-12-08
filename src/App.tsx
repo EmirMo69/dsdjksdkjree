@@ -295,7 +295,7 @@ export function App() {
     pendingSteps: CheckerStep[],
     diceSwapped: boolean,
     nextVsComputer = vsComputer
-  ) => {
+  ): Promise<boolean> => {
     try {
       await invoke("sync_ui_autosave", {
         pendingSteps,
@@ -303,8 +303,10 @@ export function App() {
         vsComputer: nextVsComputer,
       });
       setAutoSaveError(null);
+      return true;
     } catch (e) {
       setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
+      return false;
     }
   };
 
@@ -1615,7 +1617,8 @@ export function App() {
             aiRunningRef.current = false;
             setAiPendingSteps([]);
             setIsAiThinking(false);
-            await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) return;
             setHomeScreen(true);
             setShowMatchMenu(false);
             setShowResignationMenu(false);
@@ -1940,7 +1943,7 @@ export function App() {
 
       {homeScreen && (
         <section className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl" style={{ zIndex: 1200, alignItems: "flex-start", overflowY: "auto", padding: "5vh 16px" }}>
-          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxHeight: "90vh", overflowY: "auto", gap: 16 }}>
+          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxWidth: "760px", maxHeight: "90vh", overflowY: "auto", gap: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div><h2 style={{ margin: 0 }}>Backgammon Studio</h2><p className="muted" style={{ margin: "6px 0 0" }}>خانه</p></div>
               {!resumePrompt && <button type="button" onClick={() => setHomeScreen(false)}>بازگشت به بازی</button>}
