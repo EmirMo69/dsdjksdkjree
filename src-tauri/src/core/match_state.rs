@@ -18,7 +18,7 @@ pub enum TurnPhase {
     NeedRollOrDouble,
     CubeOffered,
     BeaverOffered,
-    ResignationOffered, // Legacy serialized phase; normalized before gameplay resumes.
+    ResignationOffered,
     NeedMove,
     GameOver,
     MatchOver,
@@ -70,7 +70,7 @@ pub struct TurnRecord {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-/// Legacy OGXM/autosave value retained only so older files remain readable.
+/// The scope of a player's resignation offer.
 pub enum ResignationLevel {
     Single,
     Gammon,
@@ -78,8 +78,8 @@ pub enum ResignationLevel {
     Match,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-/// Legacy pending-offer payload retained for backward-compatible deserialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Pending resignation offer; only the opponent may respond.
 pub struct ResignationOffer {
     pub offered_by: Player,
     pub level: ResignationLevel,
