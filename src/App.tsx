@@ -1869,11 +1869,7 @@ export function App() {
                     : state.move_history[replayIndex].board_after)
                 : state.board
             }
-            turn={replayIndex !== null && state.move_history[replayIndex]
-              ? state.move_history[replayIndex].player
-              : state.phase === "ResignationOffered" && state.resignation_offer
-                ? (state.resignation_offer.offered_by === "White" ? "Black" : "White")
-                : state.turn}
+            turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
             phase={
               replayIndex !== null
                 ? (replayBefore
