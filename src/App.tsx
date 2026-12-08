@@ -943,6 +943,8 @@ export function App() {
       if (cmd === "new_match") {
         setResumePrompt(null);
         setHomeScreen(false);
+      }
+      if (cmd === "new_match" || cmd === "load_saved_match") {
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
       }
