@@ -16,7 +16,7 @@ use commands::game_commands::{
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
     new_match, offer_double, persist_autosave_state, play_ai_turn, respond_double, respond_beaver,
     resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, roll_opening_dice, respond_ai_cube_if_unchanged, run_position_rollout, reset_rollout_checkpoint, save_current_match,
-    set_active_engine_kind, set_engine_path, start_next_game, sync_ui_autosave,
+    set_active_engine_kind, set_engine_path, start_next_game, start_next_game_if_unchanged, sync_ui_autosave,
     AppState,
 };
 use core::{GameMode, MatchState};
@@ -93,6 +93,7 @@ pub fn run() {
             play_ai_turn,
             get_ai_best_move,
             start_next_game,
+            start_next_game_if_unchanged,
             load_xgid_position,
             load_ogid_position,
             export_ogxm,
