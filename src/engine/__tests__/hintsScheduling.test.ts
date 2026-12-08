@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "../hintsScheduling";
+import { isCompleteLegalMove, shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "../hintsScheduling";
 
 describe("Hints and AI scheduling", () => {
   it("waits while any computer search or animation task is still active", () => {
@@ -21,5 +21,21 @@ describe("Hints and AI scheduling", () => {
     expect(shouldCancelHintsForUserMove("hints", false, 1, true)).toBe(true);
     expect(shouldCancelHintsForUserMove("hints", false, 0, true)).toBe(false);
     expect(shouldCancelHintsForUserMove("tutor", false, 1, true)).toBe(false);
+  });
+});
+
+
+describe("completed pending move detection", () => {
+  const legal = [
+    { steps: [{ from: 13, to: 7, hit: false }, { from: 8, to: 7, hit: true }] },
+    { steps: [{ from: 24, to: 23, hit: false }] },
+  ];
+
+  it("recognizes only an exact complete legal checker sequence", () => {
+    expect(isCompleteLegalMove(legal[0].steps, legal)).toBe(true);
+    expect(isCompleteLegalMove(legal[1].steps, legal)).toBe(true);
+    expect(isCompleteLegalMove([{ from: 13, to: 7, hit: false }], legal)).toBe(false);
+    expect(isCompleteLegalMove([{ from: 13, to: 7, hit: true }, { from: 8, to: 7, hit: true }], legal)).toBe(false);
+    expect(isCompleteLegalMove([], legal)).toBe(false);
   });
 });
