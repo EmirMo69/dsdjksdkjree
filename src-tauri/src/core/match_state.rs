@@ -676,6 +676,48 @@ mod beaver_tests {
     }
 
     #[test]
+    fn imported_invalid_beaver_offers_cannot_be_taken_or_dropped() {
+        let valid = beaver_offer();
+        let cases = [
+            {
+                let mut state = valid.clone();
+                state.mode = GameMode::MatchPlay;
+                state.target_score = 7;
+                state
+            },
+            {
+                let mut state = valid.clone();
+                state.beaver = false;
+                state
+            },
+            {
+                let mut state = valid.clone();
+                state.cube.owner = Some(Player::White);
+                state
+            },
+            {
+                let mut state = valid.clone();
+                state.turn = Player::Black;
+                state
+            },
+            {
+                let mut state = valid.clone();
+                state.cube.value = 2;
+                state
+            },
+        ];
+
+        for mut state in cases {
+            let history_len = state.move_history.len();
+            let score = state.score;
+            assert!(state.respond_beaver(true).is_err());
+            assert_eq!(state.phase, TurnPhase::BeaverOffered);
+            assert_eq!(state.move_history.len(), history_len);
+            assert_eq!(state.score, score);
+        }
+    }
+
+    #[test]
     fn pending_beaver_offer_survives_saved_match_json_round_trip() {
         let state = beaver_offer();
         let json = serde_json::to_string(&state).expect("serialize pending beaver state");
