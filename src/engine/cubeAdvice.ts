@@ -25,13 +25,17 @@ export function isCubeDecisionActionRecorded(
   current: MatchState | null | undefined,
   advice: CubeDecisionMetadata,
 ): boolean {
-  if (!current || !advice.decision_match_id || current.id !== advice.decision_match_id ||
-      advice.decision_game_number == null || advice.decision_turn_index == null ||
-      !advice.decision_player || current.game_number !== advice.decision_game_number) return false;
+  const matchId = advice.decision_match_id;
+  const gameNumber = advice.decision_game_number;
+  const turnIndex = advice.decision_turn_index;
+  const player = advice.decision_player;
+  if (!current || !matchId || current.id !== matchId ||
+      gameNumber == null || turnIndex == null ||
+      !player || current.game_number !== gameNumber) return false;
   return current.move_history.some((record) =>
-    record.game_number === advice.decision_game_number &&
-    record.turn_index === advice.decision_turn_index + 1 &&
-    record.player === advice.decision_player &&
+    record.game_number === gameNumber &&
+    record.turn_index === turnIndex + 1 &&
+    record.player === player &&
     (record.action_type === "double_offer" || record.action_type === "no_double")
   );
 }
