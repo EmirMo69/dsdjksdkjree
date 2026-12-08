@@ -2837,7 +2837,8 @@ mod hedgehog_tutor_match_tests {
         assert!(result.best_equity > result.played_equity);
         assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
         assert!(result.explanation_fa.contains("MWC"));
-        assert!(result.explanation_fa.contains("آستانه‌های خطای Equity"));
+        assert!(result.explanation_fa.contains("نرمال‌شده"));
+        assert!(result.explanation_fa.contains("EMG"));
     }
 
     #[test]
@@ -2906,9 +2907,9 @@ mod hedgehog_tutor_match_tests {
             &std::fs::read(&fixture_path).expect("read real HedgeHog browser smoke fixture")
         ).expect("parse real HedgeHog browser smoke fixture");
 
-        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss) in [
-            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053)),
-            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488)),
+        for (scenario_name, expected_best, expected_played, expected_best_mwc, expected_played_mwc, expected_loss, expected_error_class) in [
+            ("opening62", Some("24/18 13/11"), Some("24/18 18/16"), Some(0.5042), Some(0.4989), Some(0.0053), "None"),
+            ("opening53", Some("8/3 6/3"), Some("8/5 8/3"), Some(0.51336), Some(0.42848), Some(0.08488), "Blunder"),
         ] {
             let scenario = &fixture[scenario_name];
             let d1 = scenario["d1"].as_u64().expect("fixture die 1") as u8;
@@ -2938,7 +2939,7 @@ mod hedgehog_tutor_match_tests {
             let result = evaluate_hedgehog_move_decision_sync(before, played_steps, candidates)
                 .expect("Tutor grades real HedgeHog browser candidates");
             assert_eq!(result.score_label, "افت MWC");
-            assert_eq!(result.error_class, "None");
+            assert_eq!(result.error_class, expected_error_class);
             assert!(result.best_equity > result.played_equity);
             assert!((result.equity_loss - (result.best_equity - result.played_equity)).abs() < 1e-9);
             assert_eq!(result.best_move, expected_best.unwrap());
