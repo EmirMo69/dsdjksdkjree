@@ -1,5 +1,20 @@
 export type TutorModeForScheduling = "hands_off" | "hints" | "tutor";
 
+export interface TutorMoveStep { from: number; to: number; hit: boolean; }
+export interface TutorLegalMove { steps: TutorMoveStep[]; }
+
+export function isCompleteLegalMove(steps: readonly TutorMoveStep[], legalMoves: readonly TutorLegalMove[]): boolean {
+  if (steps.length === 0) return false;
+  return legalMoves.some((candidate) =>
+    candidate.steps.length === steps.length &&
+    candidate.steps.every((step, index) =>
+      step.from === steps[index].from &&
+      step.to === steps[index].to &&
+      Boolean(step.hit) === Boolean(steps[index].hit)
+    )
+  );
+}
+
 export function shouldDeferHintsUntilAiIdle(
   aiRunning: boolean,
   isAiThinking: boolean,
