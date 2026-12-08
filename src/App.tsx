@@ -81,6 +81,7 @@ export function App() {
   });
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
+  const [homeScreen, setHomeScreen] = useState(false);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
   const [restoredDiceSwapped, setRestoredDiceSwapped] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
@@ -249,6 +250,7 @@ export function App() {
         const resumable = await invoke<ResumePromptInfo | null>("check_resumable_game");
         if (resumable) {
           setResumePrompt(resumable);
+          setHomeScreen(true);
         }
       } catch (autoErr) {
         setAutoSaveError(
@@ -293,7 +295,7 @@ export function App() {
     pendingSteps: CheckerStep[],
     diceSwapped: boolean,
     nextVsComputer = vsComputer
-  ) => {
+  ): Promise<boolean> => {
     try {
       await invoke("sync_ui_autosave", {
         pendingSteps,
@@ -301,8 +303,10 @@ export function App() {
         vsComputer: nextVsComputer,
       });
       setAutoSaveError(null);
+      return true;
     } catch (e) {
       setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
+      return false;
     }
   };
 
@@ -319,6 +323,7 @@ export function App() {
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setResumePrompt(null);
+      setHomeScreen(false);
       setAutoSaveError(null);
       setStatusMsg("بازی قبلی با موفقیت بازیابی شد.");
     } catch (e) {
@@ -340,6 +345,7 @@ export function App() {
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setResumePrompt(null);
+      setHomeScreen(false);
       setAutoSaveError(null);
       setStatusMsg("بازی جدید شروع شد (بازی قبلی در لیست Saved ذخیره ماند).");
     } catch (e) {
@@ -935,6 +941,8 @@ export function App() {
       }
       setOgxmExport(null);
       if (cmd === "new_match") {
+        setResumePrompt(null);
+        setHomeScreen(false);
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
       }
@@ -1603,6 +1611,19 @@ export function App() {
         </div>
 
         <div className="mode-controls">
+          <button type="button" className="tutor-pill" onClick={async () => {
+            setAutoPlay(false);
+            aiRunIdRef.current += 1;
+            aiRunningRef.current = false;
+            setAiPendingSteps([]);
+            setIsAiThinking(false);
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) return;
+            setHomeScreen(true);
+            setShowMatchMenu(false);
+            setShowResignationMenu(false);
+            setShowSettings(false);
+          }}>خانه</button>
           <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
           <button
             type="button"
@@ -1920,7 +1941,68 @@ export function App() {
         {errorMsg || autoSaveError || statusMsg || ""}
       </div>
 
-      {resumePrompt && (
+      {homeScreen && (
+        <section className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl" style={{ zIndex: 1200, alignItems: "flex-start", overflowY: "auto", padding: "5vh 16px" }}>
+          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxWidth: "760px", maxHeight: "90vh", overflowY: "auto", gap: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div><h2 style={{ margin: 0 }}>Backgammon Studio</h2><p className="muted" style={{ margin: "6px 0 0" }}>خانه</p></div>
+              {!resumePrompt && <button type="button" onClick={() => setHomeScreen(false)}>بازگشت به بازی</button>}
+            </div>
+            {resumePrompt ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>بازی ناتمام برای ادامه وجود دارد</strong>
+                <div className="resume-meta">
+                  <span>حالت: {resumePrompt.mode}</span><span>امتیاز: سفید {resumePrompt.score_white} – {resumePrompt.score_black} سیاه</span>
+                  <span>{resumePrompt.target_score > 0 ? `مسابقه تا ${resumePrompt.target_score}` : "بازی آزاد"}</span><span>دست {resumePrompt.game_number}</span>
+                </div>
+                <button type="button" className="btn-primary" onClick={handleResumePreviousGame}>ادامهٔ بازی قبلی</button>
+              </div>
+            ) : snapshot.state.phase !== "MatchOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>بازی جاری</strong>
+                <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
+                <button type="button" className="btn-primary" onClick={() => setHomeScreen(false)}>ادامهٔ بازی</button>
+              </div>
+            ) : <p className="muted">بازی ناتمامی برای ادامه وجود ندارد.</p>}
+            <div style={{ display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0 }}>شروع بازی جدید</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button type="button" onClick={async () => {
+                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. بازی آزاد جدید شروع شود؟")) return;
+                  const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                }}>بازی آزاد</button>
+                <button type="button" onClick={async () => {
+                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ ۵ امتیازی جدید شروع شود؟")) return;
+                  const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: 5, jacoby: false, beaver: false }, "Started 5-point Match");
+                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                }}>مسابقهٔ ۵ امتیازی</button>
+                <button type="button" onClick={async () => {
+                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. Money Game جدید شروع شود؟")) return;
+                  const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game");
+                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                }}>Money Game</button>
+              </div>
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0 }}>بازی‌های ذخیره‌شده</h3>
+              {savedList.length === 0 ? <p className="muted">هنوز بازی ذخیره‌شده‌ای وجود ندارد.</p> : savedList.slice(0, 8).map((item) => (
+                <div key={item.id} className="saved-match-row">
+                  <button type="button" className="move-option saved-match-load" onClick={async () => {
+                    const ok = await runAction("load_saved_match", { id: item.id }, "Loaded saved match");
+                    if (ok) setHomeScreen(false);
+                  }}>
+                    <strong>{item.mode} · {item.score_white}-{item.score_black}</strong>
+                    <span className="muted-inline">دست {item.game_number} · {new Date(item.updated_at).toLocaleString()}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {resumePrompt && !homeScreen && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
           <div className="resume-modal-card">
             <h3>بازی قبلی شما هنوز تمام نشده است.</h3>
