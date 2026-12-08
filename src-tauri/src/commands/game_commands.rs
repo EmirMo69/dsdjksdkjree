@@ -3266,6 +3266,69 @@ mod study_position_preview_tests {
 }
 
 #[cfg(test)]
+mod hedgehog_tutor_match_play_tests {
+    use super::*;
+    use crate::core::{DiceRoll, GameMode, TurnPhase};
+
+    fn candidate_for(
+        position: &MatchState,
+        move_sequence: &MoveSequence,
+        equity: f64,
+        mwc: f64,
+        label: &str,
+    ) -> HedgeHogTutorCandidate {
+        let mut after = position.clone();
+        after.board = move_sequence.resulting_board.clone();
+        after.turn = position.turn.opponent();
+        after.dice = None;
+        after.phase = TurnPhase::NeedRollOrDouble;
+        HedgeHogTutorCandidate {
+            resulting_ogid: encode_ogid(&after),
+            move_notation: label.to_string(),
+            equity,
+            mwc: Some(mwc),
+        }
+    }
+
+    #[test]
+    fn match_play_displays_mwc_but_classifies_tutor_errors_from_normalized_emg() {
+        let mut position = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        position.phase = TurnPhase::NeedMove;
+        position.dice = Some(DiceRoll { d1: 6, d2: 1 });
+
+        let legal = generate_legal_moves(&position.board, position.turn, position.dice.unwrap());
+        let best_move = legal.first().expect("standard position has a legal move");
+        let played_move = legal.iter()
+            .find(|candidate| candidate.resulting_board != best_move.resulting_board)
+            .expect("standard position has a distinct alternative");
+
+        let candidates = vec![
+            candidate_for(&position, best_move, 0.0, 0.55, "best"),
+            candidate_for(&position, played_move, -0.06, 0.54, "played"),
+        ];
+        let evaluation = evaluate_hedgehog_move_decision_sync(
+            position,
+            played_move.steps.clone(),
+            candidates,
+        ).expect("legal Match Play candidates should be graded");
+
+        assert_eq!(evaluation.score_label, "افت MWC");
+        assert_eq!(evaluation.error_class, "Mistake");
+        assert!((evaluation.equity_loss - 0.01).abs() < 1e-9);
+        assert!((evaluation.error_loss_emg - 0.06).abs() < 1e-9);
+        assert!(evaluation.best_steps.is_some());
+    }
+
+    #[test]
+    fn tutor_error_thresholds_match_hedgehog_hold_from_settings() {
+        let thresholds = tutor_error_thresholds();
+        assert_eq!(classify_error(0.049, thresholds), ErrorClass::Inaccuracy);
+        assert_eq!(classify_error(0.050, thresholds), ErrorClass::Mistake);
+        assert_eq!(classify_error(0.080, thresholds), ErrorClass::Blunder);
+    }
+}
+
+#[cfg(test)]
 mod hedgehog_cube_offer_guard_tests {
     use super::*;
 
