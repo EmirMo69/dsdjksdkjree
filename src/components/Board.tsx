@@ -950,6 +950,7 @@ export const Board: React.FC<BoardProps> = ({
             <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Single"); }}>تک</button>
             {canOfferGammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Gammon"); }}>گامون</button>}
             {canOfferBackgammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Backgammon"); }}>بک‌گامون</button>}
+            {targetScore > 0 && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Match"); }}>کل مسابقه</button>}
             <button type="button" className="btn-board-action" onClick={() => setShowResignationChoices(false)}>لغو</button>
           </div>
         )}
