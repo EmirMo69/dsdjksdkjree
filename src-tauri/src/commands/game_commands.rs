@@ -1618,7 +1618,7 @@ pub fn save_current_match(app: State<AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let snap = {
+    let (snap, switched_match) = {
         // Keep the lock order consistent with new_match: pending -> current -> DB.
         let pending = app
             .pending_steps
@@ -1627,27 +1627,32 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             .clone();
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if current.id == id {
-            // The live match may be newer than its last manual save. Selecting
-            // its own ID must never roll the user back to an older DB snapshot.
-            build_snapshot(&current)
+            // Selecting the active match is a no-op: preserve its live state,
+            // including an in-progress checker sequence and dice orientation.
+            (build_snapshot(&current), false)
         } else {
             let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
             archive_before_new_match(&db, &current, &pending)?;
             let loaded = db.load_match(&id)?;
             *current = loaded;
-            build_snapshot(&current)
+            (build_snapshot(&current), true)
         }
     };
-    if let Ok(mut p) = app.pending_steps.lock() {
-        p.clear();
+    // Transient UI state belongs to the old match and is reset only after an
+    // actual switch. Clearing it on same-ID selection would silently discard
+    // an uncommitted move and could overwrite the live autosave with stale data.
+    if switched_match {
+        if let Ok(mut p) = app.pending_steps.lock() {
+            p.clear();
+        }
+        if let Ok(mut swapped) = app.dice_swapped.lock() {
+            *swapped = false;
+        }
+        if let Ok(mut last) = app.last_autosave_digest.lock() {
+            *last = None;
+        }
+        persist_autosave_state(&app, true)?;
     }
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
-    if let Ok(mut last) = app.last_autosave_digest.lock() {
-        *last = None;
-    }
-    persist_autosave_state(&app, true)?;
     Ok(snap)
 }
 
