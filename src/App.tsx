@@ -1277,6 +1277,13 @@ export function App() {
 
   const changeTutorMode = (mode: "hands_off" | "hints" | "tutor") => {
     tutorRunIdRef.current += 1;
+    if (isTutorAnalyzing) {
+      const tutorEngine = snapshotRef.current
+        ? getTutorAnalysisEngine(snapshotRef.current.state.mode, activeEngine)
+        : activeEngine;
+      if (tutorEngine === "hedgehog") hedgeHog.dispose();
+      else invoke("cancel_engine_analysis").catch(() => {});
+    }
     tutorEvaluationRef.current = null;
     setPendingHint(null);
     setIsTutorAnalyzing(false);
@@ -1306,6 +1313,17 @@ export function App() {
         if (!committed) {
           preserveHintsAfterCommitRef.current = false;
           return false;
+        }
+        if (vsComputer && snapshotRef.current?.state.turn !== positionBefore.turn && isTutorAnalyzing) {
+          // Let the live computer move use the shared worker first; retry this
+          // advisory grade once the AI turn has released it.
+          tutorRunIdRef.current += 1;
+          tutorEvaluationRef.current = null;
+          const tutorEngine = getTutorAnalysisEngine(positionBefore.mode, activeEngine);
+          if (tutorEngine === "hedgehog") hedgeHog.dispose();
+          else invoke("cancel_engine_analysis").catch(() => {});
+          setIsTutorAnalyzing(false);
+          setPendingHint({ positionBefore, steps, positionOgid });
         }
         setTutorWarning((current) => current ? { ...current, committed: true } : current);
         return true;
@@ -1955,7 +1973,10 @@ export function App() {
                 snapshot.ogid &&
                 isCompleteLegalMove(steps, legal_moves)
               ) {
-                setPendingHint({ positionBefore: snapshot.state, steps, positionOgid: snapshot.ogid });
+                const completeKey = makeTutorMoveKey(snapshot.ogid, steps);
+                if (tutorEvaluationRef.current?.key !== completeKey && queuedKey !== completeKey) {
+                  setPendingHint({ positionBefore: snapshot.state, steps, positionOgid: snapshot.ogid });
+                }
               }
             }}
             onRollDice={() =>
