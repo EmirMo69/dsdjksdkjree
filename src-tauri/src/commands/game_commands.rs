@@ -2063,7 +2063,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let offer = offered_state.resignation_offer.ok_or("Missing resignation offer details.")?;
         let responder = offer.offered_by.opponent();
         let mut response_state = offered_state.clone();
-        response_state.turn = responder;
+        // Keep the offerer's original on-roll perspective (and dice, if the
+        // offer was made mid-turn). The responder's gammon-win probability is
+        // the offerer's cumulative lose-gammon probability p3.
         response_state.phase = offer.resume_phase;
         response_state.resignation_offer = None;
 
@@ -2095,7 +2097,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             .and_then(|p| should_accept_xg2_resignation(
                 offer.level,
                 accept_would_win_match,
-                p.p1_win_gammon,
+                p.p3_lose_gammon,
             ).ok())
             .unwrap_or(offer.level != ResignationLevel::Single || accept_would_win_match);
 
