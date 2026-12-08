@@ -2253,7 +2253,7 @@ export function App() {
         <aside className="sidebar">
           <section className="panel tutor-feedback" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
             <div className="tutor-feedback-header">
-              <strong>مربی حرکت</strong>
+              <strong>مربی بازی</strong>
               <span className="muted-inline" role="status">
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
@@ -2371,6 +2371,7 @@ export function App() {
                       <span>افت در صورت No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_no_double, cubeOfferAdvice.grade_unit)}</b></span>
                     )}
                     <span>{cubeOfferAdvice.explanation_fa}</span>
+                    <span className="muted-inline">ارزش‌های Double / Take / Pass از دید بازیکن پیشنهاددهنده نمایش داده می‌شوند.</span>
                     <span className="muted-inline">{cubeOfferAdvice.engine_version ?? "HedgeHog"} · {cubeOfferAdvice.lookahead_rolls}-ply{cubeOfferAdvice.elapsed_ms !== null ? ` · ${cubeOfferAdvice.elapsed_ms} ms` : ""}</span>
                   </>
                 )}
