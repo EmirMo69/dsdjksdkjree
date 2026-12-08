@@ -78,8 +78,8 @@ pub enum ResignationLevel {
     Match,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-/// Legacy pending-offer payload retained for backward-compatible deserialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Pending offer metadata used by the live resignation decision flow.
 pub struct ResignationOffer {
     pub offered_by: Player,
     pub level: ResignationLevel,

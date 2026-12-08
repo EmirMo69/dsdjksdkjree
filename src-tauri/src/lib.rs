@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, apply_move_if_unchanged, apply_ai_move_if_unchanged, cancel_engine_analysis, cancel_rollout,
+    analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, apply_move_if_unchanged, apply_ai_move_if_unchanged, offer_resignation_if_unchanged, respond_resignation_if_unchanged, check_ai_resignation_if_unchanged, cancel_engine_analysis, cancel_rollout,
     check_ai_cube, apply_ai_cube_decision_from_hedgehog, get_cube_response_advice, get_cube_response_match_mwc, get_cube_offer_advice, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
     get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot, get_practice_snapshot, preview_ogid_position, preview_study_state,
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
@@ -83,6 +83,9 @@ pub fn run() {
             apply_move,
             apply_move_if_unchanged,
             apply_ai_move_if_unchanged,
+            offer_resignation_if_unchanged,
+            respond_resignation_if_unchanged,
+            check_ai_resignation_if_unchanged,
             offer_double,
             offer_double_if_unchanged,
             respond_double,
