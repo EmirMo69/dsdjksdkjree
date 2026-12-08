@@ -785,6 +785,7 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
 /// to present as a teaching recommendation.
 const CUBE_TUTOR_LOOKAHEAD_ROLLS: u8 = 2;
 
+#[tauri::command]
 pub async fn get_cube_offer_advice(
     app: State<'_, AppState>,
     decision_state: MatchState,

@@ -231,13 +231,6 @@ export interface CubeResponseAdvice {
   engine_version: string | null;
 }
 
-export interface CubeResponseMatchMwc {
-  before: number;
-  after_pass: number;
-  status: string;
-  met: string;
-}
-
 export interface CubeOfferAdvice {
   recommended_action: "Double" | "No double" | string;
   no_double_equity: number | null;
