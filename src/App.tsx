@@ -113,6 +113,7 @@ export function App() {
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
+    expectedState: MatchState;
     committed: boolean;
     bestSteps?: CheckerStep[] | null;
     showHint?: boolean;
@@ -1650,9 +1651,10 @@ export function App() {
     setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
+    if (!positionBefore) return false;
 
     if (tutorMode === "tutor" && tutorHelpFor === "cube") {
-      return runAction("apply_move", { steps });
+      return runAction("apply_move_if_unchanged", { expectedState: positionBefore, steps });
     }
 
     if (tutorMode !== "hands_off" && positionBefore && positionOgid) {
@@ -1685,6 +1687,7 @@ export function App() {
           setTutorWarning({
             messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
             pendingSteps: steps,
+            expectedState: positionBefore,
             committed: false,
             bestSteps: evaluation.best_steps ?? null,
             showHint: false,
@@ -1693,7 +1696,7 @@ export function App() {
         }
         // A clean Hints evaluation is advisory only; do not apply Tutor's
         // stricter hold threshold to the same move.
-        return runAction("apply_move", { steps });
+        return runAction("apply_move_if_unchanged", { expectedState: positionBefore, steps });
       }
 
       const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
@@ -1719,7 +1722,7 @@ export function App() {
       }
     }
 
-    return runAction("apply_move", { steps });
+    return runAction("apply_move_if_unchanged", { expectedState: positionBefore, steps });
   };
 
   useEffect(() => {
@@ -1763,6 +1766,7 @@ export function App() {
       setTutorWarning({
         messageFa: `${label}. ${evaluation!.explanation_fa} بهترین حرکت: ${evaluation!.best_move}`,
         pendingSteps: queued.steps,
+        expectedState: queued.positionBefore,
         committed: false,
         bestSteps: evaluation!.best_steps ?? null,
         showHint: false,
@@ -2212,7 +2216,7 @@ export function App() {
                       type="button"
                       className="btn-small btn-warn"
                       onClick={async () => {
-                        const committed = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
+                        const committed = await runAction("apply_move_if_unchanged", { expectedState: tutorWarning.expectedState, steps: tutorWarning.pendingSteps });
                         if (committed) setTutorWarning(null);
                       }}
                     >

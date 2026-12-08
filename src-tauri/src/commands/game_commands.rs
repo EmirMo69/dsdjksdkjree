@@ -694,6 +694,26 @@ pub fn apply_ai_move_if_unchanged(
     Ok(snap)
 }
 
+/// Commits a human checker move only against the exact position from which
+/// the UI assembled it. A stale drag/preview can never be applied to a newer game.
+#[tauri::command]
+pub fn apply_move_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_move_position_matches(&guard, &expected_state) {
+            return Err("موقعیت بازی هنگام ثبت حرکت تغییر کرده است؛ حرکت قدیمی ثبت نشد.".into());
+        }
+        guard.apply_move(steps)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
 #[tauri::command]
 pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
