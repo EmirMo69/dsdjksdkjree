@@ -737,3 +737,9 @@ body, button, select, input, textarea {
 .tutor-warning-continue input { margin: 0; }
 
 .tutor-settings-field + .tutor-settings-field { margin-top: 6px; }
+
+.resignation-choice-group {
+  left: 50%; top: calc(50% + 62px); transform: translate(-50%, -50%);
+  max-width: 92%; flex-wrap: wrap; justify-content: center;
+}
+.resignation-response-group { max-width: 94%; flex-wrap: wrap; justify-content: center; }

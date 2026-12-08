@@ -34,10 +34,10 @@ export interface MoveSequence {
   resulting_board: Board;
 }
 
-// Legacy OGXM/autosave schema only; resignation is no longer a live game action.
+// Resignation levels available in the live game and in imported legacy matches.
 export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
 
-// Legacy pending-offer payload retained for old save-file compatibility.
+// Pending offer metadata shared by live play, autosave, and OGXM.
 export interface ResignationOffer {
   offered_by: Player;
   level: ResignationLevel;

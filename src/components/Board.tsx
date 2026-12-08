@@ -6,6 +6,8 @@ import {
   DiceRoll,
   MoveSequence,
   Player,
+  ResignationLevel,
+  ResignationOffer,
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
@@ -94,6 +96,7 @@ interface BoardProps {
   phase: TurnPhase;
   dice: DiceRoll | null;
   cube: CubeState;
+  resignationOffer: ResignationOffer | null;
   canDouble: boolean;
   beaverAllowed: boolean;
   pipWhite: number;
@@ -116,6 +119,8 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
+  onOfferResignation: (level: ResignationLevel) => void;
+  onRespondResignation: (accept: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -204,6 +209,7 @@ export const Board: React.FC<BoardProps> = ({
   phase,
   dice,
   cube,
+  resignationOffer,
   canDouble,
   beaverAllowed,
   pipWhite,
@@ -226,11 +232,14 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
+  onOfferResignation,
+  onRespondResignation,
   onStartNextGame,
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
   const [swapped, setSwapped] = useState(false);
+  const [showResignationChoices, setShowResignationChoices] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
@@ -258,6 +267,12 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
+  const resigningPlayerIndex = turn === "White" ? 0 : 1;
+  const canOfferGammon = board.off[resigningPlayerIndex] === 0;
+  const canOfferBackgammon = canOfferGammon && (
+    board.bar[resigningPlayerIndex] > 0 ||
+    Array.from({ length: 6 }, (_, index) => relativeAt(board, turn, 19 + index)).some((count) => count > 0)
+  );
   const swapDiceOrder = useCallback(() => setSwapped((current) => {
     const next = !current;
     onPendingStateChange?.(pendingSteps, next);
@@ -281,6 +296,7 @@ export const Board: React.FC<BoardProps> = ({
     }
     setPendingSteps(restored);
     setSwapped(interactiveTurn ? initialDiceSwapped : false);
+    setShowResignationChoices(false);
     setFlyingList([]);
     prevExtLenRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -911,19 +927,39 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "NeedRollOrDouble" && interactiveTurn && (
           <>
-            {canDouble && (
-              <div className="board-center-btn center-left">
+            <div className="board-center-btn center-left cube-response-group">
+              {canDouble && (
                 <button type="button" className="btn-board-action" onClick={onOfferDouble}>
                   Double
                 </button>
-              </div>
-            )}
+              )}
+              <button type="button" className="btn-board-action btn-board-danger" onClick={() => setShowResignationChoices((shown) => !shown)}>
+                Resign
+              </button>
+            </div>
             <div className="board-center-btn center-right">
               <button type="button" className="btn-board-action btn-board-primary" onClick={onRollDice}>
                 Roll
               </button>
             </div>
           </>
+        )}
+
+        {showResignationChoices && interactiveTurn && (phase === "NeedMove" || phase === "NeedRollOrDouble") && (
+          <div className="board-center-btn resignation-choice-group cube-response-group" role="group" aria-label="Resignation level">
+            <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Single"); }}>Single</button>
+            {canOfferGammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Gammon"); }}>Gammon</button>}
+            {canOfferBackgammon && <button type="button" className="btn-board-action btn-board-danger" onClick={() => { setShowResignationChoices(false); onOfferResignation("Backgammon"); }}>Backgammon</button>}
+            <button type="button" className="btn-board-action" onClick={() => setShowResignationChoices(false)}>Cancel</button>
+          </div>
+        )}
+
+        {phase === "ResignationOffered" && interactiveTurn && resignationOffer && (
+          <div className="board-center-btn center-right cube-response-group resignation-response-group" role="group" aria-label="Resignation response">
+            <span className="status-pill pill-warn">{resignationOffer.offered_by} offers {resignationOffer.level} resignation</span>
+            <button type="button" className="btn-board-action btn-board-primary" onClick={() => onRespondResignation(true)}>Accept</button>
+            <button type="button" className="btn-board-action btn-board-danger" onClick={() => onRespondResignation(false)}>Reject</button>
+          </div>
         )}
 
         {phase === "CubeOffered" && interactiveTurn && (
@@ -973,10 +1009,15 @@ export const Board: React.FC<BoardProps> = ({
           </div>
         )}
 
-        {phase === "NeedMove" && interactiveTurn && pendingSteps.length > 0 && (
-          <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"}`}>
-            <button type="button" className="btn-board-action" onClick={handleUndoStep}>
-              Undo
+        {phase === "NeedMove" && interactiveTurn && (
+          <div className={`board-center-btn ${turn === "White" ? "center-left" : "center-right"} cube-response-group`}>
+            {pendingSteps.length > 0 && (
+              <button type="button" className="btn-board-action" onClick={handleUndoStep}>
+                Undo
+              </button>
+            )}
+            <button type="button" className="btn-board-action btn-board-danger" onClick={() => setShowResignationChoices((shown) => !shown)}>
+              Resign
             </button>
           </div>
         )}

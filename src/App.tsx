@@ -760,14 +760,16 @@ export function App() {
 
   useEffect(() => {
     if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
-    const { turn, phase, cube, dice } = snapshot.state;
+    const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Equal opening dice are re-rolled by the dedicated tie handler below.
     // Do not race it with the Auto-play loop.
     if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" || phase === "BeaverOffered"
-        ? (cube.offered_by === "White" ? "Black" : "White")
-        : turn;
+      phase === "ResignationOffered"
+        ? (resignation_offer?.offered_by === "White" ? "Black" : "White")
+        : phase === "CubeOffered" || phase === "BeaverOffered"
+          ? (cube.offered_by === "White" ? "Black" : "White")
+          : turn;
     if (
       (phase !== "GameOver" && phase !== "MatchOver" &&
         activeDecisionPlayer !== "Black" &&
@@ -821,7 +823,7 @@ export function App() {
           }
           return;
         }
-        if (phase === "CubeOffered" || phase === "BeaverOffered") {
+        if (phase === "CubeOffered" || phase === "BeaverOffered" || phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
 
@@ -904,8 +906,12 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
+          const resignationCheck = invoke<MatchSnapshot>("check_ai_resignation_if_unchanged", {
+            expectedState: snapshot.state,
+            allowEitherPlayer: autoPlay,
+          }).catch(() => null);
 
-          // Check the cube only; resignation is never offered automatically.
+          // Cube and resignation checks run concurrently; both are guarded against stale state.
           // HedgeHog can evaluate standard pre-roll cube decisions locally.
           // Jacoby/Beaver Money Games retain the verified GNUbg path.
           const requiresGnuBgCubeRules =
@@ -954,6 +960,13 @@ export function App() {
             cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
           }
           if (cancelled) return;
+          const resignationSnap = await resignationCheck;
+          if (cancelled) return;
+          if (resignationSnap?.state.phase === "ResignationOffered" || cubeSnap.state.phase === "ResignationOffered") {
+            setSnapshot(resignationSnap?.state.phase === "ResignationOffered" ? resignationSnap : cubeSnap);
+            setStatusMsg("رایانه پیشنهاد استعفا داده است.");
+            return;
+          }
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
@@ -1796,11 +1809,13 @@ export function App() {
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
   const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
-      ? state.cube.offered_by === "White"
-        ? "Black"
-        : "White"
-      : state.turn;
+    state.phase === "ResignationOffered"
+      ? (state.resignation_offer?.offered_by === "White" ? "Black" : "White")
+      : state.phase === "CubeOffered" || state.phase === "BeaverOffered"
+        ? state.cube.offered_by === "White"
+          ? "Black"
+          : "White"
+        : state.turn;
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
@@ -2264,6 +2279,7 @@ export function App() {
                 ? getReplayCube(state.move_history[replayIndex], state.cube)
                 : state.cube
             }
+            resignationOffer={replayIndex === null ? state.resignation_offer : null}
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
             beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
             pipWhite={
@@ -2359,6 +2375,8 @@ export function App() {
               runAction("respond_double_if_unchanged", { expectedState: state, take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver_if_unchanged", { expectedState: state, take })}
+            onOfferResignation={(level) => runAction("offer_resignation_if_unchanged", { expectedState: state, level })}
+            onRespondResignation={(accept) => runAction("respond_resignation_if_unchanged", { expectedState: state, accept })}
             onStartNextGame={() => runAction("start_next_game_if_unchanged", { expectedState: state })}
             onNewMatch={() => setShowMatchMenu(true)}
           />
