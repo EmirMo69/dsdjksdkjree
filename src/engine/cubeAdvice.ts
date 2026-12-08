@@ -42,7 +42,7 @@ export function isCubeOfferAdviceRelevant(
     record.game_number === advice.decision_game_number &&
     record.turn_index === advice.decision_turn_index + 1 &&
     record.player === advice.decision_player &&
-    record.action_type === "double_offer"
+    (record.action_type === "double_offer" || record.action_type === "no_double")
   );
 }
 
