@@ -5,6 +5,7 @@ import {
   buildHedgeHogCubeOfferAdvice,
   formatCubeEquity,
   getCubeDecisionPositionKey,
+  isCubeDecisionActionRecorded,
   isCubeOfferAdviceRelevant,
 } from "../cubeAdvice";
 
@@ -92,6 +93,7 @@ describe("cube decision advice", () => {
       }],
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterOffer, meta)).toBe(true);
+    expect(isCubeDecisionActionRecorded(afterOffer, meta)).toBe(true);
     const afterNoDouble = {
       ...state,
       turn_index: state.turn_index + 1,
@@ -105,6 +107,7 @@ describe("cube decision advice", () => {
       }],
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterNoDouble, meta)).toBe(true);
+    expect(isCubeDecisionActionRecorded(afterNoDouble, meta)).toBe(true);
     const afterRoll = {
       ...state,
       turn_index: state.turn_index + 1,
