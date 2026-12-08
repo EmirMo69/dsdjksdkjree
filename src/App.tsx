@@ -916,12 +916,6 @@ export function App() {
         if (phase === "NeedRollOrDouble") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const resignationCheck = invoke<MatchSnapshot>("check_ai_resignation_if_unchanged", {
-            expectedState: snapshot.state,
-            allowEitherPlayer: autoPlay,
-          }).catch(() => null);
-
-          // Cube and resignation checks run concurrently; both are guarded against stale state.
           // HedgeHog can evaluate standard pre-roll cube decisions locally.
           // Jacoby/Beaver Money Games retain the verified GNUbg path.
           const requiresGnuBgCubeRules =
@@ -970,13 +964,6 @@ export function App() {
             cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
           }
           if (cancelled) return;
-          const resignationSnap = await resignationCheck;
-          if (cancelled) return;
-          if (resignationSnap?.state.phase === "ResignationOffered" || cubeSnap.state.phase === "ResignationOffered") {
-            setSnapshot(resignationSnap?.state.phase === "ResignationOffered" ? resignationSnap : cubeSnap);
-            setStatusMsg("رایانه پیشنهاد استعفا داده است.");
-            return;
-          }
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
@@ -984,8 +971,7 @@ export function App() {
             setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
             return;
           }
-          // If the position changed while GNUbg was evaluating, use the returned
-          // snapshot and do not roll against a stale decision.
+          // Do not run a second decision against a position that changed during cube analysis.
           if (
             cubeSnap.state.id !== snapshot.state.id ||
             cubeSnap.state.turn_index !== snapshot.state.turn_index ||
@@ -997,11 +983,35 @@ export function App() {
             return;
           }
 
-          // Revalidate and roll atomically in Rust. A cube offer, board
-          // edit, turn change, or score change after analysis must not
-          // allow this stale Auto-play cycle to roll the new position.
+          // Resignation is evaluated after the cube decision so the two
+          // state-changing decisions cannot race each other.
+          const resignationSnap = await invoke<MatchSnapshot>("check_ai_resignation_if_unchanged", {
+            expectedState: cubeSnap.state,
+            allowEitherPlayer: autoPlay,
+          }).catch(() => null);
+          if (cancelled) return;
+          if (resignationSnap?.state.phase === "ResignationOffered") {
+            setSnapshot(resignationSnap);
+            setStatusMsg("رایانه پیشنهاد استعفا داده است.");
+            return;
+          }
+          const preRollState = resignationSnap?.state ?? cubeSnap.state;
+          const preRollSnapshot = resignationSnap ?? cubeSnap;
+          if (
+            preRollState.id !== snapshot.state.id ||
+            preRollState.turn_index !== snapshot.state.turn_index ||
+            preRollState.turn !== turn ||
+            preRollState.phase !== "NeedRollOrDouble" ||
+            preRollSnapshot.ogid !== snapshot.ogid
+          ) {
+            setSnapshot(preRollSnapshot);
+            return;
+          }
+
+          // Revalidate and roll atomically in Rust. A cube offer, resignation,
+          // board edit, turn change, or score change must never roll a stale position.
           const rolledSnap = await invoke<MatchSnapshot>("roll_dice_if_unchanged", {
-            expectedState: snapshot.state,
+            expectedState: preRollState,
           });
           if (cancelled) return;
           const rollWasSkipped =
