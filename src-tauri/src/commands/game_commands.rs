@@ -622,6 +622,77 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
     }
 }
 
+
+#[cfg(test)]
+mod cube_offer_decision_lifecycle_tests {
+    use super::*;
+
+    fn expected_decision() -> MatchState {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.turn_index = 12;
+        state
+    }
+
+    fn recorded_action(expected: &MatchState, action_type: &str) -> MatchState {
+        let mut current = expected.clone();
+        current.turn_index += 1;
+        current.move_history.push(TurnRecord {
+            game_number: expected.game_number,
+            turn_index: expected.turn_index + 1,
+            player: expected.turn,
+            action_type: action_type.into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        current
+    }
+
+    #[test]
+    fn double_offer_advice_remains_current_only_while_offer_is_pending() {
+        let expected = expected_decision();
+        let mut current = recorded_action(&expected, "double_offer");
+        current.phase = TurnPhase::CubeOffered;
+        current.cube.offered_by = Some(expected.turn);
+        assert!(cube_decision_action_is_current(&current, &expected));
+
+        current.phase = TurnPhase::NeedRollOrDouble;
+        current.cube.offered_by = None;
+        assert!(!cube_decision_action_is_current(&current, &expected));
+    }
+
+    #[test]
+    fn no_double_advice_remains_current_only_for_the_same_players_roll() {
+        let expected = expected_decision();
+        let mut current = recorded_action(&expected, "no_double");
+        current.phase = TurnPhase::NeedMove;
+        current.dice = Some(DiceRoll { d1: 3, d2: 5 });
+        assert!(cube_decision_action_is_current(&current, &expected));
+
+        current.turn = current.turn.opponent();
+        assert!(!cube_decision_action_is_current(&current, &expected));
+    }
+
+    #[test]
+    fn cube_decision_advice_rejects_a_changed_board_or_wrong_recorded_action() {
+        let expected = expected_decision();
+        let mut changed_board = recorded_action(&expected, "no_double");
+        changed_board.phase = TurnPhase::NeedMove;
+        changed_board.dice = Some(DiceRoll { d1: 2, d2: 4 });
+        changed_board.board.points[0] += 1;
+        assert!(!cube_decision_action_is_current(&changed_board, &expected));
+
+        let mut wrong_action = recorded_action(&expected, "move");
+        wrong_action.phase = TurnPhase::NeedMove;
+        wrong_action.dice = Some(DiceRoll { d1: 2, d2: 4 });
+        assert!(!cube_decision_action_is_current(&wrong_action, &expected));
+    }
+}
+
 fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
     same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
 }
