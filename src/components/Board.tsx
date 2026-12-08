@@ -981,7 +981,7 @@ export const Board: React.FC<BoardProps> = ({
         {phase === "ResignationOffered" && resignationOffer && (
           <div className="board-center-btn center-right cube-response-group" data-testid="resignation-response">
             <span className="status-pill pill-warn">
-              {resignationOffer.level === "Match" ? "Whole match" : resignationOffer.level} resignation
+              {resignationOffer.offered_by} offers {resignationOffer.level === "Match" ? "whole-match" : resignationOffer.level.toLowerCase()} resignation
             </span>
             {interactiveTurn ? (
               <>
