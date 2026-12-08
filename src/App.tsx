@@ -2380,7 +2380,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn-primary btn-small"
-                  onClick={() => runAction("start_next_game")}
+                  onClick={() => runAction("start_next_game_if_unchanged", { expectedState: state })}
                 >
                   Start Next Game
                 </button>
