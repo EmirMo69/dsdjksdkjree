@@ -2022,6 +2022,7 @@ export function App() {
               {savedList.length === 0 ? <p className="muted">هنوز بازی ذخیره‌شده‌ای وجود ندارد.</p> : savedList.slice(0, 8).map((item) => (
                 <div key={item.id} className="saved-match-row">
                   <button type="button" className="move-option saved-match-load" onClick={async () => {
+                    if (!window.confirm("بارگذاری این ذخیره، بازی جاری را جایگزین می‌کند. پیشرفت فعلی ابتدا در فهرست ذخیره‌ها نگه داشته می‌شود. ادامه می‌دهید؟")) return;
                     const ok = await runAction("load_saved_match", { id: item.id }, "Loaded saved match");
                     if (ok) setHomeScreen(false);
                   }}>
