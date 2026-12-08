@@ -2645,9 +2645,8 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
 #[tauri::command]
 pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnapshot, String> {
     {
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.archive_autosave_to_matches()?;
-        db.clear_autosave()?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.archive_and_clear_autosave()?;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
