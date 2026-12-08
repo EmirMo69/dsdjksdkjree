@@ -945,6 +945,11 @@ export function App() {
         setHomeScreen(false);
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
+      } else if (cmd === "load_saved_match") {
+        // A saved match is opened from Home; close the Home overlay only after
+        // the backend has successfully returned its snapshot.
+        setResumePrompt(null);
+        setHomeScreen(false);
       }
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
