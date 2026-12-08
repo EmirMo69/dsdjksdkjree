@@ -2601,13 +2601,19 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .await
         .ok()
         .flatten();
-        let accept = probabilities.is_some_and(|probabilities| {
-            should_accept_xg2_resignation(
+        let accept_would_win_match = resignation_accept_wins_match(&offered_state, offer);
+        let accept = match probabilities {
+            Some(probabilities) => should_accept_xg2_resignation(
                 offer.level,
-                resignation_accept_wins_match(&offered_state, offer),
+                accept_would_win_match,
                 probabilities.p3_lose_gammon,
-            ).unwrap_or(false)
-        });
+            ).unwrap_or(false),
+            // XG2's documented policy accepts gammon/backgammon offers and any
+            // resignation that ends the match. A single offer still requires
+            // an actual probability vector; without one, reject conservatively.
+            None => accept_would_win_match
+                || matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon),
+        };
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
