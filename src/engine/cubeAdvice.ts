@@ -3,6 +3,7 @@ import type { HedgeHogCubeDecision } from "./hedgehog";
 
 export function getCubeDecisionPositionKey(state: MatchState): string {
   return JSON.stringify({
+    id: state.id,
     game_number: state.game_number,
     turn_index: state.turn_index,
     mode: state.mode,
@@ -20,9 +21,10 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
 
 export function isCubeOfferAdviceRelevant(
   current: MatchState | null | undefined,
-  advice: Pick<CubeOfferAdvice, "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">,
+  advice: Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">,
 ): boolean {
-  if (!current || advice.decision_game_number == null || advice.decision_turn_index == null ||
+  if (!current || !advice.decision_match_id || current.id !== advice.decision_match_id ||
+      advice.decision_game_number == null || advice.decision_turn_index == null ||
       !advice.decision_player || !advice.position_key ||
       current.game_number !== advice.decision_game_number) return false;
 
