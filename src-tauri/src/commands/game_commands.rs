@@ -11,10 +11,10 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation,
+    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, should_accept_xg2_resignation,
 };
 use crate::engine::{
-    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
+    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
 };
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
@@ -1916,6 +1916,38 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+fn should_ai_accept_resignation(
+    state: &MatchState,
+    offer: ResignationOffer,
+    probabilities: Option<ProbabilityVector>,
+) -> bool {
+    let responder = offer.offered_by.opponent();
+    let accept_points = match offer.level {
+        ResignationLevel::Single => state.cube.value,
+        ResignationLevel::Gammon => state.cube.value.saturating_mul(2),
+        ResignationLevel::Backgammon => state.cube.value.saturating_mul(3),
+        ResignationLevel::Match => state.target_score.saturating_sub(state.score[responder.index()]),
+    };
+    let jacoby_single = state.jacoby && state.cube.value == 1;
+    let accept_would_win_match = offer.level == ResignationLevel::Match ||
+        (state.mode == GameMode::MatchPlay &&
+         state.score[responder.index()].saturating_add(if jacoby_single {
+             state.cube.value
+         } else {
+             accept_points
+         }) >= state.target_score);
+
+    probabilities
+        .and_then(|p| should_accept_xg2_resignation(
+            offer.level,
+            accept_would_win_match,
+            // ProbabilityVector is from the offerer's point of view. p3 is
+            // the responder's chance to win a gammon or backgammon.
+            p.p3_lose_gammon,
+        ).ok())
+        .unwrap_or(offer.level != ResignationLevel::Single || accept_would_win_match)
+}
+
 /// Reconstructs the position after a Beaver has been offered, from the
 /// original doubler's perspective. The beaverer owns the four-times cube;
 /// the original doubler is now on roll and must choose take or drop.
@@ -2077,29 +2109,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .ok()
         .flatten();
 
-        let accept_points = match offer.level {
-            ResignationLevel::Single => offered_state.cube.value,
-            ResignationLevel::Gammon => offered_state.cube.value.saturating_mul(2),
-            ResignationLevel::Backgammon => offered_state.cube.value.saturating_mul(3),
-            ResignationLevel::Match => offered_state.target_score.saturating_sub(offered_state.score[responder.index()]),
-        };
-        let jacoby_single = offered_state.jacoby && offered_state.cube.value == 1;
-        let accept_would_win_match = offer.level == ResignationLevel::Match ||
-            (offered_state.mode == GameMode::MatchPlay &&
-             offered_state.score[responder.index()].saturating_add(if jacoby_single {
-                 offered_state.cube.value
-             } else {
-                 accept_points
-             }) >= offered_state.target_score);
         // If the engine is unavailable, do not surrender on a single-game offer
         // without evidence; XG2 accepts gammon, backgammon, and match-winning offers.
-        let accept = probabilities
-            .and_then(|p| should_accept_xg2_resignation(
-                offer.level,
-                accept_would_win_match,
-                p.p3_lose_gammon,
-            ).ok())
-            .unwrap_or(offer.level != ResignationLevel::Single || accept_would_win_match);
+        let accept = should_ai_accept_resignation(&offered_state, offer, probabilities);
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -3355,3 +3367,61 @@ mod hedgehog_cube_offer_guard_tests {
         assert!(!should_apply_hedgehog_cube_offer(&state, true, false));
     }
 }
+
+#[cfg(test)]
+mod resignation_response_command_tests {
+    use super::*;
+
+    fn offer(level: ResignationLevel) -> ResignationOffer {
+        ResignationOffer {
+            offered_by: Player::White,
+            level,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        }
+    }
+
+    fn probabilities(offerer_lose_gammon: f64) -> ProbabilityVector {
+        ProbabilityVector {
+            p0_win: 0.9,
+            p1_win_gammon: 0.8,
+            p2_win_bg: 0.2,
+            p3_lose_gammon: offerer_lose_gammon,
+            p4_lose_bg: offerer_lose_gammon.min(0.0005),
+        }
+    }
+
+    #[test]
+    fn single_resignation_uses_the_responder_gammon_probability_not_the_offerer_win_probability() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(should_ai_accept_resignation(
+            &state,
+            offer(ResignationLevel::Single),
+            Some(probabilities(0.0009)),
+        ));
+        assert!(!should_ai_accept_resignation(
+            &state,
+            offer(ResignationLevel::Single),
+            Some(probabilities(0.001)),
+        ));
+    }
+
+    #[test]
+    fn unavailable_engine_declines_single_but_accepts_gammon_and_whole_match_offers() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(!should_ai_accept_resignation(&state, offer(ResignationLevel::Single), None));
+        assert!(should_ai_accept_resignation(&state, offer(ResignationLevel::Gammon), None));
+        assert!(should_ai_accept_resignation(&state, offer(ResignationLevel::Match), None));
+    }
+
+    #[test]
+    fn accepting_a_single_resignation_that_wins_the_match_overrides_gammon_chance() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [0, 4];
+        assert!(should_ai_accept_resignation(
+            &state,
+            offer(ResignationLevel::Single),
+            Some(probabilities(0.75)),
+        ));
+    }
+}
+
