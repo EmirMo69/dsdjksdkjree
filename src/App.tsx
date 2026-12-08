@@ -1739,6 +1739,7 @@ export function App() {
             ? `حرکت هنوز ثبت نشده است. ${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
             : `حرکت هنوز ثبت نشده است. ${label}`,
           pendingSteps: steps,
+          expectedState: positionBefore,
           committed: false,
           bestSteps: evaluation?.best_steps ?? null,
           showHint: false,
