@@ -1874,7 +1874,11 @@ export function App() {
                     : state.move_history[replayIndex].board_after)
                 : state.board
             }
-            turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
+            turn={replayIndex !== null && state.move_history[replayIndex]
+              ? state.move_history[replayIndex].player
+              : state.phase === "ResignationOffered" && state.resignation_offer
+                ? (state.resignation_offer.offered_by === "White" ? "Black" : "White")
+                : state.turn}
             phase={
               replayIndex !== null
                 ? (replayBefore
@@ -1964,6 +1968,10 @@ export function App() {
               runAction("respond_double", { take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
+            resignationOffer={state.resignation_offer}
+            onRespondResignation={(accept) =>
+              runAction("respond_resignation", { accept }, accept ? "انصراف پذیرفته شد." : "انصراف رد شد؛ بازی ادامه دارد.")
+            }
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
