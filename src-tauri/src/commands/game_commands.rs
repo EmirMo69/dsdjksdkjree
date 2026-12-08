@@ -3291,10 +3291,11 @@ mod ai_cube_response_tests {
         blocked.phase = TurnPhase::NeedRollOrDouble;
         blocked.board = crate::core::Board::empty();
         blocked.board.bar[Player::White.index()] = 15;
-        for point in 19..=24 {
-            blocked.board.set_relative_at(Player::Black, point, 2);
-        }
-        blocked.board.set_relative_at(Player::Black, 18, 3);
+        // White enters from the bar on relative points 24 and 23
+        // with dice 1 and 2; Black's relative points 1 and 2 occupy them.
+        blocked.board.set_relative_at(Player::Black, 1, 2);
+        blocked.board.set_relative_at(Player::Black, 2, 2);
+        blocked.board.set_relative_at(Player::Black, 3, 11);
         blocked.dice = Some(crate::core::DiceRoll::new(1, 2).unwrap());
         assert!(blocked.board.is_valid());
         let blocked_moves = generate_legal_moves(&blocked.board, blocked.turn, blocked.dice.unwrap());
