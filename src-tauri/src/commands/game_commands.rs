@@ -483,27 +483,22 @@ pub fn new_match(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    // Cancel any background rollout or GNUbg analysis before switching matches.
-    app.rollout_cancel.store(true, Ordering::SeqCst);
-    app.gnubg.cancel_active();
-
-    let next_state = {
-        let pending = app
+    let snap = {
+        // Keep the same lock order as load_saved_match and archive the exact
+        // live state before replacing it. A failed DB operation must leave the
+        // active match and its analysis untouched.
+        let mut pending = app
             .pending_steps
             .lock()
-            .map_err(|_| "Pending lock poisoned")?
-            .clone();
-        let current = app
-            .current_match
-            .lock()
-            .map_err(|_| "Lock poisoned")?
-            .clone();
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app
             .vs_computer
             .lock()
             .map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        prepare_new_match_and_persist(
+
+        let next_state = prepare_new_match_and_persist(
             &mut db,
             &current,
             &pending,
@@ -512,24 +507,23 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
-        )?
+        )?;
+
+        // The replacement is now durable; only now invalidate work tied to
+        // the previous match and publish the new state.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        build_snapshot(&current)
     };
 
-    if let Ok(mut p) = app.pending_steps.lock() {
-        p.clear();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = false;
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = next_state;
-        build_snapshot(&guard)
-    };
     persist_autosave_state(&app, true)?;
     Ok(snap)
 }
