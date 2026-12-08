@@ -618,6 +618,38 @@ mod tests {
     }
 
     #[test]
+    fn home_start_fresh_atomically_archives_resumable_autosave_and_clears_it() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn_index = 1;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&state, &[], true, false).unwrap();
+
+        let archived = db.archive_and_clear_autosave().unwrap();
+        assert_eq!(archived, Some(state.id.clone()));
+        assert_eq!(db.load_match(&state.id).unwrap(), state);
+        assert!(db.load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn home_start_fresh_rolls_back_archive_if_autosave_cannot_be_cleared() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn_index = 1;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&state, &[], false, true).unwrap();
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_autosave_delete
+             BEFORE DELETE ON active_autosave
+             BEGIN SELECT RAISE(ABORT, 'forced delete failure'); END;"
+        ).unwrap();
+
+        assert!(db.archive_and_clear_autosave().is_err());
+        assert!(db.load_match(&state.id).is_err(), "archive insert must roll back");
+        assert_eq!(db.load_autosave().unwrap().unwrap().state, state);
+    }
+
+    #[test]
     fn failed_new_match_autosave_rolls_back_the_previous_match_archive() {
         let mut db = Database::open_in_memory().unwrap();
         let mut current = MatchState::new(GameMode::MatchPlay, 5, false, false);
