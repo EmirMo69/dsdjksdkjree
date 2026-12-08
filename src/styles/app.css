@@ -37,6 +37,7 @@ body {
 }
 .match-group { display: flex; gap: 4px; }
 .match-drawer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); }
+.match-drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
 
 
 button, select, input {
