@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, should_accept_xg2_resignation,
+    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord, should_accept_xg2_resignation,
 };
 use crate::engine::{
     resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
