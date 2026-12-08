@@ -813,7 +813,7 @@ export function App() {
         if (phase === "OpeningRoll") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          const openingSnap = await invoke<MatchSnapshot>("roll_ai_opening_dice_if_unchanged", { expectedState: snapshot.state });
           if (!cancelled) {
             handleRollResultFeedback(openingSnap);
             setSnapshot(openingSnap);
