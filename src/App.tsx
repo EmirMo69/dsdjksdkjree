@@ -392,20 +392,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
 
-  // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
-  useEffect(() => {
-    if (!snapshot || resumePrompt !== null) return;
-    const { phase, dice } = snapshot.state;
-    if (phase !== "OpeningRoll" || !dice || dice.d1 !== dice.d2) return;
-
-    const timer = setTimeout(() => {
-      runAction("roll_opening_dice");
-    }, 700);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt]);
-
-
   // Keep the live-AI worker pair warm while a computer game is active.
   // Optional Tutor/analysis work remains on the separate single-worker client.
   useEffect(() => {
