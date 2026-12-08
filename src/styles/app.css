@@ -355,7 +355,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
   display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted);
   background: #141210; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border);
 }
-.resume-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+.resume-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 4px; }
 
 
 /* Compact, persistent Tutor feedback */

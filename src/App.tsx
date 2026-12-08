@@ -51,6 +51,7 @@ import {
   MatchState,
   MoveDecisionEvaluation,
   Player,
+  ResignationLevel,
   ResumeGamePayload,
   ResumePromptInfo,
   RolloutProfile,
@@ -162,6 +163,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -360,7 +362,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        if (e.repeat || replayIndex !== null || autoPlay) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -406,21 +408,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
-
-  // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
-  useEffect(() => {
-    if (!snapshot || resumePrompt !== null) return;
-    const { phase, dice } = snapshot.state;
-    if (phase !== "OpeningRoll" || !dice || dice.d1 !== dice.d2) return;
-
-    const timer = setTimeout(() => {
-      runAction("roll_opening_dice");
-    }, 700);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt]);
-
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, autoPlay, historyGameFilter]);
 
   // Keep the live-AI worker pair warm while a computer game is active.
   // Optional Tutor/analysis work remains on the separate single-worker client.
@@ -496,14 +484,16 @@ export function App() {
 
   useEffect(() => {
     if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
-    const { turn, phase, cube, dice } = snapshot.state;
-    // Equal opening dice are re-rolled by the dedicated tie handler below.
-    // Do not race it with the Auto-play loop.
-    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
+    const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
+    // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
+    // through this loop. Never run both paths for the same tie.
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2 && !autoPlay) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" || phase === "BeaverOffered"
-        ? (cube.offered_by === "White" ? "Black" : "White")
-        : turn;
+      phase === "ResignationOffered" && resignation_offer
+        ? (resignation_offer.offered_by === "White" ? "Black" : "White")
+        : phase === "CubeOffered" || phase === "BeaverOffered"
+          ? (cube.offered_by === "White" ? "Black" : "White")
+          : turn;
     if (
       (phase !== "GameOver" && phase !== "MatchOver" &&
         activeDecisionPlayer !== "Black" &&
@@ -557,6 +547,28 @@ export function App() {
           }
           return;
         }
+        if (phase === "ResignationOffered") {
+          await sleep(pace.decision);
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          if (!cancelled) {
+            if (
+              (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") &&
+              nextSnap.state.last_game_winner
+            ) {
+              playGameEndSound(
+                nextSnap.state.last_game_winner[0] === "White",
+                nextSnap.state.phase === "MatchOver"
+              );
+            }
+            setSnapshot(nextSnap);
+            setStatusMsg(nextSnap.state.last_game_winner
+              ? "پاسخ به پیشنهاد انصراف ثبت شد."
+              : "رایانه پیشنهاد انصراف را رد کرد و بازی ادامه دارد.");
+          }
+          return;
+        }
+
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
@@ -1434,12 +1446,30 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
-      ? state.cube.offered_by === "White"
-        ? "Black"
-        : "White"
+  const resignationResponder: Player | null = state.resignation_offer
+    ? (state.resignation_offer.offered_by === "White" ? "Black" : "White")
+    : null;
+  const currentDecisionPlayer = state.phase === "ResignationOffered" && resignationResponder
+    ? resignationResponder
+    : state.phase === "CubeOffered" || state.phase === "BeaverOffered"
+      ? (state.cube.offered_by === "White" ? "Black" : "White")
       : state.turn;
+  const canOfferResignation = replayIndex === null && !autoPlay &&
+    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
+    (!vsComputer || currentDecisionPlayer === "White");
+  const resignationPlayerIndex = state.turn === "White" ? 0 : 1;
+  const canOfferGammon = state.board.off[resignationPlayerIndex] === 0;
+  const hasCheckerInWinnerHome = state.turn === "White"
+    ? state.board.points.slice(18, 24).some((count) => count > 0)
+    : state.board.points.slice(0, 6).some((count) => count < 0);
+  const resignationOptions: ResignationLevel[] = [
+    "Single",
+    ...(canOfferGammon ? ["Gammon" as const] : []),
+    ...(canOfferGammon && (state.board.bar[resignationPlayerIndex] > 0 || hasCheckerInWinnerHome)
+      ? ["Backgammon" as const]
+      : []),
+    ...(state.mode === "MatchPlay" ? ["Match" as const] : []),
+  ];
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
@@ -1533,6 +1563,11 @@ export function App() {
           >
             ⚙ تنظیمات
           </button>
+          {canOfferResignation && (
+            <button type="button" className="btn-small btn-warn" onClick={() => setShowResignationMenu(true)}>
+              انصراف
+            </button>
+          )}
           <button type="button" onClick={handleSave}>
             ذخیره
           </button>
@@ -1711,6 +1746,43 @@ export function App() {
               </select>
             </label>
           </section>
+        </div>
+      )}
+
+      {showResignationMenu && (
+        <div className="resume-modal-backdrop" role="dialog" aria-modal="true" aria-label="انصراف از بازی" dir="rtl">
+          <div className="resume-modal-card">
+            <h3>انصراف از بازی</h3>
+            <p>نوع انصراف را انتخاب کنید. حریف فقط پس از ثبت پیشنهاد می‌تواند آن را بپذیرد یا رد کند.</p>
+            <div className="resume-actions">
+              {resignationOptions.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={level === "Match" ? "btn-warn" : "btn-small"}
+                  onClick={async () => {
+                    const labels: Record<ResignationLevel, string> = {
+                      Single: "تک",
+                      Gammon: "گامون",
+                      Backgammon: "بک‌گامون",
+                      Match: "کل مسابقه",
+                    };
+                    const offered = await runAction(
+                      "offer_resignation",
+                      { level },
+                      "پیشنهاد انصراف (" + labels[level] + ") ثبت شد."
+                    );
+                    if (offered) setShowResignationMenu(false);
+                  }}
+                >
+                  {level === "Single" ? "تک" :
+                   level === "Gammon" ? "گامون" :
+                   level === "Backgammon" ? "بک‌گامون" : "کل مسابقه"}
+                </button>
+              ))}
+              <button type="button" className="btn-small" onClick={() => setShowResignationMenu(false)}>لغو</button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1930,7 +2002,8 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
-              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
+              !autoPlay &&
+              (!vsComputer || state.phase === "OpeningRoll" || currentDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             // The score is constant throughout a game; use that game's historical
@@ -1993,6 +2066,10 @@ export function App() {
               runAction("respond_double", { take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
+            resignationOffer={state.resignation_offer}
+            onRespondResignation={(accept) =>
+              runAction("respond_resignation", { accept }, accept ? "انصراف پذیرفته شد." : "انصراف رد شد؛ بازی ادامه دارد.")
+            }
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />

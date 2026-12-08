@@ -86,6 +86,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const onOfferDouble = vi.fn();
   const onRespondDouble = vi.fn();
   const onRespondBeaver = vi.fn();
+  const onRespondResignation = vi.fn();
 
   const props: React.ComponentProps<typeof Board> = {
     board: standardBoard(),
@@ -105,11 +106,13 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     onOfferDouble,
     onRespondDouble,
     onRespondBeaver,
+    resignationOffer: null,
+    onRespondResignation,
     ...overrides,
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
+  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
 
 describe("Animated checker destination visibility", () => {
@@ -171,6 +174,37 @@ describe("In-flight destination rendering", () => {
     expect(whiteCount?.textContent).toBe("14");
     expect(tray.querySelectorAll(".bearoff-chip-white")).toHaveLength(14);
     expect(container.querySelectorAll(".flying-checker")).toHaveLength(1);
+  });
+});
+
+describe("Board resignation response UI", () => {
+  const offer = { offered_by: "White" as const, level: "Single" as const, resume_phase: "NeedRollOrDouble" as const };
+
+  it("shows accept and decline only to the responding player", () => {
+    const { onRespondResignation } = renderBoard({
+      phase: "ResignationOffered",
+      resignationOffer: offer,
+      interactiveTurn: true,
+    });
+
+    fireEvent.click(screen.getByTestId("btn-accept-resignation"));
+    expect(onRespondResignation).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByTestId("btn-decline-resignation"));
+    expect(onRespondResignation).toHaveBeenLastCalledWith(false);
+  });
+
+  it("does not show response actions to the player who made the resignation offer", () => {
+    renderBoard({
+      phase: "ResignationOffered",
+      resignationOffer: offer,
+      interactiveTurn: false,
+    });
+
+    expect(screen.queryByTestId("btn-accept-resignation")).toBeNull();
+    expect(screen.queryByTestId("btn-decline-resignation")).toBeNull();
+    expect(screen.getByTestId("resignation-responder").textContent).toContain("Black must respond");
+    expect(screen.getByText("Waiting for opponent")).toBeTruthy();
   });
 });
 
@@ -271,7 +305,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onRespondBeaver).toHaveBeenCalledWith(false);
   });
 
-  it("shows Roll Opening and hides Double during OpeningRoll, and shows split dice + Tie banner on equal dice", () => {
+  it("keeps the opening reroll action available after a tie and hides Double", () => {
     const { onRollDice, rerender } = renderBoard({
       phase: "OpeningRoll",
       dice: null,
@@ -307,7 +341,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(screen.getByTestId("opening-tie-banner").textContent).toContain("Tie (4 vs 4)");
     expect(screen.getByLabelText("Black opening die 4")).toBeTruthy();
     expect(screen.getByLabelText("White opening die 4")).toBeTruthy();
-    expect(screen.queryByTestId("btn-roll-opening")).toBeNull();
+    expect(screen.getByTestId("btn-roll-opening").textContent).toBe("Re-roll Opening");
+    fireEvent.click(screen.getByTestId("btn-roll-opening"));
+    expect(onRollDice).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the opening reroll button while Auto-play owns the turn", () => {
+    const { onRollDice } = renderBoard({
+      phase: "OpeningRoll",
+      dice: { d1: 4, d2: 4 },
+      interactiveTurn: false,
+    });
+    const reroll = screen.getByTestId("btn-roll-opening") as HTMLButtonElement;
+    expect(reroll.disabled).toBe(true);
+    fireEvent.click(reroll);
+    expect(onRollDice).not.toHaveBeenCalled();
   });
 
   it("moves both checkers from 8 and 9 to point 3 on 5-6 click-to-move", () => {
