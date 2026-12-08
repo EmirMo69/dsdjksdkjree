@@ -3268,6 +3268,18 @@ mod ai_cube_response_tests {
         changed = expected.clone();
         changed.phase = TurnPhase::NeedRollOrDouble;
         assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.cube.value = 2;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.turn = Player::Black;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.game_number += 1;
+        assert!(!ai_move_position_matches(&changed, &expected));
     }
 
     #[test]
