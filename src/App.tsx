@@ -1619,9 +1619,16 @@ export function App() {
             aiRunningRef.current = false;
             setAiPendingSteps([]);
             setIsAiThinking(false);
-            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
-            if (!saved) return;
             setHomeScreen(true);
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) {
+              setHomeScreen(false);
+              return;
+            }
+            hedgeHog.interrupt();
+            hedgeHogSharded.interrupt();
+            invoke("cancel_engine_analysis").catch(() => {});
+            invoke("cancel_rollout").catch(() => {});
             setShowMatchMenu(false);
             setShowResignationMenu(false);
             setShowSettings(false);
