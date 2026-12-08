@@ -1402,12 +1402,7 @@ export function App() {
       : []),
     ...(state.mode === "MatchPlay" ? ["Match" as const] : []),
   ];
-  const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
-      ? state.cube.offered_by === "White"
-        ? "Black"
-        : "White"
-      : state.turn;
+  const activeDecisionPlayer = currentDecisionPlayer;
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
@@ -1920,7 +1915,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
-              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
+              (!vsComputer || state.phase === "OpeningRoll" || currentDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             // The score is constant throughout a game; use that game's historical
