@@ -735,3 +735,5 @@ body, button, select, input, textarea {
   color: var(--muted);
 }
 .tutor-warning-continue input { margin: 0; }
+
+.tutor-settings-field + .tutor-settings-field { margin-top: 6px; }
