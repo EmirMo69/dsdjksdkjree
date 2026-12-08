@@ -637,6 +637,9 @@ pub struct CubeOfferAdvice {
     pub no_double_equity: f64,
     pub double_take_equity: f64,
     pub double_pass_equity: f64,
+    pub no_double_norm_eq: Option<f64>,
+    pub double_take_norm_eq: Option<f64>,
+    pub double_pass_norm_eq: Option<f64>,
     pub beaver_take_equity: Option<f64>,
     pub beaver_drop_equity: Option<f64>,
     pub equity_loss_if_double: f64,
@@ -781,7 +784,8 @@ pub async fn get_cube_offer_advice(app: State<'_, AppState>) -> Result<CubeOffer
         &decision_state,
         TurnPhase::NeedRollOrDouble,
     );
-    let was_offered = current.move_history.iter().any(|record| {
+    let was_offered = current.game_number == decision_state.game_number &&
+        current.move_history.iter().any(|record| {
         record.game_number == decision_state.game_number &&
         record.turn_index == decision_state.turn_index.saturating_add(1) &&
         record.player == decision_state.turn &&
@@ -802,6 +806,9 @@ pub async fn get_cube_offer_advice(app: State<'_, AppState>) -> Result<CubeOffer
         no_double_equity: analysis.no_double_equity,
         double_take_equity: analysis.double_take_equity,
         double_pass_equity: analysis.double_pass_equity,
+        no_double_norm_eq: None,
+        double_take_norm_eq: None,
+        double_pass_norm_eq: None,
         beaver_take_equity: beaver_context.map(|(take, _)| take),
         beaver_drop_equity: beaver_context.map(|(_, drop)| drop),
         equity_loss_if_double: double_comparison.equity_loss_emg,
