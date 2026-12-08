@@ -1695,7 +1695,7 @@ export function App() {
                   className={level === "Match" ? "btn-warn" : "btn-small"}
                   onClick={async () => {
                     const labels: Record<ResignationLevel, string> = {
-                      Single: "تک‌امتیازی",
+                      Single: "تک",
                       Gammon: "گامون",
                       Backgammon: "بک‌گامون",
                       Match: "کل مسابقه",
@@ -1708,7 +1708,7 @@ export function App() {
                     if (offered) setShowResignationMenu(false);
                   }}
                 >
-                  {level === "Single" ? "یک امتیاز" :
+                  {level === "Single" ? "تک" :
                    level === "Gammon" ? "گامون" :
                    level === "Backgammon" ? "بک‌گامون" : "کل مسابقه"}
                 </button>
