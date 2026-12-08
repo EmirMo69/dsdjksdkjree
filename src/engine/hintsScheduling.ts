@@ -23,6 +23,19 @@ export function shouldDeferHintsUntilAiIdle(
   return aiRunning || isAiThinking;
 }
 
+export type DeferredHintsOutcome = "discard" | "warn" | "ready_to_confirm";
+
+export function getDeferredHintsOutcome(
+  mode: TutorModeForScheduling,
+  isPositionCurrent: boolean,
+  classification: string | null | undefined,
+): DeferredHintsOutcome {
+  if (mode !== "hints" || !isPositionCurrent) return "discard";
+  return classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
+    ? "warn"
+    : "ready_to_confirm";
+}
+
 export function shouldCancelHintsForUserMove(
   tutorMode: TutorModeForScheduling,
   isTutorAnalyzing: boolean,

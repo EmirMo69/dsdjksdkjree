@@ -15,7 +15,7 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
-import { isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
@@ -1618,29 +1618,30 @@ export function App() {
     if (tutorMode !== "hints") return;
 
     void evaluationEntry.promise.then((evaluation) => {
-      if (
-        !evaluation ||
-        tutorRunIdRef.current !== evaluationEntry.runId ||
-        tutorMode !== "hints" ||
-        getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
-      ) return;
-      const classification = evaluation.error_class;
-      const label = classification === "Blunder"
-        ? "اشتباه فاحش (Blunder)"
-        : classification === "Mistake"
-          ? "اشتباه (Mistake)"
-          : "بی‌دقتی (Inaccuracy)";
+      if (tutorRunIdRef.current !== evaluationEntry.runId || tutorMode !== "hints") return;
       const stillBeforeCommit = isTutorPositionCurrent(
         snapshotRef.current?.ogid ?? null,
         snapshotRef.current?.state ?? null,
         queued.positionOgid,
         queued.positionBefore,
       );
+      const deferredOutcome = getDeferredHintsOutcome("hints", stillBeforeCommit, evaluation?.error_class);
+      if (deferredOutcome === "discard") return;
+      if (deferredOutcome === "ready_to_confirm") {
+        setStatusMsg("تحلیل Hints پس از آزادشدن موتور کامل شد و خطای قابل‌هشدار پیدا نشد؛ حرکت هنوز پیش‌نمایش است. برای ثبت آن دوباره تأیید کنید.");
+        return;
+      }
+      const classification = evaluation!.error_class;
+      const label = classification === "Blunder"
+        ? "اشتباه فاحش (Blunder)"
+        : classification === "Mistake"
+          ? "اشتباه (Mistake)"
+          : "بی‌دقتی (Inaccuracy)";
       setTutorWarning({
-        messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+        messageFa: `${label}. ${evaluation!.explanation_fa} بهترین حرکت: ${evaluation!.best_move}`,
         pendingSteps: queued.steps,
-        committed: !stillBeforeCommit,
-        bestSteps: evaluation.best_steps ?? null,
+        committed: false,
+        bestSteps: evaluation!.best_steps ?? null,
         showHint: false,
       });
     });
