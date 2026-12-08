@@ -1901,9 +1901,10 @@ export function App() {
         <div className="match-drawer">
           <button
             type="button"
-            onClick={() => {
-              runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
-              setShowMatchMenu(false);
+            onClick={async () => {
+              if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. بازی آزاد جدید شروع شود؟")) return;
+              const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+              if (ok) setShowMatchMenu(false);
             }}
           >
             Free Play
@@ -1917,9 +1918,10 @@ export function App() {
             </select>
             <button
               type="button"
-              onClick={() => {
-                runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`);
-                setShowMatchMenu(false);
+              onClick={async () => {
+                if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ جدید شروع شود؟")) return;
+                const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, "Started Match");
+                if (ok) setShowMatchMenu(false);
               }}
             >
               Start Match
@@ -1927,9 +1929,10 @@ export function App() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
-              setShowMatchMenu(false);
+            onClick={async () => {
+              if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. Money Game جدید شروع شود؟")) return;
+              const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
+              if (ok) setShowMatchMenu(false);
             }}
           >
             Money Game (Jacoby + Beaver)
