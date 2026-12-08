@@ -10,7 +10,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant } from "./engine/cubeAdvice";
+import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
@@ -64,6 +64,11 @@ import "./styles/app.css";
 function makeTutorMoveKey(positionOgid: string, steps: CheckerStep[]): string {
   return `${positionOgid}|${steps.map((step) => `${step.from}:${step.to}:${step.hit ? 1 : 0}`).join(",")}`;
 }
+
+type PendingCubeDecisionAdvice = {
+  decisionState: MatchState;
+  metadata: CubeDecisionMetadata;
+};
 
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">(() => {
@@ -123,6 +128,7 @@ export function App() {
   const [cubeOfferAdvice, setCubeOfferAdvice] = useState<CubeOfferAdvice | null>(null);
   const [cubeOfferAdviceLoading, setCubeOfferAdviceLoading] = useState(false);
   const [cubeOfferAdviceError, setCubeOfferAdviceError] = useState<string | null>(null);
+  const [pendingCubeAdvice, setPendingCubeAdvice] = useState<PendingCubeDecisionAdvice | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
   const tutorEvaluationRef = useRef<{
@@ -133,6 +139,7 @@ export function App() {
   const preserveHintsAfterCommitRef = useRef(false);
   const cubeOfferRunIdRef = useRef(0);
   const cubeOfferEngineRef = useRef<"hedgehog" | "gnubg" | null>(null);
+  const cubeDecisionSourceRef = useRef<PendingCubeDecisionAdvice | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
@@ -142,6 +149,18 @@ export function App() {
     snapshot.can_double
       ? getCubeDecisionPositionKey(snapshot.state)
       : null;
+  if (cubeDecisionPositionKey && snapshot?.state) {
+    cubeDecisionSourceRef.current = {
+      decisionState: snapshot.state,
+      metadata: {
+        decision_match_id: snapshot.state.id,
+        decision_game_number: snapshot.state.game_number,
+        decision_turn_index: snapshot.state.turn_index,
+        decision_player: snapshot.state.turn,
+        position_key: cubeDecisionPositionKey,
+      },
+    };
+  }
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
@@ -502,22 +521,20 @@ export function App() {
       setCubeOfferAdvice(null);
       setCubeOfferAdviceLoading(false);
       setCubeOfferAdviceError(null);
+      setPendingCubeAdvice(null);
       return;
     }
     if (!cubeDecisionPositionKey) return;
+    if (pendingCubeAdvice && pendingCubeAdvice.metadata.position_key !== cubeDecisionPositionKey) return;
 
+    const source = cubeDecisionSourceRef.current;
     const sourceSnapshot = snapshotRef.current;
-    const sourceState = sourceSnapshot?.state;
-    if (!sourceSnapshot || !sourceState || sourceState.phase !== "NeedRollOrDouble" ||
+    const sourceState = source?.decisionState;
+    if (!source || source.metadata.position_key !== cubeDecisionPositionKey ||
+        !sourceSnapshot || !sourceState || sourceState.phase !== "NeedRollOrDouble" ||
         !sourceSnapshot.can_double || (vsComputer && sourceState.turn !== "White")) return;
 
-    const metadata = {
-      decision_match_id: sourceState.id,
-      decision_game_number: sourceState.game_number,
-      decision_turn_index: sourceState.turn_index,
-      decision_player: sourceState.turn,
-      position_key: cubeDecisionPositionKey,
-    };
+    const metadata = source.metadata;
     const runId = ++cubeOfferRunIdRef.current;
     let cancelled = false;
     const specialMoneyRules = sourceState.mode === "MoneyGame" && (sourceState.jacoby || sourceState.beaver);
@@ -551,7 +568,7 @@ export function App() {
     const analyze = async (): Promise<CubeOfferAdvice> => {
       if (useHedgeHog) return analyzeWithHedgeHog();
       try {
-        return await invoke<CubeOfferAdvice>("get_cube_offer_advice");
+        return await invoke<CubeOfferAdvice>("get_cube_offer_advice", { decisionState: sourceState });
       } catch (error) {
         if (activeEngine === "auto" && !specialMoneyRules) return analyzeWithHedgeHog();
         throw error;
@@ -575,26 +592,100 @@ export function App() {
       });
 
     return () => {
-      if (!isCubeOfferAdviceRelevant(snapshotRef.current?.state, metadata)) {
+      const currentState = snapshotRef.current?.state;
+      const decisionStillRelevant = isCubeOfferAdviceRelevant(currentState, metadata);
+      const shouldYieldToAi = vsComputer && !useHedgeHog &&
+        isCubeDecisionActionRecorded(currentState, metadata) &&
+        cubeOfferEngineRef.current === "gnubg";
+      if (!decisionStillRelevant || shouldYieldToAi) {
         cancelled = true;
         if (runId === cubeOfferRunIdRef.current) {
           cubeOfferRunIdRef.current += 1;
           setCubeOfferAdviceLoading(false);
-          setCubeOfferAdvice(null);
-          setCubeOfferAdviceError(null);
+          if (!decisionStillRelevant) {
+            setCubeOfferAdvice(null);
+            setCubeOfferAdviceError(null);
+          }
           if (cubeOfferEngineRef.current === "hedgehog") hedgeHog.dispose();
           else if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
           cubeOfferEngineRef.current = null;
         }
       }
     };
-  }, [cubeDecisionPositionKey, tutorMode, tutorHelpFor, replayIndex, autoPlay, vsComputer, activeEngine, hedgehogModel]);
+  }, [cubeDecisionPositionKey, tutorMode, tutorHelpFor, replayIndex, autoPlay, vsComputer, activeEngine, hedgehogModel, pendingCubeAdvice]);
 
   useEffect(() => {
     if (cubeOfferAdvice && !isCubeOfferAdviceRelevant(snapshot?.state, cubeOfferAdvice)) {
       setCubeOfferAdvice(null);
     }
   }, [snapshot, cubeOfferAdvice]);
+
+  useEffect(() => {
+    if (!vsComputer || tutorMode !== "tutor" || tutorHelpFor === "checker" ||
+        replayIndex !== null || autoPlay) return;
+    const source = cubeDecisionSourceRef.current;
+    const currentState = snapshot?.state;
+    if (!source || !currentState || !isCubeDecisionActionRecorded(currentState, source.metadata)) return;
+    const specialMoneyRules = source.decisionState.mode === "MoneyGame" &&
+      (source.decisionState.jacoby || source.decisionState.beaver);
+    const usesHedgeHog = source.decisionState.mode === "MatchPlay" ||
+      (activeEngine === "hedgehog" && !specialMoneyRules);
+    if (usesHedgeHog) return;
+    const alreadyGraded = cubeOfferAdvice?.decision_match_id === source.metadata.decision_match_id &&
+      cubeOfferAdvice?.decision_turn_index === source.metadata.decision_turn_index;
+    if (!alreadyGraded) setPendingCubeAdvice((current) => current ?? source);
+  }, [snapshot, vsComputer, tutorMode, tutorHelpFor, replayIndex, autoPlay, activeEngine, cubeOfferAdvice]);
+
+  useEffect(() => {
+    if (!pendingCubeAdvice) return;
+    const currentState = snapshotRef.current?.state;
+    if (!isCubeOfferAdviceRelevant(currentState, pendingCubeAdvice.metadata)) {
+      setPendingCubeAdvice(null);
+      return;
+    }
+    const aiHasReleased = currentState?.phase === "GameOver" ||
+      (currentState?.phase === "NeedRollOrDouble" &&
+        currentState.turn === pendingCubeAdvice.metadata.decision_player);
+    if (vsComputer && (isAiThinking || aiRunningRef.current || !aiHasReleased)) return;
+
+    const runId = ++cubeOfferRunIdRef.current;
+    let cancelled = false;
+    cubeOfferEngineRef.current = "gnubg";
+    setCubeOfferAdviceLoading(true);
+    setCubeOfferAdviceError(null);
+    void invoke<CubeOfferAdvice>("get_cube_offer_advice", {
+      decisionState: pendingCubeAdvice.decisionState,
+    })
+      .then((advice) => {
+        if (cancelled || runId !== cubeOfferRunIdRef.current) return;
+        if (!isCubeOfferAdviceRelevant(snapshotRef.current?.state, pendingCubeAdvice.metadata)) return;
+        setCubeOfferAdvice({ ...advice, ...pendingCubeAdvice.metadata });
+      })
+      .catch((error) => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) {
+          setCubeOfferAdviceLoading(false);
+          cubeOfferEngineRef.current = null;
+          setPendingCubeAdvice(null);
+        }
+      });
+
+    return () => {
+      const latest = snapshotRef.current?.state;
+      if (!isCubeOfferAdviceRelevant(latest, pendingCubeAdvice.metadata) ||
+          (vsComputer && (isAiThinking || aiRunningRef.current))) {
+        cancelled = true;
+        if (runId === cubeOfferRunIdRef.current) {
+          cubeOfferRunIdRef.current += 1;
+          setCubeOfferAdviceLoading(false);
+          if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
+          cubeOfferEngineRef.current = null;
+        }
+      }
+    };
+  }, [pendingCubeAdvice, isAiThinking, vsComputer]);
 
   // Checker analysis starts when a complete legal move is assembled; cube
   // analysis starts before the roll so Double/No Double guidance is ready.
@@ -1409,6 +1500,7 @@ export function App() {
     setCubeOfferAdvice(null);
     setCubeOfferAdviceLoading(false);
     setCubeOfferAdviceError(null);
+    setPendingCubeAdvice(null);
     if (isTutorAnalyzing) {
       const tutorEngine = snapshotRef.current
         ? getTutorAnalysisEngine(snapshotRef.current.state.mode, activeEngine)
@@ -2199,6 +2291,7 @@ export function App() {
                   setCubeOfferAdvice(null);
                   setCubeOfferAdviceLoading(false);
                   setCubeOfferAdviceError(null);
+                  setPendingCubeAdvice(null);
                   setTutorHelpFor(next);
                   try { window.localStorage?.setItem("bg_tutor_help_for", next); } catch { /* session choice still applies */ }
                 }}>
