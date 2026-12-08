@@ -578,6 +578,14 @@ fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool
     same_match_decision_position(current, expected, TurnPhase::NeedRollOrDouble)
 }
 
+fn ai_cube_response_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::CubeOffered)
+}
+
+fn ai_move_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::NeedMove)
+}
+
 /// Atomic Auto-play roll: if any part of the pre-analysis position changed,
 /// return the fresh snapshot without rolling. Manual roll_dice remains unchanged.
 #[tauri::command]
@@ -612,6 +620,26 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.apply_move(steps)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Commits a computer move only if the exact position used for engine analysis
+/// is still active. A late engine result can never be applied to a newer turn.
+#[tauri::command]
+pub fn apply_ai_move_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_move_position_matches(&guard, &expected_state) {
+            return Ok(build_snapshot(&guard));
+        }
         guard.apply_move(steps)?;
         build_snapshot(&guard)
     };
@@ -979,6 +1007,26 @@ pub fn respond_double(
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.respond_double(take, is_beaver)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Applies a HedgeHog AI take/pass decision only if the exact analyzed offer is
+/// still pending. This prevents a late engine result from answering a newer offer.
+#[tauri::command]
+pub fn respond_ai_cube_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    take: bool,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_cube_response_position_matches(&guard, &expected_state) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.respond_double(take, false)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -2079,6 +2127,36 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Chooses the AI responder's best Take/Pass/Beaver action. GNUbg equities
+/// are from the original doubler's perspective; the Beaver continuation is
+/// first restored from four-times-cube units to the original cube scale.
+fn choose_ai_cube_response(
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: Option<f64>,
+) -> Option<(bool, bool)> {
+    if let Some(beaver_take_equity) = beaver_take_equity {
+        let comparison = compare_beaver_enabled_cube_decision(
+            "double_take",
+            no_double_equity,
+            double_pass_equity,
+            double_take_equity,
+            beaver_take_equity,
+            BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS,
+        )?;
+        match comparison.best_action.as_str() {
+            "Take" => Some((true, false)),
+            "Pass" => Some((false, false)),
+            "Beaver" => Some((true, true)),
+            _ => None,
+        }
+    } else {
+        should_ai_take_cube_from_equities(double_take_equity, double_pass_equity)
+            .map(|take| (take, false))
+    }
+}
+
 /// Reconstructs the position after a Beaver has been offered, from the
 /// original doubler's perspective. The beaverer owns the four-times cube;
 /// the original doubler is now on roll and must choose take or drop.
@@ -2177,6 +2255,14 @@ fn should_apply_hedgehog_cube_offer(
     should_double && !cube_disabled && state.can_double() && can_auto_offer_cube(state)
 }
 
+fn can_apply_hedgehog_ai_cube_offer(
+    vs_computer: bool,
+    allow_either_player: bool,
+    player: Player,
+) -> bool {
+    allow_either_player || (vs_computer && player == Player::Black)
+}
+
 /// Applies a HedgeHog pre-roll cube decision only if the exact analyzed position is still live.
 /// This command intentionally does not evaluate or offer resignation.
 #[tauri::command]
@@ -2185,12 +2271,12 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     expected_state: MatchState,
     should_double: bool,
     cube_disabled: bool,
+    allow_either_player: bool,
 ) -> Result<MatchSnapshot, String> {
     let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if !vs_computer
-            || guard.turn != Player::Black
+        if !can_apply_hedgehog_ai_cube_offer(vs_computer, allow_either_player, guard.turn)
             || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
         {
             return Ok(build_snapshot(&guard));
@@ -2276,9 +2362,29 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
+        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
+            && analysis_state.beaver
+            && analysis_state.cube.value <= 16;
         let hint_state = analysis_state;
-        let hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+        let response = tauri::async_runtime::spawn_blocking(move || {
+            if beaver_enabled {
+                let (cube, beaver_take) =
+                    gnubg.analyze_cube_hint_with_beaver(&hint_state, 0).ok()?;
+                choose_ai_cube_response(
+                    cube.no_double_equity,
+                    cube.double_pass_equity,
+                    cube.double_take_equity,
+                    Some(beaver_take * 4.0),
+                )
+            } else {
+                let cube = gnubg.analyze_cube_hint(&hint_state, 0).ok()?;
+                choose_ai_cube_response(
+                    cube.no_double_equity,
+                    cube.double_pass_equity,
+                    cube.double_take_equity,
+                    None,
+                )
+            }
         })
         .await
         .ok()
@@ -2286,13 +2392,10 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let pip_white = offered_state.board.pip_count(Player::White);
         let pip_black = offered_state.board.pip_count(Player::Black);
-        let take = hint
-            .as_ref()
-            .and_then(|result| should_ai_take_cube_from_equities(
-                result.double_take_equity,
-                result.double_pass_equity,
-            ))
-            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
+        // If GNUbg cannot evaluate the offer, retain the conservative
+        // take/pass pip fallback; it never invents a Beaver without analysis.
+        let (take, is_beaver) = response
+            .unwrap_or_else(|| (should_ai_take_cube(responder, pip_white, pip_black), false));
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -2303,7 +2406,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             ) {
                 return Ok(build_snapshot(&guard));
             }
-            guard.respond_double(take, false)?;
+            guard.respond_double(take, is_beaver)?;
             build_snapshot(&guard)
         };
         persist_autosave_state(&app, true)?;
@@ -3127,6 +3230,50 @@ mod ai_cube_response_tests {
     use super::*;
 
     #[test]
+    fn hedge_ai_move_rejects_a_stale_need_move_position() {
+        let mut expected = MatchState::new(GameMode::FreePlay, 0, false, false);
+        expected.phase = TurnPhase::NeedRollOrDouble;
+        expected.roll_dice(Some(crate::core::DiceRoll::new(3, 1).unwrap())).unwrap();
+        assert_eq!(expected.phase, TurnPhase::NeedMove);
+        assert!(ai_move_position_matches(&expected, &expected));
+
+        let mut changed = expected.clone();
+        changed.board.points[0] += 1;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.turn_index += 1;
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.dice = Some(crate::core::DiceRoll::new(6, 6).unwrap());
+        assert!(!ai_move_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.phase = TurnPhase::NeedRollOrDouble;
+        assert!(!ai_move_position_matches(&changed, &expected));
+    }
+
+    #[test]
+    fn hedge_cube_response_rejects_a_stale_pending_offer() {
+        let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        expected.phase = TurnPhase::NeedRollOrDouble;
+        expected.offer_double().unwrap();
+        assert_eq!(expected.phase, TurnPhase::CubeOffered);
+        assert!(ai_cube_response_position_matches(&expected, &expected));
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!ai_cube_response_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.board.points[0] += 1;
+        assert!(!ai_cube_response_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.turn_index += 1;
+        assert!(!ai_cube_response_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.phase = TurnPhase::NeedRollOrDouble;
+        assert!(!ai_cube_response_position_matches(&changed, &expected));
+    }
+
+    #[test]
     fn ai_roll_rejects_stale_cube_checked_position_without_mutating_current_state() {
         let mut expected = MatchState::new(GameMode::MoneyGame, 0, false, true);
         expected.phase = TurnPhase::NeedRollOrDouble;
@@ -3246,6 +3393,26 @@ mod ai_cube_response_tests {
         assert_eq!(should_ai_take_cube_from_equities(0.20, 0.20), Some(true));
         assert_eq!(should_ai_take_cube_from_equities(f64::NAN, 1.0), None);
         assert_eq!(should_ai_take_cube_from_equities(0.2, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn ai_cube_responder_selects_take_pass_or_beaver_from_cubeful_equities() {
+        assert_eq!(
+            choose_ai_cube_response(0.0, 1.0, -0.2, Some(-1.5)),
+            Some((true, true))
+        );
+        assert_eq!(
+            choose_ai_cube_response(0.0, 1.0, -0.6, Some(-0.1)),
+            Some((true, false))
+        );
+        assert_eq!(
+            choose_ai_cube_response(0.0, 1.0, 2.0, Some(3.0)),
+            Some((false, false))
+        );
+        assert_eq!(
+            choose_ai_cube_response(0.0, 1.0, f64::NAN, Some(0.0)),
+            None
+        );
     }
 
     #[test]
@@ -3525,6 +3692,15 @@ mod hedgehog_tutor_match_play_tests {
 #[cfg(test)]
 mod hedgehog_cube_offer_guard_tests {
     use super::*;
+
+    #[test]
+    fn hedge_cube_offer_allows_both_sides_only_during_auto_play() {
+        assert!(can_apply_hedgehog_ai_cube_offer(true, false, Player::Black));
+        assert!(!can_apply_hedgehog_ai_cube_offer(true, false, Player::White));
+        assert!(!can_apply_hedgehog_ai_cube_offer(false, false, Player::Black));
+        assert!(can_apply_hedgehog_ai_cube_offer(true, true, Player::White));
+        assert!(can_apply_hedgehog_ai_cube_offer(false, true, Player::Black));
+    }
 
     #[test]
     fn hedge_cube_offer_requires_engine_recommendation_and_legal_cube() {

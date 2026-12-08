@@ -823,7 +823,66 @@ export function App() {
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+
+          let nextSnap: MatchSnapshot;
+          const specialMoneyRules =
+            snapshot.state.mode === "MoneyGame" &&
+            (snapshot.state.jacoby || snapshot.state.beaver);
+          const useHedgeHogResponse =
+            phase === "CubeOffered" &&
+            (snapshot.state.mode === "MatchPlay" ||
+              (activeEngine !== "gnubg" && !specialMoneyRules));
+
+          if (useHedgeHogResponse) {
+            try {
+              if (!snapshot.ogid || !snapshot.state.cube.offered_by) {
+                throw new Error("Missing pending cube offer metadata for HedgeHog.");
+              }
+              const responder = snapshot.state.cube.offered_by === "White" ? "Black" : "White";
+              const responderIndex = responder === "White" ? 0 : 1;
+              const cubeOwner: HedgeHogCubeOwner =
+                snapshot.state.cube.owner === null
+                  ? "center"
+                  : snapshot.state.cube.owner === responder
+                    ? "self"
+                    : "opponent";
+              const matchLength = snapshot.state.mode === "MatchPlay"
+                ? snapshot.state.target_score
+                : 0;
+              const decision = await hedgeHogSharded.getCubeDecision(
+                snapshot.ogid,
+                snapshot.state.cube.value,
+                cubeOwner,
+                matchLength,
+                snapshot.state.score[responderIndex],
+                snapshot.state.score[1 - responderIndex],
+                2,
+                snapshot.state.is_crawford,
+                hedgehogModel,
+                "high"
+              );
+              if (cancelled) return;
+              if (decision.cubeDisabled || typeof decision.shouldTake !== "boolean") {
+                throw new Error("HedgeHog returned an invalid pending cube response.");
+              }
+              nextSnap = await invoke<MatchSnapshot>("respond_ai_cube_if_unchanged", {
+                expectedState: snapshot.state,
+                take: decision.shouldTake,
+              });
+            } catch (error) {
+              if (cancelled) return;
+              // Keep Play moving if the local model cannot answer this offer.
+              // GNUbg remains the fallback, with its conservative pip fallback
+              // only when no usable cube analysis is available.
+              setStatusMsg("موتور جایگزین: پاسخ کیوب");
+              nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+            }
+          } else {
+            // Beaver responses and Jacoby/Beaver Money Games retain the
+            // GNUbg path because their response tree differs from a plain take/pass.
+            nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          }
+
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
@@ -852,7 +911,10 @@ export function App() {
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
           let cubeSnap: MatchSnapshot;
-          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
+          const useHedgeHogCubeDecision =
+            snapshot.state.mode === "MatchPlay" ||
+            (activeEngine !== "gnubg" && !requiresGnuBgCubeRules);
+          if (useHedgeHogCubeDecision && snapshot.can_double) {
             try {
               if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
               const cubeOwner: "center" | "self" | "opponent" =
@@ -879,6 +941,7 @@ export function App() {
                 expectedState: snapshot.state,
                 shouldDouble: cubeDecision.shouldDouble,
                 cubeDisabled: cubeDecision.cubeDisabled,
+                allowEitherPlayer: autoPlay,
               });
             } catch (error) {
               if (cancelled) return;
@@ -936,42 +999,55 @@ export function App() {
         if (phase === "NeedMove") {
           await sleep(pace.think);
           if (cancelled) return;
-          const aiSteps = activeEngine === "hedgehog"
-            ? await (async () => {
-                if (!snapshot.ogid || !snapshot.state.dice) {
-                  throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
-                }
-                const candidates = await hedgeHogSharded.getMoves(
-                  snapshot.ogid,
-                  snapshot.state.dice.d1,
-                  snapshot.state.dice.d2,
-                  2,
-                  undefined,
-                  hedgehogModel,
-                  "high"
-                );
-                const useMatchMwc = snapshot.state.mode === "MatchPlay";
-                if (useMatchMwc && candidates.some((candidate) =>
-                  !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
-                )) {
-                  throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
-                }
-                // The worker returns generation order; always choose the top move in the correct currency.
-                const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
-                if (!best) {
-                  throw new Error("HedgeHog حرکتی برنگرداند.");
-                }
-                // Resolve by the engine's resulting position, not by guessing
-                // point coordinates: this also handles bar entry and bearing off.
-                return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
-                  positionBefore: snapshot.state,
-                  resultingOgid: best.resulting_ogid,
-                });
-              })()
-            : await invoke<CheckerStep[] | null>("get_ai_best_move");
-          // An empty sequence is a valid forced pass. apply_move validates
-          // it against the app's legal move generator and advances the turn.
-          if (cancelled || !aiSteps) return;
+          let aiSteps: CheckerStep[] | null;
+          if (activeEngine === "hedgehog") {
+            try {
+              if (!snapshot.ogid || !snapshot.state.dice) {
+                throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+              }
+              const candidates = await hedgeHogSharded.getMoves(
+                snapshot.ogid,
+                snapshot.state.dice.d1,
+                snapshot.state.dice.d2,
+                2,
+                undefined,
+                hedgehogModel,
+                "high"
+              );
+              const useMatchMwc = snapshot.state.mode === "MatchPlay";
+              if (useMatchMwc && candidates.some((candidate) =>
+                !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+              )) {
+                throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
+              }
+              // The worker returns generation order; always choose the top move in the correct currency.
+              const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
+              if (!best) {
+                throw new Error("HedgeHog حرکتی برنگرداند.");
+              }
+              // Resolve by the engine's resulting position, not by guessing
+              // point coordinates: this also handles bar entry and bearing off.
+              aiSteps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+                positionBefore: snapshot.state,
+                resultingOgid: best.resulting_ogid,
+              });
+            } catch (error) {
+              if (cancelled) return;
+              // An optional local model failure must not strand the live game
+              // on the computer's turn. The registered native engine falls
+              // back to the built-in HeuristicEngine when GNUbg is unavailable.
+              setStatusMsg("موتور جایگزین: انتخاب حرکت");
+              aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+            }
+          } else {
+            aiSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+          }
+          // An empty sequence is a valid forced pass. A null result is not:
+          // surface it instead of silently leaving the computer's turn stalled.
+          if (cancelled) return;
+          if (aiSteps === null) {
+            throw new Error("موتور حریف برای این وضعیت هیچ حرکت معتبری برنگرداند.");
+          }
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
@@ -983,7 +1059,10 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_ai_move_if_unchanged", {
+            expectedState: snapshot.state,
+            steps: aiSteps,
+          });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
@@ -2076,6 +2155,9 @@ export function App() {
               <span className={`turn-dot ${state.turn === "Black" ? "turn-dot-active" : ""}`} />
               <strong>{vsComputer || autoPlay ? "Computer (Black)" : "Black"}</strong>
               {isAiThinking && <span className="muted-inline">Thinking...</span>}
+              {statusMsg?.startsWith("موتور جایگزین:") && (
+                <span className="muted-inline" role="status">{statusMsg}</span>
+              )}
               <span className="muted-inline">Off: {state.board.off[1]}</span>
             </div>
             <div className="player-meta">
@@ -2206,6 +2288,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
+              !autoPlay &&
               (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}

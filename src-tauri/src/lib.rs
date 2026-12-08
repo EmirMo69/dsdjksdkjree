@@ -9,13 +9,13 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use commands::game_commands::{
-    analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, cancel_engine_analysis, cancel_rollout,
+    analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, apply_ai_move_if_unchanged, cancel_engine_analysis, cancel_rollout,
     check_ai_cube, apply_ai_cube_decision_from_hedgehog, get_cube_response_advice, get_cube_response_match_mwc, get_cube_offer_advice, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
     get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot, get_practice_snapshot, preview_ogid_position, preview_study_state,
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
     new_match, offer_double, persist_autosave_state, play_ai_turn, respond_double, respond_beaver,
-    resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, roll_opening_dice, run_position_rollout, reset_rollout_checkpoint, save_current_match,
+    resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, roll_opening_dice, respond_ai_cube_if_unchanged, run_position_rollout, reset_rollout_checkpoint, save_current_match,
     set_active_engine_kind, set_engine_path, start_next_game, sync_ui_autosave,
     AppState,
 };
@@ -80,8 +80,10 @@ pub fn run() {
             roll_ai_dice_if_unchanged,
             roll_opening_dice,
             apply_move,
+            apply_ai_move_if_unchanged,
             offer_double,
             respond_double,
+            respond_ai_cube_if_unchanged,
             respond_beaver,
             check_ai_cube,
             apply_ai_cube_decision_from_hedgehog,
