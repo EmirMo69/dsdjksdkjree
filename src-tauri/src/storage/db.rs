@@ -532,3 +532,25 @@ mod tests {
         assert!(db.load_autosave().unwrap().is_none());
     }
 }
+
+
+    #[test]
+    fn pending_resignation_offer_survives_autosave_and_remains_resumable() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(crate::core::ResignationLevel::Single).unwrap();
+
+        assert_eq!(state.phase, TurnPhase::ResignationOffered);
+        assert!(is_unfinished_resumable(&state, &[]));
+        db.save_autosave(&state, &[], false, true).unwrap();
+
+        let mut restored = db.load_autosave().unwrap().unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::ResignationOffered);
+        assert_eq!(restored.state.resignation_offer, state.resignation_offer);
+        assert!(is_unfinished_resumable(&restored.state, &restored.pending_steps));
+
+        restored.state.respond_resignation(false).unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(restored.state.resignation_offer.is_none());
+    }
