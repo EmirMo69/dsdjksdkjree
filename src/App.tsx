@@ -925,6 +925,7 @@ export function App() {
           const useHedgeHogCubeDecision =
             snapshot.state.mode === "MatchPlay" ||
             (activeEngine !== "gnubg" && !requiresGnuBgCubeRules);
+          let usedCombinedGnuBgPreRoll = !useHedgeHogCubeDecision;
           if (useHedgeHogCubeDecision && snapshot.can_double) {
             try {
               if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
@@ -956,14 +957,29 @@ export function App() {
               });
             } catch (error) {
               if (cancelled) return;
-              // Never stall the live turn if the local cube API is unavailable.
-              // The independent XG2 resignation check is already running in parallel.
-              cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+              // GNUbg handles both pre-roll decisions in one CLI session if
+              // the local HedgeHog cube API cannot answer this position.
+              usedCombinedGnuBgPreRoll = true;
+              cubeSnap = await invoke<MatchSnapshot>("check_ai_pre_roll_decisions_if_unchanged", {
+                expectedState: snapshot.state,
+                allowEitherPlayer: autoPlay,
+              });
             }
+          } else if (useHedgeHogCubeDecision) {
+            // No legal cube offer: only the independent resignation check remains.
+            cubeSnap = snapshot;
           } else {
-            cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
+            cubeSnap = await invoke<MatchSnapshot>("check_ai_pre_roll_decisions_if_unchanged", {
+              expectedState: snapshot.state,
+              allowEitherPlayer: autoPlay,
+            });
           }
           if (cancelled) return;
+          if (cubeSnap.state.phase === "ResignationOffered") {
+            setSnapshot(cubeSnap);
+            setStatusMsg("رایانه پیشنهاد استعفا داده است.");
+            return;
+          }
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
@@ -983,12 +999,14 @@ export function App() {
             return;
           }
 
-          // Resignation is evaluated after the cube decision so the two
-          // state-changing decisions cannot race each other.
-          const resignationSnap = await invoke<MatchSnapshot>("check_ai_resignation_if_unchanged", {
-            expectedState: cubeSnap.state,
-            allowEitherPlayer: autoPlay,
-          }).catch(() => null);
+          // The GNUbg path already evaluated both decisions in one session.
+          // HedgeHog cube decisions are followed by a guarded GNUbg resignation check.
+          const resignationSnap = usedCombinedGnuBgPreRoll
+            ? cubeSnap
+            : await invoke<MatchSnapshot>("check_ai_resignation_if_unchanged", {
+                expectedState: cubeSnap.state,
+                allowEitherPlayer: autoPlay,
+              }).catch(() => null);
           if (cancelled) return;
           if (resignationSnap?.state.phase === "ResignationOffered") {
             setSnapshot(resignationSnap);
