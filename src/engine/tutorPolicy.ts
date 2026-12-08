@@ -1,6 +1,6 @@
 export type TutorMode = "hands_off" | "hints" | "tutor";
 export type TutorClassification = "None" | "Inaccuracy" | "Mistake" | "Blunder" | "NotClassified" | string;
-export type TutorPolicyAction = "commit" | "commit_with_warning" | "block_with_warning" | "block_unclassified";
+export type TutorPolicyAction = "commit" | "commit_with_warning";
 
 export function getTutorPolicyAction(
   mode: TutorMode,
@@ -16,8 +16,10 @@ export function getTutorPolicyAction(
       ? "commit_with_warning"
       : "commit";
   }
-  if (!classification || classification === "NotClassified") return "block_unclassified";
-  return classification === "Blunder" ? "block_with_warning" : "commit";
+  // Tutor grades the move after it has been committed. A blunder is a warning,
+  // never a reason to block the natural game flow or discard a legal move.
+  if (!classification || classification === "NotClassified") return "commit";
+  return classification === "Blunder" ? "commit_with_warning" : "commit";
 }
 
 export function isTutorEvaluationCurrent(startRunId: number, currentRunId: number): boolean {

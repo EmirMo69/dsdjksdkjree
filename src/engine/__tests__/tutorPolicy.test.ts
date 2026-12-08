@@ -21,8 +21,8 @@ describe("getTutorPolicyAction", () => {
     },
   );
 
-  it("blocks only a Blunder in Tutor", () => {
-    expect(getTutorPolicyAction("tutor", "Blunder")).toBe("block_with_warning");
+  it("commits every legal move in Tutor and warns after a Blunder", () => {
+    expect(getTutorPolicyAction("tutor", "Blunder")).toBe("commit_with_warning");
     expect(getTutorPolicyAction("tutor", "Mistake")).toBe("commit");
     expect(getTutorPolicyAction("tutor", "Inaccuracy")).toBe("commit");
     expect(getTutorPolicyAction("tutor", "None")).toBe("commit");
@@ -33,10 +33,10 @@ describe("getTutorPolicyAction", () => {
     expect(getTutorPolicyAction("tutor", "Blunder", "افت MWC")).toBe("commit_with_warning");
   });
 
-  it("still fails closed for unavailable evaluations and unclassified non-MWC scores", () => {
-    expect(getTutorPolicyAction("tutor", null)).toBe("block_unclassified");
-    expect(getTutorPolicyAction("tutor", "NotClassified")).toBe("block_unclassified");
-    expect(getTutorPolicyAction("tutor", "NotClassified", "افت Equity")).toBe("block_unclassified");
+  it("does not block a committed move when evaluation is unavailable or unclassified", () => {
+    expect(getTutorPolicyAction("tutor", null)).toBe("commit");
+    expect(getTutorPolicyAction("tutor", "NotClassified")).toBe("commit");
+    expect(getTutorPolicyAction("tutor", "NotClassified", "افت Equity")).toBe("commit");
   });
 });
 
