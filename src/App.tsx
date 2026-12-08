@@ -628,6 +628,7 @@ export function App() {
                 expectedState: snapshot.state,
                 shouldDouble: cubeDecision.shouldDouble,
                 cubeDisabled: cubeDecision.cubeDisabled,
+                autoPlay,
               });
             } catch (error) {
               if (cancelled) return;

@@ -1871,6 +1871,18 @@ fn can_auto_offer_cube(state: &MatchState) -> bool {
     state.phase == TurnPhase::NeedRollOrDouble && state.can_double()
 }
 
+/** The computer controls Black in a normal human-vs-computer game. In Auto-play,
+ * both colors are computer-controlled and either side may make the cube decision.
+ */
+fn can_apply_hedgehog_cube_decision(
+    state: &MatchState,
+    vs_computer: bool,
+    auto_play: bool,
+) -> bool {
+    (auto_play || (vs_computer && state.turn == Player::Black))
+        && state.phase == TurnPhase::NeedRollOrDouble
+}
+
 /// Reads GNUbg's recommended action without confusing "No double" with "Double".
 fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
     proper_cube_action
@@ -2075,12 +2087,12 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     expected_state: MatchState,
     should_double: bool,
     cube_disabled: bool,
+    auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if !vs_computer
-            || guard.turn != Player::Black
+        if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
         {
             return Ok(build_snapshot(&guard));
@@ -3119,6 +3131,17 @@ mod ai_cube_response_tests {
             state.phase = TurnPhase::NeedRollOrDouble;
             assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
         }
+    }
+
+    #[test]
+    fn normal_versus_computer_cube_decision_is_limited_to_the_black_ai_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::Black;
+        assert!(can_apply_hedgehog_cube_decision(&state, true, false));
+        state.turn = Player::White;
+        assert!(!can_apply_hedgehog_cube_decision(&state, true, false));
+        assert!(!can_apply_hedgehog_cube_decision(&state, false, false));
     }
 
     #[test]
