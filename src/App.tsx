@@ -651,6 +651,7 @@ export function App() {
       (currentState?.phase === "NeedRollOrDouble" &&
         currentState.turn === pendingCubeAdvice.metadata.decision_player);
     if (vsComputer && (isAiThinking || aiRunningRef.current || !aiHasReleased)) return;
+    if (cubeOfferEngineRef.current === "gnubg") return;
 
     const runId = ++cubeOfferRunIdRef.current;
     let cancelled = false;
@@ -689,7 +690,7 @@ export function App() {
         }
       }
     };
-  }, [pendingCubeAdvice, isAiThinking, vsComputer, tutorMode, tutorHelpFor, replayIndex, autoPlay]);
+  }, [pendingCubeAdvice, snapshot, isAiThinking, vsComputer, tutorMode, tutorHelpFor, replayIndex, autoPlay]);
 
   // Checker analysis starts when a complete legal move is assembled; cube
   // analysis starts before the roll so Double/No Double guidance is ready.
