@@ -86,6 +86,7 @@ pub fn run() {
             check_ai_cube,
             apply_ai_cube_decision_from_hedgehog,
             get_cube_response_advice,
+            get_cube_offer_advice,
             play_ai_turn,
             get_ai_best_move,
             start_next_game,
