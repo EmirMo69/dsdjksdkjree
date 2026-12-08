@@ -344,7 +344,9 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        // Auto-play owns all live roll actions; global shortcuts must not race
+        // its opening reroll or regular pre-roll decision.
+        if (e.repeat || replayIndex !== null || autoPlay) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -483,7 +485,7 @@ export function App() {
     const { turn, phase, cube, dice } = snapshot.state;
     // Equal opening dice are re-rolled by the dedicated tie handler below.
     // Do not race it with the Auto-play loop.
-    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2 && !autoPlay) return;
     const activeDecisionPlayer =
       phase === "CubeOffered" || phase === "BeaverOffered"
         ? (cube.offered_by === "White" ? "Black" : "White")
@@ -1838,6 +1840,7 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
+              !autoPlay &&
               (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
