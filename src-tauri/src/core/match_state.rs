@@ -111,8 +111,8 @@ pub struct MatchState {
 }
 
 impl MatchState {
-    /// Converts a pending resignation from older saves into its original playable turn.
-    /// Historical move records are retained; new games no longer expose resignation.
+    /// Migration helper for old save formats that treated pending resignation offers
+    /// as non-resumable. Live Play preserves active offers and does not call this helper.
     pub fn normalize_legacy_resignation(&mut self) -> bool {
         if self.phase != TurnPhase::ResignationOffered {
             return false;
