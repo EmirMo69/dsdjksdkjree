@@ -821,6 +821,7 @@ pub async fn check_ai_resignation_if_unchanged(
 
     let opponent = expected_state.turn.opponent();
     let gammon_is_meaningless = match expected_state.mode {
+        GameMode::FreePlay => false,
         GameMode::MoneyGame => expected_state.jacoby && expected_state.cube.value == 1,
         GameMode::MatchPlay => expected_state.target_score > 0
             && expected_state.score[opponent.index()].saturating_add(expected_state.cube.value)
