@@ -2046,13 +2046,13 @@ export function App() {
               </label>
             )}
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
-              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => changeTutorMode("hands_off")}>
                 Hands-off
               </button>
-              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => changeTutorMode("hints")}>
                 Hints
               </button>
-              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => changeTutorMode("tutor")}>
                 Tutor
               </button>
             </div>
