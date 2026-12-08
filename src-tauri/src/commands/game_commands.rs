@@ -1618,15 +1618,33 @@ pub fn save_current_match(app: State<AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let loaded = {
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.load_match(&id)?
-    };
     let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = loaded;
-        build_snapshot(&guard)
+        // Keep the lock order consistent with new_match: pending -> current -> DB.
+        // Archive the active autosave before replacing the live match so loading
+        // another saved match cannot silently discard the current match history.
+        let pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?
+            .clone();
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        if current.id != id {
+            archive_before_new_match(&db, &current, &pending)?;
+        }
+        let loaded = db.load_match(&id)?;
+        *current = loaded;
+        build_snapshot(&current)
     };
+    if let Ok(mut p) = app.pending_steps.lock() {
+        p.clear();
+    }
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
+    }
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
     persist_autosave_state(&app, true)?;
     Ok(snap)
 }
