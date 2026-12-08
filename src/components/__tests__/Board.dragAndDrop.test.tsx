@@ -493,10 +493,10 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
-  it("shows a visible Forced banner while the next player is waiting to roll", () => {
+  it("does not show a forced-pass banner while the next player is waiting to roll", () => {
     renderBoard({ forcedPass: true, phase: "NeedRollOrDouble", dice: null });
-    expect(screen.getByText("Forced")).toBeTruthy();
-    expect(screen.getByText("No legal move — turn passed")).toBeTruthy();
+    expect(screen.queryByText("Forced")).toBeNull();
+    expect(screen.queryByText("No legal move — turn passed")).toBeNull();
   });
 
   it("hides the previous forced-pass banner once the next player has rolled", () => {
