@@ -1687,7 +1687,7 @@ export function App() {
           <div className="resume-modal-card">
             <h3>انصراف از بازی</h3>
             <p>نوع انصراف را انتخاب کنید. حریف فقط پس از ثبت پیشنهاد می‌تواند آن را بپذیرد یا رد کند.</p>
-            <div className="resume-modal-actions">
+            <div className="resume-actions">
               {resignationOptions.map((level) => (
                 <button
                   key={level}
