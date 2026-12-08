@@ -203,6 +203,7 @@ describe("Board resignation response UI", () => {
 
     expect(screen.queryByTestId("btn-accept-resignation")).toBeNull();
     expect(screen.queryByTestId("btn-decline-resignation")).toBeNull();
+    expect(screen.getByTestId("resignation-responder").textContent).toContain("Black must respond");
     expect(screen.getByText("Waiting for opponent")).toBeTruthy();
   });
 });
