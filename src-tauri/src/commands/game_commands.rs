@@ -586,6 +586,23 @@ fn ai_move_position_matches(current: &MatchState, expected: &MatchState) -> bool
     same_match_decision_position(current, expected, TurnPhase::NeedMove)
 }
 
+fn resolve_ai_turn_steps(
+    state: &MatchState,
+    chosen_steps: Option<Vec<CheckerStep>>,
+) -> Result<Vec<CheckerStep>, String> {
+    match chosen_steps {
+        Some(steps) => Ok(steps),
+        None => {
+            let dice = state.dice.ok_or("AI move selection has no active dice.")?;
+            if generate_legal_moves(&state.board, state.turn, dice).is_empty() {
+                Ok(Vec::new())
+            } else {
+                Err("موتور حریف برای این وضعیت حرکت معتبری برنگرداند.".into())
+            }
+        }
+    }
+}
+
 /// Atomic Auto-play roll: if any part of the pre-analysis position changed,
 /// return the fresh snapshot without rolling. Manual roll_dice remains unchanged.
 #[tauri::command]
@@ -2443,19 +2460,21 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .lock()
         .map_err(|_| "Engine lock poisoned")?;
     let gnubg = Arc::clone(&app.gnubg);
+    let search_state = state_for_ai.clone();
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
+        pick_move_with_engine(engine_kind, &gnubg, &search_state)
     })
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;
 
+    let steps = resolve_ai_turn_steps(&state_for_ai, chosen_steps)?;
+
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase == TurnPhase::NeedMove {
-            if let Some(steps) = chosen_steps {
-                guard.apply_move(steps)?;
-            }
+        if !ai_move_position_matches(&guard, &state_for_ai) {
+            return Ok(build_snapshot(&guard));
         }
+        guard.apply_move(steps)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -3249,6 +3268,28 @@ mod ai_cube_response_tests {
         changed = expected.clone();
         changed.phase = TurnPhase::NeedRollOrDouble;
         assert!(!ai_move_position_matches(&changed, &expected));
+    }
+
+    #[test]
+    fn auto_play_resolves_missing_engine_move_only_for_a_forced_pass() {
+        let mut blocked = MatchState::new(GameMode::FreePlay, 0, false, false);
+        blocked.phase = TurnPhase::NeedRollOrDouble;
+        blocked.board = crate::core::Board::empty();
+        blocked.board.bar[Player::White.index()] = 15;
+        for point in 19..=24 {
+            blocked.board.set_relative_at(Player::Black, point, 2);
+        }
+        blocked.board.set_relative_at(Player::Black, 18, 3);
+        blocked.dice = Some(crate::core::DiceRoll::new(1, 2).unwrap());
+        assert!(blocked.board.is_valid());
+        assert!(generate_legal_moves(&blocked.board, blocked.turn, blocked.dice.unwrap()).is_empty());
+        assert!(resolve_ai_turn_steps(&blocked, None).unwrap().is_empty());
+
+        let mut playable = MatchState::new(GameMode::FreePlay, 0, false, false);
+        playable.phase = TurnPhase::NeedRollOrDouble;
+        playable.roll_dice(Some(crate::core::DiceRoll::new(3, 1).unwrap())).unwrap();
+        assert!(!generate_legal_moves(&playable.board, playable.turn, playable.dice.unwrap()).is_empty());
+        assert!(resolve_ai_turn_steps(&playable, None).is_err());
     }
 
     #[test]
