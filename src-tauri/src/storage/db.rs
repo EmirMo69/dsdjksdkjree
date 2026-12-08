@@ -401,13 +401,20 @@ impl Database {
         // Decode the autosave before opening the write transaction. The caller holds
         // the application DB mutex, so no other app operation can change it meanwhile.
         let autosave = self.load_autosave()?;
-        let archived_state = match autosave {
-            Some(record) if is_unfinished_resumable(&record.state, &record.pending_steps) => {
-                Some(record.state)
+        let mut archived_states = Vec::with_capacity(2);
+        let archived_autosave_id = autosave.as_ref().and_then(|record| {
+            if is_unfinished_resumable(&record.state, &record.pending_steps) {
+                archived_states.push(record.state.clone());
+                Some(record.state.id.as_str())
+            } else {
+                None
             }
-            _ if is_unfinished_resumable(current, pending_steps) => Some(current.clone()),
-            _ => None,
-        };
+        });
+        if is_unfinished_resumable(current, pending_steps)
+            && archived_autosave_id != Some(current.id.as_str())
+        {
+            archived_states.push(current.clone());
+        }
 
         if !next_state.board.is_valid() {
             return Err("Refusing to autosave an invalid board state.".into());
@@ -422,7 +429,7 @@ impl Database {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("Failed to start new-match transaction: {}", e))?;
 
-        if let Some(state) = archived_state {
+        for state in archived_states {
             let state_json = serde_json::to_string(&state)
                 .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
             let mode_str = format!("{:?}", state.mode);
