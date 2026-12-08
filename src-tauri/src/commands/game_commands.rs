@@ -3130,6 +3130,10 @@ mod ai_cube_response_tests {
             state.turn = player;
             state.phase = TurnPhase::NeedRollOrDouble;
             assert!(can_auto_offer_cube(&state), "{player:?} should be eligible");
+            assert!(
+                can_apply_hedgehog_cube_decision(&state, false, true),
+                "Auto-play should allow {player:?} to make the cube decision"
+            );
         }
     }
 
