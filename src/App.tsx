@@ -149,7 +149,7 @@ export function App() {
     snapshot.can_double
       ? getCubeDecisionPositionKey(snapshot.state)
       : null;
-  if (cubeDecisionPositionKey && snapshot?.state) {
+  if (cubeDecisionPositionKey && snapshot?.state && (!vsComputer || snapshot.state.turn === "White")) {
     cubeDecisionSourceRef.current = {
       decisionState: snapshot.state,
       metadata: {
