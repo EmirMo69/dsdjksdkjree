@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, TurnPhase,
+    MatchState, MoveSequence, Player, ResignationLevel, TurnPhase, should_accept_xg2_resignation,
 };
 use crate::engine::{
     resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult,
@@ -602,6 +602,34 @@ pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<Match
     };
     persist_autosave_state(&app, true)?;
     Ok(snap)
+}
+
+#[tauri::command]
+pub fn offer_resignation(
+    app: State<AppState>,
+    level: ResignationLevel,
+) -> Result<MatchSnapshot, String> {
+    let snapshot = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.offer_resignation(level)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn respond_resignation(
+    app: State<AppState>,
+    accept: bool,
+) -> Result<MatchSnapshot, String> {
+    let snapshot = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.respond_resignation(accept)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2024,6 +2052,68 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    // A resignation is a decision for the opponent, not the player who offered it.
+    // Analyze from the responder's perspective and expose only that response in Play.
+    let pending_resignation = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        (guard.phase == TurnPhase::ResignationOffered).then(|| guard.clone())
+    };
+
+    if let Some(offered_state) = pending_resignation {
+        let offer = offered_state.resignation_offer.ok_or("Missing resignation offer details.")?;
+        let responder = offer.offered_by.opponent();
+        let mut response_state = offered_state.clone();
+        response_state.turn = responder;
+        response_state.phase = offer.resume_phase;
+        response_state.resignation_offer = None;
+
+        let gnubg = Arc::clone(&app.gnubg);
+        let probabilities = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_resignation_probabilities(&response_state, 0).ok()
+        })
+        .await
+        .ok()
+        .flatten();
+
+        let accept_points = match offer.level {
+            ResignationLevel::Single => offered_state.cube.value,
+            ResignationLevel::Gammon => offered_state.cube.value.saturating_mul(2),
+            ResignationLevel::Backgammon => offered_state.cube.value.saturating_mul(3),
+            ResignationLevel::Match => offered_state.target_score.saturating_sub(offered_state.score[responder.index()]),
+        };
+        let jacoby_single = offered_state.jacoby && offered_state.cube.value == 1;
+        let accept_would_win_match = offer.level == ResignationLevel::Match ||
+            (offered_state.mode == GameMode::MatchPlay &&
+             offered_state.score[responder.index()].saturating_add(if jacoby_single {
+                 offered_state.cube.value
+             } else {
+                 accept_points
+             }) >= offered_state.target_score);
+        // If the engine is unavailable, do not surrender on a single-game offer
+        // without evidence; XG2 accepts gammon, backgammon, and match-winning offers.
+        let accept = probabilities
+            .and_then(|p| should_accept_xg2_resignation(
+                offer.level,
+                accept_would_win_match,
+                p.p1_win_gammon,
+            ).ok())
+            .unwrap_or(offer.level != ResignationLevel::Single || accept_would_win_match);
+
+        let snapshot = {
+            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if guard.phase != TurnPhase::ResignationOffered ||
+                guard.resignation_offer != Some(offer) ||
+                !same_match_decision_position(&guard, &offered_state, TurnPhase::ResignationOffered)
+            {
+                return Ok(build_snapshot(&guard));
+            }
+            guard.respond_resignation(accept)?;
+            build_snapshot(&guard)
+        };
+        persist_autosave_state(&app, true)?;
+        return Ok(snapshot);
+    }
+
     // A Beaver is a separate cube decision by the original doubler. Analyze
     // the actual four-times cube position first. If GNUbg is unavailable,
     // retain the explicit pip-count fallback so Auto-play can still finish;
