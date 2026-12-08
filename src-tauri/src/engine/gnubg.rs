@@ -467,7 +467,10 @@ impl GnuBgAdapter {
                 raw_output
             )
         })?;
-        let mut cube = Self::parse_cube_hint_output(&raw_output)?;
+        // Keep the original cube decision scoped to the first command.
+        // The second command evaluates the Beaver position and may print another
+        // cube-equity section that must not overwrite the original decision.
+        let mut cube = Self::parse_combined_cube_hint_output(&raw_output)?;
         if cube.lookahead_rolls != plies {
             return Err(format!(
                 "GNU Backgammon evaluated Beaver cube hint at {}-ply; requested {}-ply. Raw output:\n{}",
@@ -684,6 +687,27 @@ impl GnuBgAdapter {
             }
         }
         Err(format!("GNU Backgammon output is missing a valid current-position equity. Raw output:\n{raw}"))
+    }
+
+    /// Parses the cube-decision section from a combined cube-hint + Beaver-eval
+    /// session. The second "Cubeful equities" header starts the separate Beaver
+    /// position and must not overwrite the original cube decision.
+    fn parse_combined_cube_hint_output(raw: &str) -> Result<CubeHintAnalysis, String> {
+        let mut section_count = 0usize;
+        let mut offset = 0usize;
+        let mut first_section_end = None;
+        for line in raw.split_inclusive('\n') {
+            if line.trim().eq_ignore_ascii_case("Cubeful equities:") {
+                section_count += 1;
+                if section_count == 2 {
+                    first_section_end = Some(offset);
+                    break;
+                }
+            }
+            offset += line.len();
+        }
+        let cube_output = first_section_end.map(|end| &raw[..end]).unwrap_or(raw);
+        Self::parse_cube_hint_output(cube_output)
     }
 
     /// Parses GNU Backgammon's native cube hint output. Equity values are from
@@ -1246,11 +1270,21 @@ Proper cube action: No double, take (24.2%)";
     }
 
     #[test]
+    fn combined_cube_parser_ignores_beaver_section_cube_rows() {
+        let raw = "Cubeful equities:\n1. No double +0.10\n2. Double, pass +1.00\n3. Double, take -0.20\nProper cube action: Double, take\nCubeful equities:\n1. No double -1.50\n2. Double, pass -1.25\n3. Double, take -1.75\nProper cube action: No double";
+        let cube = GnuBgAdapter::parse_combined_cube_hint_output(raw).unwrap();
+        assert!((cube.no_double_equity - 0.10).abs() < 1e-9);
+        assert!((cube.double_pass_equity - 1.0).abs() < 1e-9);
+        assert!((cube.double_take_equity + 0.20).abs() < 1e-9);
+        assert_eq!(cube.proper_cube_action.as_deref(), Some("Double, take"));
+    }
+
+    #[test]
     fn combined_cube_and_beaver_output_is_split_into_its_two_equity_sections() {
         let raw = "Cubeful equities:\n1. No double +0.10\n2. Double, pass +1.00\n3. Double, take -0.20\nProper cube action: Double, take\nCubeful equities:\n1. No double -1.50\nProper cube action: No double";
         let marker = "Cubeful equities:";
         let second = raw.match_indices(marker).nth(1).unwrap().0;
-        let cube = GnuBgAdapter::parse_cube_hint_output(&raw[..second]).unwrap();
+        let cube = GnuBgAdapter::parse_combined_cube_hint_output(&raw).unwrap();
         let beaver = GnuBgAdapter::parse_no_double_equity(&raw[second..]).unwrap();
         assert!((cube.no_double_equity - 0.10).abs() < 1e-9);
         assert!((cube.double_pass_equity - 1.0).abs() < 1e-9);
