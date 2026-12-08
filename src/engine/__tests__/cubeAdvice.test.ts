@@ -9,6 +9,7 @@ import {
 } from "../cubeAdvice";
 
 const state = {
+  id: "match-1",
   game_number: 2,
   turn_index: 8,
   mode: "MatchPlay",
@@ -91,6 +92,19 @@ describe("cube decision advice", () => {
       }],
     } as unknown as MatchState;
     expect(isCubeOfferAdviceRelevant(afterOffer, meta)).toBe(true);
+    const afterNoDouble = {
+      ...state,
+      turn_index: state.turn_index + 1,
+      phase: "NeedMove",
+      dice: { d1: 6, d2: 1 },
+      move_history: [{
+        game_number: state.game_number,
+        turn_index: state.turn_index + 1,
+        player: "White",
+        action_type: "no_double",
+      }],
+    } as unknown as MatchState;
+    expect(isCubeOfferAdviceRelevant(afterNoDouble, meta)).toBe(true);
     const afterRoll = {
       ...state,
       turn_index: state.turn_index + 1,
