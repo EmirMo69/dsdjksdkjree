@@ -91,6 +91,29 @@
         throw new Error("HedgeHog shouldTake disagreed with getCubeDecision for a pending Money Game offer.");
       }
 
+      // Redouble response: Black owns the 2-cube and offers it to White.
+      // B1O encodes a Black-owned cube at exponent 1 with an outstanding offer;
+      // state D means White is now the responder. From White's perspective the
+      // pre-double owner is therefore "opponent", not "self".
+      const offeredRedoubleOgid = "11jjjjjhhhccccc:ooddddd88866666:B1O::B:D:0:0:0:2";
+      const offeredRedoubleDecision = await hedgeHog.getCubeDecision(
+        offeredRedoubleOgid, 2, "opponent", 0, 0, 0, 2, false
+      );
+      if (typeof offeredRedoubleDecision.action !== "string" ||
+          typeof offeredRedoubleDecision.shouldTake !== "boolean" ||
+          offeredRedoubleDecision.cubeDisabled ||
+          ![offeredRedoubleDecision.noDoubleEquity, offeredRedoubleDecision.doubleTakeEquity,
+            offeredRedoubleDecision.doublePassEquity].every(Number.isFinite)) {
+        throw new Error("HedgeHog failed to evaluate a pending owned-cube redouble (OGID B1O/D).");
+      }
+      const offeredRedoubleTake = await hedgeHog.shouldTake(
+        offeredRedoubleOgid, 2, "opponent", 0, 0, 0, false
+      );
+      if (typeof offeredRedoubleTake.shouldTake !== "boolean" || offeredRedoubleTake.cubeDisabled ||
+          offeredRedoubleTake.shouldTake !== offeredRedoubleDecision.shouldTake) {
+        throw new Error("HedgeHog shouldTake disagreed with getCubeDecision for a pending owned-cube redouble.");
+      }
+
       // Same pending-offer lifecycle in Match Play, with scores from the responder's perspective.
       const offeredMatchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0O::W:D:3:2:5:8";
       const offeredMatchDecision = await hedgeHog.getCubeDecision(
@@ -288,6 +311,14 @@
             shouldTakeApi: offeredMatchTake.shouldTake,
             equities: [offeredMatchDecision.noDoubleEquity, offeredMatchDecision.doubleTakeEquity, offeredMatchDecision.doublePassEquity],
             normalizedEmg: [offeredMatchDecision.noDoubleNormEq, offeredMatchDecision.doubleTakeNormEq, offeredMatchDecision.doublePassNormEq],
+          },
+          redouble: {
+            action: offeredRedoubleDecision.action,
+            shouldTake: offeredRedoubleDecision.shouldTake,
+            shouldTakeApi: offeredRedoubleTake.shouldTake,
+            equities: [offeredRedoubleDecision.noDoubleEquity, offeredRedoubleDecision.doubleTakeEquity, offeredRedoubleDecision.doublePassEquity],
+            cubeOwnerFromResponder: "opponent",
+            cubeValueBeforeOffer: 2,
           },
         },
         opening62Reference: {
