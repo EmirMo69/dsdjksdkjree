@@ -3402,17 +3402,7 @@ mod ai_cube_response_tests {
         changed.phase = TurnPhase::MatchOver;
         assert!(!ai_next_game_position_matches(&changed, &expected));
         changed = expected.clone();
-        changed.move_history.push(crate::core::TurnRecord {
-            game_number: expected.game_number,
-            turn_index: 1,
-            player: Player::White,
-            action_type: "stale".into(),
-            dice: None,
-            steps: vec![],
-            board_before: Some(expected.board.clone()),
-            cube_context_before: Some(expected.cube_decision_context()),
-            board_after: expected.board.clone(),
-        });
+        changed.last_game_winner = None;
         assert!(!ai_next_game_position_matches(&changed, &expected));
     }
 
