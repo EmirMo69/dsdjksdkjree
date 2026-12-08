@@ -591,6 +591,10 @@ fn ai_next_game_position_matches(current: &MatchState, expected: &MatchState) ->
     same_match_decision_position(current, expected, TurnPhase::GameOver)
 }
 
+fn ai_opening_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool {
+    same_match_decision_position(current, expected, TurnPhase::OpeningRoll)
+}
+
 fn resolve_ai_turn_steps(
     state: &MatchState,
     chosen_steps: Option<Vec<CheckerStep>>,
@@ -634,6 +638,24 @@ pub fn roll_ai_dice_if_unchanged(
 pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        guard.roll_opening_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+/// Rolls the opening dice for Auto-play only when the observed opening state is unchanged.
+#[tauri::command]
+pub fn roll_ai_opening_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !ai_opening_roll_position_matches(&guard, &expected_state) {
+            return Ok(build_snapshot(&guard));
+        }
         guard.roll_opening_dice(None)?;
         build_snapshot(&guard)
     };
@@ -3382,6 +3404,22 @@ mod ai_cube_response_tests {
         current = expected.clone();
         current.phase = TurnPhase::CubeOffered;
         assert!(!ai_roll_position_matches(&current, &expected));
+    }
+
+    #[test]
+    fn auto_play_opening_roll_requires_the_exact_opening_state() {
+        let expected = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        assert!(ai_opening_roll_position_matches(&expected, &expected));
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!ai_opening_roll_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.phase = TurnPhase::NeedRollOrDouble;
+        assert!(!ai_opening_roll_position_matches(&changed, &expected));
+        changed = expected.clone();
+        changed.id = "different-match".into();
+        assert!(!ai_opening_roll_position_matches(&changed, &expected));
     }
 
     #[test]
