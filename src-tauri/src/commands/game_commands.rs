@@ -626,6 +626,7 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
 #[cfg(test)]
 mod cube_offer_decision_lifecycle_tests {
     use super::*;
+    use crate::core::TurnRecord;
 
     fn expected_decision() -> MatchState {
         let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
