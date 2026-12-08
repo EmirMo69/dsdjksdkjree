@@ -3268,6 +3268,7 @@ mod study_position_preview_tests {
 #[cfg(test)]
 mod hedgehog_tutor_match_play_tests {
     use super::*;
+    use crate::analysis::ErrorClass;
     use crate::core::{DiceRoll, GameMode, TurnPhase};
 
     fn candidate_for(
@@ -3294,9 +3295,10 @@ mod hedgehog_tutor_match_play_tests {
     fn match_play_displays_mwc_but_classifies_tutor_errors_from_normalized_emg() {
         let mut position = MatchState::new(GameMode::MatchPlay, 5, false, false);
         position.phase = TurnPhase::NeedMove;
-        position.dice = Some(DiceRoll { d1: 6, d2: 1 });
+        let dice = DiceRoll { d1: 6, d2: 1 };
+        position.dice = Some(dice);
 
-        let legal = generate_legal_moves(&position.board, position.turn, position.dice.unwrap());
+        let legal = generate_legal_moves(&position.board, position.turn, dice);
         let best_move = legal.first().expect("standard position has a legal move");
         let played_move = legal.iter()
             .find(|candidate| candidate.resulting_board != best_move.resulting_board)
