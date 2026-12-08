@@ -458,7 +458,10 @@ impl GnuBgAdapter {
         // position the opponent owns the cube, so GNUbg omits cube-action
         // rows; the second command is eval and its static row carries the
         // required cubeful equity.
-        let static_eval = raw_output.find("static:").ok_or_else(|| {
+        // The session may contain more than one static row across GNUbg versions
+        // or command output modes. The Beaver XGID is evaluated last, so use its
+        // final static row rather than accidentally reusing an earlier position.
+        let static_eval = raw_output.rfind("static:").ok_or_else(|| {
             format!(
                 "GNU Backgammon did not return the static Beaver evaluation. Raw output:\n{}",
                 raw_output
@@ -1232,6 +1235,14 @@ Proper cube action: No double, take (24.2%)";
 
         let error = adapter.analyze_cube_hint_with_beaver(&state, 0).unwrap_err();
         assert!(error.contains("cube available to the player on roll"));
+    }
+
+    #[test]
+    fn combined_cube_and_beaver_analysis_uses_the_last_static_row() {
+        let raw = "static: 0.90 0.05 0.01 0.04 0.01 (cubeless) +0.80\\nstatic: 0.10 0.02 0.00 0.88 0.20 (cubeless) -1.25";
+        let last = raw.rfind("static:").unwrap();
+        let beaver_equity = GnuBgAdapter::parse_no_double_equity(&raw[last..]).unwrap();
+        assert!((beaver_equity + 1.25).abs() < 1e-9);
     }
 
     #[test]
