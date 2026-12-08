@@ -312,6 +312,18 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onRollDice).toHaveBeenCalledTimes(2);
   });
 
+  it("disables the opening reroll button while Auto-play owns the turn", () => {
+    const { onRollDice } = renderBoard({
+      phase: "OpeningRoll",
+      dice: { d1: 4, d2: 4 },
+      interactiveTurn: false,
+    });
+    const reroll = screen.getByTestId("btn-roll-opening") as HTMLButtonElement;
+    expect(reroll.disabled).toBe(true);
+    fireEvent.click(reroll);
+    expect(onRollDice).not.toHaveBeenCalled();
+  });
+
   it("moves both checkers from 8 and 9 to point 3 on 5-6 click-to-move", () => {
     const b = emptyBoard();
     b.points[8] = 2;
