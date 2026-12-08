@@ -3824,3 +3824,33 @@ mod resignation_response_command_tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod saved_match_switch_tests {
+    use super::*;
+
+    #[test]
+    fn archiving_before_loading_another_match_preserves_the_active_match() {
+        let mut db = Database::open_in_memory().expect("in-memory database");
+        let mut active = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        active.turn_index = 1;
+        active.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&active, &[], false, true)
+            .expect("save active autosave");
+
+        let saved_target = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&saved_target).expect("save target match");
+
+        archive_before_new_match(&db, &active, &[])
+            .expect("archive active match before switching");
+
+        let archived = db
+            .load_match(&active.id)
+            .expect("active match must remain in saved matches");
+        assert_eq!(archived, active);
+        assert!(db.list_matches().expect("list saved matches")
+            .iter()
+            .any(|item| item.id == active.id));
+    }
+}
