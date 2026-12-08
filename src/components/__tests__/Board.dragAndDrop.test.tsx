@@ -304,7 +304,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onRespondBeaver).toHaveBeenCalledWith(false);
   });
 
-  it("shows Roll Opening and hides Double during OpeningRoll, and shows split dice + Tie banner on equal dice", () => {
+  it("keeps the opening reroll action available after a tie and hides Double", () => {
     const { onRollDice, rerender } = renderBoard({
       phase: "OpeningRoll",
       dice: null,
@@ -340,7 +340,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(screen.getByTestId("opening-tie-banner").textContent).toContain("Tie (4 vs 4)");
     expect(screen.getByLabelText("Black opening die 4")).toBeTruthy();
     expect(screen.getByLabelText("White opening die 4")).toBeTruthy();
-    expect(screen.queryByTestId("btn-roll-opening")).toBeNull();
+    expect(screen.getByTestId("btn-roll-opening").textContent).toBe("Re-roll Opening");
+    fireEvent.click(screen.getByTestId("btn-roll-opening"));
+    expect(onRollDice).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the opening reroll button while Auto-play owns the turn", () => {
+    const { onRollDice } = renderBoard({
+      phase: "OpeningRoll",
+      dice: { d1: 4, d2: 4 },
+      interactiveTurn: false,
+    });
+    const reroll = screen.getByTestId("btn-roll-opening") as HTMLButtonElement;
+    expect(reroll.disabled).toBe(true);
+    fireEvent.click(reroll);
+    expect(onRollDice).not.toHaveBeenCalled();
   });
 
   it("moves both checkers from 8 and 9 to point 3 on 5-6 click-to-move", () => {
