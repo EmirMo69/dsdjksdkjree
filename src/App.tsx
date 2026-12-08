@@ -392,7 +392,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, autoPlay, historyGameFilter]);
 
   // Keep the live-AI worker pair warm while a computer game is active.
   // Optional Tutor/analysis work remains on the separate single-worker client.
