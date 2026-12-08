@@ -559,6 +559,33 @@ mod tests {
     }
 
     #[test]
+    fn new_match_atomically_archives_autosave_and_live_match_then_resets_runtime_flags() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut autosaved = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        autosaved.turn_index = 1;
+        autosaved.phase = TurnPhase::NeedRollOrDouble;
+        let mut live = autosaved.clone();
+        live.id = uuid::Uuid::new_v4().to_string();
+        live.turn_index = 2;
+
+        db.save_autosave(&autosaved, &[], true, false).unwrap();
+        let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.archive_and_save_new_match(&live, &[], &next, true).unwrap();
+
+        let mut saved_ids = db.list_matches().unwrap().into_iter().map(|item| item.id).collect::<Vec<_>>();
+        saved_ids.sort();
+        let mut expected_ids = vec![autosaved.id.clone(), live.id.clone()];
+        expected_ids.sort();
+        assert_eq!(saved_ids, expected_ids);
+
+        let active = db.load_autosave().unwrap().unwrap();
+        assert_eq!(active.state.id, next.id);
+        assert!(active.pending_steps.is_empty());
+        assert!(!active.dice_swapped);
+        assert!(active.vs_computer);
+    }
+
+    #[test]
     fn failed_new_match_autosave_rolls_back_the_previous_match_archive() {
         let mut db = Database::open_in_memory().unwrap();
         let mut current = MatchState::new(GameMode::MatchPlay, 5, false, false);
