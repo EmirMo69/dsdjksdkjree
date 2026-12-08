@@ -3,6 +3,7 @@ import type { MatchState } from "../../types/game";
 import type { HedgeHogCubeDecision } from "../hedgehog";
 import {
   buildHedgeHogCubeOfferAdvice,
+  buildHedgeHogCubeResponseAdvice,
   formatCubeEquity,
   getCubeDecisionPositionKey,
   isCubeDecisionActionRecorded,
@@ -41,6 +42,71 @@ const decision: HedgeHogCubeDecision = {
 };
 
 describe("cube decision advice", () => {
+  it("reverses HedgeHog's doubler-perspective equities for a Money Game responder", () => {
+    const moneyState = { ...state, mode: "MoneyGame" } as MatchState;
+    const pendingDecision = {
+      ...decision,
+      action: "No Double",
+      shouldDouble: false,
+      shouldTake: true,
+      noDoubleEquity: 0.102551,
+      doubleTakeEquity: -0.175031,
+      doublePassEquity: 1,
+      noDoubleNormEq: undefined,
+      doubleTakeNormEq: undefined,
+      doublePassNormEq: undefined,
+    };
+    const advice = buildHedgeHogCubeResponseAdvice(pendingDecision, moneyState, 37, null);
+    expect(advice.recommended_action).toBe("Take");
+    expect(advice.take_equity).toBeCloseTo(0.175031);
+    expect(advice.pass_equity).toBe(-1);
+    expect(advice.equity_loss_emg).toBe(0);
+    expect(advice.engine_version).toBe("HedgeHog");
+    expect(advice.elapsed_ms).toBe(37);
+  });
+
+  it("grades a missed Take using responder-perspective EMG", () => {
+    const moneyState = { ...state, mode: "MoneyGame" } as MatchState;
+    const passDecision = {
+      ...decision,
+      shouldTake: false,
+      doubleTakeEquity: 1,
+      doublePassEquity: -0.175,
+      noDoubleNormEq: undefined,
+      doubleTakeNormEq: undefined,
+      doublePassNormEq: undefined,
+    };
+    const advice = buildHedgeHogCubeResponseAdvice(passDecision, moneyState, 12, null);
+    expect(advice.recommended_action).toBe("Pass");
+    expect(advice.take_equity).toBe(-1);
+    expect(advice.pass_equity).toBeCloseTo(0.175);
+    expect(advice.equity_loss_emg).toBeCloseTo(1.175);
+  });
+
+  it("uses normalized EMG and the Kazaross-XG2 MWC context for Match Play responses", () => {
+    const matchMwc = { before: 0.5887, after_pass: 0.5, status: "Ok", met: "Kazaross-XG2" };
+    const matchDecision = {
+      ...decision,
+      shouldTake: true,
+      doubleTakeEquity: 0.404534,
+      doublePassEquity: 0.5,
+      doubleTakeNormEq: 0.239856,
+      doublePassNormEq: 1,
+    };
+    const advice = buildHedgeHogCubeResponseAdvice(matchDecision, state, 22, matchMwc);
+    expect(advice.take_equity).toBeCloseTo(-0.239856);
+    expect(advice.pass_equity).toBe(-1);
+    expect(advice.equity_loss_emg).toBe(0);
+    expect(advice.match_mwc_before).toBeCloseTo(0.5887);
+    expect(advice.match_mwc_after_pass).toBe(0.5);
+    expect(advice.match_mwc_met).toBe("Kazaross-XG2");
+  });
+
+  it("refuses to grade Match Play response equities from MWC when normalized EMG is missing", () => {
+    const incomplete = { ...decision, doubleTakeNormEq: undefined, doublePassNormEq: undefined };
+    expect(() => buildHedgeHogCubeResponseAdvice(incomplete, state, 10, null)).toThrow(/normalized EMG/);
+  });
+
   it("uses MWC as the primary Match Play display and normalized EMG for grading", () => {
     const advice = buildHedgeHogCubeOfferAdvice(decision, state);
     expect(advice.primary_unit).toBe("MWC");

@@ -1,4 +1,4 @@
-import type { CubeOfferAdvice, MatchState } from "../types/game";
+import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchState } from "../types/game";
 import type { HedgeHogCubeDecision } from "./hedgehog";
 
 export function getCubeDecisionPositionKey(state: MatchState): string {
@@ -108,6 +108,59 @@ export function buildHedgeHogCubeOfferAdvice(
       : "ارزیابی cubeful موتور HedgeHog نشان می‌دهد فعلاً No Double بهتر است."),
     lookahead_rolls: 2,
     elapsed_ms: null,
+    engine_version: "HedgeHog",
+  };
+}
+
+export function buildHedgeHogCubeResponseAdvice(
+  decision: HedgeHogCubeDecision,
+  state: MatchState,
+  elapsedMs: number,
+  matchMwc: CubeResponseMatchMwc | null,
+): CubeResponseAdvice {
+  const rawTake = finiteOrNull(decision.doubleTakeEquity);
+  const rawPass = finiteOrNull(decision.doublePassEquity);
+  const takeFromDoubler = state.mode === "MatchPlay"
+    ? finiteOrNull(decision.doubleTakeNormEq)
+    : rawTake;
+  const passFromDoubler = state.mode === "MatchPlay"
+    ? finiteOrNull(decision.doublePassNormEq)
+    : rawPass;
+
+  // HedgeHog's getCubeDecision reports its cube branches from the original
+  // doubler's perspective. The pending-offer responder sees the exact inverse.
+  // Match Play must use normalized EMG for grading, never raw MWC.
+  if (takeFromDoubler === null || passFromDoubler === null) {
+    throw new Error(state.mode === "MatchPlay"
+      ? "HedgeHog did not return normalized EMG for both cube responses."
+      : "HedgeHog did not return finite Take/Pass cube equities.");
+  }
+
+  const takeEquity = -takeFromDoubler;
+  const passEquity = -passFromDoubler;
+  const shouldTakeFromEquity = takeEquity >= passEquity;
+  if (Math.abs(takeEquity - passEquity) > 1e-5 &&
+      shouldTakeFromEquity !== decision.shouldTake) {
+    throw new Error("HedgeHog shouldTake disagrees with its cubeful response equities.");
+  }
+
+  return {
+    recommended_action: decision.shouldTake ? "Take" : "Pass",
+    take_equity: takeEquity,
+    pass_equity: passEquity,
+    beaver_equity: null,
+    // Preserve the established Tutor comparison: the displayed loss is the
+    // cost of choosing Take when Pass is the better response.
+    equity_loss_emg: decision.shouldTake ? 0 : Math.max(0, passEquity - takeEquity),
+    match_mwc_before: matchMwc?.before ?? null,
+    match_mwc_after_pass: matchMwc?.after_pass ?? null,
+    match_mwc_status: matchMwc?.status ?? null,
+    match_mwc_met: matchMwc?.met ?? null,
+    explanation_fa: decision.shouldTake
+      ? "طبق ارزیابی cubeful موتور HedgeHog، ارزش ادامهٔ بازی با قبول کیوب (Take) از رد کردن آن بیشتر است."
+      : "طبق ارزیابی cubeful موتور HedgeHog، گرفتن امتیاز فعلی و رد کردن پیشنهاد (Pass) از ادامهٔ بازی بهتر است.",
+    lookahead_rolls: 2,
+    elapsed_ms: Math.max(0, Math.round(elapsedMs)),
     engine_version: "HedgeHog",
   };
 }

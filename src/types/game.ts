@@ -215,6 +215,13 @@ export interface MoveDecisionEvaluation {
   explanation_fa: string;
 }
 
+export interface CubeResponseMatchMwc {
+  before: number;
+  after_pass: number;
+  status: string;
+  met: string;
+}
+
 export interface CubeResponseAdvice {
   recommended_action: "Take" | "Pass" | "Beaver" | string;
   take_equity: number;

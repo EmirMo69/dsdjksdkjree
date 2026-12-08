@@ -10,7 +10,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { buildHedgeHogCubeOfferAdvice, buildHedgeHogCubeResponseAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
@@ -42,6 +42,7 @@ import {
   Board as BoardType,
   CheckerStep,
   CubeResponseAdvice,
+  CubeResponseMatchMwc,
   CubeOfferAdvice,
   EngineInfo,
   EngineKind,
@@ -472,7 +473,8 @@ export function App() {
   }, [activeEngine, vsComputer, autoPlay, hedgehogModel]);
 
   // Tutor evaluates a computer's cube offer before the human chooses Take/Pass.
-  // The backend binds the result to the exact pending offer and rejects stale analysis.
+  // HedgeHog handles Match Play and ordinary Money Games; GNUbg retains the
+  // Jacoby/Beaver path and explicitly selected GNUbg Money Game analysis.
   useEffect(() => {
     const offer = snapshot?.state;
     const shouldAnalyze = Boolean(
@@ -484,7 +486,7 @@ export function App() {
       offer.phase === "CubeOffered" &&
       offer.cube.offered_by === "Black"
     );
-    if (!shouldAnalyze) {
+    if (!shouldAnalyze || !offer) {
       setCubeResponseAdvice(null);
       setCubeAdviceError(null);
       setCubeAdviceLoading(false);
@@ -495,7 +497,49 @@ export function App() {
     setCubeResponseAdvice(null);
     setCubeAdviceError(null);
     setCubeAdviceLoading(true);
-    invoke<CubeResponseAdvice>("get_cube_response_advice")
+
+    const useHedgeHog = offer.mode === "MatchPlay" ||
+      (activeEngine !== "gnubg" && !(offer.mode === "MoneyGame" && (offer.jacoby || offer.beaver)));
+
+    const analyze = async () => {
+      if (!useHedgeHog) {
+        return invoke<CubeResponseAdvice>("get_cube_response_advice");
+      }
+      const offeredBy = offer.cube.offered_by;
+      if (!offeredBy || !snapshot?.ogid) {
+        throw new Error("وضعیت OGID یا پیشنهاددهندهٔ کیوب برای تحلیل HedgeHog موجود نیست.");
+      }
+      const responder: Player = offeredBy === "White" ? "Black" : "White";
+      const owner: HedgeHogCubeOwner = offer.cube.owner === null
+        ? "center"
+        : offer.cube.owner === responder ? "self" : "opponent";
+      const scoreIndex = responder === "White" ? 0 : 1;
+      const startedAt = performance.now();
+      const [decision, matchMwc] = await Promise.all([
+        hedgeHog.getCubeDecision(
+          snapshot.ogid,
+          offer.cube.value,
+          owner,
+          offer.mode === "MatchPlay" ? offer.target_score : 0,
+          offer.score[scoreIndex] ?? 0,
+          offer.score[1 - scoreIndex] ?? 0,
+          2,
+          offer.is_crawford,
+          hedgehogModel,
+        ),
+        offer.mode === "MatchPlay"
+          ? invoke<CubeResponseMatchMwc | null>("get_cube_response_match_mwc", { offeredState: offer })
+          : Promise.resolve(null),
+      ]);
+      return buildHedgeHogCubeResponseAdvice(
+        decision,
+        offer,
+        performance.now() - startedAt,
+        matchMwc,
+      );
+    };
+
+    void analyze()
       .then((advice) => {
         if (!cancelled) setCubeResponseAdvice(advice);
       })
@@ -506,7 +550,7 @@ export function App() {
         if (!cancelled) setCubeAdviceLoading(false);
       });
     return () => { cancelled = true; };
-  }, [snapshot, replayIndex, tutorMode, tutorHelpFor, vsComputer]);
+  }, [snapshot, replayIndex, tutorMode, tutorHelpFor, vsComputer, activeEngine, hedgehogModel]);
 
   // Pre-roll cube coaching: calculate Double/No Double before the user commits
   // to an offer. The result remains attached to that exact decision if Double
@@ -2389,7 +2433,7 @@ export function App() {
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
                 <strong>راهنمای تصمیم کیوب</strong>
                 {cubeAdviceLoading ? (
-                  <span>در حال ارزیابی کیوب با GNUbg…</span>
+                  <span>در حال ارزیابی پاسخ کیوب…</span>
                 ) : cubeResponseAdvice ? (
                   <>
                     <strong>
@@ -2414,7 +2458,7 @@ export function App() {
                       </>
                     )}
                     <span className="muted-inline">
-                      Equityها از دید پاسخ‌دهنده و برحسب EMG هستند؛ MWC جداگانه و بر پایهٔ MET محاسبه می‌شود. GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
+                      Equityها از دید پاسخ‌دهنده و برحسب EMG هستند؛ MWC جداگانه و بر پایهٔ MET محاسبه می‌شود. {cubeResponseAdvice.engine_version ?? "موتور تحلیل"} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
                     </span>
                   </>
                 ) : cubeAdviceError ? (

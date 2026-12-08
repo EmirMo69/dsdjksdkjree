@@ -654,6 +654,14 @@ pub struct CubeOfferAdvice {
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CubeResponseMatchMwc {
+    pub before: f64,
+    pub after_pass: f64,
+    pub status: String,
+    pub met: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeResponseAdvice {
     pub recommended_action: String,
     pub take_equity: f64,
@@ -703,6 +711,36 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
         format!("قبل: {before_status}؛ پس از Pass: {after_status}")
     };
     Some((before, after_pass, status, met_name))
+}
+
+/// Returns only the Kazaross-XG2 match-equity context for a pending offer.
+/// HedgeHog supplies the cubeful take/pass equities; this command keeps the
+/// application's selected MET consistent without launching a second engine.
+#[tauri::command]
+pub fn get_cube_response_match_mwc(
+    app: State<'_, AppState>,
+    offered_state: MatchState,
+) -> Result<Option<CubeResponseMatchMwc>, String> {
+    if offered_state.phase != TurnPhase::CubeOffered ||
+        offered_state.cube.offered_by.is_none() ||
+        offered_state.dice.is_some()
+    {
+        return Err("وضعیت پیشنهاد کیوب برای محاسبهٔ MWC معتبر نیست.".into());
+    }
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::CubeOffered) {
+        return Err("موقعیت بازی هنگام محاسبهٔ MWC تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    Ok(cube_response_match_mwc(&offered_state).map(
+        |(before, after_pass, status, met)| CubeResponseMatchMwc {
+            before,
+            after_pass,
+            status,
+            met,
+        },
+    ))
 }
 
 /// Two-ply GNUbg cubeful evaluation is the minimum Tutor depth used for
