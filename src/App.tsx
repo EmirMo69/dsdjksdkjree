@@ -1568,6 +1568,9 @@ export function App() {
           });
           return false;
         }
+        // A clean Hints evaluation is advisory only; do not apply Tutor's
+        // stricter hold threshold to the same move.
+        return runAction("apply_move", { steps });
       }
 
       const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
