@@ -25,7 +25,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_hedgehog_ogxm_projection, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    generate_legal_moves, resolve_legal_move_suffix_after_prefix, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, TurnPhase,
 };
 use crate::engine::{
@@ -438,6 +438,35 @@ pub fn resolve_hedgehog_move(
         resulting_ogid,
         legal_successors
     ))
+}
+
+
+#[tauri::command]
+pub fn resolve_pending_move_suffixes(
+    position_before: MatchState,
+    candidate_moves: Vec<Option<Vec<CheckerStep>>>,
+    pending_steps: Vec<CheckerStep>,
+) -> Result<Vec<Option<Vec<CheckerStep>>>, String> {
+    if position_before.phase != TurnPhase::NeedMove {
+        return Err("Partial-move analysis requires a position in NeedMove phase.".into());
+    }
+    let dice = position_before.dice.ok_or("Partial-move analysis requires the original dice roll.")?;
+    Ok(candidate_moves.into_iter().map(|steps| {
+        let steps = steps?;
+        let target_board = validate_and_apply_step_sequence(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &steps,
+        )?;
+        resolve_legal_move_suffix_after_prefix(
+            &position_before.board,
+            position_before.turn,
+            dice,
+            &pending_steps,
+            &target_board,
+        )
+    }).collect())
 }
 
 pub fn archive_before_new_match(
@@ -1592,7 +1621,9 @@ pub async fn analyze_transcribe_position(
 pub async fn analyze_current_hint(
     app: State<'_, AppState>,
     lookahead_rolls: u8,
+    max_moves: Option<usize>,
 ) -> Result<HintAnalysisResult, String> {
+    let max_moves = max_moves.unwrap_or(12).clamp(1, 32);
     let (state, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let kind = *app
@@ -1612,15 +1643,15 @@ pub async fn analyze_current_hint(
                 return Err("GNU Backgammon was selected, but the bundled/configured engine is not ready.".into());
             }
             return gnubg
-                .analyze_hint(&state, lookahead_rolls, 12)
+                .analyze_hint(&state, lookahead_rolls, max_moves)
                 .map_err(|error| format!("GNU Backgammon analysis failed: {}", error));
         }
         if engine_kind == EngineKind::Auto && gnubg.info().capabilities.is_ready {
-            if let Ok(result) = gnubg.analyze_hint(&state, lookahead_rolls, 12) {
+            if let Ok(result) = gnubg.analyze_hint(&state, lookahead_rolls, max_moves) {
                 return Ok(result);
             }
         }
-        HeuristicEngine::new().analyze_hint(&state, lookahead_rolls, 12)
+        HeuristicEngine::new().analyze_hint(&state, lookahead_rolls, max_moves)
     })
     .await
     .map_err(|e| format!("Analysis worker task failed: {}", e))?

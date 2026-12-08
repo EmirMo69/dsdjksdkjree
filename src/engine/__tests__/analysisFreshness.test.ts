@@ -55,3 +55,15 @@ describe("analysis position freshness", () => {
     expect(isAnalysisPositionCurrent("some-key", null)).toBe(false);
   });
 });
+
+describe("analysis pending-step freshness", () => {
+  const prefix = [{ from: 24, to: 19, hit: false }];
+
+  it("binds a result to the exact pending checker prefix", () => {
+    const snapshot = makeSnapshot();
+    const key = getAnalysisPositionKey(snapshot, prefix);
+    expect(isAnalysisPositionCurrent(key, snapshot, prefix)).toBe(true);
+    expect(isAnalysisPositionCurrent(key, snapshot, [])).toBe(false);
+    expect(isAnalysisPositionCurrent(key, snapshot, [{ from: 24, to: 19, hit: true }])).toBe(false);
+  });
+});

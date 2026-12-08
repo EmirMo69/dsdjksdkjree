@@ -14,6 +14,7 @@ import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from 
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
+import { filterHintMovesByRemainingSteps } from "./engine/pendingMoveAnalysis";
 import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, canHumanInteractWithBoard, canUseManualGameplayShortcut, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
@@ -75,6 +76,8 @@ export function App() {
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
+  const restoredPendingStepsRef = useRef<CheckerStep[]>([]);
+  restoredPendingStepsRef.current = restoredPendingSteps;
   const [restoredDiceSwapped, setRestoredDiceSwapped] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
@@ -124,7 +127,7 @@ export function App() {
     } catch { return 0; }
   });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot) ? hintResult : null;
+  const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot, restoredPendingSteps) ? hintResult : null;
   const clearHintResult = () => {
     analysisRunIdRef.current += 1;
     setHintResult(null);
@@ -292,6 +295,7 @@ export function App() {
       const payload = await invoke<ResumeGamePayload>("resume_previous_game");
       tutorRunIdRef.current += 1;
       setTutorFeedback(null);
+      restoredPendingStepsRef.current = payload.pending_steps;
       setRestoredPendingSteps(payload.pending_steps);
       setRestoredDiceSwapped(payload.dice_swapped);
       setVsComputer(payload.vs_computer);
@@ -313,6 +317,7 @@ export function App() {
       const snap = await invoke<MatchSnapshot>("discard_autosave_and_start_new");
       tutorRunIdRef.current += 1;
       setTutorFeedback(null);
+      restoredPendingStepsRef.current = [];
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       setSnapshot(snap);
@@ -778,6 +783,7 @@ export function App() {
         setSelectedHintIdx(0);
         setIsAnalyzing(false);
       }
+      restoredPendingStepsRef.current = [];
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
       if (cmd === "new_match") {
@@ -993,15 +999,25 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
-    const analysisPositionKey = getAnalysisPositionKey(snapshot);
+    const pendingSteps = [...restoredPendingStepsRef.current];
+    const analysisPositionKey = getAnalysisPositionKey(snapshot, pendingSteps);
     if (!snapshot || !analysisPositionKey) return;
     const analysisRunId = ++analysisRunIdRef.current;
-    setHintResult(null);
-    setHintResultPositionKey(null);
+    // Keep the previous panel mounted while the replacement analysis runs.
+    // Its position key hides it automatically if the board or pending prefix changed.
     setSelectedHintIdx(0);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
+    const resolveRemainingCandidates = async (moves: HintAnalysisResult["moves"]) => {
+      if (pendingSteps.length === 0) return moves;
+      const remainingSteps = await invoke<Array<CheckerStep[] | null>>("resolve_pending_move_suffixes", {
+        positionBefore: snapshot.state,
+        candidateMoves: moves.map((move) => move.steps ?? null),
+        pendingSteps,
+      });
+      return filterHintMovesByRemainingSteps(moves, remainingSteps);
+    };
     try {
       let res: HintAnalysisResult;
       if (activeEngine === "hedgehog") {
@@ -1017,7 +1033,7 @@ export function App() {
           throw new Error("HedgeHog did not return valid 0–1 MWC values for this match position.");
         }
         // Match play is ranked by MET-aware MWC, not the derived EMG currency.
-        const rankedCandidates = topTutorCandidates(candidates, 5, showMatchMwc ? "mwc" : "equity");
+        const rankedCandidates = topTutorCandidates(candidates, candidates.length, showMatchMwc ? "mwc" : "equity");
         if (rankedCandidates.length === 0) {
           throw new Error("HedgeHog did not return any candidates with valid ranking scores.");
         }
@@ -1052,21 +1068,30 @@ export function App() {
             depth_label: "2-ply",
           };
         }));
+        const prefixFilteredMoves = await resolveRemainingCandidates(moves);
+        if (prefixFilteredMoves.length === 0) {
+          throw new Error("هیچ ادامهٔ قانونی‌ای با حرکت‌های انجام‌شدهٔ فعلی پیدا نشد؛ حرکت‌های موقت را بررسی یا Undo کنید.");
+        }
         res = {
           engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
           engine_version: hedgehogModel === "aureus" ? "Aureus v0.12" : "Fox v1.0",
           lookahead_rolls: 2,
           native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
           elapsed_ms: Math.round(performance.now() - startedAt),
-          moves,
+          moves: prefixFilteredMoves.slice(0, 5),
           raw_output: "",
         };
       } else {
-        res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
+        const fullTurnResult = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls, maxMoves: pendingSteps.length > 0 ? 32 : 12 });
+        const prefixFilteredMoves = await resolveRemainingCandidates(fullTurnResult.moves);
+        if (prefixFilteredMoves.length === 0) {
+          throw new Error("موتور تحلیلی هیچ ادامهٔ قانونی‌ای مطابق حرکت‌های موقت فعلی برنگرداند؛ حرکت‌ها را بررسی یا Undo کنید.");
+        }
+        res = { ...fullTurnResult, moves: prefixFilteredMoves.slice(0, 5) };
       }
       // Validate against the backend after the search: React state may lag a completed move.
       const latestSnapshot = await invoke<MatchSnapshot>("get_match_snapshot");
-      if (analysisRunIdRef.current !== analysisRunId || !isAnalysisPositionCurrent(analysisPositionKey, latestSnapshot)) return;
+      if (analysisRunIdRef.current !== analysisRunId || !isAnalysisPositionCurrent(analysisPositionKey, latestSnapshot, restoredPendingStepsRef.current)) return;
       setHintResult(res);
       setHintResultPositionKey(analysisPositionKey);
       setSelectedHintIdx(0);
@@ -1929,6 +1954,7 @@ export function App() {
                 if (pendingHint) setPendingHint(null);
               }
               setTutorWarning(null);
+              restoredPendingStepsRef.current = steps;
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);

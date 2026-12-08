@@ -238,6 +238,182 @@ pub fn validate_and_apply_step_sequence(
 }
 
 
+
+fn collect_prefix_states(
+    board: &Board,
+    player: Player,
+    pending_steps: &[CheckerStep],
+    step_index: usize,
+    available_dice: &[u8],
+    results: &mut Vec<(Board, Vec<u8>)>,
+) {
+    if step_index >= pending_steps.len() {
+        results.push((board.clone(), available_dice.to_vec()));
+        return;
+    }
+
+    let wanted = pending_steps[step_index];
+    for (die_index, die) in available_dice.iter().copied().enumerate() {
+        if let Some((next_board, applied)) = try_apply_step(board, player, wanted.from, die) {
+            if applied != wanted {
+                continue;
+            }
+            let mut remaining = available_dice.to_vec();
+            remaining.remove(die_index);
+            collect_prefix_states(
+                &next_board,
+                player,
+                pending_steps,
+                step_index + 1,
+                &remaining,
+                results,
+            );
+        }
+    }
+}
+
+fn generate_legal_moves_for_remaining_dice(
+    board: &Board,
+    player: Player,
+    dice: &[u8],
+) -> Vec<MoveSequence> {
+    if dice.is_empty() {
+        return vec![MoveSequence { steps: Vec::new(), resulting_board: board.clone() }];
+    }
+
+    let mut raw: Vec<(Vec<CheckerStep>, Board)> = Vec::new();
+    let mut steps = Vec::new();
+    if dice.len() == 2 && dice[0] != dice[1] {
+        collect_moves_for_order(board, player, &[dice[0], dice[1]], 0, &mut steps, &mut raw);
+        collect_moves_for_order(board, player, &[dice[1], dice[0]], 0, &mut steps, &mut raw);
+    } else {
+        collect_moves_for_order(board, player, dice, 0, &mut steps, &mut raw);
+    }
+
+    let max_len = raw.iter().map(|(sequence, _)| sequence.len()).max().unwrap_or(0);
+    let mut filtered: Vec<(Vec<CheckerStep>, Board)> = raw
+        .into_iter()
+        .filter(|(sequence, _)| sequence.len() == max_len)
+        .collect();
+
+    if dice.len() == 2 && dice[0] != dice[1] && max_len == 1 {
+        let high = dice[0].max(dice[1]);
+        let has_high = filtered.iter().any(|(sequence, _)| {
+            let step = sequence[0];
+            if step.to == 0 {
+                step.from == high || (step.from < high && board.highest_home_point(player) == step.from)
+            } else {
+                step.from - step.to == high
+            }
+        });
+        if has_high {
+            filtered.retain(|(sequence, _)| {
+                let step = sequence[0];
+                if step.to == 0 {
+                    step.from == high || (step.from < high && board.highest_home_point(player) == step.from)
+                } else {
+                    step.from - step.to == high
+                }
+            });
+        }
+    }
+
+    let mut seen_boards = HashSet::new();
+    filtered.into_iter().filter_map(|(steps, resulting_board)| {
+        if seen_boards.insert(resulting_board.clone()) {
+            Some(MoveSequence { steps, resulting_board })
+        } else {
+            None
+        }
+    }).collect()
+}
+
+/// Resolve a candidate's final board to the legal remaining steps after a player's actual partial sequence.
+/// Unlike the public full-turn move list, this explores alternative die orders that can reach the same board.
+pub fn resolve_legal_move_suffix_after_prefix(
+    board: &Board,
+    player: Player,
+    dice: DiceRoll,
+    pending_steps: &[CheckerStep],
+    target_board: &Board,
+) -> Option<Vec<CheckerStep>> {
+    if !generate_legal_moves(board, player, dice)
+        .iter()
+        .any(|candidate| &candidate.resulting_board == target_board)
+    {
+        return None;
+    }
+
+    let mut prefix_states = Vec::new();
+    collect_prefix_states(board, player, pending_steps, 0, &dice.pips(), &mut prefix_states);
+    for (partial_board, remaining_dice) in prefix_states {
+        for suffix in generate_legal_moves_for_remaining_dice(&partial_board, player, &remaining_dice) {
+            if &suffix.resulting_board == target_board {
+                return Some(suffix.steps);
+            }
+        }
+    }
+    None
+}
+
+
+#[cfg(test)]
+mod pending_prefix_regression_tests {
+    use super::*;
+
+    fn simple_board() -> Board {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 24, 1);
+        board.set_relative_at(Player::White, 13, 1);
+        board.off[Player::White.index()] = 13;
+        board.set_relative_at(Player::Black, 10, 15);
+        board
+    }
+
+    #[test]
+    fn resolves_alternate_non_double_order_after_user_plays_the_other_die_first() {
+        let board = simple_board();
+        let dice = DiceRoll::new(5, 3).unwrap();
+        let legal = generate_legal_moves(&board, Player::White, dice);
+        let target = legal.iter().find(|candidate| candidate.steps.len() == 2).unwrap().resulting_board.clone();
+        let pending = [CheckerStep { from: 13, to: 10, hit: false }];
+
+        let suffix = resolve_legal_move_suffix_after_prefix(&board, Player::White, dice, &pending, &target);
+        assert_eq!(suffix, Some(vec![CheckerStep { from: 24, to: 19, hit: false }]));
+    }
+
+    #[test]
+    fn resolves_the_fourth_double_step_after_three_pending_steps() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 24, 1);
+        board.set_relative_at(Player::White, 18, 1);
+        board.set_relative_at(Player::White, 12, 1);
+        board.set_relative_at(Player::White, 6, 1);
+        board.off[Player::White.index()] = 11;
+        board.set_relative_at(Player::Black, 10, 15);
+        let dice = DiceRoll::new(5, 5).unwrap();
+        let legal = generate_legal_moves(&board, Player::White, dice);
+        let candidate = legal.iter().find(|candidate| candidate.steps.len() == 4).unwrap();
+        let suffix = resolve_legal_move_suffix_after_prefix(
+            &board,
+            Player::White,
+            dice,
+            &candidate.steps[..3],
+            &candidate.resulting_board,
+        );
+        assert_eq!(suffix, Some(candidate.steps[3..].to_vec()));
+    }
+
+    #[test]
+    fn rejects_a_prefix_that_cannot_reach_the_candidate_board() {
+        let board = simple_board();
+        let dice = DiceRoll::new(5, 3).unwrap();
+        let target = generate_legal_moves(&board, Player::White, dice)[0].resulting_board.clone();
+        let invalid = [CheckerStep { from: 24, to: 18, hit: false }];
+        assert_eq!(resolve_legal_move_suffix_after_prefix(&board, Player::White, dice, &invalid, &target), None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
