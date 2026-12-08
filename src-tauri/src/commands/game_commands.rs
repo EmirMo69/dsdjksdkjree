@@ -784,7 +784,8 @@ pub async fn get_cube_offer_advice(app: State<'_, AppState>) -> Result<CubeOffer
         &decision_state,
         TurnPhase::NeedRollOrDouble,
     );
-    let was_offered = current.game_number == decision_state.game_number &&
+    let was_offered = current.id == decision_state.id &&
+        current.game_number == decision_state.game_number &&
         current.move_history.iter().any(|record| {
         record.game_number == decision_state.game_number &&
         record.turn_index == decision_state.turn_index.saturating_add(1) &&
