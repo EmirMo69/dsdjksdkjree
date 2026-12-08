@@ -218,7 +218,6 @@ export const Board: React.FC<BoardProps> = ({
   dice,
   cube,
   cubeEnabled = true,
-  forcedPass = false,
   canDouble,
   canTakeDouble = true,
   beaverAllowed,
