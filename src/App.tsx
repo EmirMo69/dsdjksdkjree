@@ -2182,6 +2182,11 @@ export function App() {
                 <select value={tutorHelpFor} onChange={(event) => {
                   const next = event.target.value as "all" | "checker" | "cube";
                   tutorRunIdRef.current += 1;
+                  cubeOfferRunIdRef.current += 1;
+                  if (cubeOfferAdviceLoading) {
+                    if (cubeOfferEngineRef.current === "hedgehog") hedgeHog.dispose();
+                    else if (cubeOfferEngineRef.current === "gnubg") invoke("cancel_engine_analysis").catch(() => {});
+                  }
                   tutorEvaluationRef.current = null;
                   setPendingHint(null);
                   setIsTutorAnalyzing(false);
