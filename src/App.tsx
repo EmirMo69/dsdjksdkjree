@@ -11,10 +11,10 @@ import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
 import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
-import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorEvaluationCurrent, isTutorPositionCurrent } from "./engine/tutorPolicy";
+import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
-import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
@@ -59,6 +59,10 @@ import {
 } from "./types/game";
 import "./styles/app.css";
 
+function makeTutorMoveKey(positionOgid: string, steps: CheckerStep[]): string {
+  return `${positionOgid}|${steps.map((step) => `${step.from}:${step.to}:${step.hit ? 1 : 0}`).join(",")}`;
+}
+
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">(() => {
     try { return window.localStorage?.getItem("bg_ui_mode") === "simple" ? "simple" : "expert"; }
@@ -85,12 +89,19 @@ export function App() {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
       if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
     } catch { /* use safe default */ }
-    return "hands_off";
+    return "hints";
   });
+  const [tutorHoldFrom, setTutorHoldFrom] = useState<"errors" | "blunders">(() => {
+    try { return window.localStorage?.getItem("bg_tutor_hold_from") === "blunders" ? "blunders" : "errors"; }
+    catch { return "errors"; }
+  });
+  const [showTutorSettings, setShowTutorSettings] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
     committed: boolean;
+    bestSteps?: CheckerStep[] | null;
+    showHint?: boolean;
   } | null>(null);
   const [pendingHint, setPendingHint] = useState<{
     positionBefore: MatchState;
@@ -103,6 +114,12 @@ export function App() {
   const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
+  const tutorEvaluationRef = useRef<{
+    key: string;
+    runId: number;
+    promise: Promise<MoveDecisionEvaluation | null>;
+  } | null>(null);
+  const preserveHintsAfterCommitRef = useRef(false);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
@@ -1202,9 +1219,8 @@ export function App() {
       if (tutorEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const tutorPly = tutorMode === "hints" ? 1 : 2;
-        // Start the engine search only after the complete move is submitted.
-        // This keeps checker movement and animation free of background CPU load.
+        // Coaching level changes intervention, not the configured play depth.
+        const tutorPly = 2;
         const candidates = await hedgeHog.getMoves(
           positionOgid,
           dice.d1,
@@ -1229,8 +1245,8 @@ export function App() {
         result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
           positionBefore,
           playedSteps: steps,
-          // Hints prioritizes responsiveness; Tutor retains the configured deeper search.
-          lookaheadRolls: tutorMode === "hints" ? Math.min(1, lookaheadRolls) : lookaheadRolls,
+          // Coaching level changes intervention, not the configured analysis depth.
+          lookaheadRolls,
         });
       }
       if (!isCurrentContext()) return null;
@@ -1246,8 +1262,31 @@ export function App() {
     }
   };
 
+  const startTutorEvaluation = (
+    positionBefore: MatchState,
+    steps: CheckerStep[],
+    positionOgid: string,
+  ) => {
+    const key = makeTutorMoveKey(positionOgid, steps);
+    if (tutorEvaluationRef.current?.key === key) return tutorEvaluationRef.current;
+    const promise = evaluateTutorDecision(positionBefore, steps, positionOgid);
+    const entry = { key, runId: tutorRunIdRef.current, promise };
+    tutorEvaluationRef.current = entry;
+    return entry;
+  };
+
+  const changeTutorMode = (mode: "hands_off" | "hints" | "tutor") => {
+    tutorRunIdRef.current += 1;
+    tutorEvaluationRef.current = null;
+    setPendingHint(null);
+    setIsTutorAnalyzing(false);
+    setTutorMode(mode);
+    try { window.localStorage?.setItem("bg_tutor_mode", mode); } catch { /* session choice remains active */ }
+    setTutorWarning(null);
+    setTutorFeedback(null);
+  };
+
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
-    // Remove old-position arrows immediately, before Tutor evaluation or move commit.
     analysisRunIdRef.current += 1;
     setHintResult(null);
     setSelectedHintIdx(0);
@@ -1255,57 +1294,43 @@ export function App() {
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
-    if (tutorMode !== "hands_off" && positionBefore) {
+    if (tutorMode !== "hands_off" && positionBefore && positionOgid) {
       if (tutorMode === "hints") {
-        // Commit first, then start the non-blocking evaluation. This keeps
-        // both checker movement and its commit animation free of engine load.
-        const committed = await runAction("apply_move", { steps }, undefined, true);
-        if (committed) {
-          // Queue the post-move grade. In a vs-computer game the AI gets
-          // exclusive use of the shared engine worker first.
-          setPendingHint({ positionBefore, steps, positionOgid });
+        // Hints never holds the move. If its pre-commit search is not ready,
+        // the move is committed and the warning may arrive afterward.
+        if (!shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+          startTutorEvaluation(positionBefore, steps, positionOgid);
         }
-        return committed;
+        preserveHintsAfterCommitRef.current = true;
+        const committed = await runAction("apply_move", { steps }, undefined, true);
+        if (!committed) {
+          preserveHintsAfterCommitRef.current = false;
+          return false;
+        }
+        setTutorWarning((current) => current ? { ...current, committed: true } : current);
+        return true;
       }
 
-      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
-      const evaluationRunId = tutorRunIdRef.current;
-      const evaluation = await evaluationPromise;
-      // A mode change or a newer evaluation makes this result stale.
+      const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
+      const evaluation = await evaluationEntry.promise;
       if (
-        !isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current) ||
+        evaluationEntry.runId !== tutorRunIdRef.current ||
         !isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore)
       ) return false;
-      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class, evaluation?.score_label);
-      if (policy === "block_unclassified") {
-        setTutorWarning({
-          messageFa: "موتور نتوانست کیفیت این حرکت را با اطمینان ارزیابی کند؛ این به معنی اشتباه بودن حرکت نیست. حرکت فعلاً ثبت نشده و برای جلوگیری از ثبت بدون ارزیابی معتبر متوقف مانده است.",
-          pendingSteps: steps,
-          committed: false,
-        });
-        return false;
-      }
+
+      const policy = getTutorPolicyAction("tutor", evaluation?.error_class, tutorHoldFrom);
       if (policy === "block_with_warning") {
-        const label = "اشتباه جدی (Blunder)";
+        const label = evaluation?.error_class === "Mistake" ? "اشتباه (Mistake)" : "اشتباه فاحش (Blunder)";
         setTutorWarning({
           messageFa: evaluation
             ? `حرکت هنوز ثبت نشده است. ${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
             : `حرکت هنوز ثبت نشده است. ${label}`,
           pendingSteps: steps,
           committed: false,
+          bestSteps: evaluation?.best_steps ?? null,
+          showHint: false,
         });
         return false;
-      }
-      if (policy === "commit_with_warning" && evaluation?.score_label === "افت MWC") {
-        const committed = await runAction("apply_move", { steps });
-        if (committed) {
-          setTutorWarning({
-            messageFa: `اختلاف MWC در Match Play. ${evaluation.explanation_fa} شدت این اختلاف با آستانه‌های Equity طبقه‌بندی نمی‌شود؛ حرکت قانونی شما ثبت شد.`,
-            pendingSteps: steps,
-            committed: true,
-          });
-        }
-        return committed;
       }
     }
 
@@ -1314,35 +1339,47 @@ export function App() {
 
   useEffect(() => {
     if (!pendingHint) return;
-    if (tutorMode !== "hints") {
+    if (tutorMode === "hands_off") {
       setPendingHint(null);
       return;
     }
-    // The AI effect is declared earlier in this component and marks its
-    // worker run synchronously. Wait until it has fully released the engine.
+    // The live computer search always has priority over advisory Hints work.
     if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) return;
 
     const queued = pendingHint;
     setPendingHint(null);
-    const evaluationPromise = evaluateTutorDecision(
+    const evaluationEntry = startTutorEvaluation(
       queued.positionBefore,
       queued.steps,
       queued.positionOgid,
     );
-    const evaluationRunId = tutorRunIdRef.current;
-    void evaluationPromise.then((evaluation) => {
+    if (tutorMode !== "hints") return;
+
+    void evaluationEntry.promise.then((evaluation) => {
       if (
         !evaluation ||
-        tutorRunIdRef.current !== evaluationRunId ||
+        tutorRunIdRef.current !== evaluationEntry.runId ||
         tutorMode !== "hints" ||
         getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
       ) return;
       const classification = evaluation.error_class;
-      const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+      const label = classification === "Blunder"
+        ? "اشتباه فاحش (Blunder)"
+        : classification === "Mistake"
+          ? "اشتباه (Mistake)"
+          : "بی‌دقتی (Inaccuracy)";
+      const stillBeforeCommit = isTutorPositionCurrent(
+        snapshotRef.current?.ogid ?? null,
+        snapshotRef.current?.state ?? null,
+        queued.positionOgid,
+        queued.positionBefore,
+      );
       setTutorWarning({
         messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
         pendingSteps: queued.steps,
-        committed: true,
+        committed: !stillBeforeCommit,
+        bestSteps: evaluation.best_steps ?? null,
+        showHint: false,
       });
     });
   }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, activeEngine, hedgehogModel, lookaheadRolls]);
@@ -1752,23 +1789,41 @@ export function App() {
               <strong>
                 {tutorWarning.committed
                   ? "هشدار حرکت (ثبت شده):"
-                  : "حرکت متوقف شده و هنوز ثبت نشده است:"}
+                  : tutorMode === "hints"
+                    ? "هشدار پیش از تأیید حرکت:"
+                    : "Tutor حرکت را نگه داشته است:"}
               </strong>{" "}
               {tutorWarning.messageFa}
               {!tutorWarning.committed && (
                 <p className="muted" style={{ margin: "6px 0 0" }}>
-                  حرکت روی تخته فعلاً پیش‌نمایش است و وارد بازی نشده. می‌توانی آن را روی تخته اصلاح کنی یا آگاهانه همین حرکت را ثبت کنی.
+                  {tutorMode === "hints"
+                    ? "این فقط هشدار است؛ حرکت همچنان با تأیید عادی شما ثبت می‌شود و می‌توانید آن را اصلاح کنید."
+                    : "حرکت روی تخته فعلاً پیش‌نمایش است و وارد بازی نشده. می‌توانید آن را اصلاح کنید یا آگاهانه همین حرکت را ثبت کنید."}
                 </p>
               )}
-              <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
+              <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {tutorWarning.committed ? (
+                  <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
+                    متوجه شدم
+                  </button>
+                ) : tutorMode === "hints" ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
                     متوجه شدم
                   </button>
                 ) : (
                   <>
+                    {tutorWarning.bestSteps?.length ? (
+                      <button
+                        type="button"
+                        className="btn-small"
+                        aria-pressed={Boolean(tutorWarning.showHint)}
+                        onClick={() => setTutorWarning((current) => current ? { ...current, showHint: !current.showHint } : current)}
+                      >
+                        {tutorWarning.showHint ? "پنهان‌کردن Hint" : "نمایش Hint"}
+                      </button>
+                    ) : null}
                     <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                      برگشت به تخته و اصلاح حرکت
+                      Reconsider — برگشت و اصلاح
                     </button>
                     <button
                       type="button"
@@ -1778,8 +1833,16 @@ export function App() {
                         if (committed) setTutorWarning(null);
                       }}
                     >
-                      همین حرکت را با مسئولیت خودم ثبت کن
+                      Play Anyway — ثبت همین حرکت
                     </button>
+                    <label className="tutor-warning-continue">
+                      <input
+                        type="checkbox"
+                        checked={tutorMode === "tutor"}
+                        onChange={(event) => changeTutorMode(event.target.checked ? "tutor" : "hands_off")}
+                      />
+                      ادامهٔ Tutor برای تصمیم‌های بعدی
+                    </label>
                   </>
                 )}
               </div>
@@ -1830,7 +1893,9 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
+                : tutorWarning?.showHint
+                  ? (tutorWarning.bestSteps ?? null)
+                  : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             checkerAnimationDurationMs={checkerAnimationDurationMs}
@@ -1857,24 +1922,41 @@ export function App() {
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
-              // If the player starts a new move while a previous Hints grade
-              // is still running, cancel that background task so the next AI
-              // turn cannot sit behind a stale evaluation in the serial worker.
-              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length, pendingHint !== null)) {
-                tutorRunIdRef.current += 1;
-                // A queued Hints grade has not acquired the engine yet; discard it
-                // without interrupting the computer's active search.
-                if (isTutorAnalyzing) {
-                  if (activeEngine === "hedgehog") hedgeHog.dispose();
-                  else invoke("cancel_engine_analysis").catch(() => {});
-                  setIsTutorAnalyzing(false);
+              const nextKey = steps.length && snapshot?.ogid
+                ? makeTutorMoveKey(snapshot.ogid, steps)
+                : null;
+              const queuedKey = pendingHint
+                ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps)
+                : null;
+              const activeKey = tutorEvaluationRef.current?.key ?? null;
+              const preserveCommittedHints = preserveHintsAfterCommitRef.current && steps.length === 0;
+              if (preserveCommittedHints) {
+                preserveHintsAfterCommitRef.current = false;
+              } else {
+                if ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey)) {
+                  tutorRunIdRef.current += 1;
+                  tutorEvaluationRef.current = null;
+                  setPendingHint(null);
+                  if (isTutorAnalyzing) {
+                    const tutorEngine = snapshot ? getTutorAnalysisEngine(snapshot.state.mode, activeEngine) : activeEngine;
+                    if (tutorEngine === "hedgehog") hedgeHog.dispose();
+                    else invoke("cancel_engine_analysis").catch(() => {});
+                    setIsTutorAnalyzing(false);
+                  }
                 }
-                if (pendingHint) setPendingHint(null);
+                setTutorWarning(null);
               }
-              setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
+              if (
+                tutorMode !== "hands_off" &&
+                snapshot?.state &&
+                snapshot.ogid &&
+                isCompleteLegalMove(steps, legal_moves)
+              ) {
+                setPendingHint({ positionBefore: snapshot.state, steps, positionOgid: snapshot.ogid });
+              }
             }}
             onRollDice={() =>
               state.phase === "OpeningRoll"
@@ -1925,7 +2007,23 @@ export function App() {
               <span className="muted-inline" role="status">
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
+              {tutorMode === "tutor" && (
+                <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی" onClick={() => setShowTutorSettings((value) => !value)}>⚙</button>
+              )}
             </div>
+            {showTutorSettings && tutorMode === "tutor" && (
+              <label className="settings-field tutor-settings-field">
+                <span>توقف از</span>
+                <select value={tutorHoldFrom} onChange={(event) => {
+                  const next = event.target.value as "errors" | "blunders";
+                  setTutorHoldFrom(next);
+                  try { window.localStorage?.setItem("bg_tutor_hold_from", next); } catch { /* session choice still applies */ }
+                }}>
+                  <option value="errors">از خطاها (0.050 EMG)</option>
+                  <option value="blunders">فقط Blunder (0.080 EMG)</option>
+                </select>
+              </label>
+            )}
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
               <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
                 Hands-off
@@ -1940,13 +2038,11 @@ export function App() {
             <p className="tutor-mode-description">
               {tutorMode === "hands_off"
                 ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
-                : state.mode === "MatchPlay"
-                  ? tutorMode === "hints"
-                    ? "در Match Play، حرکت پس از ثبت با معیار MWC بررسی می‌شود؛ چون درجه‌بندی خطا فعال نیست، هشدار درجه‌بندی‌شده نمایش داده نمی‌شود."
-                    : "در Match Play، حرکت پیش از ثبت با HedgeHog و معیار MWC بررسی می‌شود؛ اما متوقف نمی‌شود و فقط اختلاف MWC نمایش داده می‌شود."
-                  : tutorMode === "hints"
-                    ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
-                    : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
+                : tutorMode === "hints"
+                  ? "پیش از تأیید نهایی حرکت هشدار کوتاه می‌دهد؛ هرگز جلوی ثبت حرکت را نمی‌گیرد."
+                  : tutorHoldFrom === "blunders"
+                    ? "فقط Blunder را هنگام تأیید حرکت نگه می‌دارد؛ می‌توانید بهترین حرکت را ببینید، اصلاح کنید یا ادامه دهید."
+                    : "خطاها و Blunderها را هنگام تأیید حرکت نگه می‌دارد؛ می‌توانید بهترین حرکت را ببینید، اصلاح کنید یا ادامه دهید."}
             </p>
             {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
               <p className="muted" role="status" data-testid="match-play-tutor-engine">
@@ -1991,7 +2087,7 @@ export function App() {
                 ) : null}
               </div>
             )}
-            {tutorFeedback ? (
+            {tutorFeedback && tutorMode === "tutor" ? (
               <>
                 <div className="tutor-feedback-line">
                   {tutorFeedback.error_class !== "NotClassified" && (
@@ -2005,7 +2101,13 @@ export function App() {
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
+                {isTutorAnalyzing
+                  ? "در حال بررسی حرکت کامل‌شده…"
+                  : tutorMode === "hands_off"
+                    ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید."
+                    : tutorMode === "hints"
+                      ? "Hints پیش از تأیید نهایی حرکت بررسی می‌کند و مانع ثبت نمی‌شود."
+                      : "Tutor فقط خطاهای عبورکرده از آستانه را هنگام تأیید نگه می‌دارد."}
               </div>
             )}
           </section>
