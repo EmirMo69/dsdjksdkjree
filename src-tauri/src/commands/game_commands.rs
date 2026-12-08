@@ -4148,13 +4148,11 @@ mod resignation_match_result_tests {
     }
 
     #[test]
-    fn jacoby_single_cube_turns_a_gammon_resignation_into_single_game_points() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 5, true, false);
-        state.score = [2, 4];
-        state.turn = Player::White;
+    fn money_game_resignation_is_never_misclassified_as_a_match_win() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
         state.phase = TurnPhase::NeedRollOrDouble;
-        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        state.offer_resignation(ResignationLevel::Single).unwrap();
         let offer = state.resignation_offer.unwrap();
-        assert!(resignation_accept_wins_match(&state, offer));
+        assert!(!resignation_accept_wins_match(&state, offer));
     }
 }
