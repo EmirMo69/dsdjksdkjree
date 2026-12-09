@@ -163,6 +163,34 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
+  it("resolves touch drag destination despite implicit pointer capture on the source", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => destination,
+    });
+
+    try {
+      dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+      dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 150, clientY: 100 });
+      // With implicit touch capture, pointerup is still targeted at the source.
+      dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 150, clientY: 100 });
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
   it("moves by clicking the legal destination point", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
