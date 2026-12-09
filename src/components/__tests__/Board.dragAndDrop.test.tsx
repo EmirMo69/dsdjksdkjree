@@ -186,8 +186,8 @@ describe("In-flight destination rendering", () => {
 
     expect(animate).toHaveBeenCalledTimes(2);
     const hitFrames = animate.mock.calls[1][0] as Keyframe[];
-    expect(hitFrames[0].transform).toContain("translate3d(426px, 318px, 0)");
-    expect(hitFrames[1].transform).toContain("translate3d(366px, 266px, 0)");
+    expect(hitFrames[0].transform).toContain("translate3d(404px, 296px, 0)");
+    expect(hitFrames[1].transform).toContain("translate3d(344px, 244px, 0)");
     animate.mockRestore();
   });
 
