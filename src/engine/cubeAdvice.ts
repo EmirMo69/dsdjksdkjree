@@ -11,7 +11,6 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
     target_score: state.target_score,
     score: state.score,
     board: state.board,
-    cube: { value: state.cube.value, owner: state.cube.owner },
     jacoby: state.jacoby,
     beaver: state.beaver,
     is_crawford: state.is_crawford,
