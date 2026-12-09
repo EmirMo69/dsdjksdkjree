@@ -2857,6 +2857,8 @@ pub async fn check_ai_turn_decision(
 #[tauri::command]
 pub fn begin_ai_turn(app: State<AppState>) -> Result<u64, String> {
     let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    // A replacement Auto-play effect supersedes any previous engine search.
+    app.gnubg.cancel_active();
     Ok(app.ai_turn_generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1))
 }
 
