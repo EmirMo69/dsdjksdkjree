@@ -3010,18 +3010,18 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         if !record.state.board.is_valid() {
             return Err("Autosaved board state is invalid.".into());
         }
-        let (pending_steps, dice_swapped) = sanitize_resume_pending_steps(
+        let (restored_pending_steps, restored_dice_swapped) = sanitize_resume_pending_steps(
             &record.state,
             &record.pending_steps,
             record.dice_swapped,
         )?;
-        if pending_steps != record.pending_steps || dice_swapped != record.dice_swapped {
+        if restored_pending_steps != record.pending_steps || restored_dice_swapped != record.dice_swapped {
             // Repair malformed transient UI data durably so the same bad prefix
             // cannot reappear on the next Resume attempt.
             db.save_autosave(
                 &record.state,
-                &pending_steps,
-                dice_swapped,
+                &restored_pending_steps,
+                restored_dice_swapped,
                 record.vs_computer,
             )?;
         }
@@ -3031,13 +3031,13 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         app.rollout_cancel.store(true, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = record.state.clone();
-        *pending = pending_steps.clone();
-        *dice_swapped = dice_swapped;
+        *pending = restored_pending_steps.clone();
+        *dice_swapped = restored_dice_swapped;
         *vs_computer = record.vs_computer;
         ResumeGamePayload {
             snapshot: build_snapshot(&current),
-            pending_steps,
-            dice_swapped,
+            pending_steps: restored_pending_steps,
+            dice_swapped: restored_dice_swapped,
             vs_computer: record.vs_computer,
         }
     };
