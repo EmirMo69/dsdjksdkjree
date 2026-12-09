@@ -1601,13 +1601,15 @@ fn persist_and_publish_imported_match(
 
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
-    let parsed = decode_xgid(&xgid)?;
+    let mut parsed = decode_xgid(&xgid)?;
+    parsed.resolve_forced_pass_if_needed()?;
     persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
 pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSnapshot, String> {
-    let parsed = decode_ogid(&ogid)?;
+    let mut parsed = decode_ogid(&ogid)?;
+    parsed.resolve_forced_pass_if_needed()?;
     persist_and_publish_imported_match(&app, parsed)
 }
 

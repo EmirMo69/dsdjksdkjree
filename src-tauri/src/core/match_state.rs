@@ -492,6 +492,26 @@ impl MatchState {
         });
     }
 
+    /// Resolve a position imported directly into NeedMove when the current player
+    /// has no legal checker move. Live dice rolls already do this in apply_rolled_dice;
+    /// XGID/OGID imports must not leave the board stuck on an unplayable turn.
+    pub fn resolve_forced_pass_if_needed(&mut self) -> Result<bool, String> {
+        if self.phase != TurnPhase::NeedMove {
+            return Ok(false);
+        }
+        let roll = self.dice.ok_or("Move phase requires dice.")?;
+        DiceRoll::new(roll.d1, roll.d2)?;
+        if !self.board.is_valid() {
+            return Err("Cannot resolve a forced pass on an invalid board.".into());
+        }
+        let legal = generate_legal_moves(&self.board, self.turn, roll);
+        if legal.len() == 1 && legal[0].steps.is_empty() {
+            self.apply_rolled_dice(roll);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn apply_rolled_dice(&mut self, roll: DiceRoll) -> DiceRoll {
         let cube_context_before = self.cube_decision_context();
         self.dice = Some(roll);
@@ -1497,6 +1517,47 @@ mod resignation_tests {
 #[cfg(test)]
 mod forced_pass_tests {
     use super::*;
+
+    #[test]
+    fn imported_need_move_positions_resolve_forced_pass_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 3;
+            for point in 1..=6 {
+                board.set_relative_at(player.opponent(), point, 2);
+            }
+            assert!(board.is_valid());
+
+            state.board = board;
+            state.turn = player;
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(1, 2).unwrap());
+
+            assert!(state.resolve_forced_pass_if_needed().unwrap());
+            assert_eq!(state.turn, player.opponent());
+            assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+            assert!(state.dice.is_none());
+            let pass = state.move_history.last().unwrap();
+            assert_eq!(pass.action_type, "pass_no_legal_move");
+            assert_eq!(pass.player, player);
+            assert!(pass.steps.is_empty());
+            assert!(state.validate_for_play().is_ok());
+        }
+    }
+
+    #[test]
+    fn imported_need_move_position_with_legal_moves_is_unchanged() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(!state.resolve_forced_pass_if_needed().unwrap());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+    }
 
     #[test]
     fn blocked_bar_entry_is_recorded_as_a_forced_pass_and_advances_turn() {
