@@ -88,7 +88,7 @@ fn validate_historical_cube_action(
     let valid_pre_double = || {
         cube.value < 64
             && !context.is_crawford
-            && cube.owner.is_none_or(|owner| owner == player)
+            && cube.owner.map_or(true, |owner| owner == player)
             && (context.mode != GameMode::MatchPlay
                 || context.target_score.saturating_sub(context.score[player.index()]) > cube.value)
     };
@@ -527,7 +527,7 @@ mod ogxm_history_validation_tests {
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
-        state.move_history.last_mut().unwrap().player = Player::Black;
+        state.move_history.last_mut().unwrap().player = Player::White;
         assert!(validate_ogxm_history(&state).unwrap_err().contains("invalid historical offerer, responder"));
     }
 
