@@ -776,6 +776,23 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
 }
 
 #[tauri::command]
+pub fn roll_opening_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::OpeningRoll) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.roll_opening_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -1198,6 +1215,38 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
         db.save_autosave(&next_state, &[], false, vs_computer)?;
 
         // Publish the new game only after its autosave is durable.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        *swapped = false;
+        build_snapshot(&current)
+    };
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn start_next_game_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        // Preserve the same lock order and durable-before-publish transition
+        // as the user-triggered Start Next Game command.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&current, &expected_state, TurnPhase::GameOver) {
+            return Ok(build_snapshot(&current));
+        }
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let mut next_state = current.clone();
+        next_state.start_next_game()?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next_state, &[], false, vs_computer)?;
         app.rollout_cancel.store(true, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
