@@ -5133,6 +5133,22 @@ mod resume_pending_move_tests {
     }
 
     #[test]
+    fn resume_round_trips_a_valid_staged_move_and_die_orientation_through_sqlite() {
+        let (state, pending) = staged_move();
+        let mut db = Database::open_in_memory().unwrap();
+        db.save_autosave(&state, &pending, true, false).unwrap();
+
+        let record = db.load_autosave().unwrap().expect("staged autosave");
+        let (restored, swapped) =
+            sanitize_resume_pending_steps(&record.state, &record.pending_steps, record.dice_swapped)
+                .unwrap();
+
+        assert_eq!(restored, pending);
+        assert!(swapped);
+        assert!(!record.vs_computer);
+    }
+
+    #[test]
     fn resume_discards_an_invalid_partial_move_and_resets_die_orientation() {
         let (state, _) = staged_move();
         let invalid = vec![CheckerStep { from: 24, to: 1, hit: false }];
