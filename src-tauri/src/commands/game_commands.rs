@@ -4667,4 +4667,38 @@ mod ai_move_commit_guard_tests {
             TurnPhase::NeedMove,
         ));
     }
+
+
+    #[test]
+    fn auto_play_opening_roll_and_next_game_require_the_exact_captured_state() {
+        let mut opening = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opening.phase = TurnPhase::OpeningRoll;
+        assert!(same_match_decision_position(
+            &opening,
+            &opening,
+            TurnPhase::OpeningRoll,
+        ));
+        let mut changed_opening = opening.clone();
+        changed_opening.turn_index += 1;
+        assert!(!same_match_decision_position(
+            &changed_opening,
+            &opening,
+            TurnPhase::OpeningRoll,
+        ));
+
+        let mut completed = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        completed.phase = TurnPhase::GameOver;
+        assert!(same_match_decision_position(
+            &completed,
+            &completed,
+            TurnPhase::GameOver,
+        ));
+        let mut changed_match_score = completed.clone();
+        changed_match_score.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed_match_score,
+            &completed,
+            TurnPhase::GameOver,
+        ));
+    }
 }
