@@ -1542,6 +1542,7 @@ fn persist_and_publish_imported_match(
     app: &AppState,
     imported: MatchState,
 ) -> Result<MatchSnapshot, String> {
+    imported.validate_for_play()?;
     let snapshot = {
         // Match lifecycle lock order: current -> pending -> dice orientation
         // -> computer mode -> database. Keep all guards until the new autosave
@@ -2088,6 +2089,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             let loaded = {
                 let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
                 let loaded = db.load_match(&id)?;
+                loaded.validate_for_play()?;
                 db.archive_and_activate_saved_match(
                     &current,
                     &pending,
@@ -3436,9 +3438,7 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         let record = db
             .load_autosave()?
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
-        if !record.state.board.is_valid() {
-            return Err("Autosaved board state is invalid.".into());
-        }
+        record.state.validate_for_play()?;
         let (restored_pending_steps, restored_dice_swapped) = sanitize_resume_pending_steps(
             &record.state,
             &record.pending_steps,

@@ -320,6 +320,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.is_crawford = is_crawford;
     state.phase = phase;
 
+    state.validate_for_play()?;
     Ok(state)
 }
 

@@ -111,6 +111,106 @@ pub struct MatchState {
 }
 
 impl MatchState {
+
+    /// Validate structural invariants shared by all persisted and imported
+    /// match-state entry points. This deliberately does not validate history;
+    /// OGXM history has its own chain validator.
+    pub fn validate_for_play(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("Match ID cannot be empty.".into());
+        }
+        if !self.board.is_valid() {
+            return Err("Each player must have exactly fifteen checkers.".into());
+        }
+        if self.game_number == 0 {
+            return Err("Game number must be at least one.".into());
+        }
+        if self.cube.value == 0 || self.cube.value > 64 || !self.cube.value.is_power_of_two() {
+            return Err("Doubling cube must be a power of two between 1 and 64.".into());
+        }
+        match self.mode {
+            GameMode::MatchPlay if self.target_score == 0 =>
+                return Err("Match Play requires a positive target score.".into()),
+            GameMode::MoneyGame | GameMode::FreePlay if self.target_score != 0 =>
+                return Err("Money Game and Free Play must not have a match target.".into()),
+            _ => {}
+        }
+        if self.mode != GameMode::MoneyGame && (self.jacoby || self.beaver) {
+            return Err("Jacoby and Beaver rules are available only in Money Game.".into());
+        }
+        if self.mode != GameMode::MatchPlay && (self.is_crawford || self.crawford_used) {
+            return Err("Crawford state is available only in Match Play.".into());
+        }
+        if self.is_crawford && self.crawford_used {
+            return Err("A match cannot be in Crawford game after Crawford has already been used.".into());
+        }
+        if let Some(dice) = self.dice {
+            if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+                return Err("Dice values must be between 1 and 6.".into());
+            }
+        }
+        match self.phase {
+            TurnPhase::OpeningRoll => {
+                if self.dice.is_some_and(|dice| dice.d1 != dice.d2) {
+                    return Err("Opening-roll dice must be tied until the opening roll is resolved.".into());
+                }
+                if self.cube.offered_by.is_some() || self.resignation_offer.is_some() {
+                    return Err("Opening roll cannot contain a pending cube or resignation offer.".into());
+                }
+            }
+            TurnPhase::NeedRollOrDouble => {
+                if self.dice.is_some() || self.resignation_offer.is_some() {
+                    return Err("Pre-roll phase cannot contain dice or a pending resignation.".into());
+                }
+                if self.cube.offered_by.is_some() {
+                    return Err("Pre-roll phase cannot contain a pending cube offer.".into());
+                }
+            }
+            TurnPhase::NeedMove => {
+                if self.dice.is_none() || self.cube.offered_by.is_some() || self.resignation_offer.is_some() {
+                    return Err("Move phase requires valid dice and no pending cube or resignation offer.".into());
+                }
+            }
+            TurnPhase::CubeOffered => {
+                if self.dice.is_some() || self.cube.offered_by.is_none() || self.resignation_offer.is_some() {
+                    return Err("Cube-offered phase requires one pending cube offer and no dice.".into());
+                }
+            }
+            TurnPhase::BeaverOffered => {
+                if self.mode != GameMode::MoneyGame || !self.beaver || self.dice.is_some()
+                    || self.cube.offered_by.is_none() || self.cube.owner != self.cube.offered_by
+                    || self.cube.value < 4
+                {
+                    return Err("Beaver-offered phase has inconsistent Money Game cube state.".into());
+                }
+            }
+            TurnPhase::ResignationOffered => {
+                let offer = self.resignation_offer.ok_or("Resignation-offered phase is missing offer metadata.")?;
+                if offer.offered_by != self.turn
+                    || !matches!(offer.resume_phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove)
+                    || (offer.resume_phase == TurnPhase::NeedMove) != self.dice.is_some()
+                    || (offer.level == ResignationLevel::Match && self.mode != GameMode::MatchPlay)
+                    || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
+                        && self.board.off[offer.offered_by.index()] != 0)
+                {
+                    return Err("Pending resignation metadata is inconsistent with the match position.".into());
+                }
+            }
+            TurnPhase::GameOver | TurnPhase::MatchOver => {
+                if self.dice.is_some() || self.resignation_offer.is_some() {
+                    return Err("Completed game cannot retain dice or a pending resignation.".into());
+                }
+                if self.phase == TurnPhase::MatchOver
+                    && (self.mode != GameMode::MatchPlay
+                        || self.score[0] < self.target_score && self.score[1] < self.target_score)
+                {
+                    return Err("Match-over phase requires a Match Play winner at the target score.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Migration helper for old save formats that treated pending resignation offers
     /// as non-resumable. Live Play preserves active offers and does not call this helper.
     pub fn normalize_legacy_resignation(&mut self) -> bool {
@@ -668,6 +768,54 @@ impl MatchState {
         self.last_game_winner = None;
         self.resignation_offer = None;
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod match_state_validation_tests {
+    use super::*;
+
+    #[test]
+    fn validates_a_new_match_and_allows_a_tied_opening_roll() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(state.validate_for_play().is_ok());
+        state.dice = Some(DiceRoll::new(4, 4).unwrap());
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_cube_and_mode_rule_combinations() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.cube.value = 3;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.beaver = true;
+        assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn rejects_phase_and_transient_state_mismatches() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.dice = Some(DiceRoll::new(2, 5).unwrap());
+        assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn rejects_inconsistent_beaver_and_resignation_offers() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::BeaverOffered;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::ResignationOffered;
+        assert!(state.validate_for_play().is_err());
     }
 }
 

@@ -116,6 +116,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
         })
         .collect();
     state.normalize_imported_resignation();
+    state.validate_for_play()?;
     Ok(state)
 }
 

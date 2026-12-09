@@ -180,5 +180,6 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
         TurnPhase::NeedRollOrDouble
     };
 
+    state.validate_for_play()?;
     Ok(state)
 }
