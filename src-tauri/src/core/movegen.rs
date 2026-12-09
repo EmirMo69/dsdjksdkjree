@@ -399,9 +399,10 @@ mod tests {
         for player in [Player::White, Player::Black] {
             let mut board = Board::empty();
             board.off[player.index()] = 14;
-            board.off[player.opponent().index()] = 13;
+            board.off[player.opponent().index()] = 11;
             board.set_relative_at(player, 6, 1);
             board.set_relative_at(player, 5, -2);
+            board.set_relative_at(player, 3, -2);
             assert!(board.is_valid(), "{player:?} fixture must be valid");
 
             let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
