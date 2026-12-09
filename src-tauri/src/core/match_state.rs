@@ -114,19 +114,16 @@ impl MatchState {
     /// Migration helper for old save formats that treated pending resignation offers
     /// as non-resumable. Live Play preserves active offers and does not call this helper.
     pub fn normalize_legacy_resignation(&mut self) -> bool {
-        if self.phase != TurnPhase::ResignationOffered {
+        if self.phase != TurnPhase::ResignationOffered || self.resignation_offer.is_some() {
+            // Offers with metadata are current, resumable Play state. Only
+            // legacy offers that lack metadata need migration.
             return false;
         }
-        if let Some(offer) = self.resignation_offer.take() {
-            self.turn = offer.offered_by;
-            self.phase = offer.resume_phase;
+        self.phase = if self.dice.is_some() {
+            TurnPhase::NeedMove
         } else {
-            self.phase = if self.dice.is_some() {
-                TurnPhase::NeedMove
-            } else {
-                TurnPhase::NeedRollOrDouble
-            };
-        }
+            TurnPhase::NeedRollOrDouble
+        };
         true
     }
 
@@ -855,17 +852,18 @@ mod resignation_tests {
     use super::*;
 
     #[test]
-    fn legacy_pending_resignation_normalizes_to_original_playable_turn() {
+    fn current_pending_resignation_with_metadata_survives_normalization() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedMove;
         state.dice = Some(DiceRoll::new(3, 5).unwrap());
         state.offer_resignation(ResignationLevel::Single).unwrap();
+        let offer = state.resignation_offer;
 
-        assert!(state.normalize_legacy_resignation());
-        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(!state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::ResignationOffered);
         assert_eq!(state.turn, Player::White);
         assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
-        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.resignation_offer, offer);
         assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
     }
 
