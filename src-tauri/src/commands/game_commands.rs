@@ -2685,6 +2685,7 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<(), String> {
     // commits first and is included in the next autosave, or cancellation wins.
     let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+    app.gnubg.cancel_active();
     Ok(())
 }
 
