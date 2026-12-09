@@ -1698,7 +1698,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
     let (snap, switched_match) = {
         // Hold the pending-step lock through the switch so a concurrent checker
         // move cannot slip between archiving the outgoing match and replacing it.
-        // Lock order is consistent with new_match/start_next_game: pending -> current -> DB.
+        // Lock order is consistent with new_match/start_next_game: current -> pending -> DB.
         // Global lifecycle lock order: current match before pending steps.
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
