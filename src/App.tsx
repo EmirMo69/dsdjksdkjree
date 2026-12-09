@@ -105,10 +105,6 @@ export function App() {
     } catch { /* use safe default */ }
     return "hints";
   });
-  const [tutorHoldFrom, setTutorHoldFrom] = useState<"errors" | "blunders">(() => {
-    try { return window.localStorage?.getItem("bg_tutor_hold_from") === "blunders" ? "blunders" : "errors"; }
-    catch { return "errors"; }
-  });
   const [tutorHelpFor, setTutorHelpFor] = useState<TutorHelpFor>(() => {
     try {
       const saved = window.localStorage?.getItem("bg_tutor_help_for");
@@ -2436,19 +2432,6 @@ export function App() {
                 </select>
               </label>
             )}
-            {showTutorSettings && tutorMode === "tutor" && (
-              <label className="settings-field tutor-settings-field">
-                <span>توقف از</span>
-                <select value={tutorHoldFrom} onChange={(event) => {
-                  const next = event.target.value as "errors" | "blunders";
-                  setTutorHoldFrom(next);
-                  try { window.localStorage?.setItem("bg_tutor_hold_from", next); } catch { /* session choice still applies */ }
-                }}>
-                  <option value="errors">از خطاها (0.050 EMG)</option>
-                  <option value="blunders">فقط Blunder (0.080 EMG)</option>
-                </select>
-              </label>
-            )}
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
               <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => changeTutorMode("hands_off")}>
                 Hands-off
@@ -2469,9 +2452,7 @@ export function App() {
                     ? "Tutor فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب را بررسی می‌کند."
                     : tutorHelpFor === "checker"
                       ? "Tutor فقط خطاهای حرکت مهره‌ها را بررسی می‌کند."
-                      : tutorHoldFrom === "blunders"
-                    ? "فقط Blunder را هنگام تأیید حرکت نگه می‌دارد؛ می‌توانید بهترین حرکت را ببینید، اصلاح کنید یا ادامه دهید."
-                    : "خطاها و Blunderها را هنگام تأیید حرکت نگه می‌دارد؛ می‌توانید بهترین حرکت را ببینید، اصلاح کنید یا ادامه دهید."}
+                      : "پس از ثبت حرکت، کیفیت تصمیم، میزان افت Equity و بهترین حرکت را نشان می‌دهد؛ بازی متوقف نمی‌شود."}
             </p>
             {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
               <p className="muted" role="status" data-testid="match-play-tutor-engine">
@@ -2557,7 +2538,7 @@ export function App() {
                     ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید."
                     : tutorMode === "hints"
                       ? "Hints پیش از تأیید نهایی حرکت بررسی می‌کند و مانع ثبت نمی‌شود."
-                      : "Tutor فقط خطاهای عبورکرده از آستانه را هنگام تأیید نگه می‌دارد."}
+                      : "Tutor پس از ثبت حرکت، ارزیابی و بهترین گزینه را نمایش می‌دهد؛ نوبت بازی ادامه دارد."}
               </div>
             )}
           </section>
