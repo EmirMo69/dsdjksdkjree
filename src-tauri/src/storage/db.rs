@@ -314,9 +314,8 @@ impl Database {
         dice_swapped: bool,
         vs_computer: bool,
     ) -> Result<(), String> {
-        if !state.board.is_valid() {
-            return Err("Refusing to autosave an invalid board state.".into());
-        }
+        state.validate_for_play()
+            .map_err(|error| format!("Refusing to autosave an invalid match state: {error}"))?;
         let now = Utc::now().to_rfc3339();
         let state_json = serde_json::to_string(state)
             .map_err(|e| format!("Failed to serialize autosave MatchState: {}", e))?;
@@ -616,6 +615,24 @@ mod tests {
         assert_eq!(db.list_matches().unwrap().len(), 1);
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn invalid_match_phase_cannot_overwrite_a_valid_autosave() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.turn_index = 1;
+        db.save_autosave(&valid, &[], false, false).unwrap();
+
+        let mut invalid = valid.clone();
+        invalid.dice = Some(crate::core::DiceRoll::new(2, 5).unwrap());
+        assert!(db.save_autosave(&invalid, &[], false, false).is_err());
+
+        let restored = db.load_autosave().unwrap().unwrap();
+        assert_eq!(restored.state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(restored.state.dice.is_none());
+        assert_eq!(restored.state.id, valid.id);
     }
 
     #[test]
