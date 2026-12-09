@@ -190,14 +190,11 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         .lock()
         .map_err(|_| "Mode lock poisoned")?;
 
-    if reset_pending {
-        pending.clear();
-        *swapped = false;
-    }
-
     let state = current.clone();
-    let pending_snapshot = pending.clone();
-    let dice_swapped_snapshot = *swapped;
+    // Prepare transient resets privately. If SQLite rejects the write, the
+    // in-memory staged move and die orientation must remain untouched.
+    let pending_snapshot = if reset_pending { Vec::new() } else { pending.clone() };
+    let dice_swapped_snapshot = if reset_pending { false } else { *swapped };
     let vs_computer_snapshot = *vs_computer_guard;
     // Keep the state locks until SQLite commits. Otherwise a New Match or
     // Resume could publish a newer autosave before this older snapshot writes.
@@ -207,7 +204,12 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         pending_snapshot,
         dice_swapped_snapshot,
         vs_computer_snapshot,
-    )
+    )?;
+    if reset_pending {
+        pending.clear();
+        *swapped = false;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4781,6 +4783,20 @@ mod resignation_autosave_tests {
         assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
         assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
         assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_reset_autosave_preserves_staged_steps_and_die_orientation() {
+        let app = test_app_state();
+        let original_pending = vec![CheckerStep { from: 24, to: 23, hit: false }];
+        *app.pending_steps.lock().unwrap() = original_pending.clone();
+        *app.dice_swapped.lock().unwrap() = true;
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        assert!(persist_autosave_state(&app, true).is_err());
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert!(*app.dice_swapped.lock().unwrap());
         assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
     }
 
