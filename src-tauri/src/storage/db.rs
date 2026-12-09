@@ -646,7 +646,7 @@ mod tests {
 
         assert!(db.archive_and_clear_autosave().is_err());
         assert!(db.load_match(&state.id).is_err(), "archive insert must roll back");
-        assert_eq!(db.load_autosave().unwrap().unwrap().state, state);
+        assert_eq!(serde_json::to_value(db.load_autosave().unwrap().unwrap().state).unwrap(), serde_json::to_value(&state).unwrap());
     }
 
     #[test]
