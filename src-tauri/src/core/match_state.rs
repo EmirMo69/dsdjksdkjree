@@ -207,6 +207,9 @@ impl MatchState {
                     || (offer.level == ResignationLevel::Match && self.mode != GameMode::MatchPlay)
                     || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
                         && self.board.off[offer.offered_by.index()] != 0)
+                    || (offer.level == ResignationLevel::Backgammon
+                        && self.board.bar[offer.offered_by.index()] == 0
+                        && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))
                 {
                     return Err("Pending resignation metadata is inconsistent with the match position.".into());
                 }
@@ -897,6 +900,23 @@ mod match_state_validation_tests {
         let mut valid_higher_value = valid.clone();
         valid_higher_value.cube.value = 8;
         assert!(valid_higher_value.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn pending_backgammon_resignation_requires_a_checker_on_bar_or_in_winner_home() {
+        let mut invalid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid.phase = TurnPhase::NeedRollOrDouble;
+        invalid.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
+        assert!(invalid.validate_for_play().is_err());
+
+        let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.board.bar[Player::White.index()] = 1;
+        valid.board.set_relative_at(Player::White, 1, 14);
+        valid.offer_resignation(ResignationLevel::Single).unwrap();
+        valid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
+        assert!(valid.validate_for_play().is_ok());
     }
 
     #[test]
