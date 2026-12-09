@@ -1403,10 +1403,11 @@ export function App() {
     positionBefore: MatchState,
     steps: CheckerStep[],
     positionOgid: string,
+    requireCurrentPosition = tutorMode === "hints",
   ): Promise<MoveDecisionEvaluation | null> => {
     const runId = ++tutorRunIdRef.current;
     const tutorEngine = getTutorAnalysisEngine(positionBefore.mode, activeEngine);
-    const requiresUnchangedPosition = tutorMode === "tutor";
+    const requiresUnchangedPosition = requireCurrentPosition;
     const isCurrentContext = () => runId === tutorRunIdRef.current && (!requiresUnchangedPosition || isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore));
     setTutorFeedback(null);
     setIsTutorAnalyzing(true);
@@ -1446,7 +1447,7 @@ export function App() {
       return result;
     } catch (e) {
       if (isCurrentContext()) {
-        setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
+        setAnalysisError(`ارزیابی حرکت انجام نشد: ${String(e)}`);
       }
       return null;
     } finally {
@@ -1526,72 +1527,59 @@ export function App() {
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
-    if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor)) {
+    if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor) || !positionBefore || !positionOgid) {
       return runAction("apply_move", { steps });
     }
 
-    if (tutorMode !== "hands_off" && positionBefore && positionOgid) {
-      if (tutorMode === "hints") {
-        // Hints evaluates the completed preview before it is committed. A
-        // classified error asks for an explicit choice; unavailable analysis
-        // remains fail-open and never prevents a legal move.
-        if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
-          setPendingHint({ positionBefore, steps, positionOgid });
-          return false;
-        }
-        const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
-        const evaluation = await evaluationEntry.promise;
-        if (
-          evaluationEntry.runId !== tutorRunIdRef.current ||
-          !isTutorPositionCurrent(
-            snapshotRef.current?.ogid ?? null,
-            snapshotRef.current?.state ?? null,
-            positionOgid,
-            positionBefore,
-          )
-        ) return false;
-
-        if (getTutorPolicyAction("hints", evaluation?.error_class) === "commit_with_warning" && evaluation) {
-          const label = evaluation.error_class === "Blunder"
-            ? "اشتباه فاحش (Blunder)"
-            : evaluation.error_class === "Mistake"
-              ? "اشتباه (Mistake)"
-              : "بی‌دقتی (Inaccuracy)";
-          setTutorWarning({
-            messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
-            pendingSteps: steps,
-            committed: false,
-            bestSteps: evaluation.best_steps ?? null,
-            showHint: false,
-          });
-          return false;
-        }
-        // A clean Hints evaluation is advisory only; do not apply Tutor's
-        // stricter hold threshold to the same move.
-        return runAction("apply_move", { steps });
+    if (tutorMode === "hints") {
+      // Hints is the only mode that evaluates a complete preview before commit.
+      // If the live AI owns the worker, keep the preview staged and evaluate later.
+      if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+        setPendingHint({ positionBefore, steps, positionOgid });
+        return false;
       }
-
       const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
       const evaluation = await evaluationEntry.promise;
       if (
         evaluationEntry.runId !== tutorRunIdRef.current ||
-        !isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore)
+        !isTutorPositionCurrent(
+          snapshotRef.current?.ogid ?? null,
+          snapshotRef.current?.state ?? null,
+          positionOgid,
+          positionBefore,
+        )
       ) return false;
 
-      const policy = getTutorPolicyAction("tutor", evaluation?.error_class, tutorHoldFrom);
-      if (policy === "block_with_warning") {
-        const label = evaluation?.error_class === "Mistake" ? "اشتباه (Mistake)" : "اشتباه فاحش (Blunder)";
+      if (getTutorPolicyAction("hints", evaluation?.error_class) === "commit_with_warning" && evaluation) {
+        const label = evaluation.error_class === "Blunder"
+          ? "اشتباه فاحش (Blunder)"
+          : evaluation.error_class === "Mistake"
+            ? "اشتباه (Mistake)"
+            : "بی‌دقتی (Inaccuracy)";
         setTutorWarning({
-          messageFa: evaluation
-            ? `حرکت هنوز ثبت نشده است. ${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
-            : `حرکت هنوز ثبت نشده است. ${label}`,
+          messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
           pendingSteps: steps,
           committed: false,
-          bestSteps: evaluation?.best_steps ?? null,
+          bestSteps: evaluation.best_steps ?? null,
           showHint: false,
         });
         return false;
       }
+      // A clean or unavailable Hints evaluation never blocks a legal move.
+      return runAction("apply_move", { steps });
+    }
+
+    if (tutorMode === "tutor") {
+      // Tutor is post-move feedback: register the legal move first, then grade
+      // the immutable pre-move position without holding up the next turn.
+      const committed = await runAction("apply_move", { steps });
+      if (!committed) return false;
+      if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+        setPendingHint({ positionBefore, steps, positionOgid });
+      } else {
+        void evaluateTutorDecision(positionBefore, steps, positionOgid, false);
+      }
+      return true;
     }
 
     return runAction("apply_move", { steps });
@@ -2369,7 +2357,7 @@ export function App() {
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
               if (
-                tutorMode !== "hands_off" &&
+                tutorMode === "hints" &&
                 snapshot?.state &&
                 snapshot.ogid &&
                 isCompleteLegalMove(steps, legal_moves)
