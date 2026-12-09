@@ -978,6 +978,12 @@ export function App() {
     msg?: string,
     preserveTutorState = false
   ): Promise<boolean> => {
+    // Match switching archives the current staged move. Drain the UI autosave
+    // first so a just-played checker step cannot be omitted from that archive.
+    if (cmd === "new_match" || cmd === "load_saved_match") {
+      const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+      if (!saved) return false;
+    }
     aiCancelRequestRef.current += 1;
     try {
       if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
