@@ -244,6 +244,14 @@ export const Board: React.FC<BoardProps> = ({
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const autoCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragSessionRef = useRef<{
+    fromPt: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    movedFar: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
     const timer = setTimeout(() => {
@@ -591,17 +599,44 @@ export const Board: React.FC<BoardProps> = ({
     onPendingStateChange?.(nextSteps, swapped);
   };
 
+  const choosePreferredStep = (candidates: CheckerStep[]): CheckerStep | undefined => {
+    if (candidates.length === 0) return undefined;
+    if (dice?.d1 === dice?.d2) return candidates[0];
+    const [leftDie, rightDie] = diceOrder;
+    if (!usedFlags[0]) {
+      const left = candidates.find((step) => stepMatchesDie(step, leftDie));
+      if (left) return left;
+    }
+    if (!usedFlags[1]) {
+      const right = candidates.find((step) => stepMatchesDie(step, rightDie));
+      if (right) return right;
+    }
+    return candidates[0];
+  };
+
   const handlePointClick = (canonicalIdx: number) => {
     if (!canInteract || matchedCompleteMove) return;
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
       playOneClickFrom(relPt);
-    } else {
-      logMoveDiag("point_click_not_available_source", relPt, null);
+      return;
     }
+    // HedgeHog also accepts a click on the destination point, not only on
+    // the source checker. Resolve it through the same authoritative legal
+    // next-step set used by click-to-move and drag-and-drop.
+    const destinationSteps = playableRemainingSteps.filter((step) => step.to === relPt);
+    const chosen = choosePreferredStep(destinationSteps);
+    if (chosen) applyChosenStep(chosen);
+    else logMoveDiag("point_click_not_available_source_or_destination", relPt, null);
   };
 
   const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     const target = event.target;
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
@@ -612,7 +647,43 @@ export const Board: React.FC<BoardProps> = ({
     }
   };
 
+  const handleBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!canInteract || matchedCompleteMove) {
+      dragSessionRef.current = null;
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    let fromPt: number | null = null;
+    if (point) {
+      const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+        fromPt = canonicalToRel(turn, canonicalIdx);
+      }
+    } else if (bar) {
+      fromPt = 25;
+    }
+    if (fromPt !== null && availableSources.has(fromPt)) {
+      dragSessionRef.current = {
+        fromPt,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        movedFar: false,
+      };
+    } else {
+      dragSessionRef.current = null;
+    }
+  };
+
   const handleBarClick = () => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
     if (availableSources.has(25)) {
       playOneClickFrom(25);
@@ -620,12 +691,75 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleBearOffClick = () => {
-    if (!canInteract || matchedCompleteMove) return;
-    const exact = playableRemainingSteps.find((st) => st.to === 0);
-    if (exact) {
-      applyChosenStep(exact);
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
     }
+    if (!canInteract || matchedCompleteMove) return;
+    const chosen = choosePreferredStep(playableRemainingSteps.filter((step) => step.to === 0));
+    if (chosen) applyChosenStep(chosen);
   };
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      if (!session.movedFar && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) > 6) {
+        session.movedFar = true;
+      }
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      dragSessionRef.current = null;
+      if (!session.movedFar) return;
+
+      const target = event.target instanceof Element ? event.target : null;
+      const frame = boardFrameRef.current;
+      const insideBoard = Boolean(target && frame?.contains(target));
+      if (insideBoard) suppressClickUntilRef.current = Date.now() + 350;
+      if (!insideBoard || !target || !canInteract || matchedCompleteMove) return;
+
+      const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+      const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+      const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+      let toPt: number | null = null;
+      if (point) {
+        const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+        if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+          toPt = canonicalToRel(turn, canonicalIdx);
+        }
+      } else if (tray) {
+        toPt = 0;
+      } else if (bar) {
+        toPt = 25;
+      }
+      if (toPt === null || toPt === session.fromPt) return;
+      const chosen = playableRemainingSteps.find((step) => step.from === session.fromPt && step.to === toPt);
+      if (chosen) applyChosenStep(chosen);
+    };
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+    };
+    const handleWindowBlur = () => {
+      dragSessionRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
+    window.addEventListener("blur", handleWindowBlur);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [canInteract, matchedCompleteMove, playableRemainingSteps, turn, applyChosenStep]);
+
+  useEffect(() => {
+    dragSessionRef.current = null;
+  }, [boardKey]);
 
   const handleUndoStep = () => {
     if (confirmingMoveRef.current || pendingSteps.length === 0) return;
@@ -818,6 +952,11 @@ export const Board: React.FC<BoardProps> = ({
         dir="ltr"
         style={{ direction: "ltr" }}
         ref={boardFrameRef}
+        style={{ touchAction: "none" }}
+        onPointerDown={handleBoardPointerDown}
+        onLostPointerCapture={(event) => {
+          if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+        }}
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
