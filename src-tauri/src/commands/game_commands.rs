@@ -2885,13 +2885,16 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation
+            || !same_match_decision_position(&guard, &state_for_ai, TurnPhase::NeedMove)
+        {
+            // The engine result belongs to the exact position captured before
+            // analysis. A match switch, manual state change, or newer turn
+            // invalidates it even when the replacement happens to be NeedMove.
             return Ok(build_snapshot(&guard));
         }
-        if guard.phase == TurnPhase::NeedMove {
-            if let Some(steps) = chosen_steps {
-                guard.apply_move(steps)?;
-            }
+        if let Some(steps) = chosen_steps {
+            guard.apply_move(steps)?;
         }
         build_snapshot(&guard)
     };
@@ -4548,5 +4551,48 @@ mod resume_pending_move_tests {
         state.dice = Some(DiceRoll::new(2, 5).unwrap());
 
         assert!(sanitize_resume_pending_steps(&state, &[], false).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod ai_move_commit_guard_tests {
+    use super::*;
+
+    #[test]
+    fn delayed_ai_move_is_valid_only_for_the_exact_captured_match_position() {
+        let mut captured = MatchState::new(GameMode::FreePlay, 0, false, false);
+        captured.phase = TurnPhase::NeedMove;
+        captured.dice = Some(DiceRoll::new(3, 5).unwrap());
+        assert!(same_match_decision_position(
+            &captured,
+            &captured,
+            TurnPhase::NeedMove,
+        ));
+
+        let mut another_match = MatchState::new(GameMode::FreePlay, 0, false, false);
+        another_match.phase = TurnPhase::NeedMove;
+        another_match.dice = captured.dice;
+        assert!(!same_match_decision_position(
+            &another_match,
+            &captured,
+            TurnPhase::NeedMove,
+        ));
+
+        let mut changed_position = captured.clone();
+        changed_position.board.points[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed_position,
+            &captured,
+            TurnPhase::NeedMove,
+        ));
+
+        let mut changed_cube_context = captured.clone();
+        changed_cube_context.cube.value = 2;
+        assert!(!same_match_decision_position(
+            &changed_cube_context,
+            &captured,
+            TurnPhase::NeedMove,
+        ));
     }
 }
