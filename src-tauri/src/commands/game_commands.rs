@@ -2681,6 +2681,40 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Chooses the computer's response to a pending Double. In Beaver Money Games,
+/// compare Take, Pass, and Beaver from the responder's perspective using GNUbg's
+/// cubeful equities; otherwise retain the ordinary two-option comparison.
+fn ai_cube_response_action(
+    beaver_enabled: bool,
+    cube_value: u32,
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: Option<f64>,
+) -> Option<&'static str> {
+    if beaver_enabled {
+        let beaver_take_original_scale = beaver_take_equity? * 4.0;
+        let beaver_drop_equity = -((cube_value.saturating_mul(2)) as f64);
+        let comparison = compare_beaver_enabled_cube_decision(
+            "double_take",
+            no_double_equity,
+            double_pass_equity,
+            double_take_equity,
+            beaver_take_original_scale,
+            beaver_drop_equity,
+        )?;
+        return match comparison.best_action.as_str() {
+            "Beaver" => Some("Beaver"),
+            "Take" => Some("Take"),
+            "Pass" => Some("Pass"),
+            _ => None,
+        };
+    }
+
+    should_ai_take_cube_from_equities(double_take_equity, double_pass_equity)
+        .map(|take| if take { "Take" } else { "Pass" })
+}
+
 fn should_ai_accept_resignation(
     state: &MatchState,
     offer: ResignationOffer,
@@ -3179,23 +3213,43 @@ pub async fn play_ai_turn(
         let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
-        let hint_state = analysis_state;
-        let hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+        let beaver_enabled = offered_state.mode == GameMode::MoneyGame
+            && offered_state.beaver
+            && offered_state.cube.value <= 16;
+        let analysis = tauri::async_runtime::spawn_blocking(move || {
+            if beaver_enabled {
+                let (hint, beaver_take) = gnubg.analyze_cube_hint_with_beaver(
+                    &analysis_state,
+                    CUBE_TUTOR_LOOKAHEAD_ROLLS,
+                )?;
+                Ok::<_, String>((hint, Some(beaver_take)))
+            } else {
+                Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
+            }
         })
         .await
         .ok()
-        .flatten();
+        .and_then(Result::ok);
 
         let pip_white = offered_state.board.pip_count(Player::White);
         let pip_black = offered_state.board.pip_count(Player::Black);
-        let take = hint
-            .as_ref()
-            .and_then(|result| should_ai_take_cube_from_equities(
-                result.double_take_equity,
-                result.double_pass_equity,
+        let action = analysis.as_ref()
+            .and_then(|(hint, beaver_take)| ai_cube_response_action(
+                beaver_enabled,
+                offered_state.cube.value,
+                hint.no_double_equity,
+                hint.double_pass_equity,
+                hint.double_take_equity,
+                *beaver_take,
             ))
-            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
+            .unwrap_or_else(|| {
+                if should_ai_take_cube(responder, pip_white, pip_black) { "Take" } else { "Pass" }
+            });
+        let (take, is_beaver) = match action {
+            "Beaver" => (true, true),
+            "Take" => (true, false),
+            _ => (false, false),
+        };
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -3209,7 +3263,7 @@ pub async fn play_ai_turn(
             ) {
                 return Ok(build_snapshot(&guard));
             }
-            guard.respond_double(take, false)?;
+            guard.respond_double(take, is_beaver)?;
             build_snapshot(&guard)
         };
         persist_autosave_state(&app, true)?;
@@ -4259,6 +4313,30 @@ mod ai_cube_response_tests {
         assert!(can_auto_offer_cube(&state));
         state.cube.value = 64;
         assert!(!can_auto_offer_cube(&state));
+    }
+
+    #[test]
+    fn ai_cube_response_can_choose_beaver_when_it_is_best() {
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.3, -0.2, Some(-0.25)),
+            Some("Beaver")
+        );
+    }
+
+    #[test]
+    fn ai_cube_response_compares_take_and_pass_when_beaver_is_not_best() {
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.2, -0.3, Some(0.0)),
+            Some("Take")
+        );
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.4, -0.2, Some(0.0)),
+            Some("Pass")
+        );
+        assert_eq!(
+            ai_cube_response_action(false, 2, 0.1, -0.2, -0.3, None),
+            Some("Take")
+        );
     }
 
     #[test]
