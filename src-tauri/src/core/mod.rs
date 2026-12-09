@@ -11,7 +11,7 @@ pub use board::{Board, GameOutcomeType, Player};
 pub use dice::DiceRoll;
 pub use match_state::{CubeDecisionContext, CubeState, GameMode, MatchState, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord};
 pub use movegen::{
-    generate_legal_moves, validate_and_apply_step_sequence, CheckerStep, MoveSequence,
+    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, CheckerStep, MoveSequence,
 };
 pub use ogid::{decode_ogid, encode_ogid};
 pub use ogxm::{decode_ogxm, encode_ogxm};
