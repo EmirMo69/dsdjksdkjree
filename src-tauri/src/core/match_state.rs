@@ -173,13 +173,17 @@ impl MatchState {
             }
             TurnPhase::CubeOffered => {
                 let offerer = self.cube.offered_by;
+                let offerer = offerer.ok_or("Cube-offered phase is missing its offerer.")?;
                 if self.dice.is_some()
-                    || offerer != Some(self.turn)
-                    || self.cube.owner.is_some_and(|owner| Some(owner) != offerer)
+                    || self.turn != offerer.opponent()
+                    || self.cube.owner.is_some_and(|owner| owner != offerer)
                     || self.cube.value >= 64
+                    || self.is_crawford
+                    || (self.mode == GameMode::MatchPlay
+                        && self.target_score.saturating_sub(self.score[offerer.index()]) <= self.cube.value)
                     || self.resignation_offer.is_some()
                 {
-                    return Err("Cube-offered phase requires the offerer to be on turn, a centered or offerer-owned cube below 64, and no dice or resignation offer.".into());
+                    return Err("Cube-offered phase requires the responder to be on turn and a legal pre-roll double by the offerer: centered or offerer-owned cube below 64, outside Crawford, with sufficient match-away points, and no dice or resignation offer.".into());
                 }
             }
             TurnPhase::BeaverOffered => {
@@ -317,13 +321,14 @@ impl MatchState {
             return Err("Doubling is not legal in the current state.".into());
         }
         let cube_context_before = self.cube_decision_context();
-        self.cube.offered_by = Some(self.turn);
+        let offerer = self.turn;
+        self.cube.offered_by = Some(offerer);
         self.phase = TurnPhase::CubeOffered;
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,
             turn_index: self.turn_index,
-            player: self.turn,
+            player: offerer,
             action_type: "double_offer".into(),
             dice: None,
             steps: vec![],
@@ -331,6 +336,8 @@ impl MatchState {
             cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
+        // The responder is now on turn while the offer remains pending.
+        self.turn = offerer.opponent();
         Ok(())
     }
 
@@ -339,9 +346,12 @@ impl MatchState {
             return Err("No cube offer is currently pending.".into());
         }
         let offerer = self.cube.offered_by.ok_or("Missing cube offerer.")?;
-        if offerer != self.turn || self.dice.is_some() || self.cube.value == 0
+        if self.turn != offerer.opponent() || self.dice.is_some() || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two()
             || self.cube.owner.is_some_and(|owner| owner != offerer)
+            || self.is_crawford
+            || (self.mode == GameMode::MatchPlay
+                && self.target_score.saturating_sub(self.score[offerer.index()]) <= self.cube.value)
         { return Err("The pending cube offer is not valid for this game state.".into()); }
         if is_beaver && (!take || self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
         { return Err("Beaver is only valid as an enabled Money Game take.".into()); }
@@ -819,14 +829,15 @@ mod match_state_validation_tests {
     }
 
     #[test]
-    fn cube_offer_phase_requires_offerer_turn_and_valid_cube_ownership_and_value() {
+    fn cube_offer_phase_requires_responder_turn_and_valid_cube_ownership_and_value() {
         let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, true);
         valid.phase = TurnPhase::NeedRollOrDouble;
         valid.offer_double().unwrap();
+        assert_eq!(valid.turn, Player::Black);
         assert!(valid.validate_for_play().is_ok());
 
         let mut wrong_turn = valid.clone();
-        wrong_turn.turn = Player::Black;
+        wrong_turn.turn = Player::White;
         assert!(wrong_turn.validate_for_play().is_err());
 
         let mut wrong_owner = valid.clone();
@@ -836,6 +847,26 @@ mod match_state_validation_tests {
         let mut max_cube = valid.clone();
         max_cube.cube.value = 64;
         assert!(max_cube.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn cube_offer_phase_rejects_crawford_and_match_scores_that_forbid_doubling() {
+        let mut valid = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut crawford = valid.clone();
+        crawford.is_crawford = true;
+        assert!(crawford.validate_for_play().is_err());
+
+        let mut too_close_to_target = valid.clone();
+        too_close_to_target.score[Player::White.index()] = 6;
+        assert!(too_close_to_target.validate_for_play().is_err());
+
+        let mut still_doubleable = valid;
+        still_doubleable.score[Player::White.index()] = 5;
+        assert!(still_doubleable.validate_for_play().is_ok());
     }
 
     #[test]
