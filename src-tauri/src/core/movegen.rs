@@ -418,6 +418,49 @@ mod rule_regression_tests {
     use super::*;
 
     #[test]
+    fn every_generated_legal_sequence_is_accepted_by_the_move_validator() {
+        let mut bear_off = Board::empty();
+        bear_off.off[Player::White.index()] = 12;
+        bear_off.set_relative_at(Player::White, 3, 3);
+        bear_off.off[Player::Black.index()] = 14;
+        bear_off.set_relative_at(Player::Black, 1, 1);
+        assert!(bear_off.is_valid());
+
+        let mut bar_contact = Board::empty();
+        bar_contact.bar[Player::White.index()] = 1;
+        bar_contact.off[Player::White.index()] = 14;
+        bar_contact.off[Player::Black.index()] = 14;
+        bar_contact.set_relative_at(Player::Black, 1, 1);
+        assert!(bar_contact.is_valid());
+
+        let positions = [Board::standard(), bear_off, bar_contact];
+        for (position_index, board) in positions.iter().enumerate() {
+            for player in [Player::White, Player::Black] {
+                for d1 in 1..=6 {
+                    for d2 in 1..=6 {
+                        let roll = DiceRoll::new(d1, d2).unwrap();
+                        let legal = generate_legal_moves(board, player, roll);
+                        for sequence in &legal {
+                            let applied = validate_and_apply_step_sequence(
+                                board,
+                                player,
+                                roll,
+                                &sequence.steps,
+                            );
+                            assert_eq!(
+                                applied.as_ref(),
+                                Some(&sequence.resulting_board),
+                                "generated sequence rejected: position={position_index}, player={player:?}, dice=({d1},{d2}), steps={:?}",
+                                sequence.steps,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rejects_out_of_range_dice_before_step_generation_or_arithmetic() {
         let mut board = Board::empty();
         board.bar[Player::White.index()] = 1;
