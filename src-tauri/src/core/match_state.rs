@@ -166,7 +166,8 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value >= 64 {
+        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value == 0
+            || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
         }
         if let Some(owner) = self.cube.owner {
@@ -209,8 +210,14 @@ impl MatchState {
         if self.phase != TurnPhase::CubeOffered {
             return Err("No cube offer is currently pending.".into());
         }
-        let cube_context_before = self.cube_decision_context();
         let offerer = self.cube.offered_by.ok_or("Missing cube offerer.")?;
+        if offerer != self.turn || self.dice.is_some() || self.cube.value == 0
+            || self.cube.value >= 64 || !self.cube.value.is_power_of_two()
+            || self.cube.owner.is_some_and(|owner| owner != offerer)
+        { return Err("The pending cube offer is not valid for this game state.".into()); }
+        if is_beaver && take && (self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
+        { return Err("Beaver is not allowed here.".into()); }
+        let cube_context_before = self.cube_decision_context();
         let responder = offerer.opponent();
 
         if !take {
@@ -234,9 +241,7 @@ impl MatchState {
         if is_beaver {
             // A beaver is a redouble to four times the original cube value.
             // The original doubler must still be allowed to take or drop it.
-            if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16 {
-                return Err("Beaver is not allowed here.".into());
-            }
+
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
             self.cube.offered_by = Some(responder);
@@ -281,8 +286,12 @@ impl MatchState {
         if self.phase != TurnPhase::BeaverOffered {
             return Err("No beaver offer is currently pending.".into());
         }
-        let cube_context_before = self.cube_decision_context();
         let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.owner != Some(beaverer)
+            || self.turn != beaverer.opponent() || self.dice.is_some()
+            || !(4..=64).contains(&self.cube.value) || !self.cube.value.is_power_of_two() || self.cube.value % 4 != 0
+        { return Err("The pending beaver offer is not valid for this game state.".into()); }
+        let cube_context_before = self.cube_decision_context();
         let responder = beaverer.opponent();
 
         self.turn_index += 1;
@@ -527,6 +536,21 @@ impl MatchState {
             return Err("No resignation offer is currently pending.".into());
         }
         let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
+        let valid_resume = match offer.resume_phase {
+            TurnPhase::NeedRollOrDouble => self.dice.is_none(),
+            TurnPhase::NeedMove => self.dice.is_some(),
+            _ => false,
+        };
+        let valid_level = match offer.level {
+            ResignationLevel::Match => self.mode == GameMode::MatchPlay && self.target_score > 0,
+            ResignationLevel::Single => true,
+            ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0,
+            ResignationLevel::Backgammon => self.board.off[offer.offered_by.index()] == 0
+                && (self.board.bar[offer.offered_by.index()] > 0 || (19..=24u8).any(|p| self.board.relative_at(offer.offered_by, p) > 0)),
+        };
+        if offer.offered_by != self.turn || !valid_resume || !valid_level {
+            return Err("The pending resignation offer is not valid for this game state.".into());
+        }
         let responder = offer.offered_by.opponent();
         let cube_context_before = self.cube_decision_context();
         self.turn_index += 1;
@@ -627,6 +651,27 @@ mod beaver_tests {
     }
 
     #[test]
+    fn malformed_imported_cube_offers_are_rejected_without_state_mutation() {
+        let mut wrong_turn = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_double().unwrap();
+        wrong_turn.turn = Player::Black;
+        let mut invalid_owner = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        invalid_owner.phase = TurnPhase::NeedRollOrDouble;
+        invalid_owner.offer_double().unwrap();
+        invalid_owner.cube.owner = Some(Player::Black);
+        let mut invalid_value = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        invalid_value.phase = TurnPhase::NeedRollOrDouble;
+        invalid_value.offer_double().unwrap();
+        invalid_value.cube.value = 3;
+        for mut state in [wrong_turn, invalid_owner, invalid_value] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_double(false, false).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn beaver_requires_a_second_decision_from_the_original_doubler() {
         let state = beaver_offer();
         assert_eq!(state.phase, TurnPhase::BeaverOffered);
@@ -635,6 +680,24 @@ mod beaver_tests {
         assert_eq!(state.cube.owner, Some(Player::Black));
         assert_eq!(state.cube.offered_by, Some(Player::Black));
         assert_eq!(state.move_history.last().unwrap().action_type, "beaver_offer");
+    }
+
+    #[test]
+    fn malformed_imported_beaver_offer_is_rejected_without_state_mutation() {
+        let mut state = beaver_offer();
+        state.turn = Player::Black;
+        let before = serde_json::to_string(&state).unwrap();
+        assert!(state.respond_beaver(true).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+    }
+
+    #[test]
+    fn malformed_non_power_of_two_beaver_cube_is_rejected_without_state_mutation() {
+        let mut state = beaver_offer();
+        state.cube.value = 12;
+        let before = serde_json::to_string(&state).unwrap();
+        assert!(state.respond_beaver(true).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
     }
 
     #[test]
@@ -670,6 +733,19 @@ mod beaver_tests {
         assert_eq!(restored.cube, state.cube);
         assert_eq!(restored.move_history.last().unwrap().action_type, "beaver_offer");
         assert!(restored.respond_beaver(true).is_ok());
+    }
+
+    #[test]
+    fn invalid_imported_cube_values_cannot_be_doubled() {
+        for value in [0, 3, 12, 63] {
+            let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+            state.phase = TurnPhase::NeedRollOrDouble;
+            state.cube.value = value;
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(!state.can_double(), "cube value {value} must not be doubleable");
+            assert!(state.offer_double().is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
@@ -716,6 +792,27 @@ mod resignation_tests {
         assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
         assert!(state.resignation_offer.is_none());
         assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
+    }
+
+    #[test]
+    fn malformed_imported_resignation_offers_are_rejected_without_state_mutation() {
+        let mut wrong_turn = MatchState::new(GameMode::FreePlay, 0, false, false);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_resignation(ResignationLevel::Single).unwrap();
+        wrong_turn.turn = Player::Black;
+        let mut invalid_level = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        invalid_level.phase = TurnPhase::NeedRollOrDouble;
+        invalid_level.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid_level.resignation_offer.as_mut().unwrap().level = ResignationLevel::Match;
+        let mut invalid_resume = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_resume.phase = TurnPhase::NeedRollOrDouble;
+        invalid_resume.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid_resume.resignation_offer.as_mut().unwrap().resume_phase = TurnPhase::OpeningRoll;
+        for mut state in [wrong_turn, invalid_level, invalid_resume] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_resignation(true).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
