@@ -15,6 +15,9 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
     jacoby: state.jacoby,
     beaver: state.beaver,
     is_crawford: state.is_crawford,
+    crawford_used: state.crawford_used,
+    phase: state.phase,
+    cube: { value: state.cube.value, owner: state.cube.owner, offered_by: state.cube.offered_by },
     dice: state.dice,
   });
 }
@@ -42,8 +45,6 @@ export function isCubeDecisionActionRecorded(
       action.turn_index !== turnIndex + 1 ||
       action.player !== player ||
       (action.action_type !== "double_offer" && action.action_type !== "no_double")) return false;
-  if (!action) return false;
-
   // A Double recommendation is relevant only while that exact offer is
   // awaiting the opponent's response. Once Take/Pass is resolved, hide it.
   if (action.action_type === "double_offer") {

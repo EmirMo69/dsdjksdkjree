@@ -1,7 +1,7 @@
 import type { MatchSnapshot } from "../../types/game";
 import { describe, expect, it } from "vitest";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "../analysisFreshness";
-import { isCubeDecisionActionRecorded } from "../cubeAdvice";
+import { getCubeDecisionPositionKey, isCubeDecisionActionRecorded } from "../cubeAdvice";
 
 function makeSnapshot(overrides: Partial<MatchSnapshot> = {}): MatchSnapshot {
   return {
@@ -42,6 +42,12 @@ describe("analysis position freshness", () => {
     expect(isAnalysisPositionCurrent(key, current)).toBe(true);
     expect(isAnalysisPositionCurrent(key, makeSnapshot({ xgid: "XGID=position-b" }))).toBe(false);
     expect(isAnalysisPositionCurrent(key, makeSnapshot({ ogid: "OGID=position-b" }))).toBe(false);
+    expect(getCubeDecisionPositionKey(current.state)).not.toBe(
+      getCubeDecisionPositionKey({ ...current.state, crawford_used: true }),
+    );
+    expect(getCubeDecisionPositionKey(current.state)).not.toBe(
+      getCubeDecisionPositionKey({ ...current.state, cube: { ...current.state.cube, offered_by: "White" } }),
+    );
   });
 
   it("invalidates results when turn, phase, or dice change", () => {
