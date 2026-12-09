@@ -2012,6 +2012,46 @@ mod scoring_regression_tests {
             .unwrap();
     }
 
+    fn final_black_bearoff_state(
+        mode: GameMode,
+        target_score: u32,
+        cube_value: u32,
+        black_score: u32,
+        white_off: u8,
+        white_bar: u8,
+    ) -> MatchState {
+        let mut state = MatchState::new(mode, target_score, false, false);
+        let mut board = Board::empty();
+        board.off[Player::Black.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 1);
+
+        board.off[Player::White.index()] = white_off;
+        board.bar[Player::White.index()] = white_bar;
+        let white_on_board = 15 - white_off - white_bar;
+        if white_on_board > 0 {
+            board.set_relative_at(Player::Black, 7, -(white_on_board as i8));
+        }
+
+        assert!(board.is_valid());
+        state.board = board;
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        state.cube.value = cube_value;
+        state.score[Player::Black.index()] = black_score;
+        state
+    }
+
+    fn bear_off_last_black_checker(state: &mut MatchState) {
+        state
+            .apply_move(vec![CheckerStep {
+                from: 1,
+                to: 0,
+                hit: false,
+            }])
+            .unwrap();
+    }
+
     #[test]
     fn bearoff_scores_normal_gammon_and_backgammon_with_cube_multiplier() {
         let cases = [
@@ -2036,6 +2076,34 @@ mod scoring_regression_tests {
             assert_eq!(
                 state.last_game_winner,
                 Some((Player::White, outcome, points))
+            );
+            assert_eq!(state.phase, TurnPhase::GameOver);
+        }
+    }
+
+    #[test]
+    fn black_bearoff_scores_normal_gammon_and_backgammon_symmetrically() {
+        let cases = [
+            (1, 0, GameOutcomeType::Normal, 2),
+            (0, 0, GameOutcomeType::Gammon, 4),
+            (0, 1, GameOutcomeType::Backgammon, 6),
+        ];
+
+        for (white_off, white_bar, outcome, points) in cases {
+            let mut state = final_black_bearoff_state(
+                GameMode::MoneyGame,
+                0,
+                2,
+                0,
+                white_off,
+                white_bar,
+            );
+            bear_off_last_black_checker(&mut state);
+
+            assert_eq!(state.score[Player::Black.index()], points);
+            assert_eq!(
+                state.last_game_winner,
+                Some((Player::Black, outcome, points))
             );
             assert_eq!(state.phase, TurnPhase::GameOver);
         }
