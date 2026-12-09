@@ -698,7 +698,7 @@ mod ai_move_freshness_tests {
     fn ai_move_result_is_rejected_when_the_board_changes_during_analysis() {
         let expected = expected_ai_position();
         let mut changed = expected.clone();
-        changed.board = Board::standard();
+        changed.board.points[0] += 1;
 
         assert!(!same_match_decision_position(
             &changed,
