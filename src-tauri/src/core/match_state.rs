@@ -543,6 +543,24 @@ impl MatchState {
             return Err("No resignation offer is currently pending.".into());
         }
         let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
+        let valid_resume = match offer.resume_phase {
+            TurnPhase::NeedRollOrDouble => self.dice.is_none(),
+            TurnPhase::NeedMove => self.dice.is_some(),
+            _ => false,
+        };
+        let valid_level = match offer.level {
+            ResignationLevel::Match => self.mode == GameMode::MatchPlay && self.target_score > 0,
+            ResignationLevel::Single => true,
+            ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0,
+            ResignationLevel::Backgammon => {
+                self.board.off[offer.offered_by.index()] == 0
+                    && (self.board.bar[offer.offered_by.index()] > 0
+                        || (19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))
+            }
+        };
+        if offer.offered_by != self.turn || !valid_resume || !valid_level {
+            return Err("The pending resignation offer is not valid for this game state.".into());
+        }
         let responder = offer.offered_by.opponent();
         let cube_context_before = self.cube_decision_context();
         self.turn_index += 1;
