@@ -196,6 +196,27 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([enter], false);
   });
 
+  it("drags onto an opponent blot and records the hit flag", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.off[0] = 14;
+    b.points[2] = -1;
+    b.off[1] = 14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+    const followUp: CheckerStep = { from: 3, to: 2, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([hit, followUp], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("point-5"), "pointerdown", { clientX: 100, clientY: 300 });
+    dispatchPointer(window, "pointermove", { clientX: 180, clientY: 300 });
+    dispatchPointer(screen.getByTestId("point-2"), "pointerup", { clientX: 180, clientY: 300 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([hit], false);
+  });
+
   it("supports dragging a checker to the bear-off tray", () => {
     const b = emptyBoard();
     b.points[3] = 1;
