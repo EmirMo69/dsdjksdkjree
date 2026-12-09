@@ -627,7 +627,7 @@ mod tests {
 
         let archived = db.archive_and_clear_autosave().unwrap();
         assert_eq!(archived, Some(state.id.clone()));
-        assert_eq!(db.load_match(&state.id).unwrap(), state);
+        assert_eq!(serde_json::to_value(db.load_match(&state.id).unwrap()).unwrap(), serde_json::to_value(&state).unwrap());
         assert!(db.load_autosave().unwrap().is_none());
     }
 
