@@ -2479,9 +2479,9 @@ pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     include_cube: bool,
 ) -> Result<MatchSnapshot, String> {
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let (state, resignation_allowed) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !vs_computer
             || guard.turn != Player::Black
             || guard.phase != TurnPhase::NeedRollOrDouble
