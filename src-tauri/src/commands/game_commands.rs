@@ -543,6 +543,10 @@ pub fn new_match(
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         let vs_computer = *app
             .vs_computer
             .lock()
@@ -566,16 +570,13 @@ pub fn new_match(
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         build_snapshot(&current)
     };
 
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-    persist_autosave_state(&app, true)?;
     Ok(snap)
 }
 
@@ -1158,6 +1159,10 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         // Prepare the transition on a copy. A failed state transition or database
         // write must leave the live completed game untouched.
         let mut next_state = current.clone();
@@ -1174,11 +1179,9 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         build_snapshot(&current)
     };
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
@@ -2948,6 +2951,10 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         let mut vs_computer = app
             .vs_computer
             .lock()
@@ -2962,13 +2969,11 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         *vs_computer = false;
         build_snapshot(&current)
     };
 
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
