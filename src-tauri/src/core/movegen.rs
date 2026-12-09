@@ -246,7 +246,8 @@ mod tests {
     fn legal_play_uses_the_maximum_number_of_dice_for_both_players() {
         for player in [Player::White, Player::Black] {
             let mut board = Board::empty();
-            board.off[player.opponent().index()] = 15;
+            board.off[player.opponent().index()] = 0;
+            board.set_relative_at(player.opponent(), 1, 15);
             board.off[player.index()] = 14;
             board.set_relative_at(player, 8, 1);
             assert!(board.is_valid());
