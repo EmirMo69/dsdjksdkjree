@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -25,6 +25,7 @@ pub struct AppState {
     pub gnubg: Arc<GnuBgAdapter>,
     pub active_engine: Mutex<EngineKind>,
     pub rollout_cancel: Arc<AtomicBool>,
+    pub ai_turn_generation: Arc<AtomicU64>,
     pub pending_steps: Mutex<Vec<CheckerStep>>,
     pub dice_swapped: Mutex<bool>,
     pub vs_computer: Mutex<bool>,
@@ -2677,10 +2678,22 @@ pub async fn check_ai_turn_decision(
     Ok(snapshot)
 }
 
+/// Invalidates an in-flight AI response/turn before the UI leaves the live board.
+#[tauri::command]
+pub fn cancel_ai_turn(app: State<AppState>) -> Result<(), String> {
+    // Serialize cancellation with the final state mutation: either the AI action
+    // commits first and is included in the next autosave, or cancellation wins.
+    let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+    app.gnubg.cancel_active();
+    Ok(())
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
 pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let ai_turn_generation = app.ai_turn_generation.load(Ordering::SeqCst);
     // A resignation is a decision for the opponent, not the player who offered it.
     // Analyze from the responder's perspective and expose only that response in Play.
     let pending_resignation = {
@@ -2712,6 +2725,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+                return Ok(build_snapshot(&guard));
+            }
             if guard.phase != TurnPhase::ResignationOffered ||
                 guard.resignation_offer != Some(offer) ||
                 !same_match_decision_position(&guard, &offered_state, TurnPhase::ResignationOffered)
@@ -2763,6 +2779,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+                return Ok(build_snapshot(&guard));
+            }
             if !same_match_decision_position(
                 &guard,
                 &offered_state,
@@ -2808,6 +2827,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
         let snapshot = {
             let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+                return Ok(build_snapshot(&guard));
+            }
             if !same_match_decision_position(
                 &guard,
                 &offered_state,
@@ -2824,6 +2846,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
     let state_for_ai = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+            return Ok(build_snapshot(&guard));
+        }
         if guard.phase == TurnPhase::GameOver {
             return Ok(build_snapshot(&guard));
         }
@@ -2860,6 +2885,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
 
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
+            return Ok(build_snapshot(&guard));
+        }
         if guard.phase == TurnPhase::NeedMove {
             if let Some(steps) = chosen_steps {
                 guard.apply_move(steps)?;
@@ -4190,6 +4218,7 @@ mod resignation_autosave_tests {
             gnubg: Arc::new(GnuBgAdapter::new(None)),
             active_engine: Mutex::new(EngineKind::Auto),
             rollout_cancel: Arc::new(AtomicBool::new(false)),
+            ai_turn_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             pending_steps: Mutex::new(vec![CheckerStep { from: 24, to: 23, hit: false }]),
             dice_swapped: Mutex::new(true),
             vs_computer: Mutex::new(false),

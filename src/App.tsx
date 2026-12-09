@@ -17,7 +17,7 @@ import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } 
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldRunComputerTurn } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -597,7 +597,8 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    if (!snapshot) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
@@ -934,7 +935,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, homeScreen, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
@@ -1736,9 +1737,23 @@ export function App() {
             aiRunningRef.current = false;
             setAiPendingSteps([]);
             setIsAiThinking(false);
-            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
-            if (!saved) return;
+            // Pause the computer-turn effect before awaiting persistence. Otherwise
+            // vsComputer can keep playing while the Home screen is opening.
             setHomeScreen(true);
+            hedgeHog.interrupt();
+            hedgeHogSharded.interrupt();
+            try {
+              await invoke("cancel_ai_turn");
+            } catch (error) {
+              setHomeScreen(false);
+              setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
+              return;
+            }
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) {
+              setHomeScreen(false);
+              return;
+            }
             setShowMatchMenu(false);
             setShowResignationMenu(false);
             setShowSettings(false);
