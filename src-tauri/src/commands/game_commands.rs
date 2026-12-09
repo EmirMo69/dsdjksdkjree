@@ -671,6 +671,44 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
 
 
 #[cfg(test)]
+mod ai_move_freshness_tests {
+    use super::*;
+
+    fn expected_ai_position() -> MatchState {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(crate::core::DiceRoll::new(2, 5).unwrap());
+        state
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_after_switching_to_another_saved_match() {
+        let expected = expected_ai_position();
+        let mut loaded = expected.clone();
+        loaded.id = format!("{}-other", expected.id);
+
+        assert!(!same_match_decision_position(
+            &loaded,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_when_the_board_changes_during_analysis() {
+        let expected = expected_ai_position();
+        let mut changed = expected.clone();
+        changed.board.points[0] += 1;
+
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+}
+
+#[cfg(test)]
 mod cube_offer_decision_lifecycle_tests {
     use super::*;
     use crate::core::TurnRecord;
@@ -2680,13 +2718,19 @@ pub async fn check_ai_turn_decision(
 
 /// Invalidates an in-flight AI response/turn before the UI leaves the live board.
 #[tauri::command]
-pub fn cancel_ai_turn(app: State<AppState>) -> Result<(), String> {
+pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // Serialize cancellation with the final state mutation: either the AI action
-    // commits first and is included in the next autosave, or cancellation wins.
-    let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
-    app.gnubg.cancel_active();
-    Ok(())
+    // commits first and is returned below, or cancellation wins. Returning the
+    // authoritative snapshot prevents the UI from retaining pre-roll state when
+    // an AI turn was interrupted after rolling but before applying its move.
+    let snapshot = {
+        let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        build_snapshot(&current)
+    };
+    persist_autosave_state(&app, false)?;
+    Ok(snapshot)
 }
 
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
@@ -2877,6 +2921,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .lock()
         .map_err(|_| "Engine lock poisoned")?;
     let gnubg = Arc::clone(&app.gnubg);
+    // Keep the exact position used by the worker so a result cannot be applied
+    // to a different saved match or a newer turn that happens to be NeedMove.
+    let expected_state_for_commit = state_for_ai.clone();
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
         pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
@@ -2888,10 +2935,11 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
             return Ok(build_snapshot(&guard));
         }
-        if guard.phase == TurnPhase::NeedMove {
-            if let Some(steps) = chosen_steps {
-                guard.apply_move(steps)?;
-            }
+        if !same_match_decision_position(&guard, &expected_state_for_commit, TurnPhase::NeedMove) {
+            return Ok(build_snapshot(&guard));
+        }
+        if let Some(steps) = chosen_steps {
+            guard.apply_move(steps)?;
         }
         build_snapshot(&guard)
     };

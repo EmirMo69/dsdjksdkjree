@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldRunComputerTurn } from "./autoPlay";
+import { shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./autoPlay";
 
 describe("shouldRunComputerTurn", () => {
   const activeGame = [true, false, true, false, false, false, false] as const;
@@ -22,5 +22,18 @@ describe("shouldRunComputerTurn", () => {
 
   it("allows explicit Auto-play even when versus-computer mode is off", () => {
     expect(shouldRunComputerTurn(false, true, true, false, false, false, false)).toBe(true);
+  });
+});
+
+
+describe("shouldCancelComputerTurnOnAutoPlayStop", () => {
+  it("cancels a turn owned by Auto-play in two-player mode", () => {
+    expect(shouldCancelComputerTurnOnAutoPlayStop(false, "White")).toBe(true);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(false, "Black")).toBe(true);
+  });
+
+  it("preserves the normal Black computer-opponent turn when Auto-play stops", () => {
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "Black")).toBe(false);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "White")).toBe(true);
   });
 });

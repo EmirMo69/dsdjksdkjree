@@ -18,7 +18,7 @@ import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldRunComputerTurn } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -1600,6 +1600,21 @@ export function App() {
 
     const queued = pendingHint;
     setPendingHint(null);
+
+    // Tutor feedback is post-move. When its analysis was deferred because the
+    // computer owned the engine, the live position has already advanced, so
+    // evaluate the immutable pre-move snapshot without requiring it to remain
+    // the current board. Hints still needs the pre-commit position check below.
+    if (tutorMode === "tutor") {
+      void evaluateTutorDecision(
+        queued.positionBefore,
+        queued.steps,
+        queued.positionOgid,
+        false,
+      );
+      return;
+    }
+
     const evaluationEntry = startTutorEvaluation(
       queued.positionBefore,
       queued.steps,
@@ -1735,7 +1750,8 @@ export function App() {
             hedgeHog.interrupt();
             hedgeHogSharded.interrupt();
             try {
-              await invoke("cancel_ai_turn");
+              const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
+              setSnapshot(cancelledSnapshot);
             } catch (error) {
               setHomeScreen(false);
               setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
@@ -1769,6 +1785,13 @@ export function App() {
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
             onClick={() => {
               const next = !vsComputer;
+              // If the user takes over from the computer, invalidate any Rust
+              // AI decision that is still analyzing and has not committed yet.
+              if (!next && !autoPlay) {
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+              }
               setVsComputer(next);
               try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
               syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
@@ -1781,7 +1804,15 @@ export function App() {
             type="button"
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
             aria-pressed={autoPlay}
-            onClick={() => setAutoPlay((running) => !running)}
+            onClick={() => {
+              if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
+                // UI effect cleanup alone cannot stop a Rust command already in flight.
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+              }
+              setAutoPlay(!autoPlay);
+            }}
             title="اجرای خودکار بازی برای هر دو بازیکن"
           >
             {autoPlay ? "■ توقف اجرای خودکار" : "▶ اجرای خودکار"}

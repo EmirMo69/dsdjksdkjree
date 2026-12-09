@@ -97,3 +97,14 @@ export function shouldRunComputerTurn(
     !resumePromptOpen &&
     !replayActive;
 }
+
+
+/** A stopped Auto-play cycle must not commit an in-flight turn owned only by Auto-play. */
+export function shouldCancelComputerTurnOnAutoPlayStop(
+  vsComputer: boolean,
+  activeDecisionPlayer: "White" | "Black",
+): boolean {
+  // In versus-computer mode, Black remains the normal computer opponent even
+  // after whole-board Auto-play is stopped; White's turn belongs to the user.
+  return !vsComputer || activeDecisionPlayer !== "Black";
+}
