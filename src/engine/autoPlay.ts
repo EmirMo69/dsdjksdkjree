@@ -78,3 +78,22 @@ export function shouldAutoPlayStartAnotherGame(
 ): boolean {
   return phase === "GameOver" && scope === "whole_match";
 }
+
+
+/** Prevent the computer-turn loop from advancing a live game while a modal workspace is active. */
+export function shouldRunComputerTurn(
+  vsComputer: boolean,
+  autoPlay: boolean,
+  hasSnapshot: boolean,
+  homeScreenOpen: boolean,
+  aiAlreadyRunning: boolean,
+  resumePromptOpen: boolean,
+  replayActive: boolean,
+): boolean {
+  return (vsComputer || autoPlay) &&
+    hasSnapshot &&
+    !homeScreenOpen &&
+    !aiAlreadyRunning &&
+    !resumePromptOpen &&
+    !replayActive;
+}
