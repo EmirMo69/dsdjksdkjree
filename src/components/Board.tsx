@@ -780,16 +780,21 @@ export const Board: React.FC<BoardProps> = ({
       if (dragSessionRef.current?.movedFar) suppressClickUntilRef.current = Date.now() + 350;
       dragSessionRef.current = null;
     };
+    const clearClickSuppressionAfterClick = () => {
+      if (Date.now() < suppressClickUntilRef.current) suppressClickUntilRef.current = 0;
+    };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerCancel);
     window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("click", clearClickSuppressionAfterClick);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerCancel);
       window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("click", clearClickSuppressionAfterClick);
     };
   }, []);
 

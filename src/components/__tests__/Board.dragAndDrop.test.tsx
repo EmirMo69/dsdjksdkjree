@@ -183,6 +183,7 @@ describe("Play pointer drag and destination click", () => {
       dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
       dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 250, clientY: 100 });
       dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 250, clientY: 100 });
+      fireEvent.click(outside);
       fireEvent.click(source);
     } finally {
       if (original) Object.defineProperty(document, "elementFromPoint", original);
@@ -190,7 +191,7 @@ describe("Play pointer drag and destination click", () => {
       outside.remove();
     }
 
-    expect(onPendingStateChange).not.toHaveBeenCalled();
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
   it("maps Black drag coordinates to the correct relative points", () => {
