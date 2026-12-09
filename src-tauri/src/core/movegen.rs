@@ -418,6 +418,23 @@ mod rule_regression_tests {
     use super::*;
 
     #[test]
+    fn doubles_allow_up_to_four_checker_steps_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.set_relative_at(player, 6, 15);
+            board.set_relative_at(player.opponent(), 1, 15);
+            assert!(board.is_valid());
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 1).unwrap());
+            assert!(!legal.is_empty());
+            assert!(
+                legal.iter().all(|sequence| sequence.steps.len() == 4),
+                "{player:?} should use all four dice when four moves are available"
+            );
+        }
+    }
+
+    #[test]
     fn every_generated_legal_sequence_is_accepted_by_the_move_validator() {
         let mut bear_off = Board::empty();
         bear_off.off[Player::White.index()] = 12;
