@@ -243,6 +243,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legal_play_uses_the_maximum_number_of_dice_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.off[player.opponent().index()] = 0;
+            board.set_relative_at(player.opponent(), 1, 15);
+            board.off[player.index()] = 14;
+            board.set_relative_at(player, 8, 1);
+            assert!(board.is_valid());
+
+            let moves = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!moves.is_empty());
+            assert!(
+                moves.iter().all(|sequence| sequence.steps.len() == 2),
+                "{player:?} must use both dice when both can be played"
+            );
+        }
+    }
+
+    #[test]
     fn higher_die_bears_off_last_checker_from_one_point() {
         let mut board = Board::empty();
         board.set_relative_at(Player::White, 1, 1);

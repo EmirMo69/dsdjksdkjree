@@ -1440,3 +1440,114 @@ mod next_game_lifecycle_tests {
         assert_eq!(state.phase, TurnPhase::OpeningRoll);
     }
 }
+
+#[cfg(test)]
+mod scoring_regression_tests {
+    use super::*;
+
+    fn final_bearoff_state(
+        mode: GameMode,
+        target_score: u32,
+        jacoby: bool,
+        cube_value: u32,
+        white_score: u32,
+        black_off: u8,
+        black_bar: u8,
+    ) -> MatchState {
+        let mut state = MatchState::new(mode, target_score, jacoby, false);
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 14;
+        board.set_relative_at(Player::White, 1, 1);
+
+        board.off[Player::Black.index()] = black_off;
+        board.bar[Player::Black.index()] = black_bar;
+        let black_on_board = 15 - black_off - black_bar;
+        if black_on_board > 0 {
+            board.set_relative_at(Player::Black, 7, black_on_board as i8);
+        }
+
+        assert!(board.is_valid());
+        state.board = board;
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        state.cube.value = cube_value;
+        state.score[Player::White.index()] = white_score;
+        state
+    }
+
+    fn bear_off_last_white_checker(state: &mut MatchState) {
+        state
+            .apply_move(vec![CheckerStep {
+                from: 1,
+                to: 0,
+                hit: false,
+            }])
+            .unwrap();
+    }
+
+    #[test]
+    fn bearoff_scores_normal_gammon_and_backgammon_with_cube_multiplier() {
+        let cases = [
+            (1, 0, GameOutcomeType::Normal, 2),
+            (0, 0, GameOutcomeType::Gammon, 4),
+            (0, 1, GameOutcomeType::Backgammon, 6),
+        ];
+
+        for (black_off, black_bar, outcome, points) in cases {
+            let mut state = final_bearoff_state(
+                GameMode::MoneyGame,
+                0,
+                false,
+                2,
+                0,
+                black_off,
+                black_bar,
+            );
+            bear_off_last_white_checker(&mut state);
+
+            assert_eq!(state.score[Player::White.index()], points);
+            assert_eq!(
+                state.last_game_winner,
+                Some((Player::White, outcome, points))
+            );
+            assert_eq!(state.phase, TurnPhase::GameOver);
+        }
+    }
+
+    #[test]
+    fn jacoby_suppresses_unturned_gammon_and_match_score_ends_the_match() {
+        let mut jacoby = final_bearoff_state(
+            GameMode::MoneyGame,
+            0,
+            true,
+            1,
+            0,
+            0,
+            0,
+        );
+        bear_off_last_white_checker(&mut jacoby);
+        assert_eq!(jacoby.score[Player::White.index()], 1);
+        assert_eq!(
+            jacoby.last_game_winner,
+            Some((Player::White, GameOutcomeType::Normal, 1))
+        );
+
+        let mut match_state = final_bearoff_state(
+            GameMode::MatchPlay,
+            3,
+            false,
+            2,
+            1,
+            1,
+            0,
+        );
+        bear_off_last_white_checker(&mut match_state);
+        assert_eq!(match_state.score[Player::White.index()], 3);
+        assert_eq!(match_state.phase, TurnPhase::MatchOver);
+        assert_eq!(
+            match_state.last_game_winner,
+            Some((Player::White, GameOutcomeType::Normal, 2))
+        );
+    }
+}
