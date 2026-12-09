@@ -57,6 +57,18 @@
       if (!crawfordCube.cubeDisabled || crawfordCube.shouldDouble) {
         throw new Error("HedgeHog did not disable the cube during Crawford.");
       }
+      const validProbabilityVector = (evaluation) =>
+        evaluation &&
+        ["win", "gammon_win", "bg_win", "gammon_loss", "bg_loss"].every((key) =>
+          Number.isFinite(evaluation[key]) && evaluation[key] >= 0 && evaluation[key] <= 1
+        );
+      if (!validProbabilityVector(cubeStatic.eval) || !validProbabilityVector(cubeDeep.eval)) {
+        throw new Error("HedgeHog cube API did not return a valid probability vector.");
+      }
+      const beaverProbe = await hedgeHog.getCubeDecision(cubeOgid, 4, "opponent", 0, 0, 0, 2, false);
+      if (!Number.isFinite(beaverProbe.noDoubleEquity) || !validProbabilityVector(beaverProbe.eval)) {
+        throw new Error("HedgeHog cube API failed the 4x opponent-owned Beaver probe.");
+      }
       const cubeBenchmark = {
         staticMs: Math.round(cubeStaticMs),
         twoPlyMs: Math.round(cubeDeepMs),

@@ -333,7 +333,7 @@ impl GnuBgAdapter {
         let script = format!(
             "set confirm new off\n\
              set evaluation chequerplay evaluation plies {plies}\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              set dice {d1} {d2}\n\
              hint {max_moves}",
@@ -369,6 +369,83 @@ impl GnuBgAdapter {
         })
     }
 
+    /// Evaluates the computer's pre-roll resignation and cube choices in one GNUbg session.
+    /// The caller may disable cube analysis when HedgeHog is the selected cube-decision engine.
+    /// Parsing is independent: a malformed probability block does not discard a valid cube hint.
+    pub fn analyze_ai_turn_pre_roll(
+        &self,
+        state: &MatchState,
+        include_resignation: bool,
+        include_cube: bool,
+    ) -> Result<(Option<ProbabilityVector>, Option<CubeHintAnalysis>, Option<f64>), String> {
+        if state.phase != crate::core::TurnPhase::NeedRollOrDouble || state.dice.is_some() {
+            return Err("AI pre-roll analysis requires a no-dice NeedRollOrDouble position.".into());
+        }
+
+        let include_cube = include_cube && state.can_double();
+        if !include_resignation && !include_cube {
+            return Ok((None, None, None));
+        }
+
+        let beaver_enabled = include_cube
+            && state.mode == crate::core::GameMode::MoneyGame
+            && state.beaver
+            && state.cube.value <= 16
+            && state.cube.owner != Some(state.turn.opponent());
+
+        let mut commands = vec![
+            "set confirm new off".to_string(),
+            "set evaluation cubedecision evaluation plies 0".to_string(),
+            format!("set xgid {}", encode_xgid(state)),
+        ];
+        if include_resignation {
+            commands.push("eval".into());
+        }
+        if include_cube {
+            commands.push("hint".into());
+        }
+        if beaver_enabled {
+            let mut beaver_state = state.clone();
+            beaver_state.cube.value = state
+                .cube
+                .value
+                .checked_mul(4)
+                .ok_or("Beaver cube value overflowed.")?;
+            beaver_state.cube.owner = Some(state.turn.opponent());
+            beaver_state.cube.offered_by = None;
+            commands.push(format!("set xgid {}", encode_xgid(&beaver_state)));
+            commands.push("eval".into());
+        }
+
+        let (raw_output, elapsed_ms) = self.run_cli_session(&commands.join("\n"))?;
+
+        let resignation = if include_resignation {
+            Self::parse_static_probability_vector(&raw_output).ok()
+        } else {
+            None
+        };
+        let cube_hint = if include_cube {
+            Self::parse_cube_hint_output(&raw_output).ok().map(|mut hint| {
+                hint.lookahead_rolls = 0;
+                hint.elapsed_ms = elapsed_ms;
+                hint.engine_version = None;
+                hint.raw_output = raw_output.clone();
+                hint
+            })
+        } else {
+            None
+        };
+        let beaver_take_equity = if beaver_enabled {
+            raw_output
+                .rfind("static:")
+                .and_then(|index| Self::parse_no_double_equity(&raw_output[index..]).ok())
+        } else {
+            None
+        };
+
+        Ok((resignation, cube_hint, beaver_take_equity))
+    }
+
     /// Requests GNU Backgammon's native cubeful cube-decision hint for a no-dice position.
     /// The XGID carries the recorded cube owner/value, score, match length, and Crawford/Jacoby flags.
     pub fn analyze_cube_hint(
@@ -384,7 +461,7 @@ impl GnuBgAdapter {
         let version = self.detect_version().ok();
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              hint",
             plies = plies,
@@ -392,7 +469,12 @@ impl GnuBgAdapter {
         );
         let (raw_output, elapsed_ms) = self.run_cli_session(&script)?;
         let mut analysis = Self::parse_cube_hint_output(&raw_output)?;
-        analysis.lookahead_rolls = plies;
+        if analysis.lookahead_rolls != plies {
+            return Err(format!(
+                "GNU Backgammon evaluated cube hint at {}-ply; requested {}-ply. Raw output:\n{}",
+                analysis.lookahead_rolls, plies, raw_output
+            ));
+        }
         analysis.elapsed_ms = elapsed_ms;
         analysis.engine_version = version;
         analysis.raw_output = raw_output;
@@ -437,7 +519,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {base_xgid}\n\
              hint\n\
              set xgid {beaver_xgid}\n\
@@ -460,8 +542,13 @@ impl GnuBgAdapter {
             )
         })?;
         let mut cube = Self::parse_cube_hint_output(&raw_output)?;
+        if cube.lookahead_rolls != plies {
+            return Err(format!(
+                "GNU Backgammon evaluated Beaver cube hint at {}-ply; requested {}-ply. Raw output:\n{}",
+                cube.lookahead_rolls, plies, raw_output
+            ));
+        }
         let beaver_take_equity = Self::parse_no_double_equity(&raw_output[static_eval..])?;
-        cube.lookahead_rolls = plies;
         cube.elapsed_ms = elapsed_ms;
         cube.engine_version = version;
         cube.raw_output = raw_output;
@@ -483,7 +570,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              eval",
             plies = plies,
@@ -539,7 +626,7 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let script = format!(
             "set confirm new off\n\
-             set evaluation cube evaluation plies {plies}\n\
+             set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              eval",
             plies = plies,
@@ -553,82 +640,6 @@ impl GnuBgAdapter {
     /// The common path therefore starts GNUbg once instead of once for each decision.
     /// Each parsed result is independent: a malformed resignation row must not
     /// suppress a valid cube hint, or vice versa.
-    pub fn analyze_ai_turn_pre_roll(
-        &self,
-        state: &MatchState,
-        include_resignation: bool,
-        include_cube: bool,
-    ) -> Result<(Option<ProbabilityVector>, Option<CubeHintAnalysis>, Option<f64>), String> {
-        if state.phase != crate::core::TurnPhase::NeedRollOrDouble || state.dice.is_some() {
-            return Err("AI pre-roll analysis requires a no-dice NeedRollOrDouble position.".into());
-        }
-
-        let include_cube = include_cube && state.can_double();
-        if !include_resignation && !include_cube {
-            return Ok((None, None, None));
-        }
-
-        let beaver_enabled = include_cube
-            && state.mode == crate::core::GameMode::MoneyGame
-            && state.beaver
-            && state.cube.value <= 16
-            && state.cube.owner != Some(state.turn.opponent());
-
-        let mut commands = vec![
-            "set confirm new off".to_string(),
-            "set evaluation cube evaluation plies 0".to_string(),
-            format!("set xgid {}", encode_xgid(state)),
-        ];
-        if include_resignation {
-            commands.push("eval".into());
-        }
-        if include_cube {
-            commands.push("hint".into());
-        }
-        if beaver_enabled {
-            let mut beaver_state = state.clone();
-            beaver_state.cube.value = state
-                .cube
-                .value
-                .checked_mul(4)
-                .ok_or("Beaver cube value overflowed.")?;
-            beaver_state.cube.owner = Some(state.turn.opponent());
-            beaver_state.cube.offered_by = None;
-            commands.push(format!("set xgid {}", encode_xgid(&beaver_state)));
-            commands.push("eval".into());
-        }
-
-        let (raw_output, elapsed_ms) = self.run_cli_session(&commands.join("\n"))?;
-
-        let resignation = if include_resignation {
-            Self::parse_static_probability_vector(&raw_output).ok()
-        } else {
-            None
-        };
-
-        let cube_hint = if include_cube {
-            Self::parse_cube_hint_output(&raw_output).ok().map(|mut hint| {
-                hint.lookahead_rolls = 0;
-                hint.elapsed_ms = elapsed_ms;
-                hint.engine_version = None;
-                hint.raw_output = raw_output.clone();
-                hint
-            })
-        } else {
-            None
-        };
-
-        let beaver_take_equity = if beaver_enabled {
-            raw_output
-                .rfind("static:")
-                .and_then(|index| Self::parse_no_double_equity(&raw_output[index..]).ok())
-        } else {
-            None
-        };
-
-        Ok((resignation, cube_hint, beaver_take_equity))
-    }
-
     pub fn parse_no_double_equity(raw: &str) -> Result<f64, String> {
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();
@@ -693,9 +704,35 @@ impl GnuBgAdapter {
         let mut double_pass = None;
         let mut double_take = None;
         let mut proper_action = None;
+        let mut reported_plies = None;
 
         for line in raw.lines() {
             let lower = line.to_ascii_lowercase();
+            // GNUbg versions format this header in either order:
+            // "Cubeless 2-ply equity" or "2-ply cubeless equity".
+            // Extract the reported depth; never infer it from our request.
+            let words = lower.split_whitespace().collect::<Vec<_>>();
+            for (index, word) in words.iter().enumerate() {
+                if *word == "cubeless" || *word == "cubeful" {
+                    if let Some(value) = words
+                        .get(index + 1)
+                        .and_then(|token| token.strip_suffix("-ply"))
+                        .and_then(|digits| digits.parse::<u8>().ok())
+                    {
+                        reported_plies = Some(value);
+                        break;
+                    }
+                    if let Some(value) = index
+                        .checked_sub(1)
+                        .and_then(|previous| words.get(previous))
+                        .and_then(|token| token.strip_suffix("-ply"))
+                        .and_then(|digits| digits.parse::<u8>().ok())
+                    {
+                        reported_plies = Some(value);
+                        break;
+                    }
+                }
+            }
             let action_line = ["proper cube action:", "correct cube action:", "best cube action:"]
                 .iter()
                 .any(|label| lower.contains(label));
@@ -746,7 +783,7 @@ impl GnuBgAdapter {
             double_pass_equity,
             double_take_equity,
             proper_cube_action: proper_action,
-            lookahead_rolls: 0,
+            lookahead_rolls: reported_plies.unwrap_or(0),
             elapsed_ms: 0,
             engine_version: None,
             raw_output: String::new(),
@@ -1033,7 +1070,21 @@ Proper cube action: No double, take (24.2%)";
         assert!((parsed.no_double_equity - 0.123).abs() < 0.0001);
         assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
         assert!((parsed.double_take_equity + 0.157).abs() < 0.0001);
+        assert_eq!(parsed.lookahead_rolls, 2, "depth must come from GNUbg output, not the requested setting");
         assert_eq!(parsed.proper_cube_action.as_deref(), Some("No double, take (24.2%)"));
+    }
+
+    #[test]
+    fn cube_hint_parser_reads_depth_before_cubeless_label() {
+        let raw = "2-ply cubeless equity +0.076\nCubeful equities:\n1. No double +0.105\n2. Double, pass +1.000 (+0.895)\n3. Double, take -0.171 (-0.276)\nProper cube action: No double, take (23.6%)";
+
+        let parsed = GnuBgAdapter::parse_cube_hint_output(raw)
+            .expect("GNUbg's alternate depth header should parse");
+
+        assert_eq!(parsed.lookahead_rolls, 2);
+        assert!((parsed.no_double_equity - 0.105).abs() < 0.0001);
+        assert!((parsed.double_pass_equity - 1.0).abs() < 0.0001);
+        assert!((parsed.double_take_equity + 0.171).abs() < 0.0001);
     }
 
     #[test]

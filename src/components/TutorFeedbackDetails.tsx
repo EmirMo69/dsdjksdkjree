@@ -26,6 +26,12 @@ function FeedbackMetrics({ feedback }: { feedback: MoveDecisionEvaluation }) {
           <dt>میزان افت ارزش</dt>
           <dd className="mono">{formatEquity(feedback.equity_loss, unit)}</dd>
         </div>
+        {unit === "MWC" && Number.isFinite(feedback.error_loss_emg) && (
+          <div className="tutor-feedback-metric">
+            <dt>خطای نرمال‌شده برای درجه‌بندی</dt>
+            <dd className="mono">{formatEquity(feedback.error_loss_emg as number, "EMG")}</dd>
+          </div>
+        )}
         <div className="tutor-feedback-metric">
           <dt>موتور ارزیابی</dt>
           <dd>{feedback.engine_id}</dd>

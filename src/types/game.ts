@@ -7,7 +7,7 @@ export type TurnPhase =
   | "NeedRollOrDouble"
   | "CubeOffered"
   | "BeaverOffered"
-  | "ResignationOffered" // Legacy save compatibility; normalized by the Rust loader.
+  | "ResignationOffered"
   | "NeedMove"
   | "GameOver"
   | "MatchOver";
@@ -34,10 +34,10 @@ export interface MoveSequence {
   resulting_board: Board;
 }
 
-// Legacy OGXM/autosave schema only; resignation is no longer a live game action.
+// Resignation choices offered by the player whose turn is active.
 export type ResignationLevel = "Single" | "Gammon" | "Backgammon" | "Match";
 
-// Legacy pending-offer payload retained for old save-file compatibility.
+// Pending resignation offer; only the opponent may accept or decline it.
 export interface ResignationOffer {
   offered_by: Player;
   level: ResignationLevel;
@@ -208,6 +208,8 @@ export interface MoveDecisionEvaluation {
   played_equity: number;
   best_equity: number;
   equity_loss: number;
+  error_loss_emg?: number;
+  best_steps?: CheckerStep[] | null;
   score_label: string;
   error_class: string;
   explanation_fa: string;
@@ -227,6 +229,38 @@ export interface CubeResponseAdvice {
   lookahead_rolls: number;
   elapsed_ms: number;
   engine_version: string | null;
+}
+
+export interface CubeResponseMatchMwc {
+  before: number;
+  after_pass: number;
+  status: string;
+  met: string;
+}
+
+export interface CubeOfferAdvice {
+  recommended_action: "Double" | "No double" | string;
+  no_double_equity: number | null;
+  double_take_equity: number | null;
+  double_pass_equity: number | null;
+  no_double_norm_eq: number | null;
+  double_take_norm_eq: number | null;
+  double_pass_norm_eq: number | null;
+  beaver_take_equity: number | null;
+  beaver_drop_equity: number | null;
+  equity_loss_if_double: number | null;
+  equity_loss_if_no_double: number | null;
+  primary_unit: "MWC" | "EMG";
+  grade_unit: "MWC" | "EMG";
+  explanation_fa: string;
+  lookahead_rolls: number;
+  elapsed_ms: number | null;
+  engine_version: string | null;
+  decision_match_id?: string;
+  decision_game_number?: number;
+  decision_turn_index?: number;
+  decision_player?: Player;
+  position_key?: string;
 }
 
 export interface MatchMwcInfo {

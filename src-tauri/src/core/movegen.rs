@@ -190,6 +190,130 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     unique
 }
 
+/// Validates a staged, incomplete checker move as a prefix that can still
+/// reach one of the authoritative legal resulting boards. This is used when
+/// restoring autosaved in-progress turns; unlike a committed move, a prefix
+/// is not required to consume every playable die yet.
+pub fn is_valid_partial_step_sequence(
+    board: &Board,
+    player: Player,
+    roll: DiceRoll,
+    pending_steps: &[CheckerStep],
+) -> bool {
+    if pending_steps.is_empty() {
+        return true;
+    }
+    if !board.is_valid()
+        || !(1..=6).contains(&roll.d1)
+        || !(1..=6).contains(&roll.d2)
+    {
+        return false;
+    }
+
+    let legal = generate_legal_moves(board, player, roll);
+    let Some(target_len) = legal.first().map(|sequence| sequence.steps.len()) else {
+        return false;
+    };
+    if pending_steps.len() > target_len {
+        return false;
+    }
+
+    fn can_reach_legal_board(
+        current: &Board,
+        player: Player,
+        remaining_dice: &[u8],
+        steps_remaining: usize,
+        legal: &[MoveSequence],
+    ) -> bool {
+        if steps_remaining == 0 {
+            return legal.iter().any(|sequence| sequence.resulting_board == *current);
+        }
+        if remaining_dice.len() < steps_remaining {
+            return false;
+        }
+
+        let mut tried_dice = HashSet::new();
+        for (index, die) in remaining_dice.iter().copied().enumerate() {
+            if !tried_dice.insert(die) {
+                continue;
+            }
+            let mut next_dice = remaining_dice.to_vec();
+            next_dice.remove(index);
+            for from in 1..=25 {
+                if let Some((next_board, _)) = try_apply_step(current, player, from, die) {
+                    if can_reach_legal_board(
+                        &next_board,
+                        player,
+                        &next_dice,
+                        steps_remaining - 1,
+                        legal,
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn match_pending_prefix(
+        current: &Board,
+        player: Player,
+        remaining_dice: &[u8],
+        pending_steps: &[CheckerStep],
+        pending_index: usize,
+        target_len: usize,
+        legal: &[MoveSequence],
+    ) -> bool {
+        if pending_index == pending_steps.len() {
+            return can_reach_legal_board(
+                current,
+                player,
+                remaining_dice,
+                target_len - pending_index,
+                legal,
+            );
+        }
+
+        let expected = pending_steps[pending_index];
+        let mut tried_dice = HashSet::new();
+        for (index, die) in remaining_dice.iter().copied().enumerate() {
+            if !tried_dice.insert(die) {
+                continue;
+            }
+            if let Some((next_board, applied)) = try_apply_step(current, player, expected.from, die) {
+                if applied.to != expected.to || applied.hit != expected.hit {
+                    continue;
+                }
+                let mut next_dice = remaining_dice.to_vec();
+                next_dice.remove(index);
+                if match_pending_prefix(
+                    &next_board,
+                    player,
+                    &next_dice,
+                    pending_steps,
+                    pending_index + 1,
+                    target_len,
+                    legal,
+                ) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    match_pending_prefix(
+        board,
+        player,
+        &roll.pips(),
+        pending_steps,
+        0,
+        target_len,
+        &legal,
+    )
+}
+
 /// Validates a user-submitted `steps` sequence against `roll` and the authoritative
 /// `generate_legal_moves` resulting boards. Accepts any legal die/step ordering that
 /// reaches a legal resulting board (even if `generate_legal_moves` deduplicated an
@@ -241,6 +365,25 @@ pub fn validate_and_apply_step_sequence(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legal_play_uses_the_maximum_number_of_dice_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.off[player.opponent().index()] = 0;
+            board.set_relative_at(player.opponent(), 1, 15);
+            board.off[player.index()] = 14;
+            board.set_relative_at(player, 8, 1);
+            assert!(board.is_valid());
+
+            let moves = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!moves.is_empty());
+            assert!(
+                moves.iter().all(|sequence| sequence.steps.len() == 2),
+                "{player:?} must use both dice when both can be played"
+            );
+        }
+    }
 
     #[test]
     fn higher_die_bears_off_last_checker_from_one_point() {
@@ -367,5 +510,74 @@ mod rule_regression_tests {
         assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
         assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
         assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod partial_pending_move_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_a_valid_incomplete_prefix_of_a_legal_move_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let board = Board::standard();
+            let roll = DiceRoll::new(6, 1).unwrap();
+            let first_step = generate_legal_moves(&board, player, roll)
+                .into_iter()
+                .find_map(|sequence| sequence.steps.first().copied())
+                .expect("standard position should have a legal first step");
+
+            assert!(is_valid_partial_step_sequence(
+                &board,
+                player,
+                roll,
+                &[first_step],
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_a_pending_step_that_cannot_be_applied_to_the_saved_position() {
+        let board = Board::standard();
+        let roll = DiceRoll::new(6, 1).unwrap();
+        let invalid = CheckerStep {
+            from: 24,
+            to: 1,
+            hit: false,
+        };
+
+        assert!(!is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            roll,
+            &[invalid],
+        ));
+    }
+
+    #[test]
+    fn rejects_a_pending_step_with_an_incorrect_hit_flag() {
+        let board = Board::standard();
+        let roll = DiceRoll::new(6, 1).unwrap();
+        let mut step = generate_legal_moves(&board, Player::White, roll)[0].steps[0];
+        step.hit = !step.hit;
+
+        assert!(!is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            roll,
+            &[step],
+        ));
+    }
+
+    #[test]
+    fn accepts_an_empty_pending_sequence_without_changing_the_move_state() {
+        let board = Board::standard();
+        assert!(is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            DiceRoll::new(3, 5).unwrap(),
+            &[],
+        ));
     }
 }

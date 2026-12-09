@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Board } from "../Board";
+import { Board, getVisibleCheckerCount } from "../Board";
 import type { Board as BoardType, CheckerStep, MoveSequence } from "../../types/game";
 import "../../styles/app.css";
 
@@ -86,6 +86,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const onOfferDouble = vi.fn();
   const onRespondDouble = vi.fn();
   const onRespondBeaver = vi.fn();
+  const onRespondResignation = vi.fn();
 
   const props: React.ComponentProps<typeof Board> = {
     board: standardBoard(),
@@ -105,12 +106,144 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     onOfferDouble,
     onRespondDouble,
     onRespondBeaver,
+    resignationOffer: null,
+    onRespondResignation,
     ...overrides,
   };
 
   const utils = render(<Board {...props} />);
-  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver };
+  return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
+
+describe("Animated checker destination visibility", () => {
+  it("keeps a checker hidden at its destination until the flight completes", () => {
+    expect(getVisibleCheckerCount(3, 1)).toBe(2);
+  });
+
+  it("hides multiple in-flight checkers landing on the same destination", () => {
+    expect(getVisibleCheckerCount(4, 2)).toBe(2);
+  });
+
+  it("never renders a negative checker count when animation state is ahead", () => {
+    expect(getVisibleCheckerCount(0, 1)).toBe(0);
+  });
+
+  it("preserves the full destination count after the animation finishes", () => {
+    expect(getVisibleCheckerCount(3, 0)).toBe(3);
+  });
+});
+
+describe("In-flight destination rendering", () => {
+  it("keeps a hit checker hidden on the opponent bar until the hit animation lands", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[2] = -1;
+    b.points[0] = -14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 2 },
+      legalMoves: [makeSeq([hit], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-5"));
+
+    const bar = screen.getByTestId("bar");
+    expect(bar.querySelectorAll(".bar-checkers-top .checker-black")).toHaveLength(0);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
+  });
+
+  it("anchors the hit checker flight to the measured opponent point and bar", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[2] = -1;
+    b.points[0] = -14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 2 },
+      legalMoves: [makeSeq([hit], b)],
+    });
+
+    const frame = container.querySelector(".board-frame") as HTMLDivElement;
+    const whiteSource = screen.getByTestId("point-5");
+    const sharedPoint = screen.getByTestId("point-2");
+    const blackBar = container.querySelector(".bar-checkers-top") as HTMLElement;
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rect(100, 200, 800, 540) as DOMRect);
+    vi.spyOn(whiteSource, "getBoundingClientRect").mockReturnValue(rect(200, 300, 60, 244) as DOMRect);
+    vi.spyOn(sharedPoint, "getBoundingClientRect").mockReturnValue(rect(500, 300, 60, 244) as DOMRect);
+    vi.spyOn(blackBar, "getBoundingClientRect").mockReturnValue(rect(450, 200, 40, 540) as DOMRect);
+    Object.defineProperty(frame, "clientLeft", { configurable: true, value: 4 });
+    Object.defineProperty(frame, "clientTop", { configurable: true, value: 4 });
+    const animate = vi.spyOn(Element.prototype, "animate");
+
+    fireEvent.click(whiteSource);
+
+    expect(animate).toHaveBeenCalledTimes(2);
+    const hitFrames = animate.mock.calls[1][0] as Keyframe[];
+    expect(hitFrames[0].transform).toContain("translate3d(404px, 296px, 0)");
+    expect(hitFrames[1].transform).toContain("translate3d(344px, 244px, 0)");
+    animate.mockRestore();
+  });
+
+  it("keeps the bear-off count and chips unchanged until the checker lands", () => {
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const bearOff: CheckerStep = { from: 1, to: 0, hit: false };
+
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([bearOff], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+
+    const tray = screen.getByTestId("bearoff-tray");
+    const whiteCount = tray.querySelector(".tray-half-bottom .tray-count");
+    expect(whiteCount?.textContent).toBe("14");
+    expect(tray.querySelectorAll(".bearoff-chip-white")).toHaveLength(14);
+    expect(container.querySelectorAll(".flying-checker")).toHaveLength(1);
+  });
+});
+
+describe("Board resignation response UI", () => {
+  const offer = { offered_by: "White" as const, level: "Single" as const, resume_phase: "NeedRollOrDouble" as const };
+
+  it("shows accept and decline only to the responding player", () => {
+    const { onRespondResignation } = renderBoard({
+      phase: "ResignationOffered",
+      resignationOffer: offer,
+      interactiveTurn: true,
+    });
+
+    fireEvent.click(screen.getByTestId("btn-accept-resignation"));
+    expect(onRespondResignation).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByTestId("btn-decline-resignation"));
+    expect(onRespondResignation).toHaveBeenLastCalledWith(false);
+  });
+
+  it("does not show response actions to the player who made the resignation offer", () => {
+    renderBoard({
+      phase: "ResignationOffered",
+      resignationOffer: offer,
+      interactiveTurn: false,
+    });
+
+    expect(screen.queryByTestId("btn-accept-resignation")).toBeNull();
+    expect(screen.queryByTestId("btn-decline-resignation")).toBeNull();
+    expect(screen.getByTestId("resignation-responder").textContent).toContain("Black must respond");
+    expect(screen.getByText("Waiting for opponent")).toBeTruthy();
+  });
+});
 
 describe("Board OpeningRoll UI & 1-Click Interaction", () => {
   it("does not render a yellow highlight for the last White computer move", () => {
@@ -209,7 +342,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onRespondBeaver).toHaveBeenCalledWith(false);
   });
 
-  it("shows Roll Opening and hides Double during OpeningRoll, and shows split dice + Tie banner on equal dice", () => {
+  it("keeps the opening reroll action available after a tie and hides Double", () => {
     const { onRollDice, rerender } = renderBoard({
       phase: "OpeningRoll",
       dice: null,
@@ -245,7 +378,21 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(screen.getByTestId("opening-tie-banner").textContent).toContain("Tie (4 vs 4)");
     expect(screen.getByLabelText("Black opening die 4")).toBeTruthy();
     expect(screen.getByLabelText("White opening die 4")).toBeTruthy();
-    expect(screen.queryByTestId("btn-roll-opening")).toBeNull();
+    expect(screen.getByTestId("btn-roll-opening").textContent).toBe("Re-roll Opening");
+    fireEvent.click(screen.getByTestId("btn-roll-opening"));
+    expect(onRollDice).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the opening reroll button while Auto-play owns the turn", () => {
+    const { onRollDice } = renderBoard({
+      phase: "OpeningRoll",
+      dice: { d1: 4, d2: 4 },
+      interactiveTurn: false,
+    });
+    const reroll = screen.getByTestId("btn-roll-opening") as HTMLButtonElement;
+    expect(reroll.disabled).toBe(true);
+    fireEvent.click(reroll);
+    expect(onRollDice).not.toHaveBeenCalled();
   });
 
   it("moves both checkers from 8 and 9 to point 3 on 5-6 click-to-move", () => {

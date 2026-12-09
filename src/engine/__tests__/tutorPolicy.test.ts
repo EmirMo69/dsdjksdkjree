@@ -8,38 +8,36 @@ describe("getTutorPolicyAction", () => {
   });
 
   it.each(["Inaccuracy", "Mistake", "Blunder"] as const)(
-    "allows the move to commit in Hints while requesting a warning for %s",
+    "warns before commit in Hints without blocking %s",
     (classification) => {
       expect(getTutorPolicyAction("hints", classification)).toBe("commit_with_warning");
     },
   );
 
   it.each(["None", "NotClassified", null] as const)(
-    "does not block an ordinary or unavailable Hints evaluation (%s)",
+    "does not warn for an ordinary or unavailable Hints evaluation (%s)",
     (classification) => {
       expect(getTutorPolicyAction("hints", classification)).toBe("commit");
     },
   );
 
-  it("blocks only a Blunder in Tutor", () => {
+  it("holds mistakes and blunders in Tutor by default, but not inaccuracies", () => {
+    expect(getTutorPolicyAction("tutor", "Mistake")).toBe("block_with_warning");
     expect(getTutorPolicyAction("tutor", "Blunder")).toBe("block_with_warning");
-    expect(getTutorPolicyAction("tutor", "Mistake")).toBe("commit");
     expect(getTutorPolicyAction("tutor", "Inaccuracy")).toBe("commit");
     expect(getTutorPolicyAction("tutor", "None")).toBe("commit");
   });
 
-  it("keeps Match Play Tutor usable with an explicit MWC warning instead of applying Equity grades", () => {
-    expect(getTutorPolicyAction("tutor", "NotClassified", "افت MWC")).toBe("commit_with_warning");
-    expect(getTutorPolicyAction("tutor", "Blunder", "افت MWC")).toBe("commit_with_warning");
+  it("supports the HedgeHog blunders-only hold threshold", () => {
+    expect(getTutorPolicyAction("tutor", "Mistake", "blunders")).toBe("commit");
+    expect(getTutorPolicyAction("tutor", "Blunder", "blunders")).toBe("block_with_warning");
   });
 
-  it("still fails closed for unavailable evaluations and unclassified non-MWC scores", () => {
-    expect(getTutorPolicyAction("tutor", null)).toBe("block_unclassified");
-    expect(getTutorPolicyAction("tutor", "NotClassified")).toBe("block_unclassified");
-    expect(getTutorPolicyAction("tutor", "NotClassified", "افت Equity")).toBe("block_unclassified");
+  it("never blocks when an evaluation is unavailable or unclassified", () => {
+    expect(getTutorPolicyAction("tutor", null)).toBe("commit");
+    expect(getTutorPolicyAction("tutor", "NotClassified")).toBe("commit");
   });
 });
-
 describe("isTutorEvaluationCurrent", () => {
   it("accepts only the evaluation that owns the next run id", () => {
     expect(isTutorEvaluationCurrent(10, 11)).toBe(true);

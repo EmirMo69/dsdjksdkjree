@@ -9,12 +9,16 @@ import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog, hedgeHogSharded, HedgeHogModelId } from "./engine/hedgehog";
-import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
-import { getTutorPolicyAction, isTutorEvaluationCurrent } from "./engine/tutorPolicy";
+import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
+import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
+import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
+import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
 import { getReplayCube } from "./engine/replayState";
-import { shouldCancelHintsForUserMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
+import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -40,6 +44,7 @@ import {
   Board as BoardType,
   CheckerStep,
   CubeResponseAdvice,
+  CubeOfferAdvice,
   EngineInfo,
   EngineKind,
   GameMode,
@@ -50,6 +55,7 @@ import {
   MatchState,
   MoveDecisionEvaluation,
   Player,
+  ResignationLevel,
   ResumeGamePayload,
   ResumePromptInfo,
   RolloutProfile,
@@ -57,6 +63,16 @@ import {
   SavedMatchSummary,
 } from "./types/game";
 import "./styles/app.css";
+
+
+function toHedgeHogTutorCandidates(candidates: HedgeHogMove[]) {
+  return candidates.map((candidate, index) => {
+    const equity = [candidate.equity_nply, candidate.cubeless_equity, candidate.eval?.equity]
+      .find((value): value is number => typeof value === "number" && Number.isFinite(value));
+    if (equity === undefined) throw new Error(`HedgeHog candidate ${index + 1} has no finite equity score.`);
+    return { resulting_ogid: candidate.resulting_ogid, move_notation: candidate.move_notation, equity, mwc: candidate.mwc ?? null };
+  });
+}
 
 export function App() {
   const [uiMode, setUiMode] = useState<"simple" | "expert">(() => {
@@ -73,6 +89,7 @@ export function App() {
   });
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
+  const [homeScreen, setHomeScreen] = useState(false);
   const [restoredPendingSteps, setRestoredPendingSteps] = useState<CheckerStep[]>([]);
   const [restoredDiceSwapped, setRestoredDiceSwapped] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
@@ -84,12 +101,21 @@ export function App() {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
       if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
     } catch { /* use safe default */ }
-    return "hands_off";
+    return "hints";
   });
+  const [tutorHelpFor, setTutorHelpFor] = useState<TutorHelpFor>(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_tutor_help_for");
+      return saved === "checker" || saved === "cube" ? saved : "all";
+    } catch { return "all"; }
+  });
+  const [showTutorSettings, setShowTutorSettings] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
     committed: boolean;
+    bestSteps?: CheckerStep[] | null;
+    showHint?: boolean;
   } | null>(null);
   const [pendingHint, setPendingHint] = useState<{
     positionBefore: MatchState;
@@ -100,17 +126,32 @@ export function App() {
   const [cubeResponseAdvice, setCubeResponseAdvice] = useState<CubeResponseAdvice | null>(null);
   const [cubeAdviceLoading, setCubeAdviceLoading] = useState(false);
   const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
+  const [cubeOfferAdvice, setCubeOfferAdvice] = useState<CubeOfferAdvice | null>(null);
+  const [cubeOfferAdviceLoading, setCubeOfferAdviceLoading] = useState(false);
+  const [cubeOfferAdviceError, setCubeOfferAdviceError] = useState<string | null>(null);
+  const cubeOfferRunIdRef = useRef(0);
   const [isTutorAnalyzing, setIsTutorAnalyzing] = useState(false);
   const tutorRunIdRef = useRef(0);
+  const tutorEvaluationRef = useRef<{
+    key: string;
+    runId: number;
+    promise: Promise<MoveDecisionEvaluation | null>;
+  } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  const snapshotRef = useRef<MatchSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+  const cubeDecisionPositionKey = snapshot?.state && snapshot.state.phase === "NeedRollOrDouble" && snapshot.can_double
+    ? getCubeDecisionPositionKey(snapshot.state) : null;
   const [mwcInfo, setMwcInfo] = useState<MatchMwcInfo | null>(null);
   const [savedList, setSavedList] = useState<SavedMatchSummary[]>([]);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
   const [enginePathInput, setEnginePathInput] = useState("");
   const [hintResult, setHintResult] = useState<HintAnalysisResult | null>(null);
+  const [hintResultPositionKey, setHintResultPositionKey] = useState<string | null>(null);
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const analysisRunIdRef = useRef(0);
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -118,6 +159,14 @@ export function App() {
     } catch { return 0; }
   });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot) ? hintResult : null;
+  const clearHintResult = () => {
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
+  };
   const [rolloutResult, setRolloutResult] = useState<RolloutResult | null>(null);
   const [isRollingOut, setIsRollingOut] = useState(false);
   const [rolloutTrials, setRolloutTrials] = useState(() => {
@@ -133,6 +182,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -145,6 +195,8 @@ export function App() {
   const [practiceCards, setPracticeCards] = useState<PracticeCard[]>(() => loadPracticeCards(window.localStorage));
   const [practiceSession, setPracticeSession] = useState<PracticeCard[]>([]);
   const [showStudy, setShowStudy] = useState(false);
+  const [studyPreviewSnapshot, setStudyPreviewSnapshot] = useState<MatchSnapshot | null>(null);
+  const studyPreviewRequestRef = useRef(0);
   const [showTranscribe, setShowTranscribe] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [activeEngine, setActiveEngine] = useState<EngineKind>(() => {
@@ -208,6 +260,7 @@ export function App() {
         const resumable = await invoke<ResumePromptInfo | null>("check_resumable_game");
         if (resumable) {
           setResumePrompt(resumable);
+          setHomeScreen(true);
         }
       } catch (autoErr) {
         setAutoSaveError(
@@ -252,7 +305,7 @@ export function App() {
     pendingSteps: CheckerStep[],
     diceSwapped: boolean,
     nextVsComputer = vsComputer
-  ) => {
+  ): Promise<boolean> => {
     try {
       await invoke("sync_ui_autosave", {
         pendingSteps,
@@ -260,8 +313,10 @@ export function App() {
         vsComputer: nextVsComputer,
       });
       setAutoSaveError(null);
+      return true;
     } catch (e) {
       setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
+      return false;
     }
   };
 
@@ -278,11 +333,11 @@ export function App() {
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setResumePrompt(null);
+      setHomeScreen(false);
       setAutoSaveError(null);
       setStatusMsg("بازی قبلی با موفقیت بازیابی شد.");
     } catch (e) {
       setErrorMsg(String(e));
-      setResumePrompt(null);
     }
   };
 
@@ -293,17 +348,22 @@ export function App() {
       setTutorFeedback(null);
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
+      setVsComputer(false);
+      setAutoPlay(false);
+      setAiPendingSteps([]);
+      setIsAiThinking(false);
+      try { window.localStorage?.setItem("bg_vs_computer", "false"); } catch { /* session choice still applies */ }
       setSnapshot(snap);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
       setResumePrompt(null);
+      setHomeScreen(false);
       setAutoSaveError(null);
       setStatusMsg("بازی جدید شروع شد (بازی قبلی در لیست Saved ذخیره ماند).");
     } catch (e) {
       setErrorMsg(String(e));
-      setResumePrompt(null);
     }
   };
 
@@ -329,7 +389,7 @@ export function App() {
       if (!snapshot || resumePrompt !== null) return;
 
       if (e.key === " " || e.code === "Space") {
-        if (e.repeat || replayIndex !== null) return;
+        if (e.repeat || replayIndex !== null || autoPlay) return;
         const { phase, turn } = snapshot.state;
         if (phase === "OpeningRoll") {
           e.preventDefault();
@@ -375,21 +435,7 @@ export function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt, replayIndex, vsComputer, historyGameFilter]);
-
-  // Automatically re-roll when OpeningRoll lands on equal dice after a brief visual pause
-  useEffect(() => {
-    if (!snapshot || resumePrompt !== null) return;
-    const { phase, dice } = snapshot.state;
-    if (phase !== "OpeningRoll" || !dice || dice.d1 !== dice.d2) return;
-
-    const timer = setTimeout(() => {
-      runAction("roll_opening_dice");
-    }, 700);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, resumePrompt]);
-
+  }, [snapshot, resumePrompt, replayIndex, vsComputer, autoPlay, historyGameFilter]);
 
   // Keep the live-AI worker pair warm while a computer game is active.
   // Optional Tutor/analysis work remains on the separate single-worker client.
@@ -410,7 +456,7 @@ export function App() {
     const shouldAnalyze = Boolean(
       offer &&
       replayIndex === null &&
-      tutorMode === "tutor" &&
+      shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
       vsComputer &&
       offer.phase === "CubeOffered" &&
       offer.cube.offered_by === "Black"
@@ -437,7 +483,88 @@ export function App() {
         if (!cancelled) setCubeAdviceLoading(false);
       });
     return () => { cancelled = true; };
-  }, [snapshot, replayIndex, tutorMode, vsComputer]);
+  }, [snapshot, replayIndex, tutorMode, tutorHelpFor, vsComputer]);
+
+
+  // Tutor evaluates the current player's Double/No Double decision before it is committed.
+  // Match Play and standard Money Games use HedgeHog; Jacoby/Beaver or an explicitly
+  // selected GNUbg engine use GNUbg's cubeful analysis.
+  useEffect(() => {
+    const state = snapshot?.state;
+    if (!shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) || replayIndex !== null || autoPlay || !state ||
+        !cubeDecisionPositionKey || !snapshot?.can_double || (vsComputer && state.turn !== "White")) {
+      const current = snapshotRef.current?.state;
+      if (!current || !cubeOfferAdvice || !isCubeOfferAdviceRelevant(current, cubeOfferAdvice)) {
+        setCubeOfferAdvice(null);
+        setCubeOfferAdviceError(null);
+        setCubeOfferAdviceLoading(false);
+      }
+      return;
+    }
+
+    const metadata: CubeDecisionMetadata = {
+      decision_match_id: state.id,
+      decision_game_number: state.game_number,
+      decision_turn_index: state.turn_index,
+      decision_player: state.turn,
+      position_key: cubeDecisionPositionKey,
+    };
+    const runId = ++cubeOfferRunIdRef.current;
+    let cancelled = false;
+    const specialMoneyRules = state.mode === "MoneyGame" && (state.jacoby || state.beaver);
+    const useHedgeHog = state.mode === "MatchPlay" || (activeEngine !== "gnubg" && !specialMoneyRules);
+    setCubeOfferAdvice(null);
+    setCubeOfferAdviceError(null);
+    setCubeOfferAdviceLoading(true);
+
+    const analyze = async (): Promise<CubeOfferAdvice> => {
+      if (!useHedgeHog) {
+        return invoke<CubeOfferAdvice>("get_cube_offer_advice", { decisionState: state });
+      }
+      if (!snapshot.ogid) throw new Error("OGID برای تحلیل تصمیم کیوب در دسترس نیست.");
+      const owner: HedgeHogCubeOwner = state.cube.owner === null
+        ? "center" : state.cube.owner === state.turn ? "self" : "opponent";
+      const index = state.turn === "White" ? 0 : 1;
+      const decision = await hedgeHog.getCubeDecision(
+        snapshot.ogid, state.cube.value, owner, state.target_score,
+        state.score[index] ?? 0, state.score[1 - index] ?? 0, 2,
+        state.is_crawford, hedgehogModel,
+      );
+      return buildHedgeHogCubeOfferAdvice(decision, state);
+    };
+
+    void analyze()
+      .then((advice) => {
+        if (cancelled || runId !== cubeOfferRunIdRef.current) return;
+        if (isCubeOfferAdviceRelevant(snapshotRef.current?.state, metadata)) {
+          setCubeOfferAdvice({ ...advice, ...metadata });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled && runId === cubeOfferRunIdRef.current) setCubeOfferAdviceLoading(false);
+      });
+
+    return () => {
+      const current = snapshotRef.current?.state;
+      if (!isCubeOfferAdviceRelevant(current, metadata)) {
+        cancelled = true;
+        if (runId === cubeOfferRunIdRef.current) {
+          cubeOfferRunIdRef.current += 1;
+          if (useHedgeHog) hedgeHog.interrupt();
+          else void invoke("cancel_engine_analysis").catch(() => {});
+        }
+      }
+    };
+  }, [cubeDecisionPositionKey, tutorMode, tutorHelpFor, replayIndex, autoPlay, snapshot, vsComputer, activeEngine, hedgehogModel]);
+
+  useEffect(() => {
+    if (cubeOfferAdvice && !isCubeOfferAdviceRelevant(snapshot?.state, cubeOfferAdvice)) {
+      setCubeOfferAdvice(null);
+    }
+  }, [snapshot, cubeOfferAdvice]);
 
   // Deliberately do not run Tutor searches while the player is moving.
   // Analysis starts only after the player submits a move, avoiding background
@@ -464,15 +591,18 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
-    const { turn, phase, cube, dice } = snapshot.state;
-    // Equal opening dice are re-rolled by the dedicated tie handler below.
-    // Do not race it with the Auto-play loop.
-    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2) return;
+    if (!snapshot) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
+    const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
+    // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
+    // through this loop. Never run both paths for the same tie.
+    if (phase === "OpeningRoll" && dice && dice.d1 === dice.d2 && !autoPlay) return;
     const activeDecisionPlayer =
-      phase === "CubeOffered" || phase === "BeaverOffered"
-        ? (cube.offered_by === "White" ? "Black" : "White")
-        : turn;
+      phase === "ResignationOffered" && resignation_offer
+        ? (resignation_offer.offered_by === "White" ? "Black" : "White")
+        : phase === "CubeOffered" || phase === "BeaverOffered"
+          ? (cube.offered_by === "White" ? "Black" : "White")
+          : turn;
     if (
       (phase !== "GameOver" && phase !== "MatchOver" &&
         activeDecisionPlayer !== "Black" &&
@@ -498,6 +628,10 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
+        // Every asynchronous Auto-play cycle gets a backend cancellation token.
+        // Home/mode changes invalidate it even if the board snapshot itself is unchanged.
+        const expectedGeneration = await invoke<number>("begin_ai_turn");
+        if (cancelled) return;
         const pace = getAutoPlayTiming(aiStepDelayRef.current);
         if (phase === "MatchOver") {
           setAutoPlay(false);
@@ -510,7 +644,7 @@ export function App() {
           }
           await sleep(Math.max(500, pace.step));
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("start_next_game");
+          const nextSnap = await invoke<MatchSnapshot>("start_next_game_if_unchanged", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             setSnapshot(nextSnap);
           }
@@ -519,17 +653,39 @@ export function App() {
         if (phase === "OpeningRoll") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice_if_unchanged", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             handleRollResultFeedback(openingSnap);
             setSnapshot(openingSnap);
           }
           return;
         }
+        if (phase === "ResignationOffered") {
+          await sleep(pace.decision);
+          if (cancelled) return;
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
+          if (!cancelled) {
+            if (
+              (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") &&
+              nextSnap.state.last_game_winner
+            ) {
+              playGameEndSound(
+                nextSnap.state.last_game_winner[0] === "White",
+                nextSnap.state.phase === "MatchOver"
+              );
+            }
+            setSnapshot(nextSnap);
+            setStatusMsg(nextSnap.state.last_game_winner
+              ? "پاسخ به پیشنهاد انصراف ثبت شد."
+              : "رایانه پیشنهاد انصراف را رد کرد و بازی ادامه دارد.");
+          }
+          return;
+        }
+
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
@@ -551,9 +707,107 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // Check the cube only; resignation is never offered automatically.
-          const cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
-          if (cancelled) return;
+          // HedgeHog supplies offline resignation probabilities. Jacoby/Beaver
+          // cube decisions still use GNUbg when available, but must not prevent
+          // the offline resignation check from running first.
+          const requiresGnuBgCubeRules =
+            snapshot.state.mode === "MoneyGame" &&
+            (snapshot.state.jacoby || snapshot.state.beaver);
+          const useHedgeHogResignation = activeEngine !== "gnubg";
+          let cubeSnap = snapshot;
+
+          if (!useHedgeHogResignation) {
+            cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+              expectedGeneration,
+              includeCube: true,
+              includeResignation: true,
+              autoPlay,
+            });
+            if (cancelled) return;
+          } else {
+            try {
+              if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog pre-roll analysis.");
+              const cubeOwner: "center" | "self" | "opponent" =
+                snapshot.state.cube.owner === null
+                  ? "center"
+                  : snapshot.state.cube.owner === snapshot.state.turn
+                    ? "self"
+                    : "opponent";
+              const scoreIndex = snapshot.state.turn === "White" ? 0 : 1;
+              const matchLength = snapshot.state.mode === "MatchPlay" ? snapshot.state.target_score : 0;
+              const getDecision = (depth: 0 | 2) =>
+                hedgeHogSharded.getCubeDecision(
+                  snapshot.ogid!,
+                  snapshot.state.cube.value,
+                  cubeOwner,
+                  matchLength,
+                  snapshot.state.score[scoreIndex],
+                  snapshot.state.score[1 - scoreIndex],
+                  depth,
+                  snapshot.state.is_crawford,
+                  hedgehogModel,
+                  "high"
+                );
+
+              let cubeDecision = await getDecision(0);
+              if (!cubeDecision.eval) {
+                throw new Error("HedgeHog static cube analysis returned no probability vector.");
+              }
+              if (cubeDecision.eval.win === 0) {
+                cubeDecision = await getDecision(2);
+                if (!cubeDecision.eval) {
+                  throw new Error("HedgeHog 2-ply confirmation returned no probability vector.");
+                }
+              }
+              const evaluation = cubeDecision.eval;
+              const canUseHedgeHogCube = !requiresGnuBgCubeRules;
+              cubeSnap = await invoke<MatchSnapshot>("apply_ai_turn_decision_from_hedgehog", {
+                expectedState: snapshot.state,
+                expectedGeneration,
+                shouldDouble: canUseHedgeHogCube && cubeDecision.shouldDouble,
+                cubeDisabled: !canUseHedgeHogCube || cubeDecision.cubeDisabled,
+                probabilities: {
+                  p0_win: evaluation.win,
+                  p1_win_gammon: evaluation.gammon_win,
+                  p2_win_bg: evaluation.bg_win,
+                  p3_lose_gammon: evaluation.gammon_loss,
+                  p4_lose_bg: evaluation.bg_loss,
+                },
+                autoPlay,
+              });
+              if (cancelled) return;
+
+              // In Jacoby/Beaver Money Game, GNUbg owns the nested cube response.
+              // Run it only after HedgeHog has had the chance to offer resignation.
+              if (
+                requiresGnuBgCubeRules &&
+                cubeSnap.state.phase === "NeedRollOrDouble"
+              ) {
+                cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                  expectedGeneration,
+                  includeCube: true,
+                  includeResignation: false,
+                  autoPlay,
+                });
+              }
+            } catch (error) {
+              if (cancelled) return;
+              // If the local WASM/API path is unavailable, retain the GNUbg fallback.
+              cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                expectedGeneration,
+                includeCube: true,
+                includeResignation: true,
+                autoPlay,
+              });
+            }
+            if (cancelled) return;
+          }
+
+          if (cubeSnap.state.phase === "ResignationOffered") {
+            setSnapshot(cubeSnap);
+            setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
+            return;
+          }
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
@@ -561,8 +815,8 @@ export function App() {
             setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
             return;
           }
-          // If the position changed while GNUbg was evaluating, use the returned
-          // snapshot and do not roll against a stale decision.
+          // If the resignation/cube analysis observed a different position,
+          // never roll against that stale AI cycle.
           if (
             cubeSnap.state.id !== snapshot.state.id ||
             cubeSnap.state.turn_index !== snapshot.state.turn_index ||
@@ -579,6 +833,7 @@ export function App() {
           // allow this stale Auto-play cycle to roll the new position.
           const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
             expectedState: snapshot.state,
+            expectedGeneration,
           });
           if (cancelled) return;
           const rollWasSkipped =
@@ -647,7 +902,7 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_ai_move_if_unchanged", { expectedState: snapshot.state, steps: aiSteps, expectedGeneration });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
@@ -683,7 +938,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, homeScreen, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
@@ -692,10 +947,22 @@ export function App() {
     preserveTutorState = false
   ): Promise<boolean> => {
     try {
-      setRestoredPendingSteps([]);
-      setRestoredDiceSwapped(false);
-      if (cmd === "new_match") {
+      if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
+        analysisRunIdRef.current += 1;
+        setHintResult(null);
+        setSelectedHintIdx(0);
+        setIsAnalyzing(false);
+      }
+      const resetRestoredMove =
+        ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
+          "discard_autosave_and_start_new", "respond_double", "respond_beaver",
+          "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
+        (cmd === "respond_resignation" && Boolean(args?.accept)) ||
+        (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
+      if (["new_match", "load_saved_match", "resume_previous_game", "start_next_game", "discard_autosave_and_start_new"].includes(cmd)) {
         setPendingHint(null);
+      }
+      if (cmd === "new_match") {
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -706,9 +973,21 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
-      // Most state changes invalidate older Tutor work. Hints deliberately
-      // keeps its just-committed move evaluation alive to show the warning.
-      if (!preserveTutorState) tutorRunIdRef.current += 1;
+      // Reset staged UI state only after the backend transition succeeds. A
+      // failed move/roll must leave the user's in-progress sequence intact.
+      if (resetRestoredMove) {
+        setRestoredPendingSteps([]);
+        setRestoredDiceSwapped(false);
+      }
+      // A committed move may be followed by the opponent's turn while its
+      // Tutor evaluation is still running. Invalidate only when the match or
+      // analysis position is replaced; newer Tutor evaluations supersede older ones.
+      if (
+        !preserveTutorState &&
+        ["new_match", "load_saved_match", "resume_previous_game", "start_next_game",
+          "discard_autosave_and_start_new", "import_ogxm", "load_xgid_position",
+          "load_ogid_position"].includes(cmd)
+      ) tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -743,6 +1022,18 @@ export function App() {
           snap.state.phase === "MatchOver"
         );
       }
+      if (cmd === "load_saved_match" && snapshot?.state.id !== snap.state.id) {
+        // The backend has switched matches successfully; discard any queued
+        // HedgeHog work still tied to the outgoing position.
+        hedgeHog.interrupt();
+        hedgeHogSharded.interrupt();
+        aiRunIdRef.current += 1;
+        aiRunningRef.current = false;
+        setAiPendingSteps([]);
+        setIsAiThinking(false);
+        invoke("cancel_engine_analysis").catch(() => {});
+        invoke("cancel_rollout").catch(() => {});
+      }
       setSnapshot(snap);
       setReplayIndex(null);
       setReplayBefore(false);
@@ -753,7 +1044,9 @@ export function App() {
         setHistoryGameFilter("all");
       }
       setOgxmExport(null);
-      if (cmd === "new_match") {
+      if (cmd === "new_match" || cmd === "load_saved_match") {
+        setResumePrompt(null);
+        setHomeScreen(false);
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
       }
@@ -907,6 +1200,12 @@ export function App() {
   const handleAnalyze = async () => {
     // Never let an optional manual search compete with the live computer turn.
     if (aiRunningRef.current || isAiThinking || isTutorAnalyzing || pendingHint !== null || (vsComputer && snapshot?.state.turn === "Black")) return;
+    const analysisPositionKey = getAnalysisPositionKey(snapshot);
+    if (!snapshot || !analysisPositionKey) return;
+    const analysisRunId = ++analysisRunIdRef.current;
+    setHintResult(null);
+    setHintResultPositionKey(null);
+    setSelectedHintIdx(0);
     setIsAnalyzing(true);
     setAnalysisError(null);
     const startedAt = performance.now();
@@ -972,17 +1271,97 @@ export function App() {
       } else {
         res = await invoke<HintAnalysisResult>("analyze_current_hint", { lookaheadRolls });
       }
+      // Validate against the backend after the search: React state may lag a completed move.
+      const latestSnapshot = await invoke<MatchSnapshot>("get_match_snapshot");
+      if (analysisRunIdRef.current !== analysisRunId || !isAnalysisPositionCurrent(analysisPositionKey, latestSnapshot)) return;
       setHintResult(res);
+      setHintResultPositionKey(analysisPositionKey);
       setSelectedHintIdx(0);
     } catch (e) {
-      // A live AI turn intentionally interrupts optional HedgeHog analysis.
-      if (!aiRunningRef.current) setAnalysisError(String(e));
+      // A live AI turn or a board change intentionally interrupts optional analysis.
+      if (analysisRunIdRef.current === analysisRunId && !aiRunningRef.current) setAnalysisError(String(e));
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRunIdRef.current === analysisRunId) setIsAnalyzing(false);
     }
   };
 
+  const handleAnalyzeStudyPosition = async (position: MatchState): Promise<HintAnalysisResult> => {
+    const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+    const dice = preview.state.dice;
+    if (!preview.ogid || !dice) {
+      throw new Error("برای تحلیل مطالعه باید موقعیت دارای OGID و دو تاس معتبر باشد.");
+    }
+    const startedAt = performance.now();
+    const candidates = await hedgeHog.getMoves(preview.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+    const showMatchMwc = position.mode === "MatchPlay";
+    if (showMatchMwc && candidates.some((candidate) =>
+      !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+    )) {
+      throw new Error("HedgeHog برای این موقعیت Match Play مقدار معتبر ۰ تا ۱ برای MWC برنگرداند.");
+    }
+    const rankedCandidates = topTutorCandidates(candidates, 12, showMatchMwc ? "mwc" : "equity");
+    if (rankedCandidates.length === 0) {
+      throw new Error("HedgeHog هیچ حرکت معتبری برای تحلیل این موقعیت برنگرداند.");
+    }
+    const bestValue = showMatchMwc ? (rankedCandidates[0]?.mwc ?? 0) * 100 : rankedCandidates[0]?.equity_nply ?? 0;
+    const moves = await Promise.all(rankedCandidates.map(async (candidate, index) => {
+      const steps = await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+        positionBefore: preview.state,
+        resultingOgid: candidate.resulting_ogid,
+      });
+      const value = showMatchMwc ? (candidate.mwc as number) * 100 : candidate.equity_nply;
+      return {
+        rank: index + 1,
+        move_notation: candidate.move_notation,
+        steps,
+        probabilities: {
+          p0_win: candidate.eval.win,
+          p1_win_gammon: candidate.eval.gammon_win,
+          p2_win_bg: candidate.eval.bg_win,
+          p3_lose_gammon: candidate.eval.gammon_loss,
+          p4_lose_bg: candidate.eval.bg_loss,
+        },
+        equity_kind: showMatchMwc ? "MWC" : "EMG",
+        engine_equity: value,
+        equity_diff: index === 0 ? null : bestValue - value,
+        cubeless_equity: candidate.cubeless_equity ?? candidate.equity_nply,
+        mwc: candidate.mwc ?? null,
+        cubeless_mwc: candidate.cubeless_mwc ?? null,
+        depth_label: "2-ply",
+      };
+    }));
+    return {
+      engine_id: hedgehogModel === "aureus" ? "hedgehog-aureus" : "hedgehog-fox",
+      engine_version: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
+      lookahead_rolls: 2,
+      native_ply_label: `HedgeHog ${hedgehogModel === "aureus" ? "Aureus" : "Fox"} · 2-ply`,
+      elapsed_ms: Math.round(performance.now() - startedAt),
+      moves,
+      raw_output: "",
+    };
+  };
+
+  const handleEvaluateStudyMove = async (
+    position: MatchState,
+    steps: CheckerStep[]
+  ): Promise<MoveDecisionEvaluation> => {
+    const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+    const dice = preview.state.dice;
+    if (!preview.ogid || !dice) {
+      throw new Error("برای ارزیابی حرکت مطالعه باید موقعیت و تاس معتبر باشند.");
+    }
+    const candidates = await hedgeHog.getMoves(preview.ogid, dice.d1, dice.d2, 2, undefined, hedgehogModel);
+    return invoke<MoveDecisionEvaluation>("analyze_hedgehog_move_decision", {
+      positionBefore: preview.state,
+      playedSteps: steps,
+      depthLabel: "2-ply",
+      engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
+      candidates: toHedgeHogTutorCandidates(candidates),
+    });
+  };
+
   const handleCancelAnalysis = async () => {
+    clearHintResult();
     try {
       await invoke("cancel_engine_analysis");
     } catch (e) {
@@ -1035,18 +1414,22 @@ export function App() {
     positionBefore: MatchState,
     steps: CheckerStep[],
     positionOgid: string,
+    requireCurrentPosition = tutorMode === "hints",
   ): Promise<MoveDecisionEvaluation | null> => {
     const runId = ++tutorRunIdRef.current;
+    const tutorEngine = getTutorAnalysisEngine(positionBefore.mode, activeEngine);
+    const requiresUnchangedPosition = requireCurrentPosition;
+    const isCurrentContext = () => runId === tutorRunIdRef.current && (!requiresUnchangedPosition || isTutorPositionCurrent(snapshotRef.current?.ogid ?? null, snapshotRef.current?.state ?? null, positionOgid, positionBefore));
+    setTutorFeedback(null);
     setIsTutorAnalyzing(true);
     setAnalysisError(null);
     try {
       let result: MoveDecisionEvaluation;
-      if (activeEngine === "hedgehog") {
+      if (tutorEngine === "hedgehog") {
         const dice = positionBefore.dice;
         if (!dice) throw new Error("تاس اصلی برای ارزیابی مربی در دسترس نیست.");
-        const tutorPly = tutorMode === "hints" ? 1 : 2;
-        // Start the engine search only after the complete move is submitted.
-        // This keeps checker movement and animation free of background CPU load.
+        // Coaching level changes intervention, not the configured play depth.
+        const tutorPly = 2;
         const candidates = await hedgeHog.getMoves(
           positionOgid,
           dice.d1,
@@ -1059,26 +1442,23 @@ export function App() {
           positionBefore,
           playedSteps: steps,
           depthLabel: `${tutorPly}-ply`,
-          candidates: candidates.map((candidate) => ({
-            resulting_ogid: candidate.resulting_ogid,
-            move_notation: candidate.move_notation,
-            equity: candidate.equity_nply,
-            mwc: candidate.mwc ?? null,
-          })),
+          engineId: hedgehogModel === "aureus" ? "HedgeHog Aureus v0.12" : "HedgeHog Fox v1.0",
+          candidates: toHedgeHogTutorCandidates(candidates),
         });
       } else {
         result = await invoke<MoveDecisionEvaluation>("analyze_move_decision", {
           positionBefore,
           playedSteps: steps,
-          // Hints prioritizes responsiveness; Tutor retains the configured deeper search.
-          lookaheadRolls: tutorMode === "hints" ? Math.min(1, lookaheadRolls) : lookaheadRolls,
+          // Coaching level changes intervention, not the configured analysis depth.
+          lookaheadRolls,
         });
       }
-      if (runId === tutorRunIdRef.current) setTutorFeedback(result);
+      if (!isCurrentContext()) return null;
+      setTutorFeedback(result);
       return result;
     } catch (e) {
-      if (runId === tutorRunIdRef.current) {
-        setAnalysisError(`ارزیابی پیش از ثبت حرکت انجام نشد: ${String(e)}`);
+      if (isCurrentContext()) {
+        setAnalysisError(`ارزیابی حرکت انجام نشد: ${String(e)}`);
       }
       return null;
     } finally {
@@ -1086,59 +1466,133 @@ export function App() {
     }
   };
 
+  const startTutorEvaluation = (
+    positionBefore: MatchState,
+    steps: CheckerStep[],
+    positionOgid: string,
+  ) => {
+    const key = makeTutorMoveKey(positionOgid, steps, positionBefore);
+    if (tutorEvaluationRef.current?.key === key) return tutorEvaluationRef.current;
+    const promise = evaluateTutorDecision(positionBefore, steps, positionOgid);
+    const entry = { key, runId: tutorRunIdRef.current, promise };
+    tutorEvaluationRef.current = entry;
+    return entry;
+  };
+
+  const changeTutorHelpFor = (helpFor: TutorHelpFor) => {
+    tutorRunIdRef.current += 1;
+    cubeOfferRunIdRef.current += 1;
+    if (isTutorAnalyzing) {
+      const tutorEngine = snapshotRef.current
+        ? getTutorAnalysisEngine(snapshotRef.current.state.mode, activeEngine)
+        : activeEngine;
+      if (tutorEngine === "hedgehog") hedgeHog.dispose();
+      else invoke("cancel_engine_analysis").catch(() => {});
+    }
+    if (cubeOfferAdviceLoading) {
+      const state = snapshotRef.current?.state;
+      const specialMoneyRules = state?.mode === "MoneyGame" && (state.jacoby || state.beaver);
+      const usesHedgeHog = state?.mode === "MatchPlay" || (activeEngine !== "gnubg" && !specialMoneyRules);
+      if (usesHedgeHog) hedgeHog.interrupt();
+      else invoke("cancel_engine_analysis").catch(() => {});
+    }
+    if (cubeAdviceLoading) invoke("cancel_engine_analysis").catch(() => {});
+    tutorEvaluationRef.current = null;
+    setPendingHint(null);
+    setIsTutorAnalyzing(false);
+    setTutorFeedback(null);
+    setTutorWarning(null);
+    setCubeOfferAdvice(null);
+    setCubeOfferAdviceLoading(false);
+    setCubeOfferAdviceError(null);
+    setCubeResponseAdvice(null);
+    setCubeAdviceLoading(false);
+    setCubeAdviceError(null);
+    setTutorHelpFor(helpFor);
+    try { window.localStorage?.setItem("bg_tutor_help_for", helpFor); } catch { /* session choice still applies */ }
+  };
+
+  const changeTutorMode = (mode: "hands_off" | "hints" | "tutor") => {
+    tutorRunIdRef.current += 1;
+    if (isTutorAnalyzing) {
+      const tutorEngine = snapshotRef.current
+        ? getTutorAnalysisEngine(snapshotRef.current.state.mode, activeEngine)
+        : activeEngine;
+      if (tutorEngine === "hedgehog") hedgeHog.dispose();
+      else invoke("cancel_engine_analysis").catch(() => {});
+    }
+    tutorEvaluationRef.current = null;
+    setPendingHint(null);
+    setIsTutorAnalyzing(false);
+    setTutorMode(mode);
+    try { window.localStorage?.setItem("bg_tutor_mode", mode); } catch { /* session choice remains active */ }
+    setTutorWarning(null);
+    setTutorFeedback(null);
+  };
+
   const handlePlayMoveWithTutor = async (steps: CheckerStep[]): Promise<boolean> => {
+    analysisRunIdRef.current += 1;
+    setHintResult(null);
+    setSelectedHintIdx(0);
+    setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
 
-    if (tutorMode !== "hands_off" && positionBefore) {
-      if (tutorMode === "hints") {
-        // Commit first, then start the non-blocking evaluation. This keeps
-        // both checker movement and its commit animation free of engine load.
-        const committed = await runAction("apply_move", { steps }, undefined, true);
-        if (committed) {
-          // Queue the post-move grade. In a vs-computer game the AI gets
-          // exclusive use of the shared engine worker first.
-          setPendingHint({ positionBefore, steps, positionOgid });
-        }
-        return committed;
-      }
+    if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor) || !positionBefore || !positionOgid) {
+      return runAction("apply_move", { steps });
+    }
 
-      const evaluationPromise = evaluateTutorDecision(positionBefore, steps, positionOgid);
-      const evaluationRunId = tutorRunIdRef.current;
-      const evaluation = await evaluationPromise;
-      // A mode change or a newer evaluation makes this result stale.
-      if (!isTutorEvaluationCurrent(evaluationRunId - 1, tutorRunIdRef.current)) return false;
-      const policy = getTutorPolicyAction(tutorMode, evaluation?.error_class, evaluation?.score_label);
-      if (policy === "block_unclassified") {
+    if (tutorMode === "hints") {
+      // Hints is the only mode that evaluates a complete preview before commit.
+      // If the live AI owns the worker, keep the preview staged and evaluate later.
+      if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+        setPendingHint({ positionBefore, steps, positionOgid });
+        return false;
+      }
+      const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
+      const evaluation = await evaluationEntry.promise;
+      if (
+        evaluationEntry.runId !== tutorRunIdRef.current ||
+        !isTutorPositionCurrent(
+          snapshotRef.current?.ogid ?? null,
+          snapshotRef.current?.state ?? null,
+          positionOgid,
+          positionBefore,
+        )
+      ) return false;
+
+      if (getTutorPolicyAction("hints", evaluation?.error_class) === "commit_with_warning" && evaluation) {
+        const label = evaluation.error_class === "Blunder"
+          ? "اشتباه فاحش (Blunder)"
+          : evaluation.error_class === "Mistake"
+            ? "اشتباه (Mistake)"
+            : "بی‌دقتی (Inaccuracy)";
         setTutorWarning({
-          messageFa: "موتور نتوانست شدت این حرکت را با اطمینان طبقه‌بندی کند. برای جلوگیری از ثبت بدون ارزیابی معتبر، حرکت متوقف شده است؛ می‌توانید آن را اصلاح کنید یا با مسئولیت خود ثبت کنید.",
+          messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
           pendingSteps: steps,
           committed: false,
+          bestSteps: evaluation.best_steps ?? null,
+          showHint: false,
         });
         return false;
       }
-      if (policy === "block_with_warning") {
-        const label = "اشتباه جدی (Blunder)";
-        setTutorWarning({
-          messageFa: evaluation
-            ? `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`
-            : label,
-          pendingSteps: steps,
-          committed: false,
-        });
-        return false;
+      // A clean or unavailable Hints evaluation never blocks a legal move.
+      return runAction("apply_move", { steps });
+    }
+
+    if (tutorMode === "tutor") {
+      // Tutor is post-move feedback: register the legal move first, then grade
+      // the immutable pre-move position without holding up the next turn.
+      const committed = await runAction("apply_move", { steps });
+      if (!committed) return false;
+      setPendingHint(null);
+      const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
+      if (shouldQueuePostMoveTutorAnalysis(nextTurnIsComputer, aiRunningRef.current, isAiThinking)) {
+        setPendingHint({ positionBefore, steps, positionOgid });
+      } else {
+        void evaluateTutorDecision(positionBefore, steps, positionOgid, false);
       }
-      if (policy === "commit_with_warning" && evaluation?.score_label === "افت MWC") {
-        const committed = await runAction("apply_move", { steps });
-        if (committed) {
-          setTutorWarning({
-            messageFa: `اختلاف MWC در Match Play. ${evaluation.explanation_fa} شدت این اختلاف با آستانه‌های Equity طبقه‌بندی نمی‌شود؛ حرکت قانونی شما ثبت شد.`,
-            pendingSteps: steps,
-            committed: true,
-          });
-        }
-        return committed;
-      }
+      return true;
     }
 
     return runAction("apply_move", { steps });
@@ -1146,38 +1600,66 @@ export function App() {
 
   useEffect(() => {
     if (!pendingHint) return;
-    if (tutorMode !== "hints") {
+    if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor)) {
       setPendingHint(null);
       return;
     }
-    // The AI effect is declared earlier in this component and marks its
-    // worker run synchronously. Wait until it has fully released the engine.
+    // The live computer search always has priority over advisory Hints work.
     if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) return;
 
     const queued = pendingHint;
     setPendingHint(null);
-    const evaluationPromise = evaluateTutorDecision(
+
+    // Tutor feedback is post-move. When its analysis was deferred because the
+    // computer owned the engine, the live position has already advanced, so
+    // evaluate the immutable pre-move snapshot without requiring it to remain
+    // the current board. Hints still needs the pre-commit position check below.
+    if (tutorMode === "tutor") {
+      void evaluateTutorDecision(
+        queued.positionBefore,
+        queued.steps,
+        queued.positionOgid,
+        false,
+      );
+      return;
+    }
+
+    const evaluationEntry = startTutorEvaluation(
       queued.positionBefore,
       queued.steps,
       queued.positionOgid,
     );
-    const evaluationRunId = tutorRunIdRef.current;
-    void evaluationPromise.then((evaluation) => {
-      if (
-        !evaluation ||
-        tutorRunIdRef.current !== evaluationRunId ||
-        tutorMode !== "hints" ||
-        getTutorPolicyAction("hints", evaluation.error_class) !== "commit_with_warning"
-      ) return;
-      const classification = evaluation.error_class;
-      const label = classification === "Blunder" ? "اشتباه جدی (Blunder)" : classification === "Mistake" ? "اشتباه (Mistake)" : "بی‌دقتی (Inaccuracy)";
+    if (tutorMode !== "hints") return;
+
+    void evaluationEntry.promise.then((evaluation) => {
+      if (tutorRunIdRef.current !== evaluationEntry.runId || tutorMode !== "hints") return;
+      const stillBeforeCommit = isTutorPositionCurrent(
+        snapshotRef.current?.ogid ?? null,
+        snapshotRef.current?.state ?? null,
+        queued.positionOgid,
+        queued.positionBefore,
+      );
+      const deferredOutcome = getDeferredHintsOutcome("hints", stillBeforeCommit, evaluation?.error_class);
+      if (deferredOutcome === "discard") return;
+      if (deferredOutcome === "ready_to_confirm") {
+        setStatusMsg("تحلیل Hints پس از آزادشدن موتور کامل شد و خطای قابل‌هشدار پیدا نشد؛ حرکت هنوز پیش‌نمایش است. برای ثبت آن دوباره تأیید کنید.");
+        return;
+      }
+      const classification = evaluation!.error_class;
+      const label = classification === "Blunder"
+        ? "اشتباه فاحش (Blunder)"
+        : classification === "Mistake"
+          ? "اشتباه (Mistake)"
+          : "بی‌دقتی (Inaccuracy)";
       setTutorWarning({
-        messageFa: `${label}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+        messageFa: `${label}. ${evaluation!.explanation_fa} بهترین حرکت: ${evaluation!.best_move}`,
         pendingSteps: queued.steps,
-        committed: true,
+        committed: false,
+        bestSteps: evaluation!.best_steps ?? null,
+        showHint: false,
       });
     });
-  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, activeEngine, hedgehogModel, lookaheadRolls]);
+  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, tutorHelpFor, activeEngine, hedgehogModel, lookaheadRolls]);
 
   const handleSave = async (): Promise<boolean> => {
     try {
@@ -1198,12 +1680,30 @@ export function App() {
   }
 
   const { state, xgid, ogid, pip_white, pip_black, can_double, legal_moves } = snapshot;
-  const activeDecisionPlayer =
-    state.phase === "CubeOffered" || state.phase === "BeaverOffered"
-      ? state.cube.offered_by === "White"
-        ? "Black"
-        : "White"
+  const resignationResponder: Player | null = state.resignation_offer
+    ? (state.resignation_offer.offered_by === "White" ? "Black" : "White")
+    : null;
+  const currentDecisionPlayer = state.phase === "ResignationOffered" && resignationResponder
+    ? resignationResponder
+    : state.phase === "CubeOffered" || state.phase === "BeaverOffered"
+      ? (state.cube.offered_by === "White" ? "Black" : "White")
       : state.turn;
+  const canOfferResignation = replayIndex === null && !autoPlay &&
+    (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
+    (!vsComputer || currentDecisionPlayer === "White");
+  const resignationPlayerIndex = state.turn === "White" ? 0 : 1;
+  const canOfferGammon = state.board.off[resignationPlayerIndex] === 0;
+  const hasCheckerInWinnerHome = state.turn === "White"
+    ? state.board.points.slice(18, 24).some((count) => count > 0)
+    : state.board.points.slice(0, 6).some((count) => count < 0);
+  const resignationOptions: ResignationLevel[] = [
+    "Single",
+    ...(canOfferGammon ? ["Gammon" as const] : []),
+    ...(canOfferGammon && (state.board.bar[resignationPlayerIndex] > 0 || hasCheckerInWinnerHome)
+      ? ["Backgammon" as const]
+      : []),
+    ...(state.mode === "MatchPlay" ? ["Match" as const] : []),
+  ];
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
@@ -1247,6 +1747,34 @@ export function App() {
         </div>
 
         <div className="mode-controls">
+          <button type="button" className="tutor-pill" onClick={async () => {
+            setAutoPlay(false);
+            aiRunIdRef.current += 1;
+            aiRunningRef.current = false;
+            setAiPendingSteps([]);
+            setIsAiThinking(false);
+            // Pause the computer-turn effect before awaiting persistence. Otherwise
+            // vsComputer can keep playing while the Home screen is opening.
+            setHomeScreen(true);
+            hedgeHog.interrupt();
+            hedgeHogSharded.interrupt();
+            try {
+              const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
+              setSnapshot(cancelledSnapshot);
+            } catch (error) {
+              setHomeScreen(false);
+              setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
+              return;
+            }
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) {
+              setHomeScreen(false);
+              return;
+            }
+            setShowMatchMenu(false);
+            setShowResignationMenu(false);
+            setShowSettings(false);
+          }}>خانه</button>
           <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
           <button
             type="button"
@@ -1266,6 +1794,13 @@ export function App() {
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
             onClick={() => {
               const next = !vsComputer;
+              // If the user takes over from the computer, invalidate any Rust
+              // AI decision that is still analyzing and has not committed yet.
+              if (!next && !autoPlay) {
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+              }
               setVsComputer(next);
               try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
               syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
@@ -1278,7 +1813,15 @@ export function App() {
             type="button"
             className={`tutor-pill ${autoPlay ? "tutor-pill-on" : ""}`}
             aria-pressed={autoPlay}
-            onClick={() => setAutoPlay((running) => !running)}
+            onClick={() => {
+              if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
+                // UI effect cleanup alone cannot stop a Rust command already in flight.
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+              }
+              setAutoPlay(!autoPlay);
+            }}
             title="اجرای خودکار بازی برای هر دو بازیکن"
           >
             {autoPlay ? "■ توقف اجرای خودکار" : "▶ اجرای خودکار"}
@@ -1297,6 +1840,11 @@ export function App() {
           >
             ⚙ تنظیمات
           </button>
+          {canOfferResignation && (
+            <button type="button" className="btn-small btn-warn" onClick={() => setShowResignationMenu(true)}>
+              انصراف
+            </button>
+          )}
           <button type="button" onClick={handleSave}>
             ذخیره
           </button>
@@ -1334,6 +1882,7 @@ export function App() {
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
                 setActiveEngine(next);
+                clearHintResult();
                 try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
                 if (next !== "hedgehog") {
                   try { await invoke("set_active_engine_kind", { kind: next }); }
@@ -1368,7 +1917,7 @@ export function App() {
                   const next = e.target.value as HedgeHogModelId;
                   setHedgehogModel(next);
                   try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                  setHintResult(null);
+                  clearHintResult();
                 }}>
                   <option value="fox">FOX v1.0 · سریع‌تر</option>
                   <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
@@ -1477,6 +2026,43 @@ export function App() {
         </div>
       )}
 
+      {showResignationMenu && (
+        <div className="resume-modal-backdrop" role="dialog" aria-modal="true" aria-label="انصراف از بازی" dir="rtl">
+          <div className="resume-modal-card">
+            <h3>انصراف از بازی</h3>
+            <p>نوع انصراف را انتخاب کنید. حریف فقط پس از ثبت پیشنهاد می‌تواند آن را بپذیرد یا رد کند.</p>
+            <div className="resume-actions">
+              {resignationOptions.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={level === "Match" ? "btn-warn" : "btn-small"}
+                  onClick={async () => {
+                    const labels: Record<ResignationLevel, string> = {
+                      Single: "تک",
+                      Gammon: "گامون",
+                      Backgammon: "بک‌گامون",
+                      Match: "کل مسابقه",
+                    };
+                    const offered = await runAction(
+                      "offer_resignation",
+                      { level },
+                      "پیشنهاد انصراف (" + labels[level] + ") ثبت شد."
+                    );
+                    if (offered) setShowResignationMenu(false);
+                  }}
+                >
+                  {level === "Single" ? "تک" :
+                   level === "Gammon" ? "گامون" :
+                   level === "Backgammon" ? "بک‌گامون" : "کل مسابقه"}
+                </button>
+              ))}
+              <button type="button" className="btn-small" onClick={() => setShowResignationMenu(false)}>لغو</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showMatchMenu && (
         <div className="match-drawer">
           <button
@@ -1521,7 +2107,86 @@ export function App() {
         {errorMsg || autoSaveError || statusMsg || ""}
       </div>
 
-      {resumePrompt && (
+      {homeScreen && (
+        <section className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl" style={{ zIndex: 1200, alignItems: "flex-start", overflowY: "auto", padding: "5vh 16px" }}>
+          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxWidth: "760px", maxHeight: "90vh", overflowY: "auto", gap: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div><h2 style={{ margin: 0 }}>Backgammon Studio</h2><p className="muted" style={{ margin: "6px 0 0" }}>خانه</p></div>
+              {!resumePrompt && <button type="button" onClick={() => setHomeScreen(false)}>بازگشت به بازی</button>}
+            </div>
+            {resumePrompt ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>بازی ناتمام برای ادامه وجود دارد</strong>
+                <div className="resume-meta">
+                  <span>حالت: {resumePrompt.mode}</span><span>امتیاز: سفید {resumePrompt.score_white} – {resumePrompt.score_black} سیاه</span>
+                  <span>{resumePrompt.target_score > 0 ? `مسابقه تا ${resumePrompt.target_score}` : "بازی آزاد"}</span><span>دست {resumePrompt.game_number}</span>
+                </div>
+                <button type="button" className="btn-primary" onClick={handleResumePreviousGame}>ادامهٔ بازی قبلی</button>
+              </div>
+            ) : snapshot.state.phase === "GameOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>این دست به پایان رسیده است</strong>
+                <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
+                <button type="button" className="btn-primary" onClick={async () => {
+                  const ok = await runAction("start_next_game", undefined, "دست بعدی آغاز شد.");
+                  if (ok) setHomeScreen(false);
+                }}>شروع دست بعدی</button>
+              </div>
+            ) : snapshot.state.phase === "MatchOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>مسابقه به پایان رسیده است</strong>
+                <div className="resume-meta"><span>امتیاز نهایی: سفید {state.score[0]} – {state.score[1]} سیاه</span></div>
+                <p className="muted">برای شروع مسابقهٔ تازه، یکی از حالت‌های پایین را انتخاب کنید.</p>
+              </div>
+            ) : (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>بازی جاری</strong>
+                <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
+                <button type="button" className="btn-primary" onClick={() => setHomeScreen(false)}>ادامهٔ بازی</button>
+              </div>
+            )}
+            <div style={{ display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0 }}>شروع بازی جدید</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button type="button" onClick={async () => {
+                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. بازی آزاد جدید شروع شود؟")) return;
+                  const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
+                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                }}>بازی آزاد</button>
+                {[3, 5, 7, 11].map((targetScore) => (
+                  <button key={targetScore} type="button" onClick={async () => {
+                    if (!window.confirm(`بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. مسابقهٔ ${targetScore} امتیازی جدید شروع شود؟`)) return;
+                    const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore, jacoby: false, beaver: false }, `Started ${targetScore}-point Match`);
+                    if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                  }}>مسابقهٔ {targetScore} امتیازی</button>
+                ))}
+                <button type="button" onClick={async () => {
+                  if (!window.confirm("بازی فعلی در ذخیره‌های قبلی نگه داشته می‌شود. Money Game جدید شروع شود؟")) return;
+                  const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game");
+                  if (ok) { setResumePrompt(null); setHomeScreen(false); }
+                }}>Money Game</button>
+              </div>
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0 }}>بازی‌های ذخیره‌شده</h3>
+              {savedList.length === 0 ? <p className="muted">هنوز بازی ذخیره‌شده‌ای وجود ندارد.</p> : savedList.slice(0, 8).map((item) => (
+                <div key={item.id} className="saved-match-row">
+                  <button type="button" className="move-option saved-match-load" onClick={async () => {
+                    if (item.id !== state.id && !window.confirm("بارگذاری این ذخیره، بازی جاری را جایگزین می‌کند. پیشرفت فعلی ابتدا در فهرست ذخیره‌ها نگه داشته می‌شود. ادامه می‌دهید؟")) return;
+                    const ok = await runAction("load_saved_match", { id: item.id }, "Loaded saved match");
+                    if (ok) setHomeScreen(false);
+                  }}>
+                    <strong>{item.mode} · {item.score_white}-{item.score_black}</strong>
+                    <span className="muted-inline">دست {item.game_number} · {new Date(item.updated_at).toLocaleString()}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {resumePrompt && !homeScreen && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl">
           <div className="resume-modal-card">
             <h3>بازی قبلی شما هنوز تمام نشده است.</h3>
@@ -1579,25 +2244,60 @@ export function App() {
           </div>
 
           {tutorWarning && (
-            <div className="alert alert-warn" dir="rtl">
-              <strong>{tutorWarning.committed && tutorMode === "hints" ? "هشدار حرکت:" : "هشدار Tutor:"}</strong> {tutorWarning.messageFa}
-              <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
+            <div className="alert alert-warn" dir="rtl" role="status" aria-live="polite">
+              <strong>
+                {tutorWarning.committed
+                  ? "هشدار حرکت (ثبت شده):"
+                  : tutorMode === "hints"
+                    ? "هشدار پیش از تأیید حرکت:"
+                    : "Tutor حرکت را نگه داشته است:"}
+              </strong>{" "}
+              {tutorWarning.messageFa}
+              {!tutorWarning.committed && (
+                <p className="muted" style={{ margin: "6px 0 0" }}>
+                  حرکت هنوز ثبت نشده و فقط پیش‌نمایش است. می‌توانید اصلاحش کنید، Hint را ببینید یا آگاهانه همین حرکت را ثبت کنید.
+                </p>
+              )}
+              <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {tutorWarning.committed ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
                     متوجه شدم
                   </button>
                 ) : (
                   <>
+                    {tutorWarning.bestSteps?.length ? (
+                      <button
+                        type="button"
+                        className="btn-small"
+                        aria-pressed={Boolean(tutorWarning.showHint)}
+                        onClick={() => setTutorWarning((current) => current ? { ...current, showHint: !current.showHint } : current)}
+                      >
+                        {tutorWarning.showHint ? "پنهان‌کردن Hint" : "نمایش Hint"}
+                      </button>
+                    ) : null}
                     <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                      بازگشت و اصلاح حرکت
+                      Reconsider — برگشت و اصلاح
                     </button>
                     <button
                       type="button"
                       className="btn-small btn-warn"
-                      onClick={() => runAction("apply_move", { steps: tutorWarning.pendingSteps })}
+                      onClick={async () => {
+                        const committed = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
+                        if (committed) setTutorWarning(null);
+                      }}
                     >
-                      با مسئولیت خودم ثبت کن
+                      Play Anyway — ثبت همین حرکت
                     </button>
+                    {tutorMode === "tutor" && (
+                      <label className="tutor-warning-continue">
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={(event) => changeTutorMode(event.target.checked ? "tutor" : "hands_off")}
+                        />
+                        ادامهٔ Tutor برای تصمیم‌های بعدی
+                      </label>
+                    )}
                   </>
                 )}
               </div>
@@ -1648,7 +2348,9 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : (hintResult?.moves[selectedHintIdx]?.steps ?? hintResult?.moves[0]?.steps ?? null)
+                : tutorWarning?.showHint
+                  ? (tutorWarning.bestSteps ?? null)
+                  : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             checkerAnimationDurationMs={checkerAnimationDurationMs}
@@ -1656,7 +2358,8 @@ export function App() {
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
               replayIndex === null &&
-              (!vsComputer || state.phase === "OpeningRoll" || activeDecisionPlayer === "White")
+              !autoPlay &&
+              (!vsComputer || state.phase === "OpeningRoll" || currentDecisionPlayer === "White")
             }
             lastGameWinner={replayIndex !== null ? null : state.last_game_winner}
             // The score is constant throughout a game; use that game's historical
@@ -1675,24 +2378,42 @@ export function App() {
             undoTrigger={undoTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
-              // If the player starts a new move while a previous Hints grade
-              // is still running, cancel that background task so the next AI
-              // turn cannot sit behind a stale evaluation in the serial worker.
-              if (shouldCancelHintsForUserMove(tutorMode, isTutorAnalyzing, steps.length, pendingHint !== null)) {
+              const nextKey = steps.length && snapshot?.ogid
+                ? makeTutorMoveKey(snapshot.ogid, steps, snapshot.state)
+                : null;
+              const queuedKey = pendingHint
+                ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps, pendingHint.positionBefore)
+                : null;
+              const activeKey = tutorEvaluationRef.current?.key ?? null;
+              if (
+                tutorMode === "hints" &&
+                ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey))
+              ) {
                 tutorRunIdRef.current += 1;
-                // A queued Hints grade has not acquired the engine yet; discard it
-                // without interrupting the computer's active search.
+                tutorEvaluationRef.current = null;
+                setPendingHint(null);
                 if (isTutorAnalyzing) {
-                  if (activeEngine === "hedgehog") hedgeHog.dispose();
+                  const tutorEngine = snapshot ? getTutorAnalysisEngine(snapshot.state.mode, activeEngine) : activeEngine;
+                  if (tutorEngine === "hedgehog") hedgeHog.dispose();
                   else invoke("cancel_engine_analysis").catch(() => {});
                   setIsTutorAnalyzing(false);
                 }
-                if (pendingHint) setPendingHint(null);
               }
               setTutorWarning(null);
               setRestoredPendingSteps(steps);
               setRestoredDiceSwapped(swapped);
               syncUiAutoSave(steps, swapped, vsComputer);
+              if (
+                tutorMode === "hints" &&
+                snapshot?.state &&
+                snapshot.ogid &&
+                isCompleteLegalMove(steps, legal_moves)
+              ) {
+                const completeKey = makeTutorMoveKey(snapshot.ogid, steps, snapshot.state);
+                if (tutorEvaluationRef.current?.key !== completeKey && queuedKey !== completeKey) {
+                  setPendingHint({ positionBefore: snapshot.state, steps, positionOgid: snapshot.ogid });
+                }
+              }
             }}
             onRollDice={() =>
               state.phase === "OpeningRoll"
@@ -1704,6 +2425,10 @@ export function App() {
               runAction("respond_double", { take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
+            resignationOffer={state.resignation_offer}
+            onRespondResignation={(accept) =>
+              runAction("respond_resignation", { accept }, accept ? "انصراف پذیرفته شد." : "انصراف رد شد؛ بازی ادامه دارد.")
+            }
             onStartNextGame={() => runAction("start_next_game")}
             onNewMatch={() => setShowMatchMenu(true)}
           />
@@ -1743,15 +2468,28 @@ export function App() {
               <span className="muted-inline" role="status">
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
+              {tutorMode === "tutor" && (
+                <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی" onClick={() => setShowTutorSettings((value) => !value)}>⚙</button>
+              )}
             </div>
+            {showTutorSettings && tutorMode === "tutor" && (
+              <label className="settings-field tutor-settings-field">
+                <span>کمک برای</span>
+                <select value={tutorHelpFor} onChange={(event) => changeTutorHelpFor(event.target.value as TutorHelpFor)}>
+                  <option value="all">همهٔ تصمیم‌ها</option>
+                  <option value="checker">فقط حرکت مهره‌ها</option>
+                  <option value="cube">فقط تصمیم‌های کیوب</option>
+                </select>
+              </label>
+            )}
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
-              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hands_off"); try { window.localStorage?.setItem("bg_tutor_mode", "hands_off"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => changeTutorMode("hands_off")}>
                 Hands-off
               </button>
-              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("hints"); try { window.localStorage?.setItem("bg_tutor_mode", "hints"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => changeTutorMode("hints")}>
                 Hints
               </button>
-              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => { tutorRunIdRef.current += 1; setIsTutorAnalyzing(false); setTutorMode("tutor"); try { window.localStorage?.setItem("bg_tutor_mode", "tutor"); } catch { /* session setting remains active */ } setTutorWarning(null); setTutorFeedback(null); }}>
+              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => changeTutorMode("tutor")}>
                 Tutor
               </button>
             </div>
@@ -1759,11 +2497,41 @@ export function App() {
               {tutorMode === "hands_off"
                 ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
                 : tutorMode === "hints"
-                  ? "حرکت را متوقف نمی‌کند؛ هشدار پس از ثبت و آماده‌شدن تحلیل نمایش داده می‌شود"
-                  : "حرکت بسیار اشتباه را پیش از ثبت متوقف می‌کند"}
+                  ? "پیش از تأیید نهایی حرکت هشدار کوتاه می‌دهد؛ هرگز جلوی ثبت حرکت را نمی‌گیرد."
+                  : tutorHelpFor === "cube"
+                    ? "Tutor فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب را بررسی می‌کند."
+                    : tutorHelpFor === "checker"
+                      ? "Tutor فقط خطاهای حرکت مهره‌ها را بررسی می‌کند."
+                      : "پس از ثبت حرکت، کیفیت تصمیم، میزان افت Equity و بهترین حرکت را نشان می‌دهد؛ بازی متوقف نمی‌شود."}
             </p>
+            {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
+              <p className="muted" role="status" data-testid="match-play-tutor-engine">
+                ارزیابی مربی در Match Play به‌صورت خودکار با HedgeHog و معیار MWC انجام می‌شود؛ انتخاب GNUbg فقط برای تحلیل مقایسه‌ای جداگانه است.
+              </p>
+            )}
 
-            {tutorMode === "tutor" && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
+
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
+              <div className="tutor-feedback-line" data-testid="cube-offer-advice" role="status">
+                <strong>راهنمای تصمیم Double / No Double</strong>
+                <strong>پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</strong>
+                <span>No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                <span>Double / Take: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                <span>Double / Pass: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</b></span>
+                {cubeOfferAdvice.beaver_take_equity !== null && <span>Double / Beaver: <b className="mono">{formatCubeEquity(cubeOfferAdvice.beaver_take_equity, "EMG")}</b></span>}
+                {cubeOfferAdvice.equity_loss_if_double !== null && <span>افت در صورت Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_double, cubeOfferAdvice.grade_unit)}</b></span>}
+                {cubeOfferAdvice.equity_loss_if_no_double !== null && <span>افت در صورت No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_no_double, cubeOfferAdvice.grade_unit)}</b></span>}
+                <span>{cubeOfferAdvice.explanation_fa}</span>
+                <span className="muted-inline">{cubeOfferAdvice.engine_version ?? "HedgeHog"} · {cubeOfferAdvice.lookahead_rolls}-ply</span>
+              </div>
+            )}
+            {cubeOfferAdviceLoading && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
+              <div className="tutor-feedback-line muted-inline" data-testid="cube-offer-advice-loading">در حال تحلیل Double / No Double…</div>
+            )}
+            {cubeOfferAdviceError && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
+              <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
+            )}
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
                 <strong>راهنمای تصمیم کیوب</strong>
                 {cubeAdviceLoading ? (
@@ -1800,7 +2568,7 @@ export function App() {
                 ) : null}
               </div>
             )}
-            {tutorFeedback ? (
+            {tutorFeedback && tutorMode === "tutor" ? (
               <>
                 <div className="tutor-feedback-line">
                   {tutorFeedback.error_class !== "NotClassified" && (
@@ -1814,7 +2582,13 @@ export function App() {
               </>
             ) : (
               <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing ? "در حال بررسی حرکت پیش از ثبت…" : tutorMode === "hands_off" ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید." : "حرکت ثبت می‌شود و هشدار پس از آماده‌شدن تحلیل نمایش داده می‌شود."}
+                {isTutorAnalyzing
+                  ? "در حال بررسی حرکت کامل‌شده…"
+                  : tutorMode === "hands_off"
+                    ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید."
+                    : tutorMode === "hints"
+                      ? "Hints پیش از تأیید نهایی حرکت بررسی می‌کند و مانع ثبت نمی‌شود."
+                      : "Tutor پس از ثبت حرکت، ارزیابی و بهترین گزینه را نمایش می‌دهد؛ نوبت بازی ادامه دارد."}
               </div>
             )}
           </section>
@@ -1825,11 +2599,12 @@ export function App() {
             onHedgehogModelChange={(model) => {
               setHedgehogModel(model);
               try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-              setHintResult(null);
+              clearHintResult();
               setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
             }}
             onEngineChange={async (next) => {
               setActiveEngine(next);
+              clearHintResult();
               try {
                 window.localStorage?.setItem("bg_active_engine", next);
               } catch {
@@ -1847,7 +2622,7 @@ export function App() {
             enginePathInput={enginePathInput}
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
-            hintResult={hintResult}
+            hintResult={visibleHintResult}
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
@@ -2231,15 +3006,29 @@ export function App() {
         <StudyPanel
           currentOgid={snapshot?.ogid ?? null}
           currentDice={snapshot?.state.dice ? [snapshot.state.dice.d1, snapshot.state.dice.d2] : null}
-          onLoadOgid={(value) => {
-            void (async () => {
-              const saved = await handleSave();
-              if (!saved) return;
-              await runAction("load_ogid_position", { ogid: value }, "Loaded study position on the board.");
-              setShowStudy(false);
-            })();
+          analysisModelId={hedgehogModel}
+          previewSnapshot={studyPreviewSnapshot}
+          onPreviewOgid={async (value) => {
+            const requestId = ++studyPreviewRequestRef.current;
+            try {
+              const preview = await invoke<MatchSnapshot>("preview_ogid_position", { ogid: value });
+              if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
+            } catch (error) {
+              if (requestId === studyPreviewRequestRef.current) setErrorMsg(String(error));
+            }
           }}
-          onClose={() => setShowStudy(false)}
+          onAnalyzePosition={handleAnalyzeStudyPosition}
+          onEvaluateMove={handleEvaluateStudyMove}
+          onAppendStudyMove={async (position, steps) =>
+            invoke<string>("get_ogid_after_move", { positionBefore: position, playedSteps: steps })
+          }
+          onPreviewState={async (position) => {
+            const requestId = ++studyPreviewRequestRef.current;
+            const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
+            if (requestId === studyPreviewRequestRef.current) setStudyPreviewSnapshot(preview);
+            return preview;
+          }}
+          onClose={() => { studyPreviewRequestRef.current += 1; setShowStudy(false); setStudyPreviewSnapshot(null); }}
         />
       )}
       {showTranscribe && (

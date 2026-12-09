@@ -6,6 +6,7 @@ import {
   DiceRoll,
   MoveSequence,
   Player,
+  ResignationOffer,
   TurnPhase,
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
@@ -116,6 +117,8 @@ interface BoardProps {
   onOfferDouble: () => void;
   onRespondDouble: (take: boolean, isBeaver: boolean) => void;
   onRespondBeaver: (take: boolean) => void;
+  resignationOffer?: ResignationOffer | null;
+  onRespondResignation?: (accept: boolean) => void;
   onStartNextGame?: () => void;
   onNewMatch?: () => void;
 }
@@ -192,6 +195,11 @@ function stepMatchesDie(st: CheckerStep, die: number): boolean {
   return st.from <= die;
 }
 
+/** Hides destination checkers until their flying animation has actually landed. */
+export function getVisibleCheckerCount(totalCount: number, inFlightLandingCount: number): number {
+  return Math.max(0, totalCount - inFlightLandingCount);
+}
+
 export const Board: React.FC<BoardProps> = ({
   matchId = "",
   board,
@@ -221,6 +229,8 @@ export const Board: React.FC<BoardProps> = ({
   onOfferDouble,
   onRespondDouble,
   onRespondBeaver,
+  resignationOffer,
+  onRespondResignation,
   onStartNextGame,
   onNewMatch,
 }) => {
@@ -246,6 +256,7 @@ export const Board: React.FC<BoardProps> = ({
     pendingTimersRef.current.clear();
   }, []);
   const [arrowLayout, setArrowLayout] = useState<{
+    key: string;
     w: number;
     h: number;
     items: { x1: number; y1: number; x2: number; y2: number; r: number }[];
@@ -322,6 +333,17 @@ export const Board: React.FC<BoardProps> = ({
     if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
     return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
   }, [bestArrowSteps, canInteract, activePendingSteps]);
+
+  const arrowLayoutKey = useMemo(
+    () => JSON.stringify([
+      remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
+      previewBoard.points,
+      previewBoard.bar,
+      previewBoard.off,
+      turn,
+    ]),
+    [remainingBestArrowSteps, previewBoard, turn]
+  );
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
     () => computePlayableNextSteps(board, turn, dice, activePendingSteps, legalMoves),
@@ -410,17 +432,62 @@ export const Board: React.FC<BoardProps> = ({
     const frameEl = boardFrameRef.current;
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
-    const p1 = getPointPercentXY(turn, st.from);
-    const p2 = getPointPercentXY(turn, st.to);
+    const getCheckerCenter = (relPt: number, player: Player, slot: number): { x: number; y: number } | null => {
+      if (!frameEl) return null;
+      const frameRect = frameEl.getBoundingClientRect();
+      const originX = frameRect.left + frameEl.clientLeft;
+      const originY = frameRect.top + frameEl.clientTop;
+
+      if (relPt === 25) {
+        const region = frameEl.querySelector<HTMLElement>(
+          player === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top"
+        );
+        if (!region) return null;
+        const rect = (region.querySelector<HTMLElement>(".checker") ?? region).getBoundingClientRect();
+        return { x: rect.left - originX + rect.width / 2, y: rect.top - originY + rect.height / 2 };
+      }
+
+      if (relPt === 0) {
+        const half = frameEl.querySelector<HTMLElement>(
+          player === "White" ? ".tray-half-bottom" : ".tray-half-top"
+        );
+        if (!half) return null;
+        const rect = half.getBoundingClientRect();
+        return { x: rect.left - originX + rect.width / 2, y: rect.top - originY + rect.height / 2 };
+      }
+
+      if (relPt < 1 || relPt > 24) return null;
+      const canonicalIdx = relToCanonical(player, relPt);
+      const point = frameEl.querySelector<HTMLElement>(`[data-testid="point-${canonicalIdx}"]`);
+      if (!point) return null;
+      const pointRect = point.getBoundingClientRect();
+      const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
+      const checkerRect = checker?.getBoundingClientRect();
+      const checkerHeight = checkerRect?.height || 44;
+      const isTop = canonicalIdx >= 12;
+      return {
+        x: pointRect.left - originX + pointRect.width / 2,
+        y: isTop
+          ? pointRect.top - originY + checkerHeight / 2 + slot * checkerHeight
+          : pointRect.bottom - originY - checkerHeight / 2 - slot * checkerHeight,
+      };
+    };
+    const sourceCenter = getCheckerCenter(st.from, turn, 0);
+    const destinationCount = st.to > 0 && !st.hit
+      ? Math.max(0, relativeAt(previewBoard, turn, st.to))
+      : 0;
+    const destinationCenter = getCheckerCenter(st.to, turn, Math.min(destinationCount, 4));
+    const p1 = sourceCenter ?? getPointPercentXY(turn, st.from);
+    const p2 = destinationCenter ?? getPointPercentXY(turn, st.to);
     const batchId = animCounterRef.current++;
 
     const items: FlyingItem[] = [
       {
         batchId,
-        fromX: (p1.x / 100) * width,
-        fromY: (p1.y / 100) * height,
-        toX: (p2.x / 100) * width,
-        toY: (p2.y / 100) * height,
+        fromX: sourceCenter?.x ?? (p1.x / 100) * width,
+        fromY: sourceCenter?.y ?? (p1.y / 100) * height,
+        toX: destinationCenter?.x ?? (p2.x / 100) * width,
+        toY: destinationCenter?.y ?? (p2.y / 100) * height,
         player: turn,
         relTo: st.to,
         key: `${batchId}-main`,
@@ -430,14 +497,16 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getPointPercentXY(opp, oppFromRel);
-      const hitBar = getPointPercentXY(opp, 25);
+      const measuredHitStart = getCheckerCenter(oppFromRel, opp, 0);
+      const measuredHitBar = getCheckerCenter(25, opp, 0);
+      const hitStart = measuredHitStart ?? getPointPercentXY(opp, oppFromRel);
+      const hitBar = measuredHitBar ?? getPointPercentXY(opp, 25);
       items.push({
         batchId,
-        fromX: (hitStart.x / 100) * width,
-        fromY: (hitStart.y / 100) * height,
-        toX: (hitBar.x / 100) * width,
-        toY: (hitBar.y / 100) * height,
+        fromX: measuredHitStart?.x ?? (hitStart.x / 100) * width,
+        fromY: measuredHitStart?.y ?? (hitStart.y / 100) * height,
+        toX: measuredHitBar?.x ?? (hitBar.x / 100) * width,
+        toY: measuredHitBar?.y ?? (hitBar.y / 100) * height,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
@@ -579,7 +648,7 @@ export const Board: React.FC<BoardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = boardFrameRef.current;
     if (!frame || remainingBestArrowSteps.length === 0) {
       setArrowLayout(null);
@@ -662,8 +731,8 @@ export const Board: React.FC<BoardProps> = ({
       return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
     });
 
-    setArrowLayout({ w: fRect.width, h: fRect.height, items });
-  }, [remainingBestArrowSteps, previewBoard, turn]);
+    setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
+  }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove) return;
@@ -690,7 +759,7 @@ export const Board: React.FC<BoardProps> = ({
     const inFlightLanding = owner
       ? inFlightLandingCounts.get(owner)?.get(ownerRelPt) ?? 0
       : 0;
-    const count = Math.max(0, rawCount - inFlightLanding);
+    const count = getVisibleCheckerCount(rawCount, inFlightLanding);
     const isSource = canInteract && availableSources.has(relPt);
     const isDark = idx % 2 === 0;
 
@@ -757,7 +826,11 @@ export const Board: React.FC<BoardProps> = ({
         >
           <div className="bar-pip">{pipBlack}</div>
           <div className="bar-checkers-top">
-            {previewBoard.bar[1] > 0 && <div className="checker checker-black">{previewBoard.bar[1]}</div>}
+            {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
+              <div className="checker checker-black">
+                {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
+              </div>
+            )}
           </div>
           <div
             className={`cube-badge ${
@@ -768,7 +841,11 @@ export const Board: React.FC<BoardProps> = ({
             {cubeDisplay}
           </div>
           <div className="bar-checkers-bottom">
-            {previewBoard.bar[0] > 0 && <div className="checker checker-white">{previewBoard.bar[0]}</div>}
+            {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
+              <div className="checker checker-white">
+                {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
+              </div>
+            )}
           </div>
           <div className="bar-pip">{pipWhite}</div>
         </div>
@@ -786,16 +863,16 @@ export const Board: React.FC<BoardProps> = ({
         >
           <div className="tray-half tray-half-top">
             <div className="tray-chips-stack tray-chips-top">
-              {Array.from({ length: Math.min(previewBoard.off[1], 15) }).map((_, i) => (
+              {Array.from({ length: Math.min(getVisibleCheckerCount(previewBoard.off[1], inFlightLandingCounts.get("Black")?.get(0) ?? 0), 15) }).map((_, i) => (
                 <div key={i} className="bearoff-chip bearoff-chip-black" />
               ))}
             </div>
-            <span className="tray-count">{previewBoard.off[1]}</span>
+            <span className="tray-count">{getVisibleCheckerCount(previewBoard.off[1], inFlightLandingCounts.get("Black")?.get(0) ?? 0)}</span>
           </div>
           <div className="tray-half tray-half-bottom">
-            <span className="tray-count">{previewBoard.off[0]}</span>
+            <span className="tray-count">{getVisibleCheckerCount(previewBoard.off[0], inFlightLandingCounts.get("White")?.get(0) ?? 0)}</span>
             <div className="tray-chips-stack tray-chips-bottom">
-              {Array.from({ length: Math.min(previewBoard.off[0], 15) }).map((_, i) => (
+              {Array.from({ length: Math.min(getVisibleCheckerCount(previewBoard.off[0], inFlightLandingCounts.get("White")?.get(0) ?? 0), 15) }).map((_, i) => (
                 <div key={i} className="bearoff-chip bearoff-chip-white" />
               ))}
             </div>
@@ -806,7 +883,7 @@ export const Board: React.FC<BoardProps> = ({
           <FlyingChecker key={flying.key} item={flying} durationMs={checkerAnimationDurationMs} />
         ))}
 
-        {arrowLayout && arrowLayout.items.length > 0 && (
+        {arrowLayout?.key === arrowLayoutKey && arrowLayout.items.length > 0 && (
           <svg
             className="board-arrows-svg"
             viewBox={`0 0 ${arrowLayout.w} ${arrowLayout.h}`}
@@ -821,16 +898,10 @@ export const Board: React.FC<BoardProps> = ({
             {arrowLayout.items.map((it, idx) => {
               const mx = (it.x1 + it.x2) / 2;
               const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
+              // The destination is the exact center of the live checker slot.
+              // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
                 <g key={idx}>
-                  <circle
-                    cx={it.x2}
-                    cy={it.y2}
-                    r={it.r}
-                    fill="rgba(244, 239, 233, 0.25)"
-                    stroke="rgba(210, 158, 120, 0.65)"
-                    strokeWidth="2"
-                  />
                   <path
                     d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"
@@ -847,24 +918,24 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "OpeningRoll" && (
           <>
-            {dice && dice.d1 === dice.d2 ? (
+            {dice && dice.d1 === dice.d2 && (
               <div className="opening-tie-banner">
                 <span className="status-pill pill-warn" data-testid="opening-tie-banner">
-                  Tie ({dice.d1} vs {dice.d2}) — Re-rolling...
+                  Tie ({dice.d1} vs {dice.d2}) — roll both dice again
                 </span>
               </div>
-            ) : (
-              <div className="board-center-btn center-right">
-                <button
-                  type="button"
-                  className="btn-board-action btn-board-primary"
-                  onClick={onRollDice}
-                  data-testid="btn-roll-opening"
-                >
-                  Roll Opening
-                </button>
-              </div>
             )}
+            <div className="board-center-btn center-right">
+              <button
+                type="button"
+                className="btn-board-action btn-board-primary"
+                onClick={onRollDice}
+                disabled={!interactiveTurn}
+                data-testid="btn-roll-opening"
+              >
+                {dice && dice.d1 === dice.d2 ? "Re-roll Opening" : "Roll Opening"}
+              </button>
+            </div>
           </>
         )}
 
@@ -929,6 +1000,39 @@ export const Board: React.FC<BoardProps> = ({
             >
               Drop Beaver
             </button>
+          </div>
+        )}
+
+        {phase === "ResignationOffered" && resignationOffer && (
+          <div className="board-center-btn center-right cube-response-group" data-testid="resignation-response">
+            <span className="status-pill pill-warn">
+              {resignationOffer.offered_by} offers {resignationOffer.level === "Match" ? "whole-match" : resignationOffer.level.toLowerCase()} resignation
+            </span>
+            <span className="status-pill" data-testid="resignation-responder">
+              {resignationOffer.offered_by === "White" ? "Black" : "White"} must respond
+            </span>
+            {interactiveTurn ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-board-action btn-board-primary"
+                  onClick={() => onRespondResignation?.(true)}
+                  data-testid="btn-accept-resignation"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  className="btn-board-action btn-board-danger"
+                  onClick={() => onRespondResignation?.(false)}
+                  data-testid="btn-decline-resignation"
+                >
+                  Decline
+                </button>
+              </>
+            ) : (
+              <span className="status-pill">Waiting for opponent</span>
+            )}
           </div>
         )}
 

@@ -78,3 +78,33 @@ export function shouldAutoPlayStartAnotherGame(
 ): boolean {
   return phase === "GameOver" && scope === "whole_match";
 }
+
+
+/** Prevent the computer-turn loop from advancing a live game while a modal workspace is active. */
+export function shouldRunComputerTurn(
+  vsComputer: boolean,
+  autoPlay: boolean,
+  hasSnapshot: boolean,
+  homeScreenOpen: boolean,
+  aiAlreadyRunning: boolean,
+  resumePromptOpen: boolean,
+  replayActive: boolean,
+): boolean {
+  return (vsComputer || autoPlay) &&
+    hasSnapshot &&
+    !homeScreenOpen &&
+    !aiAlreadyRunning &&
+    !resumePromptOpen &&
+    !replayActive;
+}
+
+
+/** A stopped Auto-play cycle must not commit an in-flight turn owned only by Auto-play. */
+export function shouldCancelComputerTurnOnAutoPlayStop(
+  vsComputer: boolean,
+  activeDecisionPlayer: "White" | "Black",
+): boolean {
+  // In versus-computer mode, Black remains the normal computer opponent even
+  // after whole-board Auto-play is stopped; White's turn belongs to the user.
+  return !vsComputer || activeDecisionPlayer !== "Black";
+}
