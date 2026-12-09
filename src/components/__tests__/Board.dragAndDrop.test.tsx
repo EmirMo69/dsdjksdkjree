@@ -511,15 +511,15 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(getComputedStyle(frame as Element).direction).toBe("ltr");
   });
 
-  it("swaps dice order with Space when the board is focused", () => {
+  it("does not swap dice with Space when no complete move is staged", () => {
     const { onPendingStateChange } = renderBoard();
     const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
 
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
-    fireEvent.keyDown(board, { code: "Space" });
+    fireEvent.keyDown(board, { code: "Space", key: " " });
 
-    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
-    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
   it("switches the active die with right-click anywhere when no move is pending", () => {
