@@ -87,6 +87,46 @@ fn persist_autosave_snapshot(
     Ok(())
 }
 
+/// Apply a live-game transition to a private copy, persist the complete
+/// resulting state, and only then publish it to the in-memory match/UI.
+fn transition_match_and_persist<F>(
+    app: &AppState,
+    reset_pending: bool,
+    transition: F,
+) -> Result<MatchSnapshot, String>
+where
+    F: FnOnce(&mut MatchState) -> Result<(), String>,
+{
+    let snapshot = {
+        // Keep the same global lock order as autosave and match lifecycle code.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        let mut next = current.clone();
+        transition(&mut next)?;
+        let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
+        let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
+
+        // A failed SQLite write leaves the live state and transient UI data intact.
+        db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
+
+        *current = next;
+        if reset_pending {
+            pending.clear();
+            *dice_swapped = false;
+        }
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
 pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
     // Capture one coherent snapshot. Match lifecycle commands use this same
     // current-match -> pending-steps -> dice-orientation -> computer-mode order.
@@ -586,13 +626,7 @@ pub fn new_match(
 pub fn roll_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // Live play always uses the game RNG. Manual dice are confined to
     // isolated Transcribe snapshots and never mutate the active match.
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.roll_dice(None)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.roll_dice(None))
 }
 
 /// Rolls for Auto-play only if the exact position checked by the cube
@@ -966,13 +1000,7 @@ pub fn apply_ai_move_if_unchanged(
 
 #[tauri::command]
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.apply_move(steps)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.apply_move(steps))
 }
 
 #[tauri::command]
@@ -980,15 +1008,8 @@ pub fn offer_resignation(
     app: State<AppState>,
     level: ResignationLevel,
 ) -> Result<MatchSnapshot, String> {
-    let snapshot = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.offer_resignation(level)?;
-        build_snapshot(&guard)
-    };
-    // The offer may be made mid-move. Preserve staged checker steps and
-    // dice orientation until the opponent accepts or declines the offer.
-    persist_autosave_state(&app, false)?;
-    Ok(snapshot)
+    // Offering may interrupt a partially staged move; preserve transient steps.
+    transition_match_and_persist(&app, false, |next| next.offer_resignation(level))
 }
 
 #[tauri::command]
@@ -996,29 +1017,13 @@ pub fn respond_resignation(
     app: State<AppState>,
     accept: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snapshot = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_resignation(accept)?;
-        build_snapshot(&guard)
-    };
-    // Declining a resignation resumes the exact interrupted turn, including
-    // any checker steps already staged in the pending-move buffer. Only an
-    // accepted resignation ends that move and clears the transient steps.
-    persist_autosave_state(&app, accept)?;
-    Ok(snapshot)
+    transition_match_and_persist(&app, accept, |next| next.respond_resignation(accept))
 }
 
 #[tauri::command]
 pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.offer_double()?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.offer_double())
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeOfferAdvice {
@@ -1319,13 +1324,7 @@ pub fn respond_double(
     take: bool,
     is_beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_double(take, is_beaver)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.respond_double(take, is_beaver))
 }
 
 #[tauri::command]
@@ -1333,13 +1332,7 @@ pub fn respond_beaver(
     app: State<AppState>,
     take: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_beaver(take)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.respond_beaver(take))
 }
 
 /// Evaluates the original doubler's choice after the opponent has Beavered.
