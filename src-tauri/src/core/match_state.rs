@@ -718,7 +718,9 @@ mod beaver_tests {
 
     #[test]
     fn beaver_flag_cannot_be_combined_with_a_pass_response() {
-        let mut state = beaver_offer();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
         let before = serde_json::to_value(&state).unwrap();
         assert!(state.respond_double(false, true).is_err());
         assert_eq!(serde_json::to_value(&state).unwrap(), before);
