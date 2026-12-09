@@ -672,6 +672,30 @@ mod beaver_tests {
     }
 
     #[test]
+    fn malformed_imported_cube_offers_are_rejected_without_mutating_state() {
+        let mut wrong_turn = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_double().unwrap();
+        wrong_turn.turn = Player::Black;
+
+        let mut wrong_owner = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        wrong_owner.phase = TurnPhase::NeedRollOrDouble;
+        wrong_owner.offer_double().unwrap();
+        wrong_owner.cube.owner = Some(Player::Black);
+
+        let mut invalid_value = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        invalid_value.phase = TurnPhase::NeedRollOrDouble;
+        invalid_value.offer_double().unwrap();
+        invalid_value.cube.value = 3;
+
+        for mut state in [wrong_turn, wrong_owner, invalid_value] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_double(false, false).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn beaver_requires_a_second_decision_from_the_original_doubler() {
         let state = beaver_offer();
         assert_eq!(state.phase, TurnPhase::BeaverOffered);
