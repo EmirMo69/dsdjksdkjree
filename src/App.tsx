@@ -714,7 +714,7 @@ export function App() {
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
-          const useHedgeHogResignation = activeEngine === "hedgehog";
+          const useHedgeHogResignation = activeEngine !== "gnubg";
           let cubeSnap = snapshot;
 
           if (!useHedgeHogResignation) {
