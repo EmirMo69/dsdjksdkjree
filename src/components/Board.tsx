@@ -770,31 +770,30 @@ export const Board: React.FC<BoardProps> = ({
       if (chosen) context.applyChosenStep(chosen);
     };
     const handlePointerCancel = (event: PointerEvent) => {
-      const session = dragSessionRef.current;
-      if (session?.pointerId === event.pointerId) {
-        if (session.movedFar) suppressClickUntilRef.current = Date.now() + 350;
-        dragSessionRef.current = null;
-      }
+      if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
     };
     const handleWindowBlur = () => {
-      if (dragSessionRef.current?.movedFar) suppressClickUntilRef.current = Date.now() + 350;
       dragSessionRef.current = null;
     };
-    const clearClickSuppressionAfterClick = () => {
-      if (Date.now() < suppressClickUntilRef.current) suppressClickUntilRef.current = 0;
+    const suppressSyntheticClickAfterDrag = (event: MouseEvent) => {
+      if (Date.now() < suppressClickUntilRef.current) {
+        suppressClickUntilRef.current = 0;
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerCancel);
     window.addEventListener("blur", handleWindowBlur);
-    window.addEventListener("click", clearClickSuppressionAfterClick);
+    window.addEventListener("click", suppressSyntheticClickAfterDrag, true);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerCancel);
       window.removeEventListener("blur", handleWindowBlur);
-      window.removeEventListener("click", clearClickSuppressionAfterClick);
+      window.removeEventListener("click", suppressSyntheticClickAfterDrag, true);
     };
   }, []);
 
