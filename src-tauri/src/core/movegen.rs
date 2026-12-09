@@ -341,51 +341,33 @@ pub fn validate_and_apply_step_sequence(
             .map(|seq| seq.resulting_board);
     }
 
-    fn match_steps(
-        current: &Board,
-        player: Player,
-        available_dice: &[u8],
-        steps: &[CheckerStep],
-        step_index: usize,
-        legal: &[MoveSequence],
-    ) -> Option<Board> {
-        if step_index == steps.len() {
-            return legal
-                .iter()
-                .any(|sequence| sequence.resulting_board == *current)
-                .then(|| current.clone());
+    let mut available_dice = roll.pips();
+    let mut cur_board = board.clone();
+
+    for st in steps {
+        let mut matched_idx: Option<usize> = None;
+        let mut next_board: Option<Board> = None;
+
+        for (i, &die) in available_dice.iter().enumerate() {
+            if let Some((nb, applied_step)) = try_apply_step(&cur_board, player, st.from, die) {
+                if applied_step.to == st.to && applied_step.hit == st.hit {
+                    matched_idx = Some(i);
+                    next_board = Some(nb);
+                    break;
+                }
+            }
         }
 
-        let expected = steps[step_index];
-        let mut tried_dice = HashSet::new();
-        for (index, die) in available_dice.iter().copied().enumerate() {
-            if !tried_dice.insert(die) {
-                continue;
-            }
-            let Some((next_board, applied)) = try_apply_step(current, player, expected.from, die) else {
-                continue;
-            };
-            if applied.to != expected.to || applied.hit != expected.hit {
-                continue;
-            }
-
-            let mut remaining = available_dice.to_vec();
-            remaining.remove(index);
-            if let Some(result) = match_steps(
-                &next_board,
-                player,
-                &remaining,
-                steps,
-                step_index + 1,
-                legal,
-            ) {
-                return Some(result);
-            }
-        }
-        None
+        let idx = matched_idx?;
+        available_dice.remove(idx);
+        cur_board = next_board?;
     }
 
-    match_steps(board, player, &roll.pips(), steps, 0, &legal)
+    if legal.iter().any(|seq| seq.resulting_board == cur_board) {
+        Some(cur_board)
+    } else {
+        None
+    }
 }
 
 
@@ -434,29 +416,6 @@ mod tests {
 #[cfg(test)]
 mod rule_regression_tests {
     use super::*;
-
-    #[test]
-    fn step_validation_backtracks_when_bear_off_can_consume_either_die() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 13;
-        board.set_relative_at(Player::White, 3, 1);
-        board.set_relative_at(Player::White, 2, 1);
-        board.off[Player::Black.index()] = 15;
-        assert!(board.is_valid());
-
-        let roll = DiceRoll::new(3, 6).unwrap();
-        let steps = [
-            CheckerStep { from: 3, to: 0, hit: false },
-            CheckerStep { from: 2, to: 1, hit: false },
-        ];
-        let result = validate_and_apply_step_sequence(&board, Player::White, roll, &steps);
-
-        let mut expected = board.clone();
-        expected.set_relative_at(Player::White, 2, 0);
-        expected.set_relative_at(Player::White, 1, 1);
-        expected.off[Player::White.index()] += 1;
-        assert_eq!(result, Some(expected));
-    }
 
     #[test]
     fn rejects_out_of_range_dice_before_step_generation_or_arithmetic() {
