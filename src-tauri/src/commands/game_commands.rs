@@ -793,7 +793,10 @@ pub fn respond_resignation(
         guard.respond_resignation(accept)?;
         build_snapshot(&guard)
     };
-    persist_autosave_state(&app, true)?;
+    // Declining a resignation resumes the exact interrupted turn, including
+    // any checker steps already staged in the pending-move buffer. Only an
+    // accepted resignation ends that move and clears the transient steps.
+    persist_autosave_state(&app, accept)?;
     Ok(snapshot)
 }
 
@@ -2689,7 +2692,8 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             guard.respond_resignation(accept)?;
             build_snapshot(&guard)
         };
-        persist_autosave_state(&app, true)?;
+        // A declined offer resumes the interrupted move; an accepted offer ends it.
+        persist_autosave_state(&app, accept)?;
         return Ok(snapshot);
     }
 
@@ -4126,6 +4130,43 @@ mod resignation_response_command_tests {
     }
 }
 
+
+#[cfg(test)]
+mod resignation_autosave_tests {
+    use super::*;
+
+    fn test_app_state() -> AppState {
+        AppState {
+            current_match: Mutex::new(MatchState::new(GameMode::MoneyGame, 0, false, false)),
+            db: Mutex::new(Database::open_in_memory().expect("in-memory DB")),
+            gnubg: Arc::new(GnuBgAdapter::new(None)),
+            active_engine: Mutex::new(EngineKind::Auto),
+            rollout_cancel: Arc::new(AtomicBool::new(false)),
+            pending_steps: Mutex::new(vec![CheckerStep { from: 24, to: 23, hit: false }]),
+            dice_swapped: Mutex::new(true),
+            vs_computer: Mutex::new(false),
+            last_autosave_digest: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn declining_resignation_preserves_partial_move_and_dice_orientation() {
+        let app = test_app_state();
+        persist_autosave_state(&app, false).expect("persist declined offer");
+        let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(saved.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
+        assert!(saved.dice_swapped);
+    }
+
+    #[test]
+    fn accepting_resignation_clears_partial_move_and_dice_orientation() {
+        let app = test_app_state();
+        persist_autosave_state(&app, true).expect("persist accepted offer");
+        let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert!(saved.pending_steps.is_empty());
+        assert!(!saved.dice_swapped);
+    }
+}
 
 #[cfg(test)]
 mod ai_resignation_decision_tests {
