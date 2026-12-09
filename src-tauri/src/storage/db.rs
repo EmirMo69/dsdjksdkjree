@@ -618,6 +618,26 @@ mod tests {
     }
 
     #[test]
+    fn home_start_fresh_archives_old_match_and_persists_clean_free_play_state() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut previous = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        previous.turn_index = 2;
+        previous.phase = TurnPhase::NeedRollOrDouble;
+        let pending = vec![];
+        db.save_autosave(&previous, &pending, true, true).unwrap();
+
+        let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.archive_and_save_new_match(&previous, &pending, &next, false).unwrap();
+
+        assert_eq!(db.load_match(&previous.id).unwrap(), previous);
+        let active = db.load_autosave().unwrap().expect("new Free Play autosave");
+        assert_eq!(active.state, next);
+        assert!(active.pending_steps.is_empty());
+        assert!(!active.dice_swapped);
+        assert!(!active.vs_computer);
+    }
+
+    #[test]
     fn home_start_fresh_atomically_archives_resumable_autosave_and_clears_it() {
         let mut db = Database::open_in_memory().unwrap();
         let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
