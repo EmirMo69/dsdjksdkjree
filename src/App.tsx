@@ -952,8 +952,10 @@ export function App() {
           "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
         (cmd === "respond_resignation" && Boolean(args?.accept)) ||
         (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
-      if (cmd === "new_match") {
+      if (["new_match", "load_saved_match", "resume_previous_game", "start_next_game", "discard_autosave_and_start_new"].includes(cmd)) {
         setPendingHint(null);
+      }
+      if (cmd === "new_match") {
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
         setAiPendingSteps([]);
@@ -2338,7 +2340,10 @@ export function App() {
                 ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps)
                 : null;
               const activeKey = tutorEvaluationRef.current?.key ?? null;
-              if ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey)) {
+              if (
+                (activeKey && activeKey !== nextKey) ||
+                (queuedKey && queuedKey !== nextKey && tutorMode !== "tutor")
+              ) {
                 tutorRunIdRef.current += 1;
                 tutorEvaluationRef.current = null;
                 setPendingHint(null);
