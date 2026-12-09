@@ -708,6 +708,21 @@ export const Board: React.FC<BoardProps> = ({
     if (chosen) applyChosenStep(chosen);
   };
 
+  const dragContextRef = useRef({
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  });
+  dragContextRef.current = {
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  };
+
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
       const session = dragSessionRef.current;
@@ -730,7 +745,8 @@ export const Board: React.FC<BoardProps> = ({
       const frame = boardFrameRef.current;
       const insideBoard = Boolean(target && frame?.contains(target));
       if (insideBoard) suppressClickUntilRef.current = Date.now() + 350;
-      if (!insideBoard || !target || !canInteract || matchedCompleteMove) return;
+      const context = dragContextRef.current;
+      if (!insideBoard || !target || !context.canInteract || context.matchedCompleteMove) return;
 
       const point = target.closest<HTMLElement>('[data-testid^="point-"]');
       const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
@@ -739,7 +755,7 @@ export const Board: React.FC<BoardProps> = ({
       if (point) {
         const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
         if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
-          toPt = canonicalToRel(turn, canonicalIdx);
+          toPt = canonicalToRel(context.turn, canonicalIdx);
         }
       } else if (tray) {
         toPt = 0;
@@ -747,8 +763,8 @@ export const Board: React.FC<BoardProps> = ({
         toPt = 25;
       }
       if (toPt === null || toPt === session.fromPt) return;
-      const chosen = playableRemainingSteps.find((step) => step.from === session.fromPt && step.to === toPt);
-      if (chosen) applyChosenStep(chosen);
+      const chosen = context.playableRemainingSteps.find((step) => step.from === session.fromPt && step.to === toPt);
+      if (chosen) context.applyChosenStep(chosen);
     };
     const handlePointerCancel = (event: PointerEvent) => {
       if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
@@ -767,7 +783,7 @@ export const Board: React.FC<BoardProps> = ({
       window.removeEventListener("pointercancel", handlePointerCancel);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [canInteract, matchedCompleteMove, playableRemainingSteps, turn, applyChosenStep]);
+  }, []);
 
   useEffect(() => {
     dragSessionRef.current = null;
