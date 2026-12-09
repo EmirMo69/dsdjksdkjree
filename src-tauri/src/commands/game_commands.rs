@@ -3528,9 +3528,8 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
     Ok(snap)
 }
 
-#[tauri::command]
-pub fn sync_ui_autosave(
-    app: State<AppState>,
+fn sync_ui_autosave_state(
+    app: &AppState,
     pending_steps: Vec<CheckerStep>,
     dice_swapped: bool,
     vs_computer: bool,
@@ -3546,7 +3545,7 @@ pub fn sync_ui_autosave(
     // Persist the requested transient state before publishing it to the shared
     // runtime locks. A failed SQLite write must leave the in-memory state intact.
     persist_autosave_snapshot(
-        &app,
+        app,
         current.clone(),
         pending_steps.clone(),
         dice_swapped,
@@ -3557,6 +3556,16 @@ pub fn sync_ui_autosave(
     *app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")? = dice_swapped;
     *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")? = vs_computer;
     Ok(())
+}
+
+#[tauri::command]
+pub fn sync_ui_autosave(
+    app: State<AppState>,
+    pending_steps: Vec<CheckerStep>,
+    dice_swapped: bool,
+    vs_computer: bool,
+) -> Result<(), String> {
+    sync_ui_autosave_state(&app, pending_steps, dice_swapped, vs_computer)
 }
 
 
@@ -4818,6 +4827,34 @@ mod resignation_autosave_tests {
         assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
         assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
         assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_ui_autosave_does_not_publish_transient_state() {
+        let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(6, 1).unwrap());
+        }
+        let pending = {
+            let state = app.current_match.lock().unwrap();
+            generate_legal_moves(&state.board, state.turn, state.dice.unwrap())[0].steps
+                .first().copied().into_iter().collect::<Vec<_>>()
+        };
+        *app.pending_steps.lock().unwrap() = pending.clone();
+        *app.dice_swapped.lock().unwrap() = false;
+        *app.vs_computer.lock().unwrap() = false;
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        let error = sync_ui_autosave_state(&app, pending.clone(), true, true)
+            .expect_err("read-only SQLite must reject the UI autosave");
+
+        assert!(error.to_lowercase().contains("readonly") || error.to_lowercase().contains("read-only"));
+        assert_eq!(*app.pending_steps.lock().unwrap(), pending);
+        assert!(!*app.dice_swapped.lock().unwrap());
+        assert!(!*app.vs_computer.lock().unwrap());
         assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
     }
 
