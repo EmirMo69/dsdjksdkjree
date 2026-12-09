@@ -51,35 +51,13 @@ pub struct ResumeGamePayload {
     pub vs_computer: bool,
 }
 
-pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
-    if reset_pending {
-        if let Ok(mut p) = app.pending_steps.lock() {
-            p.clear();
-        }
-        if let Ok(mut s) = app.dice_swapped.lock() {
-            *s = false;
-        }
-    }
-
-    let state = app
-        .current_match
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
-    let pending = app
-        .pending_steps
-        .lock()
-        .map_err(|_| "Pending lock poisoned")?
-        .clone();
-    let dice_swapped = *app
-        .dice_swapped
-        .lock()
-        .map_err(|_| "Swapped lock poisoned")?;
-    let vs_computer = *app
-        .vs_computer
-        .lock()
-        .map_err(|_| "Mode lock poisoned")?;
-
+fn persist_autosave_snapshot(
+    app: &AppState,
+    state: MatchState,
+    pending: Vec<CheckerStep>,
+    dice_swapped: bool,
+    vs_computer: bool,
+) -> Result<(), String> {
     let digest = format!(
         "{}|{:?}|{}|{}",
         serde_json::to_string(&state).unwrap_or_default(),
@@ -106,6 +84,36 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         *last = Some(digest);
     }
     Ok(())
+}
+
+pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
+    // Capture one coherent snapshot. Match lifecycle commands use this same
+    // current-match -> pending-steps -> dice-orientation -> computer-mode order.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut pending = app
+        .pending_steps
+        .lock()
+        .map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app
+        .dice_swapped
+        .lock()
+        .map_err(|_| "Swapped lock poisoned")?;
+    let vs_computer = app
+        .vs_computer
+        .lock()
+        .map_err(|_| "Mode lock poisoned")?;
+
+    if reset_pending {
+        pending.clear();
+        *swapped = false;
+    }
+
+    let state = current.clone();
+    let pending = pending.clone();
+    let dice_swapped = *swapped;
+    let vs_computer = *vs_computer;
+    drop(vs_computer);\n    drop(swapped);\n    drop(pending);\n    drop(current);
+    persist_autosave_snapshot(app, state, pending, dice_swapped, vs_computer)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -523,11 +531,11 @@ pub fn new_match(
         // Keep the same lock order as load_saved_match and archive the exact
         // live state before replacing it. A failed DB operation must leave the
         // active match and its analysis untouched.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app
             .vs_computer
             .lock()
@@ -1138,11 +1146,11 @@ pub fn respond_beaver(
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         // Match the lock order used by new_match/load_saved_match.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         // Prepare the transition on a copy. A failed state transition or database
         // write must leave the live completed game untouched.
         let mut next_state = current.clone();
@@ -2956,16 +2964,34 @@ pub fn sync_ui_autosave(
     dice_swapped: bool,
     vs_computer: bool,
 ) -> Result<(), String> {
-    if let Ok(mut p) = app.pending_steps.lock() {
-        *p = pending_steps;
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = dice_swapped;
-    }
-    if let Ok(mut vc) = app.vs_computer.lock() {
-        *vc = vs_computer;
-    }
-    persist_autosave_state(&app, false)
+    // Serialize UI transient state with the live match so autosave cannot
+    // combine pending steps from one turn with the board from another.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut pending = app
+        .pending_steps
+        .lock()
+        .map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app
+        .dice_swapped
+        .lock()
+        .map_err(|_| "Swapped lock poisoned")?;
+    let mut mode = app
+        .vs_computer
+        .lock()
+        .map_err(|_| "Mode lock poisoned")?;
+    *pending = pending_steps;
+    *swapped = dice_swapped;
+    *mode = vs_computer;
+
+    let state = current.clone();
+    let pending_snapshot = pending.clone();
+    let swapped_snapshot = *swapped;
+    let mode_snapshot = *mode;
+    drop(mode);
+    drop(swapped);
+    drop(pending);
+    drop(current);
+    persist_autosave_snapshot(&app, state, pending_snapshot, swapped_snapshot, mode_snapshot)
 }
 
 
