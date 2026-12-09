@@ -175,7 +175,14 @@ export function getUsedDiceFlags(
   pendingSteps: CheckerStep[],
   legalMoves: MoveSequence[],
 ): [boolean, boolean] {
-  if (!dice || pendingSteps.length === 0) return [false, false];
+  if (
+    !dice ||
+    !Number.isInteger(dice.d1) ||
+    !Number.isInteger(dice.d2) ||
+    dice.d1 < 1 || dice.d1 > 6 ||
+    dice.d2 < 1 || dice.d2 > 6 ||
+    pendingSteps.length === 0
+  ) return [false, false];
   if (dice.d1 === dice.d2) {
     return [pendingSteps.length >= 2, pendingSteps.length >= 4];
   }
@@ -226,7 +233,14 @@ export function computePlayableNextSteps(
   remainingDice: number[];
   isMoveComplete: boolean;
 } {
-  if (!dice || legalMoves.length === 0) {
+  if (
+    !dice ||
+    !Number.isInteger(dice.d1) ||
+    !Number.isInteger(dice.d2) ||
+    dice.d1 < 1 || dice.d1 > 6 ||
+    dice.d2 < 1 || dice.d2 > 6 ||
+    legalMoves.length === 0
+  ) {
     return { playableSteps: [], remainingDice: [], isMoveComplete: false };
   }
 

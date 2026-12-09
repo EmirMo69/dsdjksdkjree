@@ -23,6 +23,23 @@ describe("computePlayableNextSteps", () => {
     { steps: [hitMove], resulting_board: resultingBoard },
   ];
 
+  it("rejects invalid dice before deriving playable steps or used-die flags", () => {
+    for (const invalid of [
+      { d1: 0, d2: 2 },
+      { d1: 7, d2: 2 },
+      { d1: 1.5, d2: 2 },
+    ] as unknown as DiceRoll[]) {
+      const result = computePlayableNextSteps(board, "White", invalid, [], legalMoves);
+      expect(result).toEqual({
+        playableSteps: [],
+        remainingDice: [],
+        isMoveComplete: false,
+      });
+      expect(getUsedDiceFlags(invalid, [invalid.d1, invalid.d2], [hitMove], legalMoves))
+        .toEqual([false, false]);
+    }
+  });
+
   it("rejects a pending step whose hit flag disagrees with the board", () => {
     const staleStep: CheckerStep = { ...hitMove, hit: false };
 
