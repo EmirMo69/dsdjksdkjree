@@ -600,29 +600,33 @@ mod rule_regression_tests {
     }
 
     #[test]
-    fn a_checker_cannot_bear_off_while_another_remains_outside_home() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 13;
-        board.set_relative_at(Player::White, 4, 1);
-        board.set_relative_at(Player::White, 7, 1);
-        board.off[Player::Black.index()] = 15;
+    fn a_checker_cannot_bear_off_while_another_remains_outside_home_for_either_player() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.off[player.index()] = 13;
+            board.set_relative_at(player, 4, 1);
+            board.set_relative_at(player, 7, 1);
+            board.off[player.opponent().index()] = 15;
 
-        assert!(!board.can_bear_off(Player::White));
-        assert!(try_apply_step(&board, Player::White, 4, 4).is_none());
+            assert!(!board.can_bear_off(player), "{player:?} still has a checker outside home");
+            assert!(try_apply_step(&board, player, 4, 4).is_none());
+        }
     }
 
     #[test]
-    fn overshoot_bear_off_uses_highest_occupied_home_point_only() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 12;
-        board.set_relative_at(Player::White, 4, 1);
-        board.set_relative_at(Player::White, 6, 1);
-        board.set_relative_at(Player::White, 1, 1);
-        board.off[Player::Black.index()] = 15;
+    fn overshoot_bear_off_uses_highest_occupied_home_point_only_for_either_player() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.off[player.index()] = 12;
+            board.set_relative_at(player, 4, 1);
+            board.set_relative_at(player, 6, 1);
+            board.set_relative_at(player, 1, 1);
+            board.off[player.opponent().index()] = 15;
 
-        assert!(try_apply_step(&board, Player::White, 4, 6).is_none());
-        assert!(try_apply_step(&board, Player::White, 6, 6).is_some());
-        assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
+            assert!(try_apply_step(&board, player, 4, 6).is_none(), "{player:?}");
+            assert!(try_apply_step(&board, player, 6, 6).is_some(), "{player:?}");
+            assert!(try_apply_step(&board, player, 1, 6).is_none(), "{player:?}");
+        }
     }
 }
 
