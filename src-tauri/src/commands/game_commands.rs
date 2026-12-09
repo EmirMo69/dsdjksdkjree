@@ -98,7 +98,7 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         .dice_swapped
         .lock()
         .map_err(|_| "Swapped lock poisoned")?;
-    let vs_computer = app
+    let vs_computer_guard = app
         .vs_computer
         .lock()
         .map_err(|_| "Mode lock poisoned")?;
@@ -109,11 +109,20 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
     }
 
     let state = current.clone();
-    let pending = pending.clone();
-    let dice_swapped = *swapped;
-    let vs_computer = *vs_computer;
-    drop(vs_computer);\n    drop(swapped);\n    drop(pending);\n    drop(current);
-    persist_autosave_snapshot(app, state, pending, dice_swapped, vs_computer)
+    let pending_snapshot = pending.clone();
+    let dice_swapped_snapshot = *swapped;
+    let vs_computer_snapshot = *vs_computer_guard;
+    drop(vs_computer_guard);
+    drop(swapped);
+    drop(pending);
+    drop(current);
+    persist_autosave_snapshot(
+        app,
+        state,
+        pending_snapshot,
+        dice_swapped_snapshot,
+        vs_computer_snapshot,
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
