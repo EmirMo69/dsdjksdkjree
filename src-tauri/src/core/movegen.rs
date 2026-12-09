@@ -512,3 +512,72 @@ mod rule_regression_tests {
         assert!(try_apply_step(&board, Player::White, 1, 6).is_none());
     }
 }
+
+
+#[cfg(test)]
+mod partial_pending_move_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_a_valid_incomplete_prefix_of_a_legal_move_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let board = Board::standard();
+            let roll = DiceRoll::new(6, 1).unwrap();
+            let first_step = generate_legal_moves(&board, player, roll)
+                .into_iter()
+                .find_map(|sequence| sequence.steps.first().copied())
+                .expect("standard position should have a legal first step");
+
+            assert!(is_valid_partial_step_sequence(
+                &board,
+                player,
+                roll,
+                &[first_step],
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_a_pending_step_that_cannot_be_applied_to_the_saved_position() {
+        let board = Board::standard();
+        let roll = DiceRoll::new(6, 1).unwrap();
+        let invalid = CheckerStep {
+            from: 24,
+            to: 1,
+            hit: false,
+        };
+
+        assert!(!is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            roll,
+            &[invalid],
+        ));
+    }
+
+    #[test]
+    fn rejects_a_pending_step_with_an_incorrect_hit_flag() {
+        let board = Board::standard();
+        let roll = DiceRoll::new(6, 1).unwrap();
+        let mut step = generate_legal_moves(&board, Player::White, roll)[0].steps[0];
+        step.hit = !step.hit;
+
+        assert!(!is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            roll,
+            &[step],
+        ));
+    }
+
+    #[test]
+    fn accepts_an_empty_pending_sequence_without_changing_the_move_state() {
+        let board = Board::standard();
+        assert!(is_valid_partial_step_sequence(
+            &board,
+            Player::White,
+            DiceRoll::new(3, 5).unwrap(),
+            &[],
+        ));
+    }
+}
