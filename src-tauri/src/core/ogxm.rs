@@ -130,7 +130,7 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
                         record.player,
                         dice,
                         &record.steps,
-                    ).map_err(|error| format!("OGXM history contains an illegal checker move: {error}"))?;
+                    ).ok_or("OGXM history contains an illegal checker move.")?;
                     if applied != record.board_after {
                         return Err("OGXM checker steps do not produce the recorded post-action board.".into());
                     }

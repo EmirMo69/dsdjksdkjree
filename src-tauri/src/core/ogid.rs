@@ -280,14 +280,14 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     // In all other phases, the color field names the player who reached the
     // position and therefore the opposite player is to move.
     let last_mover = match parts[4] {
-        "W" => Some(Player::White),
-        "B" => Some(Player::Black),
+        "W" => Player::White,
+        "B" => Player::Black,
         _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
     };
     let turn = if game_state == "IW" {
         Player::White
     } else {
-        last_mover.expect("validated OGID color").opponent()
+        last_mover.opponent()
     };
     let offered_by = match cube_action {
         'N' | 'T' => None,
