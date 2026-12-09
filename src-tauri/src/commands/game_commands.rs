@@ -2718,13 +2718,19 @@ pub async fn check_ai_turn_decision(
 
 /// Invalidates an in-flight AI response/turn before the UI leaves the live board.
 #[tauri::command]
-pub fn cancel_ai_turn(app: State<AppState>) -> Result<(), String> {
+pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // Serialize cancellation with the final state mutation: either the AI action
-    // commits first and is included in the next autosave, or cancellation wins.
-    let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
-    app.gnubg.cancel_active();
-    Ok(())
+    // commits first and is returned below, or cancellation wins. Returning the
+    // authoritative snapshot prevents the UI from retaining pre-roll state when
+    // an AI turn was interrupted after rolling but before applying its move.
+    let snapshot = {
+        let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        build_snapshot(&current)
+    };
+    persist_autosave_state(&app, false)?;
+    Ok(snapshot)
 }
 
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
