@@ -2482,9 +2482,10 @@ pub async fn check_ai_turn_decision(
     include_cube: bool,
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
-    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let (state, resignation_allowed) = {
+        // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let ai_controlled_turn = (vs_computer && guard.turn == Player::Black) || auto_play;
         if !ai_controlled_turn
             || guard.phase != TurnPhase::NeedRollOrDouble
