@@ -3107,13 +3107,20 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
 #[tauri::command]
 pub async fn play_ai_turn(
     app: State<'_, AppState>,
+    expected_state: MatchState,
     expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
     let ai_turn_generation = expected_generation;
-    // A queued IPC command may begin after Home has already invalidated this AI cycle.
-    if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+    // Bind this IPC request to the exact position that caused the frontend to
+    // schedule it. A valid generation alone is insufficient if an older
+    // request is queued while the board changes through another command.
+    {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        return Ok(build_snapshot(&guard));
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, expected_state.phase)
+        {
+            return Ok(build_snapshot(&guard));
+        }
     }
     // A resignation is a decision for the opponent, not the player who offered it.
     // Analyze from the responder's perspective and expose only that response in Play.
