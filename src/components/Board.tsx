@@ -551,6 +551,9 @@ export const Board: React.FC<BoardProps> = ({
       const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
       if (winCheck.isMoveComplete) {
         setPendingSteps(nextSteps);
+        // Persist the completed staged sequence before the delayed commit. Tutor/Hints
+        // may pause or reject that commit, in which case the user must be able to resume it.
+        onPendingStateChange?.(nextSteps, swapped);
         scheduleBoardTimeout(() => {
           void (async () => {
             const ok = await onPlayMove(nextSteps);

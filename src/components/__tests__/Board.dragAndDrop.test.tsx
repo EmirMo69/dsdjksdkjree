@@ -638,3 +638,24 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
   });
 });
+
+
+describe("Final checker bear-off staging", () => {
+  it("persists the completed final bear-off before the delayed move commit", () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+    });
+
+    fireEvent.click(screen.getByTestId("point-0"));
+
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
+  });
+});
