@@ -15,7 +15,7 @@ use commands::game_commands::{
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
     new_match, offer_double, offer_resignation, persist_autosave_state, play_ai_turn, respond_double, respond_beaver, respond_resignation,
-    resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, cancel_ai_turn, roll_opening_dice, roll_opening_dice_if_unchanged, run_position_rollout, reset_rollout_checkpoint, save_current_match,
+    resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, begin_ai_turn, cancel_ai_turn, roll_opening_dice, roll_opening_dice_if_unchanged, run_position_rollout, reset_rollout_checkpoint, save_current_match,
     set_active_engine_kind, set_engine_path, start_next_game, start_next_game_if_unchanged, sync_ui_autosave,
     AppState,
 };
@@ -95,6 +95,7 @@ pub fn run() {
             get_cube_offer_advice,
             get_cube_response_advice,
             play_ai_turn,
+            begin_ai_turn,
             cancel_ai_turn,
             get_ai_best_move,
             start_next_game,
