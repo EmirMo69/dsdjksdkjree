@@ -10,7 +10,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, CubeDecisionContext, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
     choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation,
 };
@@ -1359,6 +1359,31 @@ pub fn respond_beaver(
     transition_match_and_persist(&app, true, |next| next.respond_beaver(take))
 }
 
+fn validate_beaver_tutor_context(
+    offered_state: &MatchState,
+    beaverer: Player,
+    cube_context: &CubeDecisionContext,
+    board_before: &Board,
+) -> Result<(), String> {
+    if cube_context.mode != GameMode::MoneyGame
+        || cube_context.mode != offered_state.mode
+        || cube_context.target_score != offered_state.target_score
+        || cube_context.score != offered_state.score
+        || cube_context.is_crawford != offered_state.is_crawford
+        || cube_context.jacoby != offered_state.jacoby
+        || !cube_context.beaver
+        || cube_context.cube.offered_by != Some(beaverer.opponent())
+        || cube_context.cube.owner.is_some_and(|owner| owner != beaverer.opponent())
+        || cube_context.cube.value == 0
+        || !cube_context.cube.value.is_power_of_two()
+        || cube_context.cube.value.saturating_mul(4) != offered_state.cube.value
+        || board_before != &offered_state.board
+    {
+        return Err("زمینهٔ تاریخی مکعب با پیشنهاد Beaver فعلی هم‌خوانی ندارد.".into());
+    }
+    Ok(())
+}
+
 /// Evaluates the original doubler's choice after the opponent has Beavered.
 /// Reconstructs the exact pre-double board and cube context from the Beaver record.
 #[tauri::command]
@@ -1394,21 +1419,7 @@ pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<Cube
         .ok_or("اطلاعات مکعب پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
     let board_before = beaver_record.board_before.clone()
         .ok_or("صفحهٔ پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
-    if cube_context.mode != GameMode::MoneyGame
-        || cube_context.mode != offered_state.mode
-        || cube_context.target_score != offered_state.target_score
-        || cube_context.score != offered_state.score
-        || cube_context.is_crawford != offered_state.is_crawford
-        || cube_context.jacoby != offered_state.jacoby
-        || !cube_context.beaver
-        || cube_context.cube.offered_by != Some(beaverer.opponent())
-        || cube_context.cube.value == 0
-        || !cube_context.cube.value.is_power_of_two()
-        || cube_context.cube.value.saturating_mul(4) != offered_state.cube.value
-        || board_before != offered_state.board
-    {
-        return Err("زمینهٔ تاریخی مکعب با پیشنهاد Beaver فعلی هم‌خوانی ندارد.".into());
-    }
+    validate_beaver_tutor_context(&offered_state, beaverer, &cube_context, &board_before)?;
 
     let original_cube_value = cube_context.cube.value;
     let mut analysis_state = offered_state.clone();
@@ -4410,6 +4421,32 @@ mod ai_cube_response_tests {
         assert_eq!(should_ai_take_beaver_from_equity(-0.6, -0.5), Some(false));
         assert_eq!(should_ai_take_beaver_from_equity(-0.5, -0.5), Some(true));
         assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -0.5), None);
+    }
+
+    #[test]
+    fn beaver_tutor_rejects_a_historical_cube_owned_by_the_beaverer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        let mut context = state.cube_decision_context();
+        let board_before = state.board.clone();
+        state.respond_double(true, true).unwrap();
+        let beaverer = Player::Black;
+
+        assert!(validate_beaver_tutor_context(
+            &state,
+            beaverer,
+            &context,
+            &board_before,
+        ).is_ok());
+
+        context.cube.owner = Some(beaverer);
+        assert!(validate_beaver_tutor_context(
+            &state,
+            beaverer,
+            &context,
+            &board_before,
+        ).is_err());
     }
 
     #[test]
