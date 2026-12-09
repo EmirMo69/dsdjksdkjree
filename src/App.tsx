@@ -685,7 +685,7 @@ export function App() {
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
