@@ -631,6 +631,32 @@ mod tests {
     }
 
     #[test]
+    fn pending_resignation_offer_survives_autosave_and_can_be_declined_after_resume() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(crate::core::DiceRoll::new(3, 5).unwrap());
+        state.offer_resignation(crate::core::ResignationLevel::Single).unwrap();
+        db.save_autosave(
+            &state,
+            &[CheckerStep { from: 24, to: 23, hit: false }],
+            true,
+            false,
+        ).unwrap();
+
+        let restored = db.load_autosave().unwrap().expect("pending resignation autosave");
+        assert_eq!(restored.state.phase, TurnPhase::ResignationOffered);
+        assert!(restored.state.resignation_offer.is_some());
+        assert_eq!(restored.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
+        assert!(restored.dice_swapped);
+
+        let mut resumed = restored.state;
+        resumed.respond_resignation(false).unwrap();
+        assert_eq!(resumed.phase, TurnPhase::NeedMove);
+        assert_eq!(resumed.dice, Some(crate::core::DiceRoll::new(3, 5).unwrap()));
+    }
+
+    #[test]
     fn rollout_checkpoint_can_be_reset_for_a_fresh_run() {
         let db = Database::open_in_memory().unwrap();
         db.save_rollout_checkpoint("job-1", "XGID=test", "{\"completed_trials\":42}").unwrap();
