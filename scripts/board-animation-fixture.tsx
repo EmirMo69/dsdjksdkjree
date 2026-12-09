@@ -19,6 +19,10 @@ const legalMoves: MoveSequence[] = [{ steps, resulting_board: resultingBoard }];
 
 function AnimationFixture() {
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
+  const handlePlayerMove = (moveSteps: CheckerStep[]) => {
+    (window as Window & { __playerMoveConfirmed?: CheckerStep[] }).__playerMoveConfirmed = moveSteps;
+    return true;
+  };
   return (
     <div style={{ maxWidth: 1000, margin: "24px auto", padding: 16 }}>
       <h1>Board animation smoke</h1>
@@ -35,7 +39,7 @@ function AnimationFixture() {
         pipBlack={0}
         legalMoves={legalMoves}
         checkerAnimationDurationMs={145}
-        onPlayMove={() => true}
+        onPlayMove={handlePlayerMove}
         onRollDice={() => {}}
         onOfferDouble={() => {}}
         onRespondDouble={() => {}}

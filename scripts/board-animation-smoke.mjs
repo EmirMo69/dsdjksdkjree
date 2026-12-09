@@ -57,6 +57,12 @@ try {
   await page.waitForFunction(() => document.querySelectorAll(".die-btn-confirm").length === 2);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 1);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 1, null, { timeout: 1500 });
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__playerMoveConfirmed?.length === 1);
+  const confirmedMove = await page.evaluate(() => window.__playerMoveConfirmed);
+  if (!confirmedMove || confirmedMove[0].from !== 8 || confirmedMove[0].to !== 5) {
+    throw new Error(`Space did not confirm the staged Play move: ${JSON.stringify(confirmedMove)}`);
+  }
   const playerResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
     const start = samples.find(sample => sample.type === "started");
