@@ -163,6 +163,36 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
+  it("maps Black drag coordinates to the correct relative points", () => {
+    const b = emptyBoard();
+    b.points[16] = -1;
+    b.points[18] = -1;
+    b.off[1] = 13;
+    b.off[0] = 15;
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const resulting = {
+      points: [...b.points],
+      bar: [0, 0] as [number, number],
+      off: [0, 13] as [number, number],
+    };
+    resulting.points[16] = 0;
+    resulting.points[18] = 0;
+    resulting.points[19] = -2;
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      turn: "Black",
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [{ steps: [first, second], resulting_board: resulting }],
+    });
+
+    dispatchPointer(screen.getByTestId("point-16"), "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(screen.getByTestId("point-19"), "pointerup", { clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
   it("resolves touch drag destination despite implicit pointer capture on the source", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
