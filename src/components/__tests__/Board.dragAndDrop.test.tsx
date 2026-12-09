@@ -428,15 +428,21 @@ describe("Play pointer drag and destination click", () => {
     dispatchPointer(destination, "pointerup", { pointerId: 1, clientX: 150, clientY: 100 });
 
     dispatchPointer(source, "pointerdown", { pointerId: 2, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 2, clientX: 150, clientY: 100 });
     dispatchPointer(window, "pointercancel", { pointerId: 2, clientX: 150, clientY: 100 });
+    fireEvent.click(source);
     dispatchPointer(destination, "pointerup", { pointerId: 2, clientX: 150, clientY: 100 });
 
     dispatchPointer(source, "pointerdown", { pointerId: 3, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 3, clientX: 150, clientY: 100 });
     dispatchPointer(source, "lostpointercapture", { pointerId: 3 });
+    fireEvent.click(source);
     dispatchPointer(destination, "pointerup", { pointerId: 3, clientX: 150, clientY: 100 });
 
     dispatchPointer(source, "pointerdown", { pointerId: 4, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 4, clientX: 150, clientY: 100 });
     window.dispatchEvent(new Event("blur"));
+    fireEvent.click(source);
     dispatchPointer(destination, "pointerup", { pointerId: 4, clientX: 150, clientY: 100 });
 
     expect(onPendingStateChange).not.toHaveBeenCalled();
