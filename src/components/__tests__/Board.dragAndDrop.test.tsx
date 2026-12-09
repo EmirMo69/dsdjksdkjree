@@ -648,15 +648,19 @@ describe("Final checker bear-off staging", () => {
     b.points[23] = -15;
     b.off[0] = 14;
     const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
-    const { onPendingStateChange } = renderBoard({
+    const { onPendingStateChange, onPlayMove } = renderBoard({
       board: b,
       dice: { d1: 1, d2: 2 },
       legalMoves: [makeSeq([finalBearOff], b)],
     });
+    onPlayMove.mockResolvedValue(false);
 
     fireEvent.click(screen.getByTestId("point-0"));
-
     expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).toHaveBeenCalledWith([finalBearOff]);
+    expect(screen.getByText("Undo")).toBeTruthy();
   });
 });
 
