@@ -1,3 +1,5 @@
+import type { CheckerStep, MatchState } from "../types/game";
+
 /**
  * Match HedgeHog's MOVE_EQUITY_DESC ordering for the active currency.
  * Money/cubeless play uses equity_nply, then cubeless_equity, then checkers_off.
@@ -74,8 +76,6 @@ export function formatTutorErrorClass(errorClass: string): string {
   }
 }
 
-
-import type { CheckerStep, MatchState } from "../types/game";
 
 /**
  * A Tutor result is reusable only for the exact decision context. OGID omits
