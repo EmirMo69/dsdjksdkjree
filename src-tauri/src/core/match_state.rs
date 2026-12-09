@@ -166,8 +166,10 @@ impl MatchState {
                 if self.dice.is_some_and(|dice| dice.d1 != dice.d2) {
                     return Err("Opening-roll dice must be tied until the opening roll is resolved.".into());
                 }
-                if self.cube.offered_by.is_some() || self.resignation_offer.is_some() {
-                    return Err("Opening roll cannot contain a pending cube or resignation offer.".into());
+                if self.cube.value != 1 || self.cube.owner.is_some()
+                    || self.cube.offered_by.is_some() || self.resignation_offer.is_some()
+                {
+                    return Err("Opening roll must start with a centered one-point cube and no pending offers.".into());
                 }
             }
             TurnPhase::NeedRollOrDouble => {
@@ -848,6 +850,17 @@ mod match_state_validation_tests {
         let mut both_won = valid_match_over;
         both_won.score[Player::Black.index()] = 5;
         assert!(both_won.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn opening_roll_requires_a_centered_one_point_cube() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube.value = 2;
+        assert!(state.validate_for_play().unwrap_err().contains("centered one-point cube"));
+
+        let mut owned = MatchState::new(GameMode::FreePlay, 0, false, false);
+        owned.cube.owner = Some(Player::White);
+        assert!(owned.validate_for_play().unwrap_err().contains("centered one-point cube"));
     }
 
     #[test]

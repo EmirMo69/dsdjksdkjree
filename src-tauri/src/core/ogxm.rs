@@ -101,6 +101,10 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
         if record.turn_index == 0 {
             return Err("OGXM history turn indexes must be positive.".into());
         }
+        if let Some(dice) = record.dice {
+            DiceRoll::new(dice.d1, dice.d2)
+                .map_err(|_| "OGXM history contains invalid historical dice values.".to_string())?;
+        }
         if !record.board_after.is_valid() {
             return Err("OGXM history contains an invalid post-action board.".into());
         }
@@ -371,6 +375,13 @@ mod ogxm_history_validation_tests {
         let mut unknown = valid_history();
         unknown.move_history[0].action_type = "made_up_action".into();
         assert!(validate_ogxm_history(&unknown).unwrap_err().contains("unsupported action"));
+    }
+
+    #[test]
+    fn rejects_invalid_dice_values_in_historical_records() {
+        let mut state = valid_history();
+        state.move_history[0].dice = Some(DiceRoll { d1: 0, d2: 7 });
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("invalid historical dice"));
     }
 
     #[test]
