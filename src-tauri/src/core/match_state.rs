@@ -761,6 +761,45 @@ mod beaver_tests {
     }
 
     #[test]
+    fn black_doubler_take_and_drop_responses_are_symmetric() {
+        let mut take = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        take.turn = Player::Black;
+        take.phase = TurnPhase::NeedRollOrDouble;
+        take.offer_double().unwrap();
+        take.respond_double(true, false).unwrap();
+        assert_eq!(take.turn, Player::Black);
+        assert_eq!(take.cube.owner, Some(Player::White));
+        assert_eq!(take.move_history.last().unwrap().player, Player::White);
+
+        let mut drop = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        drop.turn = Player::Black;
+        drop.phase = TurnPhase::NeedRollOrDouble;
+        drop.offer_double().unwrap();
+        drop.respond_double(false, false).unwrap();
+        assert_eq!(drop.score[Player::Black.index()], 1);
+        assert_eq!(drop.last_game_winner.unwrap().0, Player::Black);
+        assert_eq!(drop.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn black_doubler_beaver_response_preserves_the_original_doubler_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.cube.owner, Some(Player::White));
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+        state.respond_beaver(true).unwrap();
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::White));
+        assert_eq!(state.cube.offered_by, None);
+    }
+
+    #[test]
     fn beaver_is_disabled_outside_money_game_even_if_requested() {
         let state = MatchState::new(GameMode::MatchPlay, 7, false, true);
         assert!(!state.beaver);
@@ -864,6 +903,51 @@ mod resignation_tests {
         assert_eq!(state.phase, TurnPhase::GameOver);
         assert!(state.dice.is_none());
         assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn black_resignation_is_accepted_and_awards_white_the_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(true).unwrap();
+
+        assert_eq!(state.score, [1, 0]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn declining_black_mid_turn_resignation_restores_black_dice_and_phase() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(4, 2).unwrap());
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(4, 2).unwrap()));
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn black_whole_match_resignation_awards_white_only_the_points_needed() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [4, 2];
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 8;
+
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(true).unwrap();
+
+        assert_eq!(state.score, [7, 2]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 3)));
+        assert_eq!(state.phase, TurnPhase::MatchOver);
     }
 
     #[test]
@@ -1199,6 +1283,19 @@ mod crawford_tests {
         assert_eq!(state.phase, TurnPhase::OpeningRoll);
         state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_double().is_err());
+    }
+
+    #[test]
+    fn crawford_game_starts_when_black_is_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 4];
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert!(state.is_crawford);
+        assert!(!state.crawford_used);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
     }
 
     #[test]
