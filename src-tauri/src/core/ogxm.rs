@@ -237,6 +237,29 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
 
         if let Some(context) = &record.cube_context_before {
             validate_historical_cube_action(&record.action_type, record.player, context)?;
+            match record.action_type.as_str() {
+                "double_pass" | "double_take" | "beaver_offer" => {
+                    let prior = previous
+                        .filter(|prior| prior.game_number == record.game_number)
+                        .ok_or("OGXM cube response has no preceding double-offer event.")?;
+                    if prior.action_type != "double_offer"
+                        || context.cube.offered_by != Some(prior.player)
+                    {
+                        return Err("OGXM cube response does not follow its recorded double offer.".into());
+                    }
+                }
+                "beaver_take" | "beaver_pass" => {
+                    let prior = previous
+                        .filter(|prior| prior.game_number == record.game_number)
+                        .ok_or("OGXM beaver response has no preceding beaver-offer event.")?;
+                    if prior.action_type != "beaver_offer"
+                        || context.cube.offered_by != Some(prior.player)
+                    {
+                        return Err("OGXM beaver response does not follow its recorded beaver offer.".into());
+                    }
+                }
+                _ => {}
+            }
             if context.cube.value == 0 || context.cube.value > 64 || !context.cube.value.is_power_of_two() {
                 return Err("OGXM history contains an invalid historical doubling cube.".into());
             }
@@ -519,6 +542,27 @@ mod ogxm_history_validation_tests {
         record.steps.clear();
         record.board_after = record.board_before.clone().unwrap();
         assert!(validate_ogxm_history(&beaver).unwrap_err().contains("no matching historical beaver offer"));
+    }
+
+    #[test]
+    fn rejects_cube_responses_without_the_preceding_offer_event() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, false).unwrap();
+        state.move_history.remove(0);
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("no preceding double-offer"));
+    }
+
+    #[test]
+    fn rejects_beaver_responses_without_the_preceding_beaver_event() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        state.respond_beaver(true).unwrap();
+        state.move_history.remove(1);
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("does not follow its recorded beaver offer"));
     }
 
     #[test]
