@@ -391,6 +391,23 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([bearFour], false);
   });
 
+  it("keeps a small touch movement within the tap tolerance", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+
+    dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 106, clientY: 103 });
+    dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 106, clientY: 103 });
+    fireEvent.click(source);
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
   it("cancels an active drag when the user switches dice", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };

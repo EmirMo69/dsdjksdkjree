@@ -727,7 +727,7 @@ export const Board: React.FC<BoardProps> = ({
     const handlePointerMove = (event: PointerEvent) => {
       const session = dragSessionRef.current;
       if (!session || session.pointerId !== event.pointerId) return;
-      if (!session.movedFar && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) > 6) {
+      if (!session.movedFar && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) > 10) {
         session.movedFar = true;
       }
     };
