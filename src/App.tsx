@@ -21,6 +21,7 @@ import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
 import { isCurrentAiCancellation } from "./engine/aiCancellation";
 import { createSerialTaskQueue } from "./utils/serialTaskQueue";
+import { getOpeningRollPlayerDice } from "./utils/openingRoll";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -1040,11 +1041,7 @@ export function App() {
           if (snap.state.phase === "OpeningRoll") {
             msg = `Opening roll tie (${d1} vs ${d2})! Both players must roll again.`;
           } else {
-            // The resolved opening roll is stored high-die first. When Black
-            // wins, d1 belongs to Black and d2 to White; reconstruct the
-            // original player-colored roll before presenting the result.
-            const whiteDie = snap.state.turn === "White" ? d1 : d2;
-            const blackDie = snap.state.turn === "Black" ? d1 : d2;
+            const { whiteDie, blackDie } = getOpeningRollPlayerDice(snap.state.turn, snap.state.dice);
             const starter =
               snap.state.turn === "White"
                 ? "White"
