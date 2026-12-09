@@ -2369,7 +2369,7 @@ export function App() {
                 snapshot.ogid &&
                 isCompleteLegalMove(steps, legal_moves)
               ) {
-                const completeKey = makeTutorMoveKey(snapshot.ogid, steps);
+                const completeKey = makeTutorMoveKey(snapshot.ogid, steps, snapshot.state);
                 if (tutorEvaluationRef.current?.key !== completeKey && queuedKey !== completeKey) {
                   setPendingHint({ positionBefore: snapshot.state, steps, positionOgid: snapshot.ogid });
                 }
