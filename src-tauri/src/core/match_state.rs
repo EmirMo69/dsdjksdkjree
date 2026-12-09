@@ -1789,6 +1789,18 @@ mod history_compatibility_tests {
     }
 
     #[test]
+    fn white_opening_winner_gets_the_higher_die_first_for_their_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let (white_die, black_die, resolved) = state
+            .roll_opening_dice(Some((5, 2)))
+            .expect("opening roll should resolve");
+        assert!(resolved);
+        assert_eq!((white_die, black_die), (5, 2));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    }
+
+    #[test]
     fn black_opening_winner_gets_the_higher_die_first_for_their_turn() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let (white_die, black_die, resolved) = state
