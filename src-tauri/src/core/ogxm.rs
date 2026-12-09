@@ -183,8 +183,25 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             if (context.mode == GameMode::MatchPlay) != (context.target_score > 0) {
                 return Err("OGXM history contains an inconsistent historical match target.".into());
             }
+            if context.mode == GameMode::MatchPlay
+                && context.score.iter().any(|score| *score >= context.target_score)
+            {
+                return Err("OGXM history contains a historical score beyond the match target.".into());
+            }
+            if context.is_crawford
+                && (context.mode != GameMode::MatchPlay
+                    || !context.score.iter().any(|score| score.saturating_add(1) == context.target_score))
+            {
+                return Err("OGXM history contains an invalid historical Crawford position.".into());
+            }
             if context.mode != GameMode::MoneyGame && (context.jacoby || context.beaver) {
                 return Err("OGXM history enables Money Game rules in another game mode.".into());
+            }
+            if context.cube.offered_by.is_some_and(|offerer| {
+                context.cube.value >= 64
+                    || context.cube.owner.is_some_and(|owner| owner != offerer)
+            }) {
+                return Err("OGXM history contains an inconsistent historical cube offer.".into());
             }
         }
 
