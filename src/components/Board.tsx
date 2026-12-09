@@ -759,7 +759,7 @@ export const Board: React.FC<BoardProps> = ({
 
   useEffect(() => {
     dragSessionRef.current = null;
-  }, [boardKey]);
+  }, [boardKey, canInteract, pendingSteps]);
 
   const handleUndoStep = () => {
     if (confirmingMoveRef.current || pendingSteps.length === 0) return;
@@ -950,9 +950,8 @@ export const Board: React.FC<BoardProps> = ({
       <div
         className="board-frame"
         dir="ltr"
-        style={{ direction: "ltr" }}
+        style={{ direction: "ltr", touchAction: "none" }}
         ref={boardFrameRef}
-        style={{ touchAction: "none" }}
         onPointerDown={handleBoardPointerDown}
         onLostPointerCapture={(event) => {
           if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
