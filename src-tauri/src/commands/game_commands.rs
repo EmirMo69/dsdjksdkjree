@@ -2275,12 +2275,14 @@ fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
 /// when taking leaves the doubler with no better equity than passing.
 fn ai_resignation_level_for_position(
     state: &MatchState,
+    ai_player: Player,
     probabilities: &ProbabilityVector,
 ) -> Option<ResignationLevel> {
+    let responder = ai_player.opponent();
     let gammon_is_meaningful = match state.mode {
         GameMode::MatchPlay => {
             state.target_score == 0
-                || state.score[Player::White.index()].saturating_add(state.cube.value)
+                || state.score[responder.index()].saturating_add(state.cube.value)
                     < state.target_score
         }
         GameMode::MoneyGame if state.jacoby && state.cube.owner.is_none() => false,
@@ -2293,8 +2295,8 @@ fn ai_resignation_level_for_position(
     )
     .ok()
     .flatten()?;
-    // A gammon resignation is illegal once the losing player has borne off.
-    if level == ResignationLevel::Gammon && state.board.off[Player::Black.index()] > 0 {
+    // A gammon resignation is illegal once the AI (the losing player) has borne off.
+    if level == ResignationLevel::Gammon && state.board.off[ai_player.index()] > 0 {
         level = ResignationLevel::Single;
     }
     Some(level)
@@ -2478,21 +2480,24 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     include_cube: bool,
+    auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
-    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let (state, resignation_allowed) = {
+        // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if !vs_computer
-            || guard.turn != Player::Black
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let ai_controlled_turn = (vs_computer && guard.turn == Player::Black) || auto_play;
+        if !ai_controlled_turn
             || guard.phase != TurnPhase::NeedRollOrDouble
             || guard.dice.is_some()
             || guard.resignation_offer.is_some()
         {
             return Ok(build_snapshot(&guard));
         }
+        let ai_player = guard.turn;
         let resignation_declined = guard.move_history.iter().any(|record| {
             record.game_number == guard.game_number
-                && record.player == Player::White
+                && record.player == ai_player.opponent()
                 && is_resignation_decline_action(&record.action_type)
         });
         let valid_cube = (1..=64).contains(&guard.cube.value)
@@ -2534,7 +2539,7 @@ pub async fn check_ai_turn_decision(
         })
         .await
         {
-            resignation_level = ai_resignation_level_for_position(&state, &probabilities);
+            resignation_level = ai_resignation_level_for_position(&state, state.turn, &probabilities);
         }
     }
 
@@ -2801,54 +2806,89 @@ pub fn check_resumable_game(app: State<AppState>) -> Result<Option<ResumePromptI
 
 #[tauri::command]
 pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, String> {
-    let rec = {
+    let payload = {
+        // Keep the entire restore under the same lock order as match switching.
+        // This prevents a live move or AI result from landing between reading
+        // the autosave and publishing its state plus transient UI fields.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut dice_swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
+        let mut vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.load_autosave()?
-            .ok_or_else(|| "No autosaved game found to resume.".to_string())?
+        let record = db
+            .load_autosave()?
+            .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
+        if !record.state.board.is_valid() {
+            return Err("Autosaved board state is invalid.".into());
+        }
+
+        // All persisted data has been validated. Invalidate work tied to the
+        // outgoing position before atomically restoring the saved match.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = record.state.clone();
+        *pending = record.pending_steps.clone();
+        *dice_swapped = record.dice_swapped;
+        *vs_computer = record.vs_computer;
+        ResumeGamePayload {
+            snapshot: build_snapshot(&current),
+            pending_steps: record.pending_steps,
+            dice_swapped: record.dice_swapped,
+            vs_computer: record.vs_computer,
+        }
     };
-    if !rec.state.board.is_valid() {
-        return Err("Autosaved board state is invalid.".into());
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
     }
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = rec.state.clone();
-        build_snapshot(&guard)
-    };
-    if let Ok(mut p) = app.pending_steps.lock() {
-        *p = rec.pending_steps.clone();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = rec.dice_swapped;
-    }
-    if let Ok(mut vc) = app.vs_computer.lock() {
-        *vc = rec.vs_computer;
-    }
-    Ok(ResumeGamePayload {
-        snapshot: snap,
-        pending_steps: rec.pending_steps,
-        dice_swapped: rec.dice_swapped,
-        vs_computer: rec.vs_computer,
-    })
+    Ok(payload)
 }
 
 #[tauri::command]
 pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    {
+    let snap = {
+        // Use the same lock order as New Match and saved-match switching.
+        // Archive the outgoing game and install the new empty autosave before
+        // publishing the new in-memory state or cancelling its active analysis.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+        let next_state = MatchState::new(GameMode::FreePlay, 0, false, false);
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.archive_and_clear_autosave()?;
+        db.archive_and_save_new_match(&current, &pending, &next_state, false)?;
+
+        // The DB transition succeeded. No analysis or partial move from the
+        // outgoing match may be applied to this newly created position.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        *vs_computer = false;
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-    if let Ok(mut p) = app.pending_steps.lock() {
-        p.clear();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = false;
-    }
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    *guard = MatchState::new(GameMode::FreePlay, 0, false, false);
-    Ok(build_snapshot(&guard))
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -4051,11 +4091,11 @@ mod ai_resignation_decision_tests {
     fn ai_resigns_only_after_a_zero_win_confirmation() {
         let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.001, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.001, 0.8)),
             None
         );
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Gammon)
         );
     }
@@ -4065,12 +4105,12 @@ mod ai_resignation_decision_tests {
         let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
         state.score[Player::White.index()] = 6;
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Single)
         );
         state.score[Player::White.index()] = 5;
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Gammon)
         );
     }
@@ -4079,13 +4119,33 @@ mod ai_resignation_decision_tests {
     fn jacoby_money_game_without_a_turned_cube_makes_gammon_resignation_single() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Single)
         );
         state.cube.owner = Some(Player::Black);
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Gammon)
+        );
+    }
+
+    #[test]
+    fn auto_play_white_uses_black_score_and_white_bear_off_for_resignation_grade() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score[Player::Black.index()] = 6;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+        state.score[Player::Black.index()] = 5;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Gammon)
+        );
+        state.board.off[Player::White.index()] = 1;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
         );
     }
 
@@ -4094,7 +4154,7 @@ mod ai_resignation_decision_tests {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.board.off[Player::Black.index()] = 1;
         assert_eq!(
-            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Single)
         );
     }
