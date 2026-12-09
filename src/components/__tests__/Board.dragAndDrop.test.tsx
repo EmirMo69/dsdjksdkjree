@@ -191,6 +191,30 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
+  it("uses Space to confirm a complete move instead of swapping dice", async () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+    );
+
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(onPlayMove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(onPlayMove).toHaveBeenCalledWith([first, second]);
+  });
+
   it("moves by clicking the legal destination point", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
