@@ -2692,7 +2692,8 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
             guard.respond_resignation(accept)?;
             build_snapshot(&guard)
         };
-        persist_autosave_state(&app, true)?;
+        // A declined offer resumes the interrupted move; an accepted offer ends it.
+        persist_autosave_state(&app, accept)?;
         return Ok(snapshot);
     }
 
