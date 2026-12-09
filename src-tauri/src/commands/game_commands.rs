@@ -1567,8 +1567,9 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
 /// belong to the outgoing position and must never leak into the imported one.
 fn persist_and_publish_imported_match(
     app: &AppState,
-    imported: MatchState,
+    mut imported: MatchState,
 ) -> Result<MatchSnapshot, String> {
+    imported.resolve_forced_pass_if_needed()?;
     imported.validate_for_play()?;
     let snapshot = {
         // Match lifecycle lock order: current -> pending -> dice orientation
@@ -1601,15 +1602,13 @@ fn persist_and_publish_imported_match(
 
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
-    let mut parsed = decode_xgid(&xgid)?;
-    parsed.resolve_forced_pass_if_needed()?;
+    let parsed = decode_xgid(&xgid)?;
     persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
 pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSnapshot, String> {
-    let mut parsed = decode_ogid(&ogid)?;
-    parsed.resolve_forced_pass_if_needed()?;
+    let parsed = decode_ogid(&ogid)?;
     persist_and_publish_imported_match(&app, parsed)
 }
 
