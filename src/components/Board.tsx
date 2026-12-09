@@ -661,7 +661,8 @@ export const Board: React.FC<BoardProps> = ({
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
     const bar = target.closest<HTMLElement>('[data-testid="bar"]');
-    if (point || bar) event.currentTarget.focus({ preventScroll: true });
+    const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+    if (point || bar || tray) event.currentTarget.focus({ preventScroll: true });
     let fromPt: number | null = null;
     if (point) {
       const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
@@ -690,6 +691,7 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
     if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     if (availableSources.has(25)) {
       playOneClickFrom(25);
     }
@@ -701,6 +703,7 @@ export const Board: React.FC<BoardProps> = ({
       return;
     }
     if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     const chosen = choosePreferredStep(playableRemainingSteps.filter((step) => step.to === 0));
     if (chosen) applyChosenStep(chosen);
   };

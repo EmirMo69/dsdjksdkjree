@@ -270,6 +270,27 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([hit], false);
   });
 
+  it("keeps the board focused after a bear-off tray click for Space confirmation", () => {
+    const b = emptyBoard();
+    b.points[3] = 1;
+    b.points[0] = 1;
+    b.off[0] = 13;
+    b.off[1] = 15;
+    const bearFour: CheckerStep = { from: 4, to: 0, hit: false };
+    const bearOne: CheckerStep = { from: 1, to: 0, hit: false };
+    renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 1 },
+      legalMoves: [makeSeq([bearFour, bearOne], b)],
+    });
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
+    );
+
+    fireEvent.click(screen.getByTestId("bearoff-tray"));
+    expect(document.activeElement).toBe(board);
+  });
+
   it("supports dragging a checker to the bear-off tray", () => {
     const b = emptyBoard();
     b.points[3] = 1;
