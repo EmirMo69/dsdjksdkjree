@@ -79,6 +79,65 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
     serde_json::to_string_pretty(&doc).map_err(|e| format!("Failed to serialize OGXM: {}", e))
 }
 
+fn validate_historical_cube_action(
+    action: &str,
+    player: Player,
+    context: &CubeDecisionContext,
+) -> Result<(), String> {
+    let cube = &context.cube;
+    let valid_pre_double = || {
+        cube.value < 64
+            && !context.is_crawford
+            && cube.owner.is_none_or(|owner| owner == player)
+            && (context.mode != GameMode::MatchPlay
+                || context.target_score.saturating_sub(context.score[player.index()]) > cube.value)
+    };
+
+    match action {
+        "double_offer" | "no_double" => {
+            if cube.offered_by.is_some() || !valid_pre_double() {
+                return Err("OGXM history contains an illegal historical pre-double decision.".into());
+            }
+        }
+        "double_pass" | "double_take" | "beaver_offer" => {
+            let offerer = cube.offered_by.ok_or(
+                "OGXM cube response has no matching historical double offer."
+            )?;
+            if player != offerer.opponent()
+                || cube.value >= 64
+                || context.is_crawford
+                || cube.owner.is_some_and(|owner| owner != offerer)
+                || (context.mode == GameMode::MatchPlay
+                    && context.target_score.saturating_sub(context.score[offerer.index()]) <= cube.value)
+            {
+                return Err("OGXM cube response has an invalid historical offerer, responder, or cube state.".into());
+            }
+            if action == "beaver_offer"
+                && (context.mode != GameMode::MoneyGame || !context.beaver || cube.value > 16)
+            {
+                return Err("OGXM history contains an illegal historical beaver offer.".into());
+            }
+        }
+        "beaver_take" | "beaver_pass" => {
+            let beaverer = cube.offered_by.ok_or(
+                "OGXM beaver response has no matching historical beaver offer."
+            )?;
+            if context.mode != GameMode::MoneyGame
+                || !context.beaver
+                || player != beaverer.opponent()
+                || cube.owner != Some(beaverer)
+                || !(4..=64).contains(&cube.value)
+                || !cube.value.is_power_of_two()
+                || cube.value % 4 != 0
+            {
+                return Err("OGXM beaver response has an invalid historical beaverer, responder, or cube state.".into());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Validate the event chain independently of the current-position invariants.
 /// Older OGXM records may omit board_before/cube_context_before; those records
 /// retain structural checks, while checks requiring the missing snapshot are skipped.
@@ -177,6 +236,7 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
         }
 
         if let Some(context) = &record.cube_context_before {
+            validate_historical_cube_action(&record.action_type, record.player, context)?;
             if context.cube.value == 0 || context.cube.value > 64 || !context.cube.value.is_power_of_two() {
                 return Err("OGXM history contains an invalid historical doubling cube.".into());
             }
@@ -442,6 +502,55 @@ mod ogxm_history_validation_tests {
         context.cube.offered_by = Some(Player::White);
         context.cube.owner = Some(Player::Black);
         assert!(validate_ogxm_history(&offer).unwrap_err().contains("cube offer"));
+    }
+
+    #[test]
+    fn rejects_cube_responses_without_a_matching_offer() {
+        let mut state = valid_history();
+        let record = state.move_history.last_mut().unwrap();
+        record.action_type = "double_take".into();
+        record.steps.clear();
+        record.board_after = record.board_before.clone().unwrap();
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("no matching historical double offer"));
+
+        let mut beaver = valid_history();
+        let record = beaver.move_history.last_mut().unwrap();
+        record.action_type = "beaver_pass".into();
+        record.steps.clear();
+        record.board_after = record.board_before.clone().unwrap();
+        assert!(validate_ogxm_history(&beaver).unwrap_err().contains("no matching historical beaver offer"));
+    }
+
+    #[test]
+    fn rejects_cube_responses_from_the_wrong_player() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        state.move_history.last_mut().unwrap().player = Player::Black;
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("invalid historical offerer, responder"));
+    }
+
+    #[test]
+    fn rejects_beaver_offers_when_the_rule_is_disabled() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, false).unwrap();
+        let record = state.move_history.last_mut().unwrap();
+        record.action_type = "beaver_offer".into();
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("illegal historical beaver offer"));
+    }
+
+    #[test]
+    fn rejects_no_double_when_cube_is_owned_by_the_opponent() {
+        let mut state = valid_history();
+        let record = state.move_history.last_mut().unwrap();
+        record.action_type = "no_double".into();
+        record.steps.clear();
+        record.board_after = record.board_before.clone().unwrap();
+        record.cube_context_before.as_mut().unwrap().cube.owner = Some(record.player.opponent());
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("pre-double decision"));
     }
 
     #[test]
