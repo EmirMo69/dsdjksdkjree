@@ -112,10 +112,8 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
     let pending_snapshot = pending.clone();
     let dice_swapped_snapshot = *swapped;
     let vs_computer_snapshot = *vs_computer_guard;
-    drop(vs_computer_guard);
-    drop(swapped);
-    drop(pending);
-    drop(current);
+    // Keep the state locks until SQLite commits. Otherwise a New Match or
+    // Resume could publish a newer autosave before this older snapshot writes.
     persist_autosave_snapshot(
         app,
         state,
@@ -2999,10 +2997,7 @@ pub fn sync_ui_autosave(
     let pending_snapshot = pending.clone();
     let swapped_snapshot = *swapped;
     let mode_snapshot = *mode;
-    drop(mode);
-    drop(swapped);
-    drop(pending);
-    drop(current);
+    // Serialize the SQLite write with lifecycle transitions as well as capture.
     persist_autosave_snapshot(&app, state, pending_snapshot, swapped_snapshot, mode_snapshot)
 }
 
