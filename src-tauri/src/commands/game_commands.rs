@@ -4129,6 +4129,27 @@ mod ai_resignation_decision_tests {
     }
 
     #[test]
+    fn autoplay_white_turn_uses_black_match_score_and_white_bearoff_state() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.turn = Player::White;
+        state.score[Player::Black.index()] = 6;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+        state.score[Player::Black.index()] = 5;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Gammon)
+        );
+        state.board.off[Player::White.index()] = 1;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+    }
+
+    #[test]
     fn jacoby_money_game_without_a_turned_cube_makes_gammon_resignation_single() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
         assert_eq!(
