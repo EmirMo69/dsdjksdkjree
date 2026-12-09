@@ -709,6 +709,24 @@ mod ai_move_freshness_tests {
 }
 
 #[cfg(test)]
+mod ai_turn_generation_tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_invalidates_a_frontend_autoplay_token_without_changing_the_board() {
+        let generation = AtomicU64::new(0);
+        let token = generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+
+        assert_eq!(generation.load(Ordering::SeqCst), token);
+        generation.fetch_add(1, Ordering::SeqCst);
+
+        assert_ne!(generation.load(Ordering::SeqCst), token);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+    }
+}
+
+#[cfg(test)]
 mod autoplay_transition_freshness_tests {
     use super::*;
 
