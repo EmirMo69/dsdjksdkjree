@@ -34,12 +34,14 @@ export function isCubeDecisionActionRecorded(
       !player || current.game_number !== gameNumber ||
       current.turn_index !== turnIndex + 1) return false;
 
-  const action = current.move_history.find((record) =>
-    record.game_number === gameNumber &&
-    record.turn_index === turnIndex + 1 &&
-    record.player === player &&
-    (record.action_type === "double_offer" || record.action_type === "no_double")
-  );
+  // The recorded decision must be the newest history entry. A matching older
+  // record can survive a replaced/branched history and must not keep stale advice alive.
+  const action = current.move_history[current.move_history.length - 1];
+  if (!action ||
+      action.game_number !== gameNumber ||
+      action.turn_index !== turnIndex + 1 ||
+      action.player !== player ||
+      (action.action_type !== "double_offer" && action.action_type !== "no_double")) return false;
   if (!action) return false;
 
   // A Double recommendation is relevant only while that exact offer is

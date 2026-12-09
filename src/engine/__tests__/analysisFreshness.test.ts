@@ -1,6 +1,7 @@
 import type { MatchSnapshot } from "../../types/game";
 import { describe, expect, it } from "vitest";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "../analysisFreshness";
+import { isCubeDecisionActionRecorded } from "../cubeAdvice";
 
 function makeSnapshot(overrides: Partial<MatchSnapshot> = {}): MatchSnapshot {
   return {
@@ -54,5 +55,51 @@ describe("analysis position freshness", () => {
   it("rejects missing keys and missing snapshots", () => {
     expect(isAnalysisPositionCurrent(null, makeSnapshot())).toBe(false);
     expect(isAnalysisPositionCurrent("some-key", null)).toBe(false);
+  });
+});
+
+
+describe("cube decision advice freshness", () => {
+  function pendingDoubleState() {
+    const base = makeSnapshot().state;
+    return {
+      ...base,
+      turn_index: 2,
+      phase: "CubeOffered" as const,
+      cube: { value: 2, owner: null, offered_by: "White" as const },
+      move_history: [{
+        game_number: 1,
+        turn_index: 2,
+        player: "White" as const,
+        action_type: "double_offer",
+        dice: null,
+        steps: [],
+        board_before: null,
+        cube_context_before: null,
+        board_after: base.board,
+      }],
+    };
+  }
+
+  const advice = {
+    decision_match_id: "match-1",
+    decision_game_number: 1,
+    decision_turn_index: 1,
+    decision_player: "White" as const,
+    position_key: "position-key",
+  };
+
+  it("keeps advice only while its exact cube action is the latest history entry", () => {
+    const current = pendingDoubleState();
+    expect(isCubeDecisionActionRecorded(current, advice)).toBe(true);
+    const replaced = {
+      ...current,
+      move_history: [...current.move_history, {
+        ...current.move_history[0],
+        turn_index: 3,
+        action_type: "resignation_declined",
+      }],
+    };
+    expect(isCubeDecisionActionRecorded(replaced, advice)).toBe(false);
   });
 });
