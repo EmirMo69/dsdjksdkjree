@@ -172,16 +172,27 @@ impl MatchState {
                 }
             }
             TurnPhase::CubeOffered => {
-                if self.dice.is_some() || self.cube.offered_by.is_none() || self.resignation_offer.is_some() {
-                    return Err("Cube-offered phase requires one pending cube offer and no dice.".into());
+                let offerer = self.cube.offered_by;
+                if self.dice.is_some()
+                    || offerer != Some(self.turn)
+                    || self.cube.owner.is_some_and(|owner| Some(owner) != offerer)
+                    || self.cube.value >= 64
+                    || self.resignation_offer.is_some()
+                {
+                    return Err("Cube-offered phase requires the offerer to be on turn, a centered or offerer-owned cube below 64, and no dice or resignation offer.".into());
                 }
             }
             TurnPhase::BeaverOffered => {
+                let beaverer = self.cube.offered_by;
                 if self.mode != GameMode::MoneyGame || !self.beaver || self.dice.is_some()
-                    || self.cube.offered_by.is_none() || self.cube.owner != self.cube.offered_by
-                    || self.cube.value < 4
+                    || beaverer.is_none()
+                    || self.cube.owner != beaverer
+                    || beaverer != Some(self.turn.opponent())
+                    || !(4..=64).contains(&self.cube.value)
+                    || self.cube.value % 4 != 0
+                    || self.resignation_offer.is_some()
                 {
-                    return Err("Beaver-offered phase has inconsistent Money Game cube state.".into());
+                    return Err("Beaver-offered phase has inconsistent Money Game cube ownership, responder turn, value, or transient state.".into());
                 }
             }
             TurnPhase::ResignationOffered => {
@@ -805,6 +816,51 @@ mod match_state_validation_tests {
         state.phase = TurnPhase::NeedRollOrDouble;
         state.dice = Some(DiceRoll::new(2, 5).unwrap());
         assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn cube_offer_phase_requires_offerer_turn_and_valid_cube_ownership_and_value() {
+        let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut wrong_turn = valid.clone();
+        wrong_turn.turn = Player::Black;
+        assert!(wrong_turn.validate_for_play().is_err());
+
+        let mut wrong_owner = valid.clone();
+        wrong_owner.cube.owner = Some(Player::Black);
+        assert!(wrong_owner.validate_for_play().is_err());
+
+        let mut max_cube = valid.clone();
+        max_cube.cube.value = 64;
+        assert!(max_cube.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn beaver_offer_phase_requires_beaverer_owner_opponent_turn_and_valid_value() {
+        let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        valid.respond_double(true, true).unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut wrong_turn = valid.clone();
+        wrong_turn.turn = Player::Black;
+        assert!(wrong_turn.validate_for_play().is_err());
+
+        let mut wrong_owner = valid.clone();
+        wrong_owner.cube.owner = Some(Player::White);
+        assert!(wrong_owner.validate_for_play().is_err());
+
+        let mut too_small = valid.clone();
+        too_small.cube.value = 2;
+        assert!(too_small.validate_for_play().is_err());
+
+        let mut valid_higher_value = valid.clone();
+        valid_higher_value.cube.value = 8;
+        assert!(valid_higher_value.validate_for_play().is_ok());
     }
 
     #[test]
