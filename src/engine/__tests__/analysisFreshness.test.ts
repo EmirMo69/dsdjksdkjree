@@ -60,7 +60,7 @@ describe("analysis position freshness", () => {
 
 
 describe("cube decision advice freshness", () => {
-  function pendingDoubleState() {
+  function pendingDoubleState(): MatchSnapshot["state"] {
     const base = makeSnapshot().state;
     return {
       ...base,
@@ -71,7 +71,7 @@ describe("cube decision advice freshness", () => {
         game_number: 1,
         turn_index: 2,
         player: "White" as const,
-        action_type: "double_offer",
+        action_type: "double_offer" as const,
         dice: null,
         steps: [],
         board_before: null,
@@ -97,7 +97,7 @@ describe("cube decision advice freshness", () => {
       move_history: [...current.move_history, {
         ...current.move_history[0],
         turn_index: 3,
-        action_type: "resignation_declined",
+        action_type: "resignation_declined" as const,
       }],
     };
     expect(isCubeDecisionActionRecorded(replaced, advice)).toBe(false);
