@@ -1740,6 +1740,8 @@ export function App() {
             // Pause the computer-turn effect before awaiting persistence. Otherwise
             // vsComputer can keep playing while the Home screen is opening.
             setHomeScreen(true);
+            hedgeHog.interrupt();
+            hedgeHogSharded.interrupt();
             try {
               await invoke("cancel_ai_turn");
             } catch (error) {
