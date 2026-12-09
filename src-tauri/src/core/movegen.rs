@@ -525,81 +525,88 @@ mod rule_regression_tests {
     }
 
     #[test]
-    fn checker_on_bar_must_enter_before_any_other_checker_moves() {
-        let mut board = Board::empty();
-        board.bar[Player::White.index()] = 1;
-        board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 14;
-        board.set_relative_at(Player::Black, 1, 1);
-        assert!(board.is_valid());
-        assert!(!board.is_game_over());
+    fn checker_on_bar_must_enter_before_any_other_checker_moves_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 14;
+            board.set_relative_at(player, 24, -1);
+            assert!(board.is_valid());
+            assert!(!board.is_game_over());
 
-        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
-        assert!(!legal.is_empty());
-        assert!(legal.iter().all(|sequence| sequence.steps.first().is_some_and(|step| step.from == 25)));
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| sequence.steps.first().is_some_and(|step| step.from == 25)));
+        }
     }
 
     #[test]
-    fn bar_entry_uses_the_higher_die_when_only_one_entry_is_open() {
-        let mut board = Board::empty();
-        board.bar[Player::White.index()] = 1;
-        board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 10;
-        // The 1-point entry is blocked; after entering on 19, the remaining 1 is blocked too.
-        board.set_relative_at(Player::White, 24, -2);
-        board.set_relative_at(Player::White, 19, -1);
-        board.set_relative_at(Player::White, 18, -2);
-        assert!(board.is_valid());
+    fn bar_entry_uses_the_higher_die_when_only_one_entry_is_open_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 10;
+            // The 1-point entry is blocked; after entering on 19, the remaining 1 is blocked too.
+            board.set_relative_at(player, 24, -2);
+            board.set_relative_at(player, 19, -1);
+            board.set_relative_at(player, 18, -2);
+            assert!(board.is_valid());
 
-        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
-        assert!(!legal.is_empty());
-        assert!(legal.iter().all(|sequence| {
-            sequence.steps.len() == 1
-                && sequence.steps[0].from == 25
-                && sequence.steps[0].to == 19
-        }));
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| {
+                sequence.steps.len() == 1
+                    && sequence.steps[0].from == 25
+                    && sequence.steps[0].to == 19
+            }));
+        }
     }
 
     #[test]
-    fn bar_entry_may_use_the_lower_die_when_the_higher_entry_is_blocked() {
-        let mut board = Board::empty();
-        board.bar[Player::White.index()] = 1;
-        board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 10;
-        // The 6-point entry is blocked; after entering on 24, the remaining 6 is blocked too.
-        board.set_relative_at(Player::White, 19, -2);
-        board.set_relative_at(Player::White, 24, -1);
-        board.set_relative_at(Player::White, 18, -2);
-        assert!(board.is_valid());
+    fn bar_entry_may_use_the_lower_die_when_the_higher_entry_is_blocked_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 10;
+            // The 6-point entry is blocked; after entering on 24, the remaining 6 is blocked too.
+            board.set_relative_at(player, 19, -2);
+            board.set_relative_at(player, 24, -1);
+            board.set_relative_at(player, 18, -2);
+            assert!(board.is_valid());
 
-        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 6).unwrap());
-        assert!(!legal.is_empty());
-        assert!(legal.iter().all(|sequence| {
-            sequence.steps.len() == 1
-                && sequence.steps[0].from == 25
-                && sequence.steps[0].to == 24
-        }));
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 6).unwrap());
+            assert!(!legal.is_empty());
+            assert!(legal.iter().all(|sequence| {
+                sequence.steps.len() == 1
+                    && sequence.steps[0].from == 25
+                    && sequence.steps[0].to == 24
+            }));
+        }
     }
 
     #[test]
-    fn blocked_bar_entries_force_the_other_die_or_a_pass() {
-        let mut board = Board::empty();
-        board.bar[Player::White.index()] = 1;
-        board.off[Player::White.index()] = 14;
-        board.off[Player::Black.index()] = 11;
-        // White-relative points 24 and 23 are the two bar-entry destinations.
-        board.set_relative_at(Player::White, 24, -2);
-        board.set_relative_at(Player::White, 23, -2);
-        assert!(board.is_valid());
-        assert_eq!(board.relative_at(Player::White, 24), -2);
-        assert_eq!(board.relative_at(Player::White, 23), -2);
-        assert!(try_apply_step(&board, Player::White, 25, 1).is_none());
-        assert!(try_apply_step(&board, Player::White, 25, 2).is_none());
+    fn blocked_bar_entries_force_the_other_die_or_a_pass_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 11;
+            board.set_relative_at(player, 24, -2);
+            board.set_relative_at(player, 23, -2);
+            assert!(board.is_valid());
+            assert_eq!(board.relative_at(player, 24), -2);
+            assert_eq!(board.relative_at(player, 23), -2);
+            assert!(try_apply_step(&board, player, 25, 1).is_none());
+            assert!(try_apply_step(&board, player, 25, 2).is_none());
 
-        let legal = generate_legal_moves(&board, Player::White, DiceRoll::new(1, 2).unwrap());
-        assert_eq!(legal.len(), 1);
-        assert!(legal[0].steps.is_empty());
-        assert_eq!(legal[0].resulting_board, board);
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
+            assert_eq!(legal.len(), 1);
+            assert!(legal[0].steps.is_empty());
+            assert_eq!(legal[0].resulting_board, board);
+        }
     }
 
     #[test]
