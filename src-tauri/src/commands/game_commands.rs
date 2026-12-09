@@ -3539,7 +3539,7 @@ pub fn sync_ui_autosave(
     // combine pending steps from one turn with the board from another.
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let sanitized = sanitize_resume_pending_steps(&current, &pending_steps, dice_swapped)?;
-    if sanitized != pending_steps {
+    if sanitized != (pending_steps.clone(), dice_swapped) {
         return Err("UI supplied an invalid staged move or die orientation.".into());
     }
 
