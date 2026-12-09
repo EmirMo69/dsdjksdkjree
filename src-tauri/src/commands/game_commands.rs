@@ -685,7 +685,7 @@ mod ai_move_freshness_tests {
     fn ai_move_result_is_rejected_after_switching_to_another_saved_match() {
         let expected = expected_ai_position();
         let mut loaded = expected.clone();
-        loaded.id = uuid::Uuid::new_v4().to_string();
+        loaded.id = format!("{}-other", expected.id);
 
         assert!(!same_match_decision_position(
             &loaded,
@@ -698,7 +698,7 @@ mod ai_move_freshness_tests {
     fn ai_move_result_is_rejected_when_the_board_changes_during_analysis() {
         let expected = expected_ai_position();
         let mut changed = expected.clone();
-        changed.board = crate::core::Board::standard();
+        changed.board = Board::standard();
 
         assert!(!same_match_decision_position(
             &changed,
