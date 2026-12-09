@@ -236,6 +236,9 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     let cube_pow: u32 = cube_chars[1]
         .to_digit(10)
         .ok_or("Invalid OGID cube power.")?;
+    if cube_pow > 6 {
+        return Err("OGID cube power must be between 0 and 6 (cube value 1 to 64).".into());
+    }
     let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
     let cube_action = cube_chars[2];
     if !matches!(cube_action, 'N' | 'O' | 'T' | 'P') {
@@ -255,6 +258,22 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     };
 
     let game_state = parts.get(5).copied().unwrap_or("");
+
+    // The cube action and turn-state fields describe one atomic event. Reject
+    // impossible combinations rather than silently decoding them as another phase.
+    let action_matches_state = match cube_action {
+        'N' => !matches!(game_state, "D" | "A" | "P"),
+        'O' => game_state == "D",
+        'T' => game_state == "A",
+        'P' => matches!(game_state, "P" | "M"),
+        _ => false,
+    };
+    if !action_matches_state {
+        return Err(format!(
+            "OGID cube action '{}' is inconsistent with game-state '{}'.",
+            cube_action, game_state
+        ));
+    }
 
     // IW is the one exception to the usual last-mover convention: it is the
     // canonical opening state in which White is about to make the opening roll.
@@ -289,9 +308,15 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         other => return Err(format!("Invalid OGID game-state code: '{}'.", other)),
     };
     let match_length_field = parts[8];
-    let is_crawford = match_length_field.ends_with('C');
-    let target_score: u32 = match_length_field
-        .trim_end_matches(|ch| ch == 'C' || ch == 'L')
+    let (score_field, is_crawford) = match match_length_field.strip_suffix('C') {
+        Some(score) if !score.is_empty() => (score, true),
+        Some(_) => return Err("Invalid OGID Crawford match length.".into()),
+        None => (match_length_field, false),
+    };
+    if score_field.is_empty() || !score_field.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("OGID match length must be a non-negative integer optionally followed by C.".into());
+    }
+    let target_score: u32 = score_field
         .parse()
         .map_err(|_| "Invalid OGID match length.")?;
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
@@ -329,6 +354,53 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 mod tests {
     use super::*;
     use super::super::match_state::TurnRecord;
+
+    #[test]
+    fn rejects_cube_powers_above_backgammon_limit() {
+        let base = "11jjjjjhhhccccc:ooddddd88866666:N7N::W:IW:0:0:0:0";
+        assert!(decode_ogid(base).unwrap_err().contains("cube power"));
+        let power_nine = base.replace("N7N", "N9N");
+        assert!(decode_ogid(&power_nine).is_err());
+    }
+
+    #[test]
+    fn rejects_cube_action_and_turn_state_mismatches() {
+        let cases = [
+            ("N0N", "D"),
+            ("N0O", "C"),
+            ("N0T", "C"),
+            ("N0N", "A"),
+            ("N0N", "P"),
+            ("N0P", "G"),
+            ("N0O", "P"),
+        ];
+        for (cube, phase) in cases {
+            let value = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:{cube}::W:{phase}:0:0:0:0"
+            );
+            assert!(
+                decode_ogid(&value).is_err(),
+                "unexpectedly accepted cube={cube}, state={phase}"
+            );
+        }
+        // A dropped cube can end either the game or the match.
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0P::B:P:1:0:0:1"
+        ).is_ok());
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0P::B:M:1:0:1:1"
+        ).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsupported_match_length_suffixes() {
+        for suffix in ["5L", "5CC", "C", ""] {
+            let value = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:{suffix}:0"
+            );
+            assert!(decode_ogid(&value).is_err(), "accepted {suffix:?}");
+        }
+    }
 
     #[test]
     fn standard_starting_position_matches_official_ogid() {
