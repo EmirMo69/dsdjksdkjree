@@ -3538,28 +3538,25 @@ pub fn sync_ui_autosave(
     // Serialize UI transient state with the live match so autosave cannot
     // combine pending steps from one turn with the board from another.
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    let mut pending = app
-        .pending_steps
-        .lock()
-        .map_err(|_| "Pending lock poisoned")?;
-    let mut swapped = app
-        .dice_swapped
-        .lock()
-        .map_err(|_| "Swapped lock poisoned")?;
-    let mut mode = app
-        .vs_computer
-        .lock()
-        .map_err(|_| "Mode lock poisoned")?;
-    *pending = pending_steps;
-    *swapped = dice_swapped;
-    *mode = vs_computer;
+    let sanitized = sanitize_resume_pending_steps(&current, &pending_steps, dice_swapped)?;
+    if sanitized != pending_steps {
+        return Err("UI supplied an invalid staged move or die orientation.".into());
+    }
 
-    let state = current.clone();
-    let pending_snapshot = pending.clone();
-    let swapped_snapshot = *swapped;
-    let mode_snapshot = *mode;
-    // Serialize the SQLite write with lifecycle transitions as well as capture.
-    persist_autosave_snapshot(&app, state, pending_snapshot, swapped_snapshot, mode_snapshot)
+    // Persist the requested transient state before publishing it to the shared
+    // runtime locks. A failed SQLite write must leave the in-memory state intact.
+    persist_autosave_snapshot(
+        &app,
+        current.clone(),
+        pending_steps.clone(),
+        dice_swapped,
+        vs_computer,
+    )?;
+
+    *app.pending_steps.lock().map_err(|_| "Pending lock poisoned")? = pending_steps;
+    *app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")? = dice_swapped;
+    *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")? = vs_computer;
+    Ok(())
 }
 
 

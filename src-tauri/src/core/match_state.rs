@@ -871,7 +871,7 @@ mod match_state_validation_tests {
         assert!(valid.validate_for_play().is_ok());
 
         let mut wrong_turn = valid.clone();
-        wrong_turn.turn = Player::White;
+        wrong_turn.turn = Player::Black;
         assert!(wrong_turn.validate_for_play().is_err());
 
         let mut wrong_owner = valid.clone();
@@ -978,7 +978,7 @@ mod beaver_tests {
         let mut wrong_turn = MatchState::new(GameMode::MoneyGame, 0, false, true);
         wrong_turn.phase = TurnPhase::NeedRollOrDouble;
         wrong_turn.offer_double().unwrap();
-        wrong_turn.turn = Player::Black;
+        wrong_turn.turn = Player::White;
         let mut invalid_owner = MatchState::new(GameMode::MoneyGame, 0, false, true);
         invalid_owner.phase = TurnPhase::NeedRollOrDouble;
         invalid_owner.offer_double().unwrap();
