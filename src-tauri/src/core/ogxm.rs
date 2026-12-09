@@ -344,8 +344,13 @@ mod ogxm_history_validation_tests {
     #[test]
     fn rejects_history_with_a_discontinuous_board_chain() {
         let mut state = valid_history();
+        let alternate = generate_legal_moves(
+            &Board::standard(),
+            Player::White,
+            DiceRoll::new(1, 2).unwrap(),
+        ).into_iter().next().unwrap().resulting_board;
         let last = state.move_history.last_mut().unwrap();
-        last.board_before = Some(Board::empty());
+        last.board_before = Some(alternate);
         assert!(validate_ogxm_history(&state).unwrap_err().contains("discontinuous"));
     }
 
