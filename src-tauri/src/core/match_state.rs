@@ -633,6 +633,9 @@ impl MatchState {
             return Err("Not in NeedMove phase.".into());
         }
         let roll = self.dice.ok_or("No dice rolled.")?;
+        if steps.is_empty() {
+            return Err("An empty checker move cannot be committed; forced passes are resolved when dice are rolled.".into());
+        }
         let board_before = self.board.clone();
         let cube_context_before = self.cube_decision_context();
         let resulting_board = validate_and_apply_step_sequence(&self.board, self.turn, roll, &steps)
@@ -867,6 +870,35 @@ mod play_transition_atomicity_tests {
         assert_eq!(state.dice, Some(DiceRoll::new(1, 2).unwrap()));
         assert_eq!(state.turn, Player::White);
         assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(state.move_history.is_empty());
+    }
+
+    #[test]
+    fn empty_move_cannot_bypass_forced_pass_resolution() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 3;
+        for point in 1..=6 {
+            board.set_relative_at(Player::Black, point, 2);
+        }
+        assert!(board.is_valid());
+
+        state.board = board;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.apply_move(Vec::new()).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(1, 2).unwrap()));
         assert!(state.move_history.is_empty());
     }
 
