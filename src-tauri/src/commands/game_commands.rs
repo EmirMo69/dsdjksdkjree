@@ -795,7 +795,9 @@ pub fn offer_resignation(
         guard.offer_resignation(level)?;
         build_snapshot(&guard)
     };
-    persist_autosave_state(&app, true)?;
+    // The offer may be made mid-move. Preserve staged checker steps and
+    // dice orientation until the opponent accepts or declines the offer.
+    persist_autosave_state(&app, false)?;
     Ok(snapshot)
 }
 
