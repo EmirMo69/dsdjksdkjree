@@ -972,9 +972,15 @@ export function App() {
         setRestoredPendingSteps([]);
         setRestoredDiceSwapped(false);
       }
-      // Most state changes invalidate older Tutor work. Hints deliberately
-      // keeps its just-committed move evaluation alive to show the warning.
-      if (!preserveTutorState) tutorRunIdRef.current += 1;
+      // A committed move may be followed by the opponent's turn while its
+      // Tutor evaluation is still running. Invalidate only when the match or
+      // analysis position is replaced; newer Tutor evaluations supersede older ones.
+      if (
+        !preserveTutorState &&
+        ["new_match", "load_saved_match", "resume_previous_game", "start_next_game",
+          "discard_autosave_and_start_new", "import_ogxm", "load_xgid_position",
+          "load_ogid_position"].includes(cmd)
+      ) tutorRunIdRef.current += 1;
       if (cmd === "roll_dice" || cmd === "roll_opening_dice") {
         handleRollResultFeedback(snap);
         if (cmd === "roll_opening_dice" && snap.state.dice) {
@@ -1572,6 +1578,7 @@ export function App() {
       // the immutable pre-move position without holding up the next turn.
       const committed = await runAction("apply_move", { steps });
       if (!committed) return false;
+      setPendingHint(null);
       const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
       if (nextTurnIsComputer || shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
         setPendingHint({ positionBefore, steps, positionOgid });
@@ -2341,8 +2348,8 @@ export function App() {
                 : null;
               const activeKey = tutorEvaluationRef.current?.key ?? null;
               if (
-                (activeKey && activeKey !== nextKey) ||
-                (queuedKey && queuedKey !== nextKey && tutorMode !== "tutor")
+                tutorMode === "hints" &&
+                ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey))
               ) {
                 tutorRunIdRef.current += 1;
                 tutorEvaluationRef.current = null;
