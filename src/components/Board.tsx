@@ -714,7 +714,11 @@ export const Board: React.FC<BoardProps> = ({
       dragSessionRef.current = null;
       if (!session.movedFar) return;
 
-      const target = event.target instanceof Element ? event.target : null;
+      // Touch pointers may be implicitly captured by the source checker, so
+      // pointerup.target can still be the source. Resolve the physical release
+      // location first, falling back to the event target in test/webview shims.
+      const eventTarget = event.target instanceof Element ? event.target : null;
+      const target = document.elementFromPoint?.(event.clientX, event.clientY) ?? eventTarget;
       const frame = boardFrameRef.current;
       const insideBoard = Boolean(target && frame?.contains(target));
       if (insideBoard) suppressClickUntilRef.current = Date.now() + 350;
