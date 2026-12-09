@@ -606,6 +606,8 @@ fn same_match_decision_position(
         && current.mode == expected.mode
         && current.target_score == expected.target_score
         && current.score == expected.score
+        && current.last_game_winner == expected.last_game_winner
+        && current.resignation_offer == expected.resignation_offer
         && current.is_crawford == expected.is_crawford
         && current.crawford_used == expected.crawford_used
         && current.jacoby == expected.jacoby
