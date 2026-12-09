@@ -3467,17 +3467,24 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         let record = db
             .load_autosave()?
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
-        record.state.validate_for_play()?;
+        let mut restored_state = record.state.clone();
+        restored_state.validate_for_play()?;
+        // Older autosaves and imported positions may contain a NeedMove roll
+        // with no legal checker move. Resolve that pass before restoring the UI.
+        let forced_pass_resolved = restored_state.resolve_forced_pass_if_needed()?;
         let (restored_pending_steps, restored_dice_swapped) = sanitize_resume_pending_steps(
-            &record.state,
+            &restored_state,
             &record.pending_steps,
             record.dice_swapped,
         )?;
-        if restored_pending_steps != record.pending_steps || restored_dice_swapped != record.dice_swapped {
+        if forced_pass_resolved
+            || restored_pending_steps != record.pending_steps
+            || restored_dice_swapped != record.dice_swapped
+        {
             // Repair malformed transient UI data durably so the same bad prefix
             // cannot reappear on the next Resume attempt.
             db.save_autosave(
-                &record.state,
+                &restored_state,
                 &restored_pending_steps,
                 restored_dice_swapped,
                 record.vs_computer,
@@ -3489,7 +3496,7 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         app.rollout_cancel.store(true, Ordering::SeqCst);
         app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
-        *current = record.state.clone();
+        *current = restored_state;
         *pending = restored_pending_steps.clone();
         *dice_swapped = restored_dice_swapped;
         *vs_computer = record.vs_computer;
