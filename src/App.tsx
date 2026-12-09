@@ -597,7 +597,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    if ((!vsComputer && !autoPlay) || !snapshot || homeScreen || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
@@ -934,7 +934,7 @@ export function App() {
         aiRunningRef.current = false;
       }
     };
-  }, [vsComputer, autoPlay, snapshot, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
+  }, [vsComputer, autoPlay, snapshot, homeScreen, resumePrompt, replayIndex, tutorMode, activeEngine, hedgehogModel]);
 
   const runAction = async (
     cmd: string,
@@ -1736,9 +1736,14 @@ export function App() {
             aiRunningRef.current = false;
             setAiPendingSteps([]);
             setIsAiThinking(false);
-            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
-            if (!saved) return;
+            // Pause the computer-turn effect before awaiting persistence. Otherwise
+            // vsComputer can keep playing while the Home screen is opening.
             setHomeScreen(true);
+            const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+            if (!saved) {
+              setHomeScreen(false);
+              return;
+            }
             setShowMatchMenu(false);
             setShowResignationMenu(false);
             setShowSettings(false);
