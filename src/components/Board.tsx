@@ -961,7 +961,7 @@ export const Board: React.FC<BoardProps> = ({
           if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
         }}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
