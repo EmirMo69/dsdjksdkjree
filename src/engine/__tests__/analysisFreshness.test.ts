@@ -100,9 +100,8 @@ describe("cube decision advice freshness", () => {
     expect(isCubeDecisionActionRecorded(current, advice)).toBe(true);
     const replaced = {
       ...current,
-      move_history: [...current.move_history, {
+      move_history: [{
         ...current.move_history[0],
-        turn_index: 3,
         action_type: "resignation_declined" as const,
       }],
     };
