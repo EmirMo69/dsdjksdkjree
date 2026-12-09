@@ -235,6 +235,48 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             other => return Err(format!("OGXM history contains an unsupported action type: {other}.")),
         }
 
+        match record.action_type.as_str() {
+            "resignation_accept" | "resignation_reject"
+            | "match_resignation_accept" | "match_resignation_reject" => {
+                let prior = previous
+                    .filter(|prior| prior.game_number == record.game_number)
+                    .ok_or("OGXM resignation response has no preceding resignation offer.")?;
+                let is_match_response = record.action_type.starts_with("match_resignation_");
+                let cube_context_matches = match (
+                    prior.cube_context_before.as_ref(),
+                    record.cube_context_before.as_ref(),
+                ) {
+                    (Some(offered), Some(responded)) => {
+                        offered.mode == responded.mode
+                            && offered.target_score == responded.target_score
+                            && offered.score == responded.score
+                            && offered.is_crawford == responded.is_crawford
+                            && offered.jacoby == responded.jacoby
+                            && offered.beaver == responded.beaver
+                            && offered.cube.value == responded.cube.value
+                            && offered.cube.owner == responded.cube.owner
+                            && responded.cube.offered_by.is_none()
+                    }
+                    _ => true,
+                };
+                if prior.action_type != "resignation_offer"
+                    || record.player != prior.player.opponent()
+                    || (is_match_response
+                        && (prior.cube_context_before.as_ref()
+                            .is_some_and(|context| context.mode != GameMode::MatchPlay)
+                            || record.cube_context_before.as_ref()
+                                .is_some_and(|context| context.mode != GameMode::MatchPlay)))
+                    || prior.dice != record.dice
+                    || prior.board_before != record.board_before
+                    || prior.board_after != record.board_after
+                    || !cube_context_matches
+                {
+                    return Err("OGXM resignation response does not match its preceding offer, responder, or position.".into());
+                }
+            }
+            _ => {}
+        }
+
         if let Some(context) = &record.cube_context_before {
             validate_historical_cube_action(&record.action_type, record.player, context)?;
             match record.action_type.as_str() {
@@ -616,5 +658,52 @@ mod ogxm_history_validation_tests {
             record.cube_context_before = None;
         }
         assert!(validate_ogxm_history(&state).is_ok());
+    }
+}
+
+
+#[cfg(test)]
+mod resignation_history_chain_tests {
+    use super::*;
+    use crate::core::match_state::{GameMode, ResignationLevel};
+
+    fn accepted_resignation() -> MatchState {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(true).unwrap();
+        state
+    }
+
+    #[test]
+    fn resignation_response_requires_the_preceding_offer_event() {
+        let mut state = accepted_resignation();
+        state.move_history.remove(0);
+        assert!(validate_ogxm_history(&state).unwrap_err()
+            .contains("no preceding resignation offer"));
+    }
+
+    #[test]
+    fn resignation_response_must_come_from_the_opponent() {
+        let mut state = accepted_resignation();
+        let response = state.move_history.last_mut().unwrap();
+        response.player = response.player.opponent();
+        assert!(validate_ogxm_history(&state).unwrap_err()
+            .contains("does not match its preceding offer"));
+    }
+
+    #[test]
+    fn resignation_response_must_preserve_the_offered_position_and_dice() {
+        let mut state = accepted_resignation();
+        let response = state.move_history.last_mut().unwrap();
+        response.dice = Some(DiceRoll::new(2, 5).unwrap());
+        assert!(validate_ogxm_history(&state).unwrap_err()
+            .contains("does not match its preceding offer"));
+    }
+
+    #[test]
+    fn valid_resignation_offer_and_response_pass_history_validation() {
+        let state = accepted_resignation();
+        validate_ogxm_history(&state).unwrap();
     }
 }
