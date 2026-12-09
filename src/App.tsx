@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
@@ -19,6 +19,7 @@ import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/anal
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
+import { isCurrentAiCancellation } from "./engine/aiCancellation";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -95,6 +96,7 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
+  const aiCancelRequestRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -243,6 +245,16 @@ export function App() {
   const [undoTrigger, setUndoTrigger] = useState(0);
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
 
+  // A late cancellation response must not overwrite a newer live-game snapshot.
+  const cancelAiTurn = useCallback(async () => {
+    const requestId = ++aiCancelRequestRef.current;
+    const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
+    if (isCurrentAiCancellation(requestId, aiCancelRequestRef.current)) {
+      setSnapshot(cancelledSnapshot);
+    }
+    return cancelledSnapshot;
+  }, []);
+
   const computePipCount = (b: BoardType, p: Player): number => {
     const pIdx = p === "White" ? 0 : 1;
     let pips = b.bar[pIdx] * 25;
@@ -375,15 +387,20 @@ export function App() {
     refresh();
   }, []);
 
-  // Replay is a read-only view of history. Invalidate the backend AI token as
-  // soon as the user enters it; cancelling only the React effect is not enough
-  // because an already-dispatched Tauri command may still commit in Rust.
+  // Replay is read-only. Cancel once on entry, not on every history scrub.
+  // Ignore a late response if the user leaves Replay or a newer action starts.
+  const isReplaying = replayIndex !== null;
   useEffect(() => {
-    if (replayIndex === null) return;
-    invoke<MatchSnapshot>("cancel_ai_turn")
-      .then(setSnapshot)
-      .catch((error) => setErrorMsg(`توقف نوبت رایانه هنگام ورود به بازپخش ناموفق بود: ${String(error)}`));
-  }, [replayIndex]);
+    if (!isReplaying) return;
+    let active = true;
+    void cancelAiTurn().catch((error) => {
+      if (active) setErrorMsg(`توقف نوبت رایانه هنگام ورود به بازپخش ناموفق بود: ${String(error)}`);
+    });
+    return () => {
+      active = false;
+      aiCancelRequestRef.current += 1;
+    };
+  }, [isReplaying, cancelAiTurn]);
 
   // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
@@ -959,6 +976,7 @@ export function App() {
     msg?: string,
     preserveTutorState = false
   ): Promise<boolean> => {
+    aiCancelRequestRef.current += 1;
     try {
       if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
         analysisRunIdRef.current += 1;
@@ -1776,8 +1794,7 @@ export function App() {
             hedgeHog.interrupt();
             hedgeHogSharded.interrupt();
             try {
-              const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
-              setSnapshot(cancelledSnapshot);
+              await cancelAiTurn();
             } catch (error) {
               setHomeScreen(false);
               setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
@@ -1814,9 +1831,7 @@ export function App() {
               // If the user takes over from the computer, invalidate any Rust
               // AI decision that is still analyzing and has not committed yet.
               if (!next && !autoPlay) {
-                invoke<MatchSnapshot>("cancel_ai_turn")
-                  .then(setSnapshot)
-                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
               }
               setVsComputer(next);
               try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
@@ -1833,9 +1848,7 @@ export function App() {
             onClick={() => {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
                 // UI effect cleanup alone cannot stop a Rust command already in flight.
-                invoke<MatchSnapshot>("cancel_ai_turn")
-                  .then(setSnapshot)
-                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+                void cancelAiTurn().catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
               }
               setAutoPlay(!autoPlay);
             }}
@@ -1977,9 +1990,7 @@ export function App() {
                   // Settings must invalidate an in-flight Rust AI command just
                   // like the top-bar toggle; stopping the React effect alone
                   // cannot prevent a late backend commit.
-                  invoke<MatchSnapshot>("cancel_ai_turn")
-                    .then(setSnapshot)
-                    .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                  void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
                   setAiPendingSteps([]);
                   setIsAiThinking(false);
                 }
