@@ -254,14 +254,14 @@ export const Board: React.FC<BoardProps> = ({
     return timer;
   };
 
-  const cancelPendingAutoCommit = () => {
+  const cancelPendingAutoCommit = useCallback(() => {
     const timer = autoCommitTimerRef.current;
     if (timer !== null) {
       clearTimeout(timer);
       pendingTimersRef.current.delete(timer);
       autoCommitTimerRef.current = null;
     }
-  };
+  }, []);
 
   useEffect(() => () => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
@@ -302,7 +302,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList([]);
     prevExtLenRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardKey, interactiveTurn]);
+  }, [boardKey, interactiveTurn, cancelPendingAutoCommit]);
 
   useEffect(() => {
     if (interactiveTurn) return;
@@ -761,7 +761,7 @@ export const Board: React.FC<BoardProps> = ({
       confirmingMoveRef.current = false;
       setIsConfirmingMove(false);
     }
-  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag, cancelPendingAutoCommit]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
