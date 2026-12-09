@@ -1384,6 +1384,18 @@ fn validate_beaver_tutor_context(
     Ok(())
 }
 
+fn latest_beaver_offer_record(
+    state: &MatchState,
+    beaverer: Player,
+) -> Option<&TurnRecord> {
+    state.move_history.last().filter(|record| {
+        record.game_number == state.game_number
+            && record.turn_index == state.turn_index
+            && record.player == beaverer
+            && record.action_type == "beaver_offer"
+    })
+}
+
 /// Evaluates the original doubler's choice after the opponent has Beavered.
 /// Reconstructs the exact pre-double board and cube context from the Beaver record.
 #[tauri::command]
@@ -1409,12 +1421,8 @@ pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<Cube
     };
 
     let beaverer = offered_state.cube.offered_by.ok_or("Missing beaver offerer.")?;
-    let beaver_record = offered_state.move_history.iter().rev().find(|record| {
-        record.game_number == offered_state.game_number
-            && record.turn_index == offered_state.turn_index
-            && record.player == beaverer
-            && record.action_type == "beaver_offer"
-    }).ok_or("تاریخچهٔ پیشنهاد Beaver برای بازسازی موقعیت اصلی پیدا نشد.")?;
+    let beaver_record = latest_beaver_offer_record(&offered_state, beaverer)
+        .ok_or("تاریخچهٔ پیشنهاد Beaver برای بازسازی موقعیت اصلی پیدا نشد.")?;
     let cube_context = beaver_record.cube_context_before.clone()
         .ok_or("اطلاعات مکعب پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
     let board_before = beaver_record.board_before.clone()
@@ -4447,6 +4455,22 @@ mod ai_cube_response_tests {
             &context,
             &board_before,
         ).is_err());
+    }
+
+    #[test]
+    fn beaver_tutor_requires_beaver_offer_to_be_the_latest_history_action() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        let beaverer = Player::Black;
+
+        assert!(latest_beaver_offer_record(&state, beaverer).is_some());
+
+        let mut trailing = state.move_history.last().unwrap().clone();
+        trailing.action_type = "no_double".into();
+        state.move_history.push(trailing);
+        assert!(latest_beaver_offer_record(&state, beaverer).is_none());
     }
 
     #[test]
