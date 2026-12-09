@@ -1574,7 +1574,8 @@ export function App() {
       // the immutable pre-move position without holding up the next turn.
       const committed = await runAction("apply_move", { steps });
       if (!committed) return false;
-      if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+      const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
+      if (nextTurnIsComputer || shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
         setPendingHint({ positionBefore, steps, positionOgid });
       } else {
         void evaluateTutorDecision(positionBefore, steps, positionOgid, false);
