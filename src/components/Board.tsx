@@ -235,6 +235,8 @@ export const Board: React.FC<BoardProps> = ({
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const confirmingMoveRef = useRef(false);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
@@ -718,13 +720,20 @@ export const Board: React.FC<BoardProps> = ({
   }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
-    if (!matchedCompleteMove) return;
-    const ok = await onPlayMove(matchedCompleteMove.steps);
-    if (ok !== false) {
-      setPendingSteps([]);
-      onPendingStateChange?.([], false);
-    } else {
-      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    if (!matchedCompleteMove || confirmingMoveRef.current) return;
+    confirmingMoveRef.current = true;
+    setIsConfirmingMove(true);
+    try {
+      const ok = await onPlayMove(matchedCompleteMove.steps);
+      if (ok !== false) {
+        setPendingSteps([]);
+        onPendingStateChange?.([], false);
+      } else {
+        logMoveDiag("confirm_move_rejected_or_paused", null, null);
+      }
+    } finally {
+      confirmingMoveRef.current = false;
+      setIsConfirmingMove(false);
     }
   }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
 
@@ -1074,8 +1083,8 @@ export const Board: React.FC<BoardProps> = ({
           phase={phase}
           diceOrder={diceOrder}
           dieStates={dieStates}
-          canSwap={canInteract && !matchedCompleteMove}
-          canConfirm={canInteract && matchedCompleteMove !== null}
+          canSwap={canInteract && !matchedCompleteMove && !isConfirmingMove}
+          canConfirm={canInteract && matchedCompleteMove !== null && !isConfirmingMove}
           onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />
