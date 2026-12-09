@@ -197,35 +197,6 @@ fn test_gnubg_combined_ai_pre_roll_analysis() {
 
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
-fn test_gnubg_combined_ai_pre_roll_analysis() {
-    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
-    let adapter = require_gnubg();
-    let mut position = MatchState::new(GameMode::MoneyGame, 0, false, true);
-    position.turn = Player::Black;
-    position.phase = TurnPhase::NeedRollOrDouble;
-
-    let (quick, cube, beaver) = adapter
-        .analyze_ai_turn_pre_roll(&position, true, true)
-        .expect("combined pre-roll analysis should succeed");
-    let quick = quick.expect("combined output should include resignation probabilities");
-    let cube = cube.expect("combined output should include the cube hint");
-    let beaver = beaver.expect("Beaver-enabled money game should include its response equity");
-    assert!(quick.validate().is_ok());
-    assert!(cube.no_double_equity.is_finite());
-    assert!(cube.double_pass_equity.is_finite());
-    assert!(cube.double_take_equity.is_finite());
-    assert!(beaver.is_finite());
-
-    let (quick_only, cube_none, beaver_none) = adapter
-        .analyze_ai_turn_pre_roll(&position, true, false)
-        .expect("resignation-only pre-roll analysis should succeed");
-    assert!(quick_only.is_some());
-    assert!(cube_none.is_none());
-    assert!(beaver_none.is_none());
-}
-
-#[test]
-#[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_timeout_and_cancellation() {
     let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = Arc::new(require_gnubg());
