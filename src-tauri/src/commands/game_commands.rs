@@ -2877,6 +2877,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .lock()
         .map_err(|_| "Engine lock poisoned")?;
     let gnubg = Arc::clone(&app.gnubg);
+    // Keep an immutable copy for the post-search freshness check; the worker
+    // owns the original snapshot while it computes the candidate move.
+    let expected_ai_state = state_for_ai.clone();
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
         pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
@@ -2886,7 +2889,7 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation
-            || !same_match_decision_position(&guard, &state_for_ai, TurnPhase::NeedMove)
+            || !same_match_decision_position(&guard, &expected_ai_state, TurnPhase::NeedMove)
         {
             // The engine result belongs to the exact position captured before
             // analysis. A match switch, manual state change, or newer turn
