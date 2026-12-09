@@ -188,7 +188,7 @@ export function computePlayableNextSteps(
     let nextBoard: Board | null = null;
     for (let i = 0; i < available.length; i++) {
       const res = tryApplyStep(curBoard, player, st.from, available[i]);
-      if (res && res.step.to === st.to) {
+      if (res && res.step.to === st.to && res.step.hit === st.hit) {
         matchedIdx = i;
         nextBoard = res.board;
         break;
