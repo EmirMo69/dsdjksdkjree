@@ -154,6 +154,43 @@ describe("In-flight destination rendering", () => {
     expect(container.querySelectorAll(".flying-checker")).toHaveLength(2);
   });
 
+  it("anchors the hit checker flight to the measured opponent point and bar", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[2] = -1;
+    b.points[0] = -14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+    const { container } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 2 },
+      legalMoves: [makeSeq([hit], b)],
+    });
+
+    const frame = container.querySelector(".board-frame") as HTMLDivElement;
+    const whiteSource = screen.getByTestId("point-5");
+    const sharedPoint = screen.getByTestId("point-2");
+    const blackBar = container.querySelector(".bar-checkers-top") as HTMLElement;
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rect(100, 200, 800, 540) as DOMRect);
+    vi.spyOn(whiteSource, "getBoundingClientRect").mockReturnValue(rect(200, 300, 60, 244) as DOMRect);
+    vi.spyOn(sharedPoint, "getBoundingClientRect").mockReturnValue(rect(500, 300, 60, 244) as DOMRect);
+    vi.spyOn(blackBar, "getBoundingClientRect").mockReturnValue(rect(450, 200, 40, 540) as DOMRect);
+    Object.defineProperty(frame, "clientLeft", { configurable: true, value: 4 });
+    Object.defineProperty(frame, "clientTop", { configurable: true, value: 4 });
+    const animate = vi.spyOn(Element.prototype, "animate");
+
+    fireEvent.click(whiteSource);
+
+    expect(animate).toHaveBeenCalledTimes(2);
+    const hitFrames = animate.mock.calls[1][0] as Keyframe[];
+    expect(hitFrames[0].transform).toContain("translate3d(404px, 296px, 0)");
+    expect(hitFrames[1].transform).toContain("translate3d(344px, 244px, 0)");
+    animate.mockRestore();
+  });
+
   it("keeps the bear-off count and chips unchanged until the checker lands", () => {
     const b = emptyBoard();
     b.points[0] = 1;
