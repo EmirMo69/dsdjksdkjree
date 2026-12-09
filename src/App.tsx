@@ -978,9 +978,15 @@ export function App() {
     msg?: string,
     preserveTutorState = false
   ): Promise<boolean> => {
-    // Match switching archives the current staged move. Drain the UI autosave
-    // first so a just-played checker step cannot be omitted from that archive.
-    if (cmd === "new_match" || cmd === "load_saved_match") {
+    // Serialize the staged UI snapshot before any transition that commits or
+    // replaces the active position. Otherwise apply_move can win the backend
+    // lock before a queued autosave, leaving that stale save to fail against
+    // the next turn (or allowing a replacement to race the outgoing snapshot).
+    if (cmd === "apply_move") {
+      const moveSteps = Array.isArray(args?.steps) ? args.steps as CheckerStep[] : restoredPendingSteps;
+      const saved = await syncUiAutoSave(moveSteps, restoredDiceSwapped);
+      if (!saved) return false;
+    } else if (cmd === "new_match" || cmd === "load_saved_match") {
       const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
       if (!saved) return false;
     }
