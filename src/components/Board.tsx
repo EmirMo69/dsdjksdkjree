@@ -644,6 +644,7 @@ export const Board: React.FC<BoardProps> = ({
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
     if (!point) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
     if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
       handlePointClick(canonicalIdx);
@@ -660,6 +661,7 @@ export const Board: React.FC<BoardProps> = ({
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
     const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    if (point || bar) event.currentTarget.focus({ preventScroll: true });
     let fromPt: number | null = null;
     if (point) {
       const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));

@@ -206,6 +206,7 @@ describe("Play pointer drag and destination click", () => {
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("point-7"));
+    expect(document.activeElement).toBe(board);
     fireEvent.keyDown(board, { code: "Space", key: " " });
     expect(onPlayMove).not.toHaveBeenCalled();
 
