@@ -2277,10 +2277,11 @@ fn ai_resignation_level_for_position(
     state: &MatchState,
     probabilities: &ProbabilityVector,
 ) -> Option<ResignationLevel> {
+    let match_winner = state.turn.opponent();
     let gammon_is_meaningful = match state.mode {
         GameMode::MatchPlay => {
             state.target_score == 0
-                || state.score[Player::White.index()].saturating_add(state.cube.value)
+                || state.score[match_winner.index()].saturating_add(state.cube.value)
                     < state.target_score
         }
         GameMode::MoneyGame if state.jacoby && state.cube.owner.is_none() => false,
@@ -2294,7 +2295,7 @@ fn ai_resignation_level_for_position(
     .ok()
     .flatten()?;
     // A gammon resignation is illegal once the losing player has borne off.
-    if level == ResignationLevel::Gammon && state.board.off[Player::Black.index()] > 0 {
+    if level == ResignationLevel::Gammon && state.board.off[state.turn.index()] > 0 {
         level = ResignationLevel::Single;
     }
     Some(level)
@@ -2471,6 +2472,57 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     Ok(snapshot)
 }
 
+/// Applies HedgeHog's staged pre-roll probability and cube evaluation.
+/// A zero-win static evaluation is confirmed at 2-ply before XG2 resignation grading.
+/// The exact live position and the computer/Auto-play turn are revalidated in Rust.
+#[tauri::command]
+pub async fn apply_ai_turn_decision_from_hedgehog(
+    app: State<'_, AppState>,
+    expected_state: MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+    probabilities: ProbabilityVector,
+    auto_play: bool,
+) -> Result<MatchSnapshot, String> {
+    probabilities.validate()?;
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+    let (snapshot, changed) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
+            || guard.resignation_offer.is_some()
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+
+        let resignation_declined = guard.move_history.iter().any(|record| {
+            record.game_number == guard.game_number
+                && record.player == guard.turn.opponent()
+                && is_resignation_decline_action(&record.action_type)
+        });
+        let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
+            ai_resignation_level_for_position(&guard, &probabilities)
+        } else {
+            None
+        };
+
+        if let Some(level) = resignation_level {
+            guard.offer_resignation(level)?;
+            (build_snapshot(&guard), true)
+        } else if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if changed {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
 /// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
 /// Resignation is considered first and requires a zero-win quick evaluation plus a 2-ply
 /// confirmation. The analysed position is revalidated before any offer is committed.
@@ -2478,6 +2530,7 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     include_cube: bool,
+    include_resignation: bool,
 ) -> Result<MatchSnapshot, String> {
     let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let (state, resignation_allowed) = {
@@ -2497,7 +2550,7 @@ pub async fn check_ai_turn_decision(
         });
         let valid_cube = (1..=64).contains(&guard.cube.value)
             && guard.cube.value.is_power_of_two();
-        (guard.clone(), !resignation_declined && valid_cube)
+        (guard.clone(), include_resignation && !resignation_declined && valid_cube)
     };
 
     let cube_eligible = include_cube && can_auto_offer_cube(&state);
