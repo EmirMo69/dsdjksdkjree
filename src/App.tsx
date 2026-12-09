@@ -458,7 +458,7 @@ export function App() {
       replayIndex === null &&
       shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
       vsComputer &&
-      offer.phase === "CubeOffered" &&
+      (offer.phase === "CubeOffered" || offer.phase === "BeaverOffered") &&
       offer.cube.offered_by === "Black"
     );
     if (!shouldAnalyze) {
@@ -472,7 +472,10 @@ export function App() {
     setCubeResponseAdvice(null);
     setCubeAdviceError(null);
     setCubeAdviceLoading(true);
-    invoke<CubeResponseAdvice>("get_cube_response_advice")
+    const responseCommand = offer?.phase === "BeaverOffered"
+      ? "get_beaver_response_advice"
+      : "get_cube_response_advice";
+    invoke<CubeResponseAdvice>(responseCommand)
       .then((advice) => {
         if (!cancelled) setCubeResponseAdvice(advice);
       })
@@ -2535,7 +2538,9 @@ export function App() {
             {cubeOfferAdviceError && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
               <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
             )}
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer &&
+              (state.phase === "CubeOffered" || state.phase === "BeaverOffered") &&
+              state.cube.offered_by === "Black" && (
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
                 <strong>راهنمای تصمیم کیوب</strong>
                 {cubeAdviceLoading ? (
@@ -2547,10 +2552,12 @@ export function App() {
                         Take: "قبول (Take)",
                         Pass: "رد (Pass)",
                         Beaver: "بیور (Beaver)",
+                        "Take Beaver": "قبول بیور (Take Beaver)",
+                        "Drop Beaver": "رد بیور (Drop Beaver)",
                       }[cubeResponseAdvice.recommended_action] ?? cubeResponseAdvice.recommended_action}
                     </strong>
-                    <span>ارزش قبول: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
-                    <span>ارزش رد: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
+                    <span>{state.phase === "BeaverOffered" ? "ارزش قبول Beaver" : "ارزش قبول"}: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
+                    <span>{state.phase === "BeaverOffered" ? "ارزش رد Beaver" : "ارزش رد"}: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
                     {cubeResponseAdvice.beaver_equity !== null && (
                       <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
                     )}
