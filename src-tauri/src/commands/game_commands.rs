@@ -4102,7 +4102,8 @@ mod ai_resignation_decision_tests {
 
     #[test]
     fn ai_resigns_only_after_a_zero_win_confirmation() {
-        let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.turn = Player::Black;
         assert_eq!(
             ai_resignation_level_for_position(&state, &probabilities(0.001, 0.8)),
             None
@@ -4116,6 +4117,7 @@ mod ai_resignation_decision_tests {
     #[test]
     fn match_score_makes_gammon_resignation_single_when_single_already_wins_match() {
         let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.turn = Player::Black;
         state.score[Player::White.index()] = 6;
         assert_eq!(
             ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
@@ -4152,6 +4154,7 @@ mod ai_resignation_decision_tests {
     #[test]
     fn jacoby_money_game_without_a_turned_cube_makes_gammon_resignation_single() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
+        state.turn = Player::Black;
         assert_eq!(
             ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Single)
@@ -4166,6 +4169,7 @@ mod ai_resignation_decision_tests {
     #[test]
     fn ai_cannot_offer_gammon_resignation_after_bearing_off() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.turn = Player::Black;
         state.board.off[Player::Black.index()] = 1;
         assert_eq!(
             ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
