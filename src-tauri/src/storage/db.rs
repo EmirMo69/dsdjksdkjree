@@ -673,7 +673,7 @@ mod tests {
         assert!(db.load_match(&current.id).is_err());
         let autosave = db.load_autosave().unwrap().unwrap();
         assert_eq!(autosave.state.id, current.id);
-        assert_eq!(autosave.state, current);
+        assert_eq!(serde_json::to_value(autosave.state).unwrap(), serde_json::to_value(&current).unwrap());
     }
 
     #[test]
