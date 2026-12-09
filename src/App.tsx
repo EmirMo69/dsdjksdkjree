@@ -354,6 +354,11 @@ export function App() {
       setTutorFeedback(null);
       setRestoredPendingSteps([]);
       setRestoredDiceSwapped(false);
+      setVsComputer(false);
+      setAutoPlay(false);
+      setAiPendingSteps([]);
+      setIsAiThinking(false);
+      try { window.localStorage?.setItem("bg_vs_computer", "false"); } catch { /* session choice still applies */ }
       setSnapshot(snap);
       const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
       setSavedList(list);
