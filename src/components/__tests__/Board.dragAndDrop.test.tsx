@@ -641,7 +641,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
 
 describe("Final checker bear-off staging", () => {
-  it("persists the completed final bear-off before the delayed move commit", () => {
+  it("persists the completed final bear-off before the delayed move commit", async () => {
     vi.useFakeTimers();
     const b = emptyBoard();
     b.points[0] = 1;
