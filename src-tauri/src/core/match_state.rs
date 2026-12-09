@@ -288,7 +288,7 @@ impl MatchState {
         let beaverer = self.cube.offered_by.ok_or("Missing beaver offerer.")?;
         if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.owner != Some(beaverer)
             || self.turn != beaverer.opponent() || self.dice.is_some()
-            || !(4..=64).contains(&self.cube.value) || self.cube.value % 4 != 0
+            || !(4..=64).contains(&self.cube.value) || !self.cube.value.is_power_of_two() || self.cube.value % 4 != 0
         { return Err("The pending beaver offer is not valid for this game state.".into()); }
         let cube_context_before = self.cube_decision_context();
         let responder = beaverer.opponent();
@@ -685,6 +685,15 @@ mod beaver_tests {
     fn malformed_imported_beaver_offer_is_rejected_without_state_mutation() {
         let mut state = beaver_offer();
         state.turn = Player::Black;
+        let before = serde_json::to_string(&state).unwrap();
+        assert!(state.respond_beaver(true).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+    }
+
+    #[test]
+    fn malformed_non_power_of_two_beaver_cube_is_rejected_without_state_mutation() {
+        let mut state = beaver_offer();
+        state.cube.value = 12;
         let before = serde_json::to_string(&state).unwrap();
         assert!(state.respond_beaver(true).is_err());
         assert_eq!(serde_json::to_string(&state).unwrap(), before);
