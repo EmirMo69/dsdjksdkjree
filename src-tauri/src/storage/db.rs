@@ -176,12 +176,12 @@ impl Database {
     }
 
     pub fn load_match(&self, id: &str) -> Result<MatchState, String> {
-        let json_str: String = self
+        let (row_id, json_str): (String, String) = self
             .conn
             .query_row(
-                "SELECT state_json FROM matches WHERE id = ?1",
+                "SELECT id, state_json FROM matches WHERE id = ?1",
                 params![id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|e| format!("Match '{}' not found: {}", id, e))?;
 
@@ -190,6 +190,12 @@ impl Database {
         state.normalize_legacy_resignation();
         state.validate_for_play()
             .map_err(|error| format!("Saved match state is invalid: {error}"))?;
+        if row_id != state.id {
+            return Err(format!(
+                "Saved match row ID '{row_id}' does not match state ID '{}'.",
+                state.id
+            ));
+        }
         Ok(state)
     }
 
@@ -648,6 +654,22 @@ mod tests {
             params![invalid_json, valid.id],
         ).unwrap();
         assert!(db.load_match(&valid.id).is_err());
+    }
+
+    #[test]
+    fn saved_match_rejects_mismatched_row_and_state_ids() {
+        let db = Database::open_in_memory().unwrap();
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&state).unwrap();
+
+        db.conn.execute(
+            "UPDATE matches SET id = ?1 WHERE id = ?2",
+            params!["different-match-id", state.id],
+        ).unwrap();
+
+        let error = db.load_match("different-match-id").unwrap_err();
+        assert!(error.contains("does not match state ID"));
+        assert!(error.contains(&state.id));
     }
 
     #[test]
