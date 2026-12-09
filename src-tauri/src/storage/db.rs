@@ -69,6 +69,13 @@ impl Database {
         Ok(db)
     }
 
+    #[cfg(test)]
+    pub fn set_query_only_for_tests(&self, enabled: bool) -> Result<(), String> {
+        self.conn
+            .execute_batch(if enabled { "PRAGMA query_only = ON;" } else { "PRAGMA query_only = OFF;" })
+            .map_err(|e| format!("Failed to configure test database: {}", e))
+    }
+
     fn init_schema(&self) -> Result<(), String> {
         self.conn
             .execute_batch(
