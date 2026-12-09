@@ -283,11 +283,14 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
-  const swapDiceOrder = useCallback(() => setSwapped((current) => {
-    const next = !current;
-    onPendingStateChange?.(pendingSteps, next);
-    return next;
-  }), [onPendingStateChange, pendingSteps]);
+  const swapDiceOrder = useCallback(() => {
+    dragSessionRef.current = null;
+    setSwapped((current) => {
+      const next = !current;
+      onPendingStateChange?.(pendingSteps, next);
+      return next;
+    });
+  }, [onPendingStateChange, pendingSteps]);
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -766,6 +769,7 @@ export const Board: React.FC<BoardProps> = ({
   }, [boardKey, canInteract, pendingSteps]);
 
   const handleUndoStep = () => {
+    dragSessionRef.current = null;
     if (confirmingMoveRef.current || pendingSteps.length === 0) return;
     cancelPendingAutoCommit();
     playUndoSound();
@@ -778,6 +782,7 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
+    dragSessionRef.current = null;
     if (!canInteract || !dice || confirmingMoveRef.current) return;
     if (pendingSteps.length > 0) {
       cancelPendingAutoCommit();
@@ -883,6 +888,7 @@ export const Board: React.FC<BoardProps> = ({
   }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
+    dragSessionRef.current = null;
     if (!matchedCompleteMove || confirmingMoveRef.current) return;
     cancelPendingAutoCommit();
     confirmingMoveRef.current = true;

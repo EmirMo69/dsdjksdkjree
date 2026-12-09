@@ -290,6 +290,28 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([bearFour], false);
   });
 
+  it("cancels an active drag when the user switches dice", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
+    );
+
+    dispatchPointer(source, "pointerdown", { clientX: 100, clientY: 100 });
+    fireEvent.contextMenu(board);
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).toHaveBeenCalledTimes(1);
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
   it("clears drag state after outside release and pointer cancellation", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
     const second: CheckerStep = { from: 6, to: 5, hit: false };
