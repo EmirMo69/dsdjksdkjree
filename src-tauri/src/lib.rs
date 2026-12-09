@@ -93,6 +93,7 @@ pub fn run() {
             get_cube_offer_advice,
             get_cube_response_advice,
             play_ai_turn,
+            cancel_ai_turn,
             get_ai_best_move,
             start_next_game,
             load_xgid_position,
