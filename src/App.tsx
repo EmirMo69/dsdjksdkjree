@@ -11,7 +11,7 @@ import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
 import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
-import { formatTutorErrorClass, formatTutorScoreLoss, topTutorCandidates } from "./engine/tutorMoves";
+import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
 import { getReplayCube } from "./engine/replayState";
@@ -64,9 +64,6 @@ import {
 } from "./types/game";
 import "./styles/app.css";
 
-function makeTutorMoveKey(positionOgid: string, steps: CheckerStep[]): string {
-  return `${positionOgid}|${steps.map((step) => `${step.from}:${step.to}:${step.hit ? 1 : 0}`).join(",")}`;
-}
 
 function toHedgeHogTutorCandidates(candidates: HedgeHogMove[]) {
   return candidates.map((candidate, index) => {
@@ -1465,7 +1462,7 @@ export function App() {
     steps: CheckerStep[],
     positionOgid: string,
   ) => {
-    const key = makeTutorMoveKey(positionOgid, steps);
+    const key = makeTutorMoveKey(positionOgid, steps, positionBefore);
     if (tutorEvaluationRef.current?.key === key) return tutorEvaluationRef.current;
     const promise = evaluateTutorDecision(positionBefore, steps, positionOgid);
     const entry = { key, runId: tutorRunIdRef.current, promise };
@@ -2342,10 +2339,10 @@ export function App() {
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
               const nextKey = steps.length && snapshot?.ogid
-                ? makeTutorMoveKey(snapshot.ogid, steps)
+                ? makeTutorMoveKey(snapshot.ogid, steps, snapshot.state)
                 : null;
               const queuedKey = pendingHint
-                ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps)
+                ? makeTutorMoveKey(pendingHint.positionOgid, pendingHint.steps, pendingHint.positionBefore)
                 : null;
               const activeKey = tutorEvaluationRef.current?.key ?? null;
               if (
