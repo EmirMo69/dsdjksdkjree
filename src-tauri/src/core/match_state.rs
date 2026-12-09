@@ -551,7 +551,9 @@ impl MatchState {
         let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
         let valid_resume = match offer.resume_phase {
             TurnPhase::NeedRollOrDouble => self.dice.is_none(),
-            TurnPhase::NeedMove => self.dice.is_some(),
+            TurnPhase::NeedMove => self.dice.is_some_and(|dice| {
+                (1..=6).contains(&dice.d1) && (1..=6).contains(&dice.d2)
+            }),
             _ => false,
         };
         let valid_level = match offer.level {
@@ -881,7 +883,17 @@ mod resignation_tests {
         invalid_resume.phase = TurnPhase::NeedRollOrDouble;
         invalid_resume.offer_resignation(ResignationLevel::Single).unwrap();
         invalid_resume.resignation_offer.as_mut().unwrap().resume_phase = TurnPhase::OpeningRoll;
-        for mut state in [wrong_turn, invalid_level, invalid_resume] {
+
+        let mut invalid_resume_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_resume_dice.phase = TurnPhase::ResignationOffered;
+        invalid_resume_dice.dice = Some(DiceRoll { d1: 0, d2: 5 });
+        invalid_resume_dice.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedMove,
+        });
+
+        for mut state in [wrong_turn, invalid_level, invalid_resume, invalid_resume_dice] {
             let before = serde_json::to_string(&state).unwrap();
             assert!(state.respond_resignation(true).is_err());
             assert_eq!(serde_json::to_string(&state).unwrap(), before);
