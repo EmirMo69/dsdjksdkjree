@@ -391,8 +391,19 @@ impl Database {
                         state.id
                     ));
                 }
-                let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
-                    .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
+                // Pending checker steps are transient UI state; a malformed
+                // payload must not make an otherwise valid committed match
+                // impossible to resume. Discard and repair only this field.
+                let pending_steps: Vec<CheckerStep> = match serde_json::from_str(&pending_json) {
+                    Ok(steps) => steps,
+                    Err(_) => {
+                        let _ = self.conn.execute(
+                            "UPDATE active_autosave SET pending_steps_json = '[]' WHERE id = 'current'",
+                            [],
+                        );
+                        Vec::new()
+                    }
+                };
                 Ok(Some(AutoSaveRecord {
                     state,
                     pending_steps,
@@ -670,6 +681,31 @@ mod tests {
         let error = db.load_match("different-match-id").unwrap_err();
         assert!(error.contains("does not match state ID"));
         assert!(error.contains(&state.id));
+    }
+
+    #[test]
+    fn malformed_pending_steps_do_not_block_resume_of_a_valid_autosave() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(crate::core::DiceRoll::new(4, 2).unwrap());
+        db.save_autosave(&state, &[], true, false).unwrap();
+        db.conn.execute(
+            "UPDATE active_autosave SET pending_steps_json = 'not-json' WHERE id = 'current'",
+            [],
+        ).unwrap();
+
+        let record = db.load_autosave().unwrap().expect("valid match remains resumable");
+        assert!(record.pending_steps.is_empty());
+        assert!(record.dice_swapped);
+
+        let repaired: String = db.conn.query_row(
+            "SELECT pending_steps_json FROM active_autosave WHERE id = 'current'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(repaired, "[]");
+        assert!(db.load_autosave().unwrap().unwrap().pending_steps.is_empty());
     }
 
     #[test]
