@@ -17,7 +17,7 @@ import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } 
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldRunComputerTurn } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -597,7 +597,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if ((!vsComputer && !autoPlay) || !snapshot || homeScreen || aiRunningRef.current || resumePrompt !== null || replayIndex !== null) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, Boolean(snapshot), homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
