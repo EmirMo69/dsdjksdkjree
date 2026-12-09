@@ -73,3 +73,35 @@ export function formatTutorErrorClass(errorClass: string): string {
     default: return "نامشخص";
   }
 }
+
+
+import type { CheckerStep, MatchState } from "../types/game";
+
+/**
+ * A Tutor result is reusable only for the exact decision context. OGID omits
+ * match score and some cube/MET context, so it is not a sufficient cache key.
+ */
+export function makeTutorMoveKey(
+  positionOgid: string,
+  steps: readonly CheckerStep[],
+  state: MatchState,
+): string {
+  return JSON.stringify({
+    positionOgid,
+    steps: steps.map((step) => [step.from, step.to, step.hit]),
+    matchId: state.id,
+    gameNumber: state.game_number,
+    turnIndex: state.turn_index,
+    mode: state.mode,
+    targetScore: state.target_score,
+    score: state.score,
+    cube: state.cube,
+    isCrawford: state.is_crawford,
+    board: state.board,
+    turn: state.turn,
+    phase: state.phase,
+    dice: state.dice,
+    jacoby: state.jacoby,
+    beaver: state.beaver,
+  });
+}
