@@ -190,6 +190,130 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     unique
 }
 
+/// Validates a staged, incomplete checker move as a prefix that can still
+/// reach one of the authoritative legal resulting boards. This is used when
+/// restoring autosaved in-progress turns; unlike a committed move, a prefix
+/// is not required to consume every playable die yet.
+pub fn is_valid_partial_step_sequence(
+    board: &Board,
+    player: Player,
+    roll: DiceRoll,
+    pending_steps: &[CheckerStep],
+) -> bool {
+    if pending_steps.is_empty() {
+        return true;
+    }
+    if !board.is_valid()
+        || !(1..=6).contains(&roll.d1)
+        || !(1..=6).contains(&roll.d2)
+    {
+        return false;
+    }
+
+    let legal = generate_legal_moves(board, player, roll);
+    let Some(target_len) = legal.first().map(|sequence| sequence.steps.len()) else {
+        return false;
+    };
+    if pending_steps.len() > target_len {
+        return false;
+    }
+
+    fn can_reach_legal_board(
+        current: &Board,
+        player: Player,
+        remaining_dice: &[u8],
+        steps_remaining: usize,
+        legal: &[MoveSequence],
+    ) -> bool {
+        if steps_remaining == 0 {
+            return legal.iter().any(|sequence| sequence.resulting_board == *current);
+        }
+        if remaining_dice.len() < steps_remaining {
+            return false;
+        }
+
+        let mut tried_dice = HashSet::new();
+        for (index, die) in remaining_dice.iter().copied().enumerate() {
+            if !tried_dice.insert(die) {
+                continue;
+            }
+            let mut next_dice = remaining_dice.to_vec();
+            next_dice.remove(index);
+            for from in 1..=25 {
+                if let Some((next_board, _)) = try_apply_step(current, player, from, die) {
+                    if can_reach_legal_board(
+                        &next_board,
+                        player,
+                        &next_dice,
+                        steps_remaining - 1,
+                        legal,
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn match_pending_prefix(
+        current: &Board,
+        player: Player,
+        remaining_dice: &[u8],
+        pending_steps: &[CheckerStep],
+        pending_index: usize,
+        target_len: usize,
+        legal: &[MoveSequence],
+    ) -> bool {
+        if pending_index == pending_steps.len() {
+            return can_reach_legal_board(
+                current,
+                player,
+                remaining_dice,
+                target_len - pending_index,
+                legal,
+            );
+        }
+
+        let expected = pending_steps[pending_index];
+        let mut tried_dice = HashSet::new();
+        for (index, die) in remaining_dice.iter().copied().enumerate() {
+            if !tried_dice.insert(die) {
+                continue;
+            }
+            if let Some((next_board, applied)) = try_apply_step(current, player, expected.from, die) {
+                if applied.to != expected.to || applied.hit != expected.hit {
+                    continue;
+                }
+                let mut next_dice = remaining_dice.to_vec();
+                next_dice.remove(index);
+                if match_pending_prefix(
+                    &next_board,
+                    player,
+                    &next_dice,
+                    pending_steps,
+                    pending_index + 1,
+                    target_len,
+                    legal,
+                ) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    match_pending_prefix(
+        board,
+        player,
+        &roll.pips(),
+        pending_steps,
+        0,
+        target_len,
+        &legal,
+    )
+}
+
 /// Validates a user-submitted `steps` sequence against `roll` and the authoritative
 /// `generate_legal_moves` resulting boards. Accepts any legal die/step ordering that
 /// reaches a legal resulting board (even if `generate_legal_moves` deduplicated an
