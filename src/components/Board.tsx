@@ -744,7 +744,10 @@ export const Board: React.FC<BoardProps> = ({
       const target = document.elementFromPoint?.(event.clientX, event.clientY) ?? eventTarget;
       const frame = boardFrameRef.current;
       const insideBoard = Boolean(target && frame?.contains(target));
-      if (insideBoard) suppressClickUntilRef.current = Date.now() + 350;
+      // With implicit touch capture, a release outside may still dispatch
+      // click at the original source element; suppress that synthetic click too.
+      const clickMayTargetBoard = insideBoard || Boolean(eventTarget && frame?.contains(eventTarget));
+      if (clickMayTargetBoard) suppressClickUntilRef.current = Date.now() + 350;
       const context = dragContextRef.current;
       if (!insideBoard || !target || !context.canInteract || context.matchedCompleteMove) return;
 

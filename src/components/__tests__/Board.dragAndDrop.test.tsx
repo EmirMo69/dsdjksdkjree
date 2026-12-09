@@ -163,6 +163,36 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
+  it("suppresses a captured touch click when the finger is released outside the board", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => outside,
+    });
+
+    try {
+      dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+      dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 250, clientY: 100 });
+      dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 250, clientY: 100 });
+      fireEvent.click(source);
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+      outside.remove();
+    }
+
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
   it("maps Black drag coordinates to the correct relative points", () => {
     const b = emptyBoard();
     b.points[16] = -1;
