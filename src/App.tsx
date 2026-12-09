@@ -718,6 +718,7 @@ export function App() {
           const useGnuBgPreRoll = activeEngine !== "hedgehog" || requiresGnuBgCubeRules;
           let cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
             includeCube: useGnuBgPreRoll,
+            autoPlay,
           });
           if (cancelled) return;
           if (cubeSnap.state.phase === "ResignationOffered") {
