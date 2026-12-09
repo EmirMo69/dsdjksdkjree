@@ -626,7 +626,7 @@ pub fn new_match(
 pub fn roll_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // Live play always uses the game RNG. Manual dice are confined to
     // isolated Transcribe snapshots and never mutate the active match.
-    transition_match_and_persist(&app, true, |next| next.roll_dice(None))
+    transition_match_and_persist(&app, true, |next| next.roll_dice(None).map(|_| ()))
 }
 
 /// Rolls for Auto-play only if the exact position checked by the cube
