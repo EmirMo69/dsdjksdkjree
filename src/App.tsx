@@ -896,7 +896,7 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_ai_move_if_unchanged", { expectedState: snapshot.state, steps: aiSteps });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
