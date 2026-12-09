@@ -166,7 +166,8 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value == 0
+        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
+            || self.is_crawford || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
         }
@@ -368,8 +369,8 @@ impl MatchState {
     }
 
     pub fn roll_dice(&mut self, custom_dice: Option<DiceRoll>) -> Result<DiceRoll, String> {
-        if self.phase != TurnPhase::NeedRollOrDouble {
-            return Err("Cannot roll dice in current phase.".into());
+        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some() {
+            return Err("Cannot roll dice in current phase or while stale dice are present.".into());
         }
         self.record_no_double_decision();
         let roll = match custom_dice {
@@ -745,6 +746,19 @@ mod beaver_tests {
         assert_eq!(restored.cube, state.cube);
         assert_eq!(restored.move_history.last().unwrap().action_type, "beaver_offer");
         assert!(restored.respond_beaver(true).is_ok());
+    }
+
+    #[test]
+    fn stale_imported_dice_cannot_be_doubled_or_replaced_by_a_new_roll() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.dice = Some(DiceRoll::new(2, 5).unwrap());
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(!state.can_double());
+        assert!(state.offer_double().is_err());
+        assert!(state.roll_dice(Some(DiceRoll::new(1, 6).unwrap())).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
     }
 
     #[test]
