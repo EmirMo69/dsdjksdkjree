@@ -978,16 +978,22 @@ export function App() {
     msg?: string,
     preserveTutorState = false
   ): Promise<boolean> => {
-    // Serialize the staged UI snapshot before any transition that commits or
-    // replaces the active position. Otherwise apply_move can win the backend
-    // lock before a queued autosave, leaving that stale save to fail against
-    // the next turn (or allowing a replacement to race the outgoing snapshot).
-    if (cmd === "apply_move") {
-      const moveSteps = Array.isArray(args?.steps) ? args.steps as CheckerStep[] : restoredPendingSteps;
-      const saved = await syncUiAutoSave(moveSteps, restoredDiceSwapped);
-      if (!saved) return false;
-    } else if (cmd === "new_match" || cmd === "load_saved_match") {
-      const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
+    const resetRestoredMove =
+      ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
+        "discard_autosave_and_start_new", "respond_double", "respond_beaver",
+        "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
+      (cmd === "respond_resignation" && Boolean(args?.accept)) ||
+      (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
+
+    // Drain queued staged-step writes before every command that clears or
+    // replaces transient Play state, not just before match switching. This
+    // prevents an older autosave from landing after a move, accepted
+    // resignation, import, roll, or next-game transition.
+    if (resetRestoredMove || cmd === "load_saved_match") {
+      const pendingForCommit = cmd === "apply_move" && Array.isArray(args?.steps)
+        ? args.steps as CheckerStep[]
+        : restoredPendingSteps;
+      const saved = await syncUiAutoSave(pendingForCommit, restoredDiceSwapped);
       if (!saved) return false;
     }
     aiCancelRequestRef.current += 1;
@@ -998,12 +1004,6 @@ export function App() {
         setSelectedHintIdx(0);
         setIsAnalyzing(false);
       }
-      const resetRestoredMove =
-        ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
-          "discard_autosave_and_start_new", "respond_double", "respond_beaver",
-          "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
-        (cmd === "respond_resignation" && Boolean(args?.accept)) ||
-        (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
       if (["new_match", "load_saved_match", "resume_previous_game", "start_next_game", "discard_autosave_and_start_new"].includes(cmd)) {
         setPendingHint(null);
       }
