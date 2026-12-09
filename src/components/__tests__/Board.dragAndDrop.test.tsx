@@ -683,3 +683,56 @@ describe("Move confirmation safety", () => {
     expect(onPlayMove).toHaveBeenCalledTimes(1);
   });
 });
+
+
+describe("Delayed final bear-off commit cancellation", () => {
+  function stageFinalBearOff() {
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const result = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+    });
+    result.onPlayMove.mockResolvedValue(false);
+    fireEvent.click(screen.getByTestId("point-0"));
+    return { ...result, finalBearOff };
+  }
+
+  it("cancels the delayed commit when the user undoes the final bear-off", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, onPendingStateChange } = stageFinalBearOff();
+
+    fireEvent.click(screen.getByText("Undo"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).not.toHaveBeenCalled();
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+  });
+
+  it("cancels the delayed commit when the user manually confirms first", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, finalBearOff } = stageFinalBearOff();
+
+    fireEvent.click(screen.getByLabelText("Left die value 1"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(onPlayMove).toHaveBeenCalledWith([finalBearOff]);
+  });
+
+  it("cancels the delayed commit when the user cancels the staged turn", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, onPendingStateChange } = stageFinalBearOff();
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+
+    fireEvent.contextMenu(board);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).not.toHaveBeenCalled();
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+  });
+});
