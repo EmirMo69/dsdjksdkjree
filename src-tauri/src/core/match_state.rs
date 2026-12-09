@@ -490,6 +490,18 @@ impl MatchState {
         if !matches!(self.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
             return Err("Resignation can only be offered during an active turn.".into());
         }
+        // Do not create a pending offer that cannot be resumed after a decline.
+        // Imported/legacy states may have a phase/dice mismatch or invalid dice.
+        let turn_state_is_valid = match self.phase {
+            TurnPhase::NeedRollOrDouble => self.dice.is_none(),
+            TurnPhase::NeedMove => self.dice.is_some_and(|dice| {
+                (1..=6).contains(&dice.d1) && (1..=6).contains(&dice.d2)
+            }),
+            _ => false,
+        };
+        if !turn_state_is_valid {
+            return Err("Cannot offer resignation from an inconsistent turn state.".into());
+        }
         let loser = self.turn;
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
@@ -906,6 +918,27 @@ mod resignation_tests {
         assert_eq!(state.score, [3, 4]);
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn resignation_offer_rejects_phase_and_dice_mismatches_without_mutation() {
+        let mut preroll_with_stale_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        preroll_with_stale_dice.phase = TurnPhase::NeedRollOrDouble;
+        preroll_with_stale_dice.dice = Some(DiceRoll::new(2, 5).unwrap());
+
+        let mut move_without_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        move_without_dice.phase = TurnPhase::NeedMove;
+        move_without_dice.dice = None;
+
+        let mut move_with_invalid_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        move_with_invalid_dice.phase = TurnPhase::NeedMove;
+        move_with_invalid_dice.dice = Some(DiceRoll { d1: 0, d2: 5 });
+
+        for mut state in [preroll_with_stale_dice, move_without_dice, move_with_invalid_dice] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.offer_resignation(ResignationLevel::Single).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
