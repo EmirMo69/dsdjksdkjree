@@ -871,7 +871,7 @@ mod match_state_validation_tests {
         assert!(valid.validate_for_play().is_ok());
 
         let mut wrong_turn = valid.clone();
-        wrong_turn.turn = Player::Black;
+        wrong_turn.turn = Player::White;
         assert!(wrong_turn.validate_for_play().is_err());
 
         let mut wrong_owner = valid.clone();
@@ -912,7 +912,7 @@ mod match_state_validation_tests {
         assert!(valid.validate_for_play().is_ok());
 
         let mut wrong_turn = valid.clone();
-        wrong_turn.turn = Player::White;
+        wrong_turn.turn = Player::Black;
         assert!(wrong_turn.validate_for_play().is_err());
 
         let mut wrong_owner = valid.clone();
