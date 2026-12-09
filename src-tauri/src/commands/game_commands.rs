@@ -4217,6 +4217,7 @@ mod resignation_autosave_tests {
             gnubg: Arc::new(GnuBgAdapter::new(None)),
             active_engine: Mutex::new(EngineKind::Auto),
             rollout_cancel: Arc::new(AtomicBool::new(false)),
+            ai_turn_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             pending_steps: Mutex::new(vec![CheckerStep { from: 24, to: 23, hit: false }]),
             dice_swapped: Mutex::new(true),
             vs_computer: Mutex::new(false),
