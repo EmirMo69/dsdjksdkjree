@@ -4485,3 +4485,68 @@ mod ai_resignation_decision_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod resume_pending_move_tests {
+    use super::*;
+
+    fn staged_move() -> (MatchState, Vec<CheckerStep>) {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(6, 1).unwrap());
+        let first = generate_legal_moves(&state.board, state.turn, state.dice.unwrap())[0].steps[0];
+        (state, vec![first])
+    }
+
+    #[test]
+    fn resume_preserves_a_valid_partial_move_and_die_orientation() {
+        let (state, pending) = staged_move();
+        let (restored, swapped) =
+            sanitize_resume_pending_steps(&state, &pending, true).unwrap();
+
+        assert_eq!(restored, pending);
+        assert!(swapped);
+    }
+
+    #[test]
+    fn resume_discards_an_invalid_partial_move_and_resets_die_orientation() {
+        let (state, _) = staged_move();
+        let invalid = vec![CheckerStep { from: 24, to: 1, hit: false }];
+
+        let (restored, swapped) =
+            sanitize_resume_pending_steps(&state, &invalid, true).unwrap();
+
+        assert!(restored.is_empty());
+        assert!(!swapped);
+    }
+
+    #[test]
+    fn resume_preserves_a_valid_partial_move_during_a_pending_resignation() {
+        let (mut state, pending) = staged_move();
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+
+        let (restored, swapped) =
+            sanitize_resume_pending_steps(&state, &pending, true).unwrap();
+
+        assert_eq!(restored, pending);
+        assert!(swapped);
+    }
+
+    #[test]
+    fn resume_rejects_a_need_move_state_without_valid_dice() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+
+        assert!(sanitize_resume_pending_steps(&state, &[], false).is_err());
+    }
+
+    #[test]
+    fn resume_rejects_stale_dice_in_a_pre_roll_state() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.dice = Some(DiceRoll::new(2, 5).unwrap());
+
+        assert!(sanitize_resume_pending_steps(&state, &[], false).is_err());
+    }
+}
