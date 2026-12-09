@@ -403,6 +403,30 @@ mod ogxm_history_validation_tests {
     }
 
     #[test]
+    fn rejects_inconsistent_historical_cube_context() {
+        let mut score = valid_history();
+        let context = score.move_history[0].cube_context_before.as_mut().unwrap();
+        context.mode = GameMode::MatchPlay;
+        context.target_score = 5;
+        context.score = [5, 0];
+        assert!(validate_ogxm_history(&score).unwrap_err().contains("score beyond"));
+
+        let mut crawford = valid_history();
+        let context = crawford.move_history[0].cube_context_before.as_mut().unwrap();
+        context.mode = GameMode::MatchPlay;
+        context.target_score = 5;
+        context.score = [0, 0];
+        context.is_crawford = true;
+        assert!(validate_ogxm_history(&crawford).unwrap_err().contains("Crawford"));
+
+        let mut offer = valid_history();
+        let context = offer.move_history[0].cube_context_before.as_mut().unwrap();
+        context.cube.offered_by = Some(Player::White);
+        context.cube.owner = Some(Player::Black);
+        assert!(validate_ogxm_history(&offer).unwrap_err().contains("cube offer"));
+    }
+
+    #[test]
     fn legacy_history_without_pre_action_board_remains_accepted() {
         let mut state = valid_history();
         for record in &mut state.move_history {
