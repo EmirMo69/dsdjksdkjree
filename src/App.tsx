@@ -17,6 +17,7 @@ import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } 
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
+import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldRunComputerTurn } from "./engine/autoPlay";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
@@ -1580,7 +1581,7 @@ export function App() {
       if (!committed) return false;
       setPendingHint(null);
       const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
-      if (nextTurnIsComputer || shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
+      if (shouldQueuePostMoveTutorAnalysis(nextTurnIsComputer, aiRunningRef.current, isAiThinking)) {
         setPendingHint({ positionBefore, steps, positionOgid });
       } else {
         void evaluateTutorDecision(positionBefore, steps, positionOgid, false);
