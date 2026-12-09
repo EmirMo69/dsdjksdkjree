@@ -1701,11 +1701,12 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
         // Hold the pending-step lock through the switch so a concurrent checker
         // move cannot slip between archiving the outgoing match and replacing it.
         // Lock order is consistent with new_match/start_next_game: pending -> current -> DB.
+        // Global lifecycle lock order: current match before pending steps.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if is_reselecting_active_match(&current.id, &id) {
             // Selecting the active match is a no-op: preserve its live state,
             // including an in-progress checker sequence and dice orientation.
@@ -2885,11 +2886,12 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         // Keep the entire restore under the same lock order as match switching.
         // This prevents a live move or AI result from landing between reading
         // the autosave and publishing its state plus transient UI fields.
+        // Global lifecycle lock order: current match before pending steps.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut dice_swapped = app
             .dice_swapped
             .lock()
@@ -2934,11 +2936,12 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         // Use the same lock order as New Match and saved-match switching.
         // Archive the outgoing game and install the new empty autosave before
         // publishing the new in-memory state or cancelling its active analysis.
+        // Global lifecycle lock order: current match before pending steps.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut vs_computer = app
             .vs_computer
             .lock()
