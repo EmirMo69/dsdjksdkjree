@@ -1740,6 +1740,13 @@ export function App() {
             // Pause the computer-turn effect before awaiting persistence. Otherwise
             // vsComputer can keep playing while the Home screen is opening.
             setHomeScreen(true);
+            try {
+              await invoke("cancel_ai_turn");
+            } catch (error) {
+              setHomeScreen(false);
+              setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
+              return;
+            }
             const saved = await syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped);
             if (!saved) {
               setHomeScreen(false);
