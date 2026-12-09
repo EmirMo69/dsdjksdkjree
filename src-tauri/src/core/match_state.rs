@@ -147,6 +147,11 @@ impl MatchState {
         if self.is_crawford && self.target_score <= 1 {
             return Err("A one-point match cannot have a Crawford game.".into());
         }
+        if self.is_crawford
+            && !self.score.iter().any(|score| score.saturating_add(1) == self.target_score)
+        {
+            return Err("A Crawford game requires at least one player to be exactly one-away.".into());
+        }
         if self.mode == GameMode::MatchPlay {
             let white_reached_target = self.score[Player::White.index()] >= self.target_score;
             let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
@@ -853,6 +858,15 @@ mod match_state_validation_tests {
         let mut both_won = valid_match_over;
         both_won.score[Player::Black.index()] = 5;
         assert!(both_won.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn crawford_requires_a_player_to_be_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.is_crawford = true;
+        assert!(state.validate_for_play().unwrap_err().contains("one-away"));
+        state.score[Player::White.index()] = 6;
+        assert!(state.validate_for_play().is_ok());
     }
 
     #[test]
