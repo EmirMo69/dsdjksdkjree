@@ -814,6 +814,45 @@ impl MatchState {
 
 
 #[cfg(test)]
+mod play_transition_atomicity_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_injected_roll_does_not_record_no_double_or_mutate_play_state() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let before = serde_json::to_value(&state).unwrap();
+
+        let invalid = DiceRoll { d1: 0, d2: 6 };
+        assert!(state.roll_dice(Some(invalid)).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert!(state.move_history.is_empty());
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::White);
+        assert!(state.dice.is_none());
+    }
+
+    #[test]
+    fn rejected_move_sequence_preserves_board_dice_turn_phase_and_history() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.apply_move(Vec::new()).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert_eq!(state.board, Board::standard());
+        assert_eq!(state.dice, Some(DiceRoll::new(1, 2).unwrap()));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(state.move_history.is_empty());
+    }
+}
+
+
+#[cfg(test)]
 mod match_state_validation_tests {
     use super::*;
 
