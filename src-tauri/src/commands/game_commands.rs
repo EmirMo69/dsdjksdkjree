@@ -620,7 +620,7 @@ fn same_match_decision_position(
         && current.cube == expected.cube
         && current.game_number == expected.game_number
         && current.turn_index == expected.turn_index
-        && current.move_history.len() == expected.move_history.len()
+        && current.move_history == expected.move_history
 }
 
 
@@ -641,11 +641,13 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
         || current.cube.owner != expected.cube.owner
         || current.game_number != expected.game_number
         || current.turn_index != expected.turn_index.saturating_add(1)
+        || current.move_history.len() != expected.move_history.len().saturating_add(1)
+        || current.move_history.get(..expected.move_history.len()) != Some(expected.move_history.as_slice())
     {
         return false;
     }
 
-    let Some(action) = current.move_history.iter().find(|record| {
+    let Some(action) = current.move_history.last().filter(|record| {
         record.game_number == expected.game_number
             && record.turn_index == expected.turn_index.saturating_add(1)
             && record.player == expected.turn
@@ -691,6 +693,30 @@ mod ai_move_freshness_tests {
 
         assert!(!same_match_decision_position(
             &loaded,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_when_same_position_has_replaced_history() {
+        let mut expected = expected_ai_position();
+        expected.move_history.push(crate::core::TurnRecord {
+            game_number: expected.game_number,
+            turn_index: expected.turn_index,
+            player: expected.turn,
+            action_type: "move".into(),
+            dice: expected.dice,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        let mut replaced = expected.clone();
+        replaced.move_history[0].action_type = "no_double".into();
+
+        assert!(!same_match_decision_position(
+            &replaced,
             &expected,
             TurnPhase::NeedMove,
         ));
@@ -794,6 +820,28 @@ mod cube_offer_decision_lifecycle_tests {
             board_after: expected.board.clone(),
         });
         current
+    }
+
+    #[test]
+    fn cube_decision_action_rejects_a_replaced_history_prefix() {
+        let mut expected = expected_decision();
+        expected.move_history.push(TurnRecord {
+            game_number: expected.game_number,
+            turn_index: 11,
+            player: Player::Black,
+            action_type: "move".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        let mut current = recorded_action(&expected, "double_offer");
+        current.phase = TurnPhase::CubeOffered;
+        current.cube.offered_by = Some(expected.turn);
+        current.move_history[0].action_type = "resignation_declined".into();
+
+        assert!(!cube_decision_action_is_current(&current, &expected));
     }
 
     #[test]
