@@ -1695,45 +1695,53 @@ fn is_reselecting_active_match(active_id: &str, selected_id: &str) -> bool {
 
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let (snap, switched_match) = {
-        // Hold the pending-step lock through the switch so a concurrent checker
-        // move cannot slip between archiving the outgoing match and replacing it.
-        // Lock order is consistent with new_match/start_next_game: current -> pending -> DB.
-        // Global lifecycle lock order: current match before pending steps.
+    let snap = {
+        // Canonical lifecycle order: current -> pending -> dice orientation
+        // -> computer mode -> DB. The DB transaction archives the outgoing
+        // position and installs the selected match as active autosave atomically.
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+
         if is_reselecting_active_match(&current.id, &id) {
-            // Selecting the active match is a no-op: preserve its live state,
-            // including an in-progress checker sequence and dice orientation.
-            (build_snapshot(&current), false)
+            // Selecting the active match is a no-op: preserve its staged move.
+            build_snapshot(&current)
         } else {
-            let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-            archive_before_new_match(&db, &current, &pending)?;
-            let loaded = db.load_match(&id)?;
-            // Results from the outgoing match must not be applied to the newly
-            // loaded position. Cancel only after the target save was loaded.
+            let loaded = {
+                let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+                let loaded = db.load_match(&id)?;
+                db.archive_and_activate_saved_match(
+                    &current,
+                    &pending,
+                    &loaded,
+                    *vs_computer,
+                )?;
+                loaded
+            };
+
+            // Persistence succeeded. Only now invalidate old analysis and
+            // publish the selected state plus its clean transient UI state.
             app.rollout_cancel.store(true, Ordering::SeqCst);
             app.gnubg.cancel_active();
             *current = loaded;
             pending.clear();
-            (build_snapshot(&current), true)
+            *dice_swapped = false;
+            if let Ok(mut last) = app.last_autosave_digest.lock() {
+                *last = None;
+            }
+            build_snapshot(&current)
         }
     };
-    // Transient UI state belongs to the old match and is reset only after an
-    // actual switch. Clearing it on same-ID selection would silently discard
-    // an uncommitted move and could overwrite the live autosave with stale data.
-    if switched_match {
-        if let Ok(mut swapped) = app.dice_swapped.lock() {
-            *swapped = false;
-        }
-        if let Ok(mut last) = app.last_autosave_digest.lock() {
-            *last = None;
-        }
-        persist_autosave_state(&app, true)?;
-    }
     Ok(snap)
 }
 
