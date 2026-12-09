@@ -671,6 +671,44 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
 
 
 #[cfg(test)]
+mod ai_move_freshness_tests {
+    use super::*;
+
+    fn expected_ai_position() -> MatchState {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(crate::core::DiceRoll::new(2, 5).unwrap());
+        state
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_after_switching_to_another_saved_match() {
+        let expected = expected_ai_position();
+        let mut loaded = expected.clone();
+        loaded.id = uuid::Uuid::new_v4().to_string();
+
+        assert!(!same_match_decision_position(
+            &loaded,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_when_the_board_changes_during_analysis() {
+        let expected = expected_ai_position();
+        let mut changed = expected.clone();
+        changed.board = crate::core::Board::standard();
+
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+}
+
+#[cfg(test)]
 mod cube_offer_decision_lifecycle_tests {
     use super::*;
     use crate::core::TurnRecord;
@@ -2877,6 +2915,9 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         .lock()
         .map_err(|_| "Engine lock poisoned")?;
     let gnubg = Arc::clone(&app.gnubg);
+    // Keep the exact position used by the worker so a result cannot be applied
+    // to a different saved match or a newer turn that happens to be NeedMove.
+    let expected_state_for_commit = state_for_ai.clone();
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
         pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
@@ -2888,10 +2929,11 @@ pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, Str
         if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
             return Ok(build_snapshot(&guard));
         }
-        if guard.phase == TurnPhase::NeedMove {
-            if let Some(steps) = chosen_steps {
-                guard.apply_move(steps)?;
-            }
+        if !same_match_decision_position(&guard, &expected_state_for_commit, TurnPhase::NeedMove) {
+            return Ok(build_snapshot(&guard));
+        }
+        if let Some(steps) = chosen_steps {
+            guard.apply_move(steps)?;
         }
         build_snapshot(&guard)
     };
