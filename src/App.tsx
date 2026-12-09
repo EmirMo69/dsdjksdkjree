@@ -20,6 +20,7 @@ import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiId
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
 import { isCurrentAiCancellation } from "./engine/aiCancellation";
+import { createSerialTaskQueue } from "./utils/serialTaskQueue";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -243,6 +244,7 @@ export function App() {
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
+  const uiAutosaveQueueRef = useRef(createSerialTaskQueue());
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
 
   // A late cancellation response must not overwrite a newer live-game snapshot.
@@ -313,11 +315,11 @@ export function App() {
     }
   };
 
-  const syncUiAutoSave = async (
+  const syncUiAutoSave = (
     pendingSteps: CheckerStep[],
     diceSwapped: boolean,
     nextVsComputer = vsComputer
-  ): Promise<boolean> => {
+  ): Promise<boolean> => uiAutosaveQueueRef.current(async () => {
     try {
       await invoke("sync_ui_autosave", {
         pendingSteps,
@@ -330,7 +332,7 @@ export function App() {
       setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
       return false;
     }
-  };
+  });
 
   const handleResumePreviousGame = async () => {
     try {
