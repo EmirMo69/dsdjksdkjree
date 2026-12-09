@@ -232,8 +232,8 @@ impl MatchState {
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two()
             || self.cube.owner.is_some_and(|owner| owner != offerer)
         { return Err("The pending cube offer is not valid for this game state.".into()); }
-        if is_beaver && take && (self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
-        { return Err("Beaver is not allowed here.".into()); }
+        if is_beaver && (!take || self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
+        { return Err("Beaver is only valid as an enabled Money Game take.".into()); }
         let cube_context_before = self.cube_decision_context();
         let responder = offerer.opponent();
 
@@ -714,6 +714,16 @@ mod beaver_tests {
         assert_eq!(state.cube.owner, Some(Player::Black));
         assert_eq!(state.cube.offered_by, Some(Player::Black));
         assert_eq!(state.move_history.last().unwrap().action_type, "beaver_offer");
+    }
+
+    #[test]
+    fn beaver_flag_cannot_be_combined_with_a_pass_response() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        let before = serde_json::to_value(&state).unwrap();
+        assert!(state.respond_double(false, true).is_err());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
     }
 
     #[test]
