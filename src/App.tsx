@@ -955,10 +955,6 @@ export function App() {
           "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
         (cmd === "respond_resignation" && Boolean(args?.accept)) ||
         (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
-      if (resetRestoredMove) {
-        setRestoredPendingSteps([]);
-        setRestoredDiceSwapped(false);
-      }
       if (cmd === "new_match") {
         setPendingHint(null);
         aiRunIdRef.current += 1;
@@ -971,6 +967,12 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      // Reset staged UI state only after the backend transition succeeds. A
+      // failed move/roll must leave the user's in-progress sequence intact.
+      if (resetRestoredMove) {
+        setRestoredPendingSteps([]);
+        setRestoredDiceSwapped(false);
+      }
       // Most state changes invalidate older Tutor work. Hints deliberately
       // keeps its just-committed move evaluation alive to show the warning.
       if (!preserveTutorState) tutorRunIdRef.current += 1;
