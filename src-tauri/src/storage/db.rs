@@ -448,6 +448,71 @@ impl Database {
         Ok(())
     }
 
+    /// Atomically archives the outgoing active match and activates an existing saved match.
+    /// The selected match remains in the saved list while its state becomes the active autosave.
+    pub fn archive_and_activate_saved_match(
+        &mut self,
+        current: &MatchState,
+        pending_steps: &[CheckerStep],
+        selected: &MatchState,
+        vs_computer: bool,
+    ) -> Result<(), String> {
+        let autosave = self.load_autosave()?;
+        let mut archived_states = Vec::with_capacity(2);
+        let archived_autosave_id = autosave.as_ref().and_then(|record| {
+            if is_unfinished_resumable(&record.state, &record.pending_steps) {
+                archived_states.push(record.state.clone());
+                Some(record.state.id.as_str())
+            } else {
+                None
+            }
+        });
+        if is_unfinished_resumable(current, pending_steps)
+            && archived_autosave_id != Some(current.id.as_str())
+        {
+            archived_states.push(current.clone());
+        }
+        if !selected.board.is_valid() {
+            return Err("Refusing to activate a saved match with an invalid board.".into());
+        }
+
+        let now = Utc::now().to_rfc3339();
+        let selected_json = serde_json::to_string(selected)
+            .map_err(|e| format!("Failed to serialize selected MatchState: {}", e))?;
+        let pending_json = serde_json::to_string(&[] as &[CheckerStep])
+            .map_err(|e| format!("Failed to serialize selected pending_steps: {}", e))?;
+        let tx = self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start saved-match switch transaction: {}", e))?;
+
+        for state in archived_states {
+            let state_json = serde_json::to_string(&state)
+                .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
+            let mode_str = format!("{:?}", state.mode);
+            tx.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)
+                 ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, target_score = excluded.target_score,
+                 score_white = excluded.score_white, score_black = excluded.score_black, game_number = excluded.game_number,
+                 state_json = excluded.state_json, updated_at = excluded.updated_at",
+                params![state.id, mode_str, state.target_score, state.score[0], state.score[1], state.game_number, state_json, now],
+            ).map_err(|e| format!("Failed to archive outgoing match during switch: {}", e))?;
+        }
+
+        tx.execute(
+            "INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)
+             VALUES ('current', ?1, ?2, ?3, 0, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET match_id = excluded.match_id, state_json = excluded.state_json,
+             pending_steps_json = excluded.pending_steps_json, dice_swapped = 0, vs_computer = excluded.vs_computer,
+             updated_at = excluded.updated_at",
+            params![selected.id, selected_json, pending_json, if vs_computer { 1i64 } else { 0i64 }, now],
+        ).map_err(|e| format!("Failed to activate selected saved match: {}", e))?;
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit saved-match switch transaction: {}", e))?;
+        Ok(())
+    }
+
     /// Archives the resumable autosave and removes it in one transaction for the
     /// explicit Home-screen "start fresh" action.
     pub fn archive_and_clear_autosave(&mut self) -> Result<Option<String>, String> {
@@ -615,6 +680,54 @@ mod tests {
         assert!(active.pending_steps.is_empty());
         assert!(!active.dice_swapped);
         assert!(active.vs_computer);
+    }
+
+    #[test]
+    fn saved_match_switch_atomically_archives_outgoing_and_activates_selected() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut outgoing = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        outgoing.turn_index = 4;
+        outgoing.phase = TurnPhase::NeedRollOrDouble;
+        let mut selected = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        selected.turn_index = 9;
+        selected.phase = TurnPhase::NeedRollOrDouble;
+        db.save_match(&selected).unwrap();
+        let pending = vec![CheckerStep { from: 24, to: 23, hit: false }];
+        db.save_autosave(&outgoing, &pending, true, false).unwrap();
+
+        db.archive_and_activate_saved_match(&outgoing, &pending, &selected, true).unwrap();
+
+        let archived = db.load_match(&outgoing.id).unwrap();
+        assert_eq!(archived.turn_index, outgoing.turn_index);
+        let active = db.load_autosave().unwrap().unwrap();
+        assert_eq!(active.state.id, selected.id);
+        assert_eq!(active.state.turn_index, selected.turn_index);
+        assert!(active.pending_steps.is_empty());
+        assert!(!active.dice_swapped);
+        assert!(active.vs_computer);
+        assert_eq!(db.load_match(&selected.id).unwrap().turn_index, selected.turn_index);
+    }
+
+    #[test]
+    fn failed_saved_match_switch_rolls_back_outgoing_archive_and_keeps_old_autosave() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut outgoing = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        outgoing.turn_index = 3;
+        outgoing.phase = TurnPhase::NeedRollOrDouble;
+        let selected = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&selected).unwrap();
+        db.save_autosave(&outgoing, &[], false, false).unwrap();
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_saved_match_activation
+             BEFORE UPDATE ON active_autosave
+             BEGIN SELECT RAISE(ABORT, 'forced activation failure'); END;"
+        ).unwrap();
+
+        assert!(db.archive_and_activate_saved_match(&outgoing, &[], &selected, false).is_err());
+        assert!(db.load_match(&outgoing.id).is_err(), "outgoing archive must roll back");
+        let active = db.load_autosave().unwrap().unwrap();
+        assert_eq!(active.state.id, outgoing.id);
+        assert_eq!(active.state.turn_index, outgoing.turn_index);
     }
 
     #[test]
