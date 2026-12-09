@@ -180,26 +180,42 @@ export function computePlayableNextSteps(
   }
 
   const targetLen = legalMoves[0].steps.length;
-  const available = dice.d1 === dice.d2 ? [dice.d1, dice.d1, dice.d1, dice.d1] : [dice.d1, dice.d2];
-  let curBoard = cloneBoard(initialBoard);
+  const initialAvailable = dice.d1 === dice.d2
+    ? [dice.d1, dice.d1, dice.d1, dice.d1]
+    : [dice.d1, dice.d2];
 
-  for (const st of pendingSteps) {
-    let matchedIdx = -1;
-    let nextBoard: Board | null = null;
-    for (let i = 0; i < available.length; i++) {
-      const res = tryApplyStep(curBoard, player, st.from, available[i]);
-      if (res && res.step.to === st.to && res.step.hit === st.hit) {
-        matchedIdx = i;
-        nextBoard = res.board;
-        break;
-      }
+  // A bear-off overshoot may match either die. Backtrack instead of greedily
+  // consuming the first matching die, or a later step can be falsely rejected.
+  const matchPending = (
+    current: Board,
+    remainingDice: number[],
+    pendingIndex: number,
+  ): { board: Board; remainingDice: number[] } | null => {
+    if (pendingIndex >= pendingSteps.length) {
+      return { board: current, remainingDice };
     }
-    if (matchedIdx === -1 || !nextBoard) {
-      return { playableSteps: [], remainingDice: available, isMoveComplete: false };
+    const expected = pendingSteps[pendingIndex];
+    const triedDice = new Set<number>();
+    for (let i = 0; i < remainingDice.length; i++) {
+      const die = remainingDice[i];
+      if (triedDice.has(die)) continue;
+      triedDice.add(die);
+      const applied = tryApplyStep(current, player, expected.from, die);
+      if (!applied || applied.step.to !== expected.to || applied.step.hit !== expected.hit) continue;
+      const nextDice = [...remainingDice];
+      nextDice.splice(i, 1);
+      const matched = matchPending(applied.board, nextDice, pendingIndex + 1);
+      if (matched) return matched;
     }
-    available.splice(matchedIdx, 1);
-    curBoard = nextBoard;
+    return null;
+  };
+
+  const matchedPending = matchPending(cloneBoard(initialBoard), initialAvailable, 0);
+  if (!matchedPending) {
+    return { playableSteps: [], remainingDice: initialAvailable, isMoveComplete: false };
   }
+  let curBoard = matchedPending.board;
+  const available = matchedPending.remainingDice;
 
   const legalHashes = getLegalBoardHashes(legalMoves);
   const curHash = boardHash(curBoard);
