@@ -597,7 +597,8 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!shouldRunComputerTurn(vsComputer, autoPlay, Boolean(snapshot), homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
+    if (!snapshot) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
