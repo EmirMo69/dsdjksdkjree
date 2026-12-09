@@ -417,20 +417,23 @@ mod tests {
     }
 
     #[test]
-    fn higher_die_bears_off_last_checker_from_one_point() {
-        let mut board = Board::empty();
-        board.set_relative_at(Player::White, 1, 1);
-        board.off[Player::White.index()] = 14;
-        board.set_relative_at(Player::Black, 1, 15);
+    fn higher_die_bears_off_last_checker_from_one_point_for_either_player() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.set_relative_at(player, 1, 1);
+            board.off[player.index()] = 14;
+            board.set_relative_at(player.opponent(), 1, 15);
+            assert!(board.is_valid(), "{player:?} fixture must be valid");
 
-        let dice = DiceRoll::new(5, 2).unwrap();
-        let legal = generate_legal_moves(&board, Player::White, dice);
+            let dice = DiceRoll::new(5, 2).unwrap();
+            let legal = generate_legal_moves(&board, player, dice);
 
-        assert_eq!(legal.len(), 1);
-        assert_eq!(legal[0].steps.len(), 1);
-        assert_eq!(legal[0].steps[0].from, 1);
-        assert_eq!(legal[0].steps[0].to, 0);
-        assert_eq!(legal[0].resulting_board.off[Player::White.index()], 15);
+            assert_eq!(legal.len(), 1, "{player:?}");
+            assert_eq!(legal[0].steps.len(), 1, "{player:?}");
+            assert_eq!(legal[0].steps[0].from, 1, "{player:?}");
+            assert_eq!(legal[0].steps[0].to, 0, "{player:?}");
+            assert_eq!(legal[0].resulting_board.off[player.index()], 15, "{player:?}");
+        }
     }
 }
 
