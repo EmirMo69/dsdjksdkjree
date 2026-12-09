@@ -1040,13 +1040,18 @@ export function App() {
           if (snap.state.phase === "OpeningRoll") {
             msg = `Opening roll tie (${d1} vs ${d2})! Both players must roll again.`;
           } else {
+            // The resolved opening roll is stored high-die first. When Black
+            // wins, d1 belongs to Black and d2 to White; reconstruct the
+            // original player-colored roll before presenting the result.
+            const whiteDie = snap.state.turn === "White" ? d1 : d2;
+            const blackDie = snap.state.turn === "Black" ? d1 : d2;
             const starter =
               snap.state.turn === "White"
                 ? "White"
                 : vsComputer
                   ? "Computer (Black)"
                   : "Black";
-            msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+            msg = `Opening roll: White ${whiteDie} vs Black ${blackDie} — ${starter} starts!`;
           }
         }
       } else if (cmd === "offer_double") {
