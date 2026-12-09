@@ -359,25 +359,32 @@ impl Database {
 
     pub fn load_autosave(&self) -> Result<Option<AutoSaveRecord>, String> {
         let res = self.conn.query_row(
-            "SELECT state_json, pending_steps_json, dice_swapped, vs_computer, updated_at
+            "SELECT match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at
              FROM active_autosave WHERE id = 'current'",
             [],
             |row| {
-                let state_json: String = row.get(0)?;
-                let pending_json: String = row.get(1)?;
-                let swapped_int: i64 = row.get(2)?;
-                let vs_comp_int: i64 = row.get(3)?;
-                let updated_at: String = row.get(4)?;
-                Ok((state_json, pending_json, swapped_int != 0, vs_comp_int != 0, updated_at))
+                let match_id: String = row.get(0)?;
+                let state_json: String = row.get(1)?;
+                let pending_json: String = row.get(2)?;
+                let swapped_int: i64 = row.get(3)?;
+                let vs_comp_int: i64 = row.get(4)?;
+                let updated_at: String = row.get(5)?;
+                Ok((match_id, state_json, pending_json, swapped_int != 0, vs_comp_int != 0, updated_at))
             },
         );
         match res {
-            Ok((state_json, pending_json, dice_swapped, vs_computer, updated_at)) => {
+            Ok((match_id, state_json, pending_json, dice_swapped, vs_computer, updated_at)) => {
                 let mut state: MatchState = serde_json::from_str(&state_json)
                     .map_err(|e| format!("Corrupted autosave MatchState: {}", e))?;
                 state.normalize_legacy_resignation();
                 state.validate_for_play()
                     .map_err(|error| format!("Corrupted autosave MatchState: {error}"))?;
+                if match_id != state.id {
+                    return Err(format!(
+                        "Corrupted autosave: row match ID '{match_id}' does not match state ID '{}'.",
+                        state.id
+                    ));
+                }
                 let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
                     .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
                 Ok(Some(AutoSaveRecord {
@@ -657,6 +664,22 @@ mod tests {
             params![invalid_json],
         ).unwrap();
         assert!(db.load_autosave().unwrap_err().contains("Corrupted autosave MatchState"));
+    }
+
+    #[test]
+    fn autosave_rejects_mismatched_row_and_state_match_ids() {
+        let mut db = Database::open_in_memory().unwrap();
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_autosave(&state, &[], false, true).unwrap();
+
+        db.conn.execute(
+            "UPDATE active_autosave SET match_id = ?1 WHERE id = 'current'",
+            params!["different-match-id"],
+        ).unwrap();
+
+        let error = db.load_autosave().unwrap_err();
+        assert!(error.contains("does not match state ID"));
+        assert!(error.contains(&state.id));
     }
 
     #[test]
