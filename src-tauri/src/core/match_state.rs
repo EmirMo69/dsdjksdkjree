@@ -216,8 +216,22 @@ impl MatchState {
         if self.phase != TurnPhase::CubeOffered {
             return Err("No cube offer is currently pending.".into());
         }
-        let cube_context_before = self.cube_decision_context();
         let offerer = self.cube.offered_by.ok_or("Missing cube offerer.")?;
+        if offerer != self.turn
+            || self.dice.is_some()
+            || self.cube.value == 0
+            || self.cube.value > 64
+            || !self.cube.value.is_power_of_two()
+            || self.cube.owner.is_some_and(|owner| owner != offerer)
+        {
+            return Err("The pending cube offer is not valid for this game state.".into());
+        }
+        if take && is_beaver
+            && (self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
+        {
+            return Err("Beaver is not allowed here.".into());
+        }
+        let cube_context_before = self.cube_decision_context();
         let responder = offerer.opponent();
 
         if !take {
@@ -241,9 +255,6 @@ impl MatchState {
         if is_beaver {
             // A beaver is a redouble to four times the original cube value.
             // The original doubler must still be allowed to take or drop it.
-            if self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16 {
-                return Err("Beaver is not allowed here.".into());
-            }
             self.cube.value *= 4;
             self.cube.owner = Some(responder);
             self.cube.offered_by = Some(responder);
