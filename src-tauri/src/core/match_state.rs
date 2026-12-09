@@ -127,6 +127,25 @@ impl MatchState {
         true
     }
 
+    /// Normalize an imported external record whose resignation offers are not
+    /// part of the resumable in-app Play protocol.
+    pub fn normalize_imported_resignation(&mut self) -> bool {
+        if self.phase != TurnPhase::ResignationOffered {
+            return false;
+        }
+        if let Some(offer) = self.resignation_offer.take() {
+            self.turn = offer.offered_by;
+            self.phase = offer.resume_phase;
+        } else {
+            self.phase = if self.dice.is_some() {
+                TurnPhase::NeedMove
+            } else {
+                TurnPhase::NeedRollOrDouble
+            };
+        }
+        true
+    }
+
     pub fn new(mode: GameMode, target_score: u32, jacoby: bool, beaver: bool) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
