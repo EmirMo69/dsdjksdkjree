@@ -4026,3 +4026,56 @@ mod resignation_response_command_tests {
     }
 }
 
+
+#[cfg(test)]
+mod ai_resignation_decision_tests {
+    use super::*;
+
+    fn probabilities(p0_win: f64, p3_lose_gammon: f64) -> ProbabilityVector {
+        ProbabilityVector {
+            p0_win,
+            p1_win_gammon: 0.0,
+            p2_win_bg: 0.0,
+            p3_lose_gammon,
+            p4_lose_bg: 0.0,
+        }
+    }
+
+    #[test]
+    fn ai_resigns_only_after_a_zero_win_confirmation() {
+        let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.001, 0.8)),
+            None
+        );
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Gammon)
+        );
+    }
+
+    #[test]
+    fn match_score_makes_gammon_resignation_single_when_single_already_wins_match() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score[Player::White.index()] = 6;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+        state.score[Player::White.index()] = 5;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Gammon)
+        );
+    }
+
+    #[test]
+    fn ai_cannot_offer_gammon_resignation_after_bearing_off() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.board.off[Player::Black.index()] = 1;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+    }
+}
