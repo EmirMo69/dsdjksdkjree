@@ -167,7 +167,7 @@ impl MatchState {
 
     pub fn can_double(&self) -> bool {
         if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
-            || self.is_crawford || self.cube.value == 0
+            || self.cube.offered_by.is_some() || self.is_crawford || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
         }
@@ -369,8 +369,11 @@ impl MatchState {
     }
 
     pub fn roll_dice(&mut self, custom_dice: Option<DiceRoll>) -> Result<DiceRoll, String> {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some() {
-            return Err("Cannot roll dice in current phase or while stale dice are present.".into());
+        if self.phase != TurnPhase::NeedRollOrDouble
+            || self.dice.is_some()
+            || self.cube.offered_by.is_some()
+        {
+            return Err("Cannot roll dice in current phase or with a pending/stale decision.".into());
         }
         self.record_no_double_decision();
         let roll = match custom_dice {
@@ -759,6 +762,13 @@ mod beaver_tests {
         assert!(state.offer_double().is_err());
         assert!(state.roll_dice(Some(DiceRoll::new(1, 6).unwrap())).is_err());
         assert_eq!(serde_json::to_string(&state).unwrap(), before);
+
+        state.dice = None;
+        state.cube.offered_by = Some(Player::White);
+        let before_pending_offer = serde_json::to_string(&state).unwrap();
+        assert!(!state.can_double());
+        assert!(state.roll_dice(Some(DiceRoll::new(1, 6).unwrap())).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before_pending_offer);
     }
 
     #[test]
