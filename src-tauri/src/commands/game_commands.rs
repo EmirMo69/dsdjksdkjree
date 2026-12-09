@@ -4772,7 +4772,7 @@ mod resignation_autosave_tests {
         }).expect_err("failed transition must be returned");
 
         assert_eq!(error, "injected transition failure");
-        assert_eq!(*app.current_match.lock().unwrap(), original);
+        assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
         assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
         assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
         assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
@@ -4796,7 +4796,7 @@ mod resignation_autosave_tests {
         }).expect_err("read-only SQLite must reject autosave");
 
         assert!(error.to_lowercase().contains("readonly") || error.to_lowercase().contains("read-only"));
-        assert_eq!(*app.current_match.lock().unwrap(), original);
+        assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
         assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
         assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
         assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
