@@ -512,6 +512,9 @@ mod tests {
         assert_eq!(encoded_drop.split(':').nth(4), Some("B"));
 
         let mut match_dropped = dropped;
+        match_dropped.mode = GameMode::MatchPlay;
+        match_dropped.target_score = 1;
+        match_dropped.score = [1, 0];
         match_dropped.phase = TurnPhase::MatchOver;
         let encoded_match_drop = encode_ogid(&match_dropped);
         assert_eq!(encoded_match_drop.split(':').nth(2), Some("N0P"));

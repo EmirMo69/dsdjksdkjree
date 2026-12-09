@@ -167,7 +167,7 @@ mod pre_action_board_ogxm_tests {
 
     #[test]
     fn ogxm_round_trip_preserves_pending_beaver_phase() {
-        let mut state = sample_match();
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::BeaverOffered;
         state.turn = Player::White;
         state.cube.value = 4;

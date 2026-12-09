@@ -528,6 +528,12 @@ pub fn resolve_hedgehog_move(
     let dice = position_before
         .dice
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
+    // Diagnose the common stale-successor case before OGID's strict phase
+    // validator rejects the inconsistent pre-roll+dice combination.
+    let raw_fields: Vec<&str> = resulting_ogid.trim().split(':').collect();
+    if raw_fields.get(3).is_some_and(|field| !field.is_empty() && *field != "00") {
+        return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
+    }
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
 
