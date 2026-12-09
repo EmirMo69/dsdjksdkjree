@@ -127,6 +127,52 @@ where
     Ok(snapshot)
 }
 
+
+/// Apply an AI decision only if its analyzed position and generation are still
+/// current. Persist the private successor before publishing it to live state.
+fn transition_ai_match_and_persist<F>(
+    app: &AppState,
+    expected: &MatchState,
+    expected_generation: u64,
+    expected_phase: TurnPhase,
+    reset_pending: bool,
+    transition: F,
+) -> Result<MatchSnapshot, String>
+where
+    F: FnOnce(&mut MatchState) -> Result<(), String>,
+{
+    let snapshot = {
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&current, expected, expected_phase)
+        {
+            return Ok(build_snapshot(&current));
+        }
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        let mut next = current.clone();
+        transition(&mut next)?;
+        let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
+        let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
+        db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
+
+        *current = next;
+        if reset_pending {
+            pending.clear();
+            *dice_swapped = false;
+        }
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
 pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
     // Capture one coherent snapshot. Match lifecycle commands use this same
     // current-match -> pending-steps -> dice-orientation -> computer-mode order.
@@ -3144,22 +3190,15 @@ pub async fn play_ai_turn(
         // without evidence; XG2 accepts gammon, backgammon, and match-winning offers.
         let accept = should_ai_accept_resignation(&offered_state, offer, probabilities);
 
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if guard.phase != TurnPhase::ResignationOffered ||
-                guard.resignation_offer != Some(offer) ||
-                !same_match_decision_position(&guard, &offered_state, TurnPhase::ResignationOffered)
-            {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_resignation(accept)?;
-            build_snapshot(&guard)
-        };
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::ResignationOffered,
+            accept,
+            |next| next.respond_resignation(accept),
+        )?;
         // A declined offer resumes the interrupted move; an accepted offer ends it.
-        persist_autosave_state(&app, accept)?;
         return Ok(snapshot);
     }
 
@@ -3198,22 +3237,14 @@ pub async fn play_ai_turn(
                 should_ai_take_cube(responder, pip_white, pip_black)
             });
 
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if !same_match_decision_position(
-                &guard,
-                &offered_state,
-                TurnPhase::BeaverOffered,
-            ) {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_beaver(take)?;
-            build_snapshot(&guard)
-        };
-        persist_autosave_state(&app, true)?;
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::BeaverOffered,
+            true,
+            |next| next.respond_beaver(take),
+        )?;
         return Ok(snapshot);
     }
 
@@ -3266,52 +3297,47 @@ pub async fn play_ai_turn(
             _ => (false, false),
         };
 
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if !same_match_decision_position(
-                &guard,
-                &offered_state,
-                TurnPhase::CubeOffered,
-            ) {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_double(take, is_beaver)?;
-            build_snapshot(&guard)
-        };
-        persist_autosave_state(&app, true)?;
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::CubeOffered,
+            true,
+            |next| next.respond_double(take, is_beaver),
+        )?;
         return Ok(snapshot);
     }
 
-    let state_for_ai = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let pre_roll_or_move_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
             return Ok(build_snapshot(&guard));
         }
-        if guard.phase == TurnPhase::GameOver {
-            return Ok(build_snapshot(&guard));
-        }
-        // A cube offer may have arrived after the initial snapshot. Let the
-        // refreshed UI invoke this command again for the current offer.
-        if guard.phase == TurnPhase::CubeOffered {
-            return Ok(build_snapshot(&guard));
-        }
-        // If a Beaver appeared after the initial snapshot, let the UI
-        // schedule a fresh decision pass rather than answering it with a
-        // stale checker-turn calculation.
-        if guard.phase == TurnPhase::BeaverOffered {
-            return Ok(build_snapshot(&guard));
-        }
-        if guard.phase == TurnPhase::NeedRollOrDouble {
-            guard.roll_dice(None)?;
-        }
-        if guard.phase != TurnPhase::NeedMove {
+        if !same_match_decision_position(&guard, &expected_state, expected_state.phase)
+            || guard.phase == TurnPhase::GameOver
+            || guard.phase == TurnPhase::CubeOffered
+            || guard.phase == TurnPhase::BeaverOffered
+        {
             return Ok(build_snapshot(&guard));
         }
         guard.clone()
     };
+    let state_for_ai = if pre_roll_or_move_state.phase == TurnPhase::NeedRollOrDouble {
+        transition_ai_match_and_persist(
+            &app,
+            &pre_roll_or_move_state,
+            ai_turn_generation,
+            TurnPhase::NeedRollOrDouble,
+            true,
+            |next| next.roll_dice(None).map(|_| ()),
+        )?.state
+    } else {
+        pre_roll_or_move_state
+    };
+    if state_for_ai.phase != TurnPhase::NeedMove {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
 
     let engine_kind = *app
         .active_engine
@@ -3327,20 +3353,19 @@ pub async fn play_ai_turn(
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;
 
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-            return Ok(build_snapshot(&guard));
-        }
-        if !same_match_decision_position(&guard, &expected_state_for_commit, TurnPhase::NeedMove) {
-            return Ok(build_snapshot(&guard));
-        }
-        if let Some(steps) = chosen_steps {
-            guard.apply_move(steps)?;
-        }
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
+    let snap = transition_ai_match_and_persist(
+        &app,
+        &expected_state_for_commit,
+        ai_turn_generation,
+        TurnPhase::NeedMove,
+        true,
+        |next| {
+            if let Some(steps) = chosen_steps {
+                next.apply_move(steps)?;
+            }
+            Ok(())
+        },
+    )?;
     Ok(snap)
 }
 
