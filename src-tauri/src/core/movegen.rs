@@ -200,14 +200,14 @@ pub fn is_valid_partial_step_sequence(
     roll: DiceRoll,
     pending_steps: &[CheckerStep],
 ) -> bool {
-    if pending_steps.is_empty() {
-        return true;
-    }
     if !board.is_valid()
         || !(1..=6).contains(&roll.d1)
         || !(1..=6).contains(&roll.d2)
     {
         return false;
+    }
+    if pending_steps.is_empty() {
+        return true;
     }
 
     let legal = generate_legal_moves(board, player, roll);
@@ -577,6 +577,25 @@ mod partial_pending_move_tests {
             &board,
             Player::White,
             DiceRoll::new(3, 5).unwrap(),
+            &[],
+        ));
+    }
+
+    #[test]
+    fn rejects_an_empty_pending_sequence_for_an_invalid_board_or_roll() {
+        let invalid_board = Board::empty();
+        assert!(!is_valid_partial_step_sequence(
+            &invalid_board,
+            Player::White,
+            DiceRoll::new(3, 5).unwrap(),
+            &[],
+        ));
+
+        let valid_board = Board::standard();
+        assert!(!is_valid_partial_step_sequence(
+            &valid_board,
+            Player::White,
+            DiceRoll { d1: 0, d2: 5 },
             &[],
         ));
     }
