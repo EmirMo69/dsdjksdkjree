@@ -4761,6 +4761,48 @@ mod resignation_autosave_tests {
     }
 
     #[test]
+    fn failed_transition_closure_does_not_publish_or_clear_transient_state() {
+        let app = test_app_state();
+        let original = app.current_match.lock().unwrap().clone();
+        let original_pending = app.pending_steps.lock().unwrap().clone();
+        let original_swapped = *app.dice_swapped.lock().unwrap();
+
+        let error = transition_match_and_persist(&app, true, |_next| {
+            Err("injected transition failure".to_string())
+        }).expect_err("failed transition must be returned");
+
+        assert_eq!(error, "injected transition failure");
+        assert_eq!(*app.current_match.lock().unwrap(), original);
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_autosave_does_not_publish_ai_transition_or_clear_transient_state() {
+        let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedRollOrDouble;
+            state.dice = None;
+        }
+        let original = app.current_match.lock().unwrap().clone();
+        let original_pending = app.pending_steps.lock().unwrap().clone();
+        let original_swapped = *app.dice_swapped.lock().unwrap();
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        let error = transition_match_and_persist(&app, true, |next| {
+            next.roll_dice(None).map(|_| ())
+        }).expect_err("read-only SQLite must reject autosave");
+
+        assert!(error.to_lowercase().contains("readonly") || error.to_lowercase().contains("read-only"));
+        assert_eq!(*app.current_match.lock().unwrap(), original);
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
     fn declining_resignation_preserves_partial_move_and_dice_orientation() {
         let app = test_app_state();
         {
