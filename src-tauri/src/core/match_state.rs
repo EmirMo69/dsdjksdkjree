@@ -144,6 +144,9 @@ impl MatchState {
         if self.is_crawford && self.crawford_used {
             return Err("A match cannot be in Crawford game after Crawford has already been used.".into());
         }
+        if self.is_crawford && self.target_score <= 1 {
+            return Err("A one-point match cannot have a Crawford game.".into());
+        }
         if self.mode == GameMode::MatchPlay {
             let white_reached_target = self.score[Player::White.index()] >= self.target_score;
             let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
@@ -850,6 +853,13 @@ mod match_state_validation_tests {
         let mut both_won = valid_match_over;
         both_won.score[Player::Black.index()] = 5;
         assert!(both_won.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn one_point_match_cannot_enter_crawford() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.is_crawford = true;
+        assert!(state.validate_for_play().unwrap_err().contains("one-point match"));
     }
 
     #[test]

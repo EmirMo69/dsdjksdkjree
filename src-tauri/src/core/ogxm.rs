@@ -190,6 +190,7 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             }
             if context.is_crawford
                 && (context.mode != GameMode::MatchPlay
+                    || context.target_score <= 1
                     || !context.score.iter().any(|score| score.saturating_add(1) == context.target_score))
             {
                 return Err("OGXM history contains an invalid historical Crawford position.".into());
@@ -441,6 +442,17 @@ mod ogxm_history_validation_tests {
         context.cube.offered_by = Some(Player::White);
         context.cube.owner = Some(Player::Black);
         assert!(validate_ogxm_history(&offer).unwrap_err().contains("cube offer"));
+    }
+
+    #[test]
+    fn rejects_crawford_context_in_a_one_point_match() {
+        let mut state = valid_history();
+        let context = state.move_history[0].cube_context_before.as_mut().unwrap();
+        context.mode = GameMode::MatchPlay;
+        context.target_score = 1;
+        context.score = [0, 0];
+        context.is_crawford = true;
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("Crawford"));
     }
 
     #[test]
