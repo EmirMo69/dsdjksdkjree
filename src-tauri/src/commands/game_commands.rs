@@ -4200,8 +4200,27 @@ mod resignation_autosave_tests {
     #[test]
     fn declining_resignation_preserves_partial_move_and_dice_orientation() {
         let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(3, 5).unwrap());
+            state.offer_resignation(ResignationLevel::Single).unwrap();
+        }
+        // Offering must persist, not clear, the interrupted checker sequence.
+        persist_autosave_state(&app, false).expect("persist pending resignation");
+        let offered = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(offered.state.phase, TurnPhase::ResignationOffered);
+        assert_eq!(offered.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
+        assert!(offered.dice_swapped);
+
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.respond_resignation(false).unwrap();
+        }
         persist_autosave_state(&app, false).expect("persist declined offer");
         let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(saved.state.phase, TurnPhase::NeedMove);
+        assert_eq!(saved.state.dice, Some(DiceRoll::new(3, 5).unwrap()));
         assert_eq!(saved.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
         assert!(saved.dice_swapped);
     }
@@ -4209,8 +4228,20 @@ mod resignation_autosave_tests {
     #[test]
     fn accepting_resignation_clears_partial_move_and_dice_orientation() {
         let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(3, 5).unwrap());
+            state.offer_resignation(ResignationLevel::Single).unwrap();
+        }
+        persist_autosave_state(&app, false).expect("persist pending resignation");
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.respond_resignation(true).unwrap();
+        }
         persist_autosave_state(&app, true).expect("persist accepted offer");
         let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(saved.state.phase, TurnPhase::GameOver);
         assert!(saved.pending_steps.is_empty());
         assert!(!saved.dice_swapped);
     }
