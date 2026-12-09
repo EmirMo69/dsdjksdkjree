@@ -10,7 +10,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
     choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation,
 };
@@ -2919,6 +2919,70 @@ pub fn check_resumable_game(app: State<AppState>) -> Result<Option<ResumePromptI
     Ok(None)
 }
 
+fn resumable_move_dice(state: &MatchState) -> Result<Option<DiceRoll>, String> {
+    let dice = match state.phase {
+        TurnPhase::NeedMove => Some(
+            state.dice.ok_or_else(|| "Autosaved NeedMove state has no dice.".to_string())?,
+        ),
+        TurnPhase::NeedRollOrDouble => {
+            if state.dice.is_some() {
+                return Err("Autosaved NeedRollOrDouble state contains stale dice.".into());
+            }
+            None
+        }
+        TurnPhase::ResignationOffered => {
+            let offer = state.resignation_offer
+                .ok_or_else(|| "Autosaved resignation offer is missing its metadata.".to_string())?;
+            if offer.offered_by != state.turn {
+                return Err("Autosaved resignation offer belongs to the wrong player.".into());
+            }
+            match offer.resume_phase {
+                TurnPhase::NeedMove => Some(
+                    state.dice.ok_or_else(|| "Autosaved resignation turn has no dice.".to_string())?,
+                ),
+                TurnPhase::NeedRollOrDouble => {
+                    if state.dice.is_some() {
+                        return Err("Autosaved pre-roll resignation contains stale dice.".into());
+                    }
+                    None
+                }
+                _ => return Err("Autosaved resignation cannot resume this turn phase.".into()),
+            }
+        }
+        _ => None,
+    };
+
+    dice.map(|roll| {
+        DiceRoll::new(roll.d1, roll.d2)
+            .map_err(|error| format!("Autosaved dice are invalid: {error}"))
+    }).transpose()
+}
+
+/// Restore only a legal staged-move prefix. Corrupt transient UI data is
+/// discarded while the underlying valid match position remains resumable.
+fn sanitize_resume_pending_steps(
+    state: &MatchState,
+    pending_steps: &[CheckerStep],
+    dice_swapped: bool,
+) -> Result<(Vec<CheckerStep>, bool), String> {
+    let move_dice = resumable_move_dice(state)?;
+    let valid = match move_dice {
+        Some(roll) => is_valid_partial_step_sequence(
+            &state.board,
+            state.turn,
+            roll,
+            pending_steps,
+        ),
+        None => pending_steps.is_empty(),
+    };
+
+    if valid {
+        Ok((pending_steps.to_vec(), dice_swapped && move_dice.is_some()))
+    } else {
+        Ok((Vec::new(), false))
+    }
+}
+
 #[tauri::command]
 pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, String> {
     let payload = {
@@ -2939,26 +3003,41 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
             .vs_computer
             .lock()
             .map_err(|_| "Mode lock poisoned")?;
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         let record = db
             .load_autosave()?
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
         if !record.state.board.is_valid() {
             return Err("Autosaved board state is invalid.".into());
         }
+        let (pending_steps, dice_swapped) = sanitize_resume_pending_steps(
+            &record.state,
+            &record.pending_steps,
+            record.dice_swapped,
+        )?;
+        if pending_steps != record.pending_steps || dice_swapped != record.dice_swapped {
+            // Repair malformed transient UI data durably so the same bad prefix
+            // cannot reappear on the next Resume attempt.
+            db.save_autosave(
+                &record.state,
+                &pending_steps,
+                dice_swapped,
+                record.vs_computer,
+            )?;
+        }
 
         // All persisted data has been validated. Invalidate work tied to the
-        // outgoing position before atomically restoring the saved match.
+        // outgoing position before atomically restoring the match.
         app.rollout_cancel.store(true, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = record.state.clone();
-        *pending = record.pending_steps.clone();
-        *dice_swapped = record.dice_swapped;
+        *pending = pending_steps.clone();
+        *dice_swapped = dice_swapped;
         *vs_computer = record.vs_computer;
         ResumeGamePayload {
             snapshot: build_snapshot(&current),
-            pending_steps: record.pending_steps,
-            dice_swapped: record.dice_swapped,
+            pending_steps,
+            dice_swapped,
             vs_computer: record.vs_computer,
         }
     };
