@@ -1753,7 +1753,8 @@ export function App() {
             hedgeHog.interrupt();
             hedgeHogSharded.interrupt();
             try {
-              await invoke("cancel_ai_turn");
+              const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
+              setSnapshot(cancelledSnapshot);
             } catch (error) {
               setHomeScreen(false);
               setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
@@ -1789,7 +1790,11 @@ export function App() {
               const next = !vsComputer;
               // If the user takes over from the computer, invalidate any Rust
               // AI decision that is still analyzing and has not committed yet.
-              if (!next && !autoPlay) invoke("cancel_ai_turn").catch(() => {});
+              if (!next && !autoPlay) {
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+              }
               setVsComputer(next);
               try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
               syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
@@ -1805,7 +1810,9 @@ export function App() {
             onClick={() => {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
                 // UI effect cleanup alone cannot stop a Rust command already in flight.
-                invoke("cancel_ai_turn").catch(() => {});
+                invoke<MatchSnapshot>("cancel_ai_turn")
+                  .then(setSnapshot)
+                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
               }
               setAutoPlay(!autoPlay);
             }}
