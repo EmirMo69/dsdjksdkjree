@@ -1608,6 +1608,32 @@ mod history_compatibility_tests {
     use super::*;
 
     #[test]
+    fn tied_opening_roll_retries_and_the_next_non_tie_selects_the_winner() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+
+        assert_eq!(state.roll_opening_dice(Some((4, 4))).unwrap(), (4, 4, false));
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert_eq!(state.dice, Some(DiceRoll::new(4, 4).unwrap()));
+        assert!(state.validate_for_play().is_ok());
+
+        assert_eq!(state.roll_opening_dice(Some((6, 2))).unwrap(), (6, 2, true));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(6, 2).unwrap()));
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn invalid_opening_roll_does_not_mutate_the_match_state() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(state.roll_opening_dice(Some((0, 6))).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
     fn black_opening_winner_gets_the_higher_die_first_for_their_turn() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let (white_die, black_die, resolved) = state
