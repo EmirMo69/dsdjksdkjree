@@ -2117,8 +2117,9 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
         } else {
             let loaded = {
                 let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-                let loaded = db.load_match(&id)?;
+                let mut loaded = db.load_match(&id)?;
                 loaded.validate_for_play()?;
+                loaded.resolve_forced_pass_if_needed()?;
                 db.archive_and_activate_saved_match(
                     &current,
                     &pending,
