@@ -159,6 +159,13 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             | "beaver_take" | "beaver_pass" | "no_double" | "resignation_offer"
             | "resignation_accept" | "resignation_reject"
             | "match_resignation_accept" | "match_resignation_reject" => {
+                if matches!(
+                    record.action_type.as_str(),
+                    "double_offer" | "double_pass" | "double_take" | "beaver_offer"
+                        | "beaver_take" | "beaver_pass" | "no_double"
+                ) && record.dice.is_some() {
+                    return Err("OGXM cube and no-double actions cannot contain dice.".into());
+                }
                 if !record.steps.is_empty() {
                     return Err("OGXM non-checker action unexpectedly contains checker steps.".into());
                 }
@@ -375,6 +382,17 @@ mod ogxm_history_validation_tests {
         let mut unknown = valid_history();
         unknown.move_history[0].action_type = "made_up_action".into();
         assert!(validate_ogxm_history(&unknown).unwrap_err().contains("unsupported action"));
+    }
+
+    #[test]
+    fn rejects_dice_attached_to_cube_and_no_double_actions() {
+        let mut state = valid_history();
+        let record = state.move_history.last_mut().unwrap();
+        record.action_type = "double_offer".into();
+        record.dice = Some(DiceRoll::new(1, 2).unwrap());
+        record.steps.clear();
+        record.board_after = record.board_before.clone().unwrap();
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("cannot contain dice"));
     }
 
     #[test]
