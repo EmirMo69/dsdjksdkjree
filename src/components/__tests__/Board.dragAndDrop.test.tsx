@@ -229,6 +229,24 @@ describe("Play pointer drag and destination click", () => {
     expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
   });
 
+  it("restores a valid staged prefix and swapped die orientation", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+      initialPendingSteps: [first],
+      initialDiceSwapped: true,
+    });
+
+    expect(screen.getByText("Undo")).toBeTruthy();
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenCalledWith([first, second], true);
+  });
+
   it("supports dragging from the bar to a legal entry point", () => {
     const b = emptyBoard();
     b.bar[0] = 1;
