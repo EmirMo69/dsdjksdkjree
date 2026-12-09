@@ -709,6 +709,36 @@ mod ai_move_freshness_tests {
 }
 
 #[cfg(test)]
+mod autoplay_transition_freshness_tests {
+    use super::*;
+
+    #[test]
+    fn opening_roll_and_next_game_reject_changed_captured_positions() {
+        let mut opening = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opening.phase = TurnPhase::OpeningRoll;
+        assert!(same_match_decision_position(&opening, &opening, TurnPhase::OpeningRoll));
+        let mut changed_opening = opening.clone();
+        changed_opening.turn_index += 1;
+        assert!(!same_match_decision_position(
+            &changed_opening,
+            &opening,
+            TurnPhase::OpeningRoll,
+        ));
+
+        let mut completed = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        completed.phase = TurnPhase::GameOver;
+        assert!(same_match_decision_position(&completed, &completed, TurnPhase::GameOver));
+        let mut changed_score = completed.clone();
+        changed_score.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed_score,
+            &completed,
+            TurnPhase::GameOver,
+        ));
+    }
+}
+
+#[cfg(test)]
 mod cube_offer_decision_lifecycle_tests {
     use super::*;
     use crate::core::TurnRecord;
@@ -803,10 +833,45 @@ pub fn roll_ai_dice_if_unchanged(
 }
 
 #[tauri::command]
+pub fn roll_opening_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::OpeningRoll) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.roll_opening_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
 pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.roll_opening_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn apply_ai_move_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove) {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.apply_move(steps)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -1188,6 +1253,38 @@ pub fn respond_beaver(
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn start_next_game_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        // Preserve the same lock order and durable-before-publish transition
+        // as the user-triggered Start Next Game command.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&current, &expected_state, TurnPhase::GameOver) {
+            return Ok(build_snapshot(&current));
+        }
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let mut next_state = current.clone();
+        next_state.start_next_game()?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next_state, &[], false, vs_computer)?;
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        *swapped = false;
+        build_snapshot(&current)
+    };
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
     Ok(snap)
 }
 
