@@ -4204,6 +4204,50 @@ mod resignation_autosave_tests {
         assert!(saved.pending_steps.is_empty());
         assert!(!saved.dice_swapped);
     }
+
+    #[test]
+    fn autosave_never_mixes_a_match_turn_with_another_turns_pending_steps() {
+        let app = Arc::new(test_app_state());
+        {
+            let mut current = app.current_match.lock().unwrap();
+            current.turn_index = 23;
+        }
+
+        let writer_app = Arc::clone(&app);
+        let writer = std::thread::spawn(move || {
+            for turn_index in 1..=600u32 {
+                let mut current = writer_app.current_match.lock().unwrap();
+                let mut pending = writer_app.pending_steps.lock().unwrap();
+                current.turn_index = turn_index;
+                let from = (turn_index % 24 + 1) as u8;
+                *pending = vec![CheckerStep {
+                    from,
+                    to: from.saturating_sub(1),
+                    hit: false,
+                }];
+            }
+        });
+
+        for _ in 0..600 {
+            persist_autosave_state(&app, false).expect("persist coherent snapshot");
+            let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+            let expected_from = (saved.state.turn_index % 24 + 1) as u8;
+            assert_eq!(
+                saved.pending_steps.first().map(|step| step.from),
+                Some(expected_from),
+                "autosave mixed turn {} with stale pending steps",
+                saved.state.turn_index
+            );
+        }
+
+        writer.join().expect("concurrent state writer");
+        persist_autosave_state(&app, false).expect("persist final coherent snapshot");
+        let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(
+            saved.pending_steps.first().map(|step| step.from),
+            Some((saved.state.turn_index % 24 + 1) as u8)
+        );
+    }
 }
 
 #[cfg(test)]
