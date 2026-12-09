@@ -1293,6 +1293,115 @@ pub fn respond_beaver(
     Ok(snap)
 }
 
+/// Evaluates the original doubler's choice after the opponent has Beavered.
+/// Reconstructs the exact pre-double board and cube context from the Beaver record.
+#[tauri::command]
+pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<CubeResponseAdvice, String> {
+    let offered_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::BeaverOffered {
+            return Err("پیشنهاد Beaver فعالی وجود ندارد.".into());
+        }
+        let beaverer = guard.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        if guard.mode != GameMode::MoneyGame
+            || !guard.beaver
+            || guard.cube.owner != Some(beaverer)
+            || guard.turn != beaverer.opponent()
+            || guard.dice.is_some()
+            || !(4..=64).contains(&guard.cube.value)
+            || !guard.cube.value.is_power_of_two()
+            || guard.cube.value % 4 != 0
+        {
+            return Err("وضعیت پیشنهاد Beaver برای تحلیل معتبر نیست.".into());
+        }
+        guard.clone()
+    };
+
+    let beaverer = offered_state.cube.offered_by.ok_or("Missing beaver offerer.")?;
+    let beaver_record = offered_state.move_history.iter().rev().find(|record| {
+        record.game_number == offered_state.game_number
+            && record.turn_index == offered_state.turn_index
+            && record.player == beaverer
+            && record.action_type == "beaver_offer"
+    }).ok_or("تاریخچهٔ پیشنهاد Beaver برای بازسازی موقعیت اصلی پیدا نشد.")?;
+    let cube_context = beaver_record.cube_context_before.clone()
+        .ok_or("اطلاعات مکعب پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
+    let board_before = beaver_record.board_before.clone()
+        .ok_or("صفحهٔ پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
+    if cube_context.mode != GameMode::MoneyGame
+        || cube_context.mode != offered_state.mode
+        || cube_context.target_score != offered_state.target_score
+        || cube_context.score != offered_state.score
+        || cube_context.is_crawford != offered_state.is_crawford
+        || cube_context.jacoby != offered_state.jacoby
+        || !cube_context.beaver
+        || cube_context.cube.offered_by != Some(beaverer.opponent())
+        || cube_context.cube.value == 0
+        || !cube_context.cube.value.is_power_of_two()
+        || cube_context.cube.value.saturating_mul(4) != offered_state.cube.value
+        || board_before != offered_state.board
+    {
+        return Err("زمینهٔ تاریخی مکعب با پیشنهاد Beaver فعلی هم‌خوانی ندارد.".into());
+    }
+
+    let original_cube_value = cube_context.cube.value;
+    let mut analysis_state = offered_state.clone();
+    analysis_state.board = board_before;
+    analysis_state.mode = cube_context.mode;
+    analysis_state.target_score = cube_context.target_score;
+    analysis_state.score = cube_context.score;
+    analysis_state.is_crawford = cube_context.is_crawford;
+    analysis_state.jacoby = cube_context.jacoby;
+    analysis_state.beaver = cube_context.beaver;
+    analysis_state.cube = cube_context.cube;
+    analysis_state.cube.offered_by = None;
+    analysis_state.turn = beaverer.opponent();
+    analysis_state.phase = TurnPhase::NeedRollOrDouble;
+    analysis_state.dice = None;
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let (analysis, beaver_take) = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint_with_beaver(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)
+    })
+    .await
+    .map_err(|error| format!("Beaver response analysis worker failed: {error}"))??;
+
+    let beaver_take_original_scale = beaver_take * 4.0;
+    let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+    let comparison = compare_beaver_response(
+        "beaver_take",
+        beaver_take_original_scale,
+        beaver_drop_equity,
+    ).ok_or("GNUbg returned invalid equities for the Beaver response.")?;
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::BeaverOffered) {
+        return Err("موقعیت بازی هنگام تحلیل Beaver تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    let explanation_fa = if comparison.best_action == "Take Beaver" {
+        "طبق ارزیابی cubeful موتور GNUbg، قبول کردن Beaver از رد کردن آن ارزش بیشتری دارد.".to_string()
+    } else {
+        "طبق ارزیابی cubeful موتور GNUbg، رد کردن Beaver و گرفتن امتیاز فعلی ارزش بیشتری دارد.".to_string()
+    };
+
+    Ok(CubeResponseAdvice {
+        recommended_action: comparison.best_action,
+        take_equity: beaver_take_original_scale,
+        pass_equity: beaver_drop_equity,
+        beaver_equity: None,
+        equity_loss_emg: comparison.equity_loss_emg,
+        match_mwc_before: None,
+        match_mwc_after_pass: None,
+        match_mwc_status: None,
+        match_mwc_met: None,
+        explanation_fa,
+        lookahead_rolls: analysis.lookahead_rolls,
+        elapsed_ms: analysis.elapsed_ms,
+        engine_version: analysis.engine_version,
+    })
+}
+
 #[tauri::command]
 pub fn start_next_game_if_unchanged(
     app: State<AppState>,

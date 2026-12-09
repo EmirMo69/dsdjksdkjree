@@ -1641,6 +1641,10 @@ export function App() {
       );
       const deferredOutcome = getDeferredHintsOutcome("hints", stillBeforeCommit, evaluation?.error_class);
       if (deferredOutcome === "discard") return;
+      if (deferredOutcome === "unavailable") {
+        setStatusMsg("تحلیل Hints در دسترس نبود؛ حرکت همچنان پیش‌نمایش است و هنوز ثبت نشده. برای ثبت دوباره تأیید کنید.");
+        return;
+      }
       if (deferredOutcome === "ready_to_confirm") {
         setStatusMsg("تحلیل Hints پس از آزادشدن موتور کامل شد و خطای قابل‌هشدار پیدا نشد؛ حرکت هنوز پیش‌نمایش است. برای ثبت آن دوباره تأیید کنید.");
         return;
