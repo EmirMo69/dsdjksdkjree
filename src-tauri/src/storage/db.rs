@@ -629,9 +629,16 @@ mod tests {
         let next = MatchState::new(GameMode::FreePlay, 0, false, false);
         db.archive_and_save_new_match(&previous, &pending, &next, false).unwrap();
 
-        assert_eq!(db.load_match(&previous.id).unwrap(), previous);
+        let archived = db.load_match(&previous.id).unwrap();
+        assert_eq!(
+            serde_json::to_string(&archived).unwrap(),
+            serde_json::to_string(&previous).unwrap()
+        );
         let active = db.load_autosave().unwrap().expect("new Free Play autosave");
-        assert_eq!(active.state, next);
+        assert_eq!(
+            serde_json::to_string(&active.state).unwrap(),
+            serde_json::to_string(&next).unwrap()
+        );
         assert!(active.pending_steps.is_empty());
         assert!(!active.dice_swapped);
         assert!(!active.vs_computer);
