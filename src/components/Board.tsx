@@ -497,14 +497,16 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getCheckerCenter(oppFromRel, opp, 0) ?? getPointPercentXY(opp, oppFromRel);
-      const hitBar = getCheckerCenter(25, opp, 0) ?? getPointPercentXY(opp, 25);
+      const measuredHitStart = getCheckerCenter(oppFromRel, opp, 0);
+      const measuredHitBar = getCheckerCenter(25, opp, 0);
+      const hitStart = measuredHitStart ?? getPointPercentXY(opp, oppFromRel);
+      const hitBar = measuredHitBar ?? getPointPercentXY(opp, 25);
       items.push({
         batchId,
-        fromX: "x" in hitStart ? hitStart.x : (hitStart.x / 100) * width,
-        fromY: "y" in hitStart ? hitStart.y : (hitStart.y / 100) * height,
-        toX: "x" in hitBar ? hitBar.x : (hitBar.x / 100) * width,
-        toY: "y" in hitBar ? hitBar.y : (hitBar.y / 100) * height,
+        fromX: measuredHitStart?.x ?? (hitStart.x / 100) * width,
+        fromY: measuredHitStart?.y ?? (hitStart.y / 100) * height,
+        toX: measuredHitBar?.x ?? (hitBar.x / 100) * width,
+        toY: measuredHitBar?.y ?? (hitBar.y / 100) * height,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
