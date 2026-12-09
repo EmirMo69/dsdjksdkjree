@@ -968,9 +968,12 @@ export const Board: React.FC<BoardProps> = ({
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
+          if (!interactiveTurn || !canInteract) return;
           event.preventDefault();
-          swapDiceOrder();
+          // HedgeHog uses Space to confirm a complete checker play. Dice order
+          // is changed explicitly with right-click / the dice control, never by
+          // stealing the confirmation shortcut.
+          if (matchedCompleteMove) void handleConfirmPendingMove();
         }}
       >
         <div className="board-half">
