@@ -166,7 +166,8 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value >= 64 {
+        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value == 0
+            || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
         }
         if let Some(owner) = self.cube.owner {
@@ -732,6 +733,19 @@ mod beaver_tests {
         assert_eq!(restored.cube, state.cube);
         assert_eq!(restored.move_history.last().unwrap().action_type, "beaver_offer");
         assert!(restored.respond_beaver(true).is_ok());
+    }
+
+    #[test]
+    fn invalid_imported_cube_values_cannot_be_doubled() {
+        for value in [0, 3, 12, 63] {
+            let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+            state.phase = TurnPhase::NeedRollOrDouble;
+            state.cube.value = value;
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(!state.can_double(), "cube value {value} must not be doubleable");
+            assert!(state.offer_double().is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
