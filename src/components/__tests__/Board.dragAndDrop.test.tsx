@@ -23,7 +23,35 @@ beforeAll(() => {
   if (!Element.prototype.animate) {
     Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
   }
+  if (typeof window.PointerEvent === "undefined") {
+    class PolyfillPointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      constructor(type: string, params: PointerEventInit = {}) {
+        super(type, params);
+        this.pointerId = params.pointerId ?? 1;
+        this.pointerType = params.pointerType ?? "mouse";
+      }
+    }
+    window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
+  }
 });
+
+function dispatchPointer(
+  target: EventTarget,
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
+  options: { pointerId?: number; clientX?: number; clientY?: number; button?: number; pointerType?: string } = {}
+) {
+  target.dispatchEvent(new window.PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: options.button ?? 0,
+    clientX: options.clientX ?? 0,
+    clientY: options.clientY ?? 0,
+    pointerId: options.pointerId ?? 1,
+    pointerType: options.pointerType ?? "mouse",
+  }));
+}
 
 afterEach(() => {
   cleanup();
@@ -114,6 +142,117 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const utils = render(<Board {...props} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
+
+describe("Play pointer drag and destination click", () => {
+  it("moves a checker by dragging to a legal point and suppresses the follow-up click", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+
+    dispatchPointer(source, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { clientX: 150, clientY: 100 });
+    fireEvent.click(destination);
+
+    expect(onPendingStateChange).toHaveBeenCalledTimes(1);
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("moves by clicking the legal destination point", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-4"));
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("supports dragging from the bar to a legal entry point", () => {
+    const b = emptyBoard();
+    b.bar[0] = 1;
+    b.points[5] = 14;
+    b.points[0] = -15;
+    const enter: CheckerStep = { from: 25, to: 20, hit: false };
+    const continueMove: CheckerStep = { from: 6, to: 3, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 5, d2: 3 },
+      legalMoves: [makeSeq([enter, continueMove], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("bar"), "pointerdown", { clientX: 300, clientY: 200 });
+    dispatchPointer(window, "pointermove", { clientX: 350, clientY: 150 });
+    dispatchPointer(screen.getByTestId("point-19"), "pointerup", { clientX: 350, clientY: 150 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([enter], false);
+  });
+
+  it("supports dragging a checker to the bear-off tray", () => {
+    const b = emptyBoard();
+    b.points[3] = 1;
+    b.points[0] = 1;
+    b.off[0] = 13;
+    b.off[1] = 15;
+    const bearFour: CheckerStep = { from: 4, to: 0, hit: false };
+    const bearOne: CheckerStep = { from: 1, to: 0, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 1 },
+      legalMoves: [makeSeq([bearFour, bearOne], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("point-3"), "pointerdown", { clientX: 100, clientY: 300 });
+    dispatchPointer(window, "pointermove", { clientX: 400, clientY: 300 });
+    dispatchPointer(screen.getByTestId("bearoff-tray"), "pointerup", { clientX: 400, clientY: 300 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([bearFour], false);
+  });
+
+  it("clears drag state after outside release and pointer cancellation", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+
+    dispatchPointer(source, "pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 1, clientX: 150, clientY: 100 });
+    dispatchPointer(window, "pointerup", { pointerId: 1, clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { pointerId: 1, clientX: 150, clientY: 100 });
+
+    dispatchPointer(source, "pointerdown", { pointerId: 2, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointercancel", { pointerId: 2, clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { pointerId: 2, clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
+  it("blocks drag input while the AI owns the turn", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+      interactiveTurn: false,
+    });
+    dispatchPointer(screen.getByTestId("point-7"), "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(screen.getByTestId("point-4"), "pointerup", { clientX: 150, clientY: 100 });
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+});
 
 describe("Animated checker destination visibility", () => {
   it("keeps a checker hidden at its destination until the flight completes", () => {
