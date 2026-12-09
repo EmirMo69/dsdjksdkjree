@@ -1603,6 +1603,21 @@ export function App() {
 
     const queued = pendingHint;
     setPendingHint(null);
+
+    // Tutor feedback is post-move. When its analysis was deferred because the
+    // computer owned the engine, the live position has already advanced, so
+    // evaluate the immutable pre-move snapshot without requiring it to remain
+    // the current board. Hints still needs the pre-commit position check below.
+    if (tutorMode === "tutor") {
+      void evaluateTutorDecision(
+        queued.positionBefore,
+        queued.steps,
+        queued.positionOgid,
+        false,
+      );
+      return;
+    }
+
     const evaluationEntry = startTutorEvaluation(
       queued.positionBefore,
       queued.steps,
