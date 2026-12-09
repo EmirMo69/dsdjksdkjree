@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::board::Board;
 use super::dice::DiceRoll;
 use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationOffer, TurnPhase, TurnRecord};
-use super::movegen::CheckerStep;
+use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
 
@@ -79,6 +79,124 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
     serde_json::to_string_pretty(&doc).map_err(|e| format!("Failed to serialize OGXM: {}", e))
 }
 
+/// Validate the event chain independently of the current-position invariants.
+/// Older OGXM records may omit board_before/cube_context_before; those records
+/// retain structural checks, while checks requiring the missing snapshot are skipped.
+fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
+    let mut previous: Option<&TurnRecord> = None;
+    let mut previous_game = 0;
+    let mut previous_turn_index = 0;
+    let mut latest_current_game: Option<&TurnRecord> = None;
+
+    for record in &state.move_history {
+        if record.game_number == 0 || record.game_number > state.game_number {
+            return Err("OGXM history contains a record outside the match game range.".into());
+        }
+        if record.game_number < previous_game {
+            return Err("OGXM history game numbers are not chronological.".into());
+        }
+        if record.game_number == previous_game && record.turn_index <= previous_turn_index {
+            return Err("OGXM history turn indexes must increase within each game.".into());
+        }
+        if record.turn_index == 0 {
+            return Err("OGXM history turn indexes must be positive.".into());
+        }
+        if !record.board_after.is_valid() {
+            return Err("OGXM history contains an invalid post-action board.".into());
+        }
+        if let Some(board) = &record.board_before {
+            if !board.is_valid() {
+                return Err("OGXM history contains an invalid pre-action board.".into());
+            }
+        }
+
+        if let Some(prior) = previous.filter(|prior| prior.game_number == record.game_number) {
+            if let Some(before) = &record.board_before {
+                if prior.board_after != *before {
+                    return Err("OGXM history board chain is discontinuous.".into());
+                }
+            }
+        }
+
+        match record.action_type.as_str() {
+            "move" => {
+                let dice = record.dice.ok_or("OGXM checker move is missing its dice.")?;
+                if record.steps.is_empty() {
+                    return Err("OGXM checker move is missing its checker steps.".into());
+                }
+                if let Some(before) = &record.board_before {
+                    let applied = validate_and_apply_step_sequence(
+                        before,
+                        record.player,
+                        dice,
+                        &record.steps,
+                    ).map_err(|error| format!("OGXM history contains an illegal checker move: {error}"))?;
+                    if applied != record.board_after {
+                        return Err("OGXM checker steps do not produce the recorded post-action board.".into());
+                    }
+                }
+            }
+            "pass_no_legal_move" => {
+                if !record.steps.is_empty() {
+                    return Err("OGXM forced-pass record cannot contain checker steps.".into());
+                }
+                let dice = record.dice.ok_or("OGXM forced-pass record is missing its dice.")?;
+                if let Some(before) = &record.board_before {
+                    let legal = generate_legal_moves(before, record.player, dice);
+                    if legal.len() != 1 || !legal[0].steps.is_empty() {
+                        return Err("OGXM forced-pass record has a legal checker move.".into());
+                    }
+                }
+                if record.board_before.as_ref().is_some_and(|before| *before != record.board_after) {
+                    return Err("OGXM forced-pass record changed the checker board.".into());
+                }
+            }
+            "double_offer" | "double_pass" | "double_take" | "beaver_offer"
+            | "beaver_take" | "beaver_pass" | "no_double" | "resignation_offer"
+            | "resignation_accept" | "resignation_reject"
+            | "match_resignation_accept" | "match_resignation_reject" => {
+                if !record.steps.is_empty() {
+                    return Err("OGXM non-checker action unexpectedly contains checker steps.".into());
+                }
+                if record.board_before.as_ref().is_some_and(|before| *before != record.board_after) {
+                    return Err("OGXM non-checker action changed the checker board.".into());
+                }
+            }
+            other => return Err(format!("OGXM history contains an unsupported action type: {other}.")),
+        }
+
+        if let Some(context) = &record.cube_context_before {
+            if context.cube.value == 0 || context.cube.value > 64 || !context.cube.value.is_power_of_two() {
+                return Err("OGXM history contains an invalid historical doubling cube.".into());
+            }
+            if (context.mode == GameMode::MatchPlay) != (context.target_score > 0) {
+                return Err("OGXM history contains an inconsistent historical match target.".into());
+            }
+            if context.mode != GameMode::MoneyGame && (context.jacoby || context.beaver) {
+                return Err("OGXM history enables Money Game rules in another game mode.".into());
+            }
+        }
+
+        previous_game = record.game_number;
+        previous_turn_index = record.turn_index;
+        previous = Some(record);
+        if record.game_number == state.game_number {
+            latest_current_game = Some(record);
+        }
+    }
+
+    if let Some(last) = latest_current_game {
+        if last.turn_index != state.turn_index {
+            return Err("OGXM current turn index does not match the latest history record.".into());
+        }
+        if last.board_after != state.board {
+            return Err("OGXM current board does not match the latest history record.".into());
+        }
+    }
+
+    Ok(())
+}
+
 /// Imports an OGXM JSON match document back into a full `MatchState`.
 pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     let doc: OgxmMatch =
@@ -117,6 +235,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
         .collect();
     state.normalize_imported_resignation();
     state.validate_for_play()?;
+    validate_ogxm_history(&state)?;
     Ok(state)
 }
 
@@ -128,18 +247,14 @@ mod pre_action_board_ogxm_tests {
 
     fn sample_match() -> MatchState {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
-        let cube_context_before = state.cube_decision_context();
-        state.move_history.push(TurnRecord {
-            game_number: 1,
-            turn_index: 1,
-            player: Player::White,
-            action_type: "move".into(),
-            dice: None,
-            steps: vec![],
-            board_before: Some(Board::standard()),
-            cube_context_before: Some(cube_context_before),
-            board_after: Board::standard(),
-        });
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let dice = DiceRoll::new(3, 5).unwrap();
+        state.roll_dice(Some(dice)).unwrap();
+        let move_sequence = generate_legal_moves(&state.board, state.turn, dice)
+            .into_iter()
+            .next()
+            .expect("standard position should have a legal move");
+        state.apply_move(move_sequence.steps).unwrap();
         state
     }
 
@@ -205,5 +320,61 @@ mod pre_action_board_ogxm_tests {
         value.as_object_mut().unwrap().remove("resignation_offer");
         let decoded = decode_ogxm(&value.to_string()).unwrap();
         assert!(decoded.move_history[0].board_before.is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod ogxm_history_validation_tests {
+    use super::*;
+
+    fn valid_history() -> MatchState {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let dice = DiceRoll::new(2, 5).unwrap();
+        state.roll_dice(Some(dice)).unwrap();
+        let sequence = generate_legal_moves(&state.board, state.turn, dice)
+            .into_iter()
+            .next()
+            .unwrap();
+        state.apply_move(sequence.steps).unwrap();
+        state
+    }
+
+    #[test]
+    fn rejects_history_with_a_discontinuous_board_chain() {
+        let mut state = valid_history();
+        let last = state.move_history.last_mut().unwrap();
+        last.board_before = Some(Board::empty());
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("discontinuous"));
+    }
+
+    #[test]
+    fn rejects_checker_steps_that_do_not_produce_the_recorded_board() {
+        let mut state = valid_history();
+        let last = state.move_history.last_mut().unwrap();
+        last.board_after = Board::standard();
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("do not produce"));
+    }
+
+    #[test]
+    fn rejects_duplicate_turn_indexes_and_unknown_actions() {
+        let mut duplicate = valid_history();
+        duplicate.move_history[1].turn_index = duplicate.move_history[0].turn_index;
+        assert!(validate_ogxm_history(&duplicate).unwrap_err().contains("turn indexes"));
+
+        let mut unknown = valid_history();
+        unknown.move_history[0].action_type = "made_up_action".into();
+        assert!(validate_ogxm_history(&unknown).unwrap_err().contains("unsupported action"));
+    }
+
+    #[test]
+    fn legacy_history_without_pre_action_board_remains_accepted() {
+        let mut state = valid_history();
+        for record in &mut state.move_history {
+            record.board_before = None;
+            record.cube_context_before = None;
+        }
+        assert!(validate_ogxm_history(&state).is_ok());
     }
 }
