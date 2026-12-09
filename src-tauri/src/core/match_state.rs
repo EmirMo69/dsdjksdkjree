@@ -892,6 +892,30 @@ mod resignation_tests {
     }
 
     #[test]
+    fn malformed_imported_resignation_offers_are_rejected_without_mutating_state() {
+        let mut wrong_turn = MatchState::new(GameMode::FreePlay, 0, false, false);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_resignation(ResignationLevel::Single).unwrap();
+        wrong_turn.turn = Player::Black;
+
+        let mut illegal_backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
+        illegal_backgammon.phase = TurnPhase::NeedRollOrDouble;
+        illegal_backgammon.offer_resignation(ResignationLevel::Single).unwrap();
+        illegal_backgammon.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
+
+        let mut invalid_match = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        invalid_match.phase = TurnPhase::NeedRollOrDouble;
+        invalid_match.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid_match.resignation_offer.as_mut().unwrap().level = ResignationLevel::Match;
+
+        for mut state in [wrong_turn, illegal_backgammon, invalid_match] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_resignation(true).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn whole_match_resignation_is_rejected_outside_match_play() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
