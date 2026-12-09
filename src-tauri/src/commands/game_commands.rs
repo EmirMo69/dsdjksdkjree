@@ -2632,9 +2632,6 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 ) -> Result<MatchSnapshot, String> {
     let (snapshot, offered) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
-            return Ok(build_snapshot(&guard));
-        }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
@@ -2673,6 +2670,9 @@ pub async fn apply_ai_turn_decision_from_hedgehog(
     let (snapshot, changed) = {
         // Keep the same current-match -> vs-computer lock order as other AI decisions.
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+            return Ok(build_snapshot(&guard));
+        }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || guard.resignation_offer.is_some()
