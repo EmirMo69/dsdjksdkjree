@@ -2833,22 +2833,40 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
 
 #[tauri::command]
 pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    {
+    let snap = {
+        // Use the same lock order as New Match and saved-match switching.
+        // Archive the outgoing game and install the new empty autosave before
+        // publishing the new in-memory state or cancelling its active analysis.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+        let next_state = MatchState::new(GameMode::FreePlay, 0, false, false);
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.archive_and_clear_autosave()?;
+        db.archive_and_save_new_match(&current, &pending, &next_state, false)?;
+
+        // The DB transition succeeded. No analysis or partial move from the
+        // outgoing match may be applied to this newly created position.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        *vs_computer = false;
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-    if let Ok(mut p) = app.pending_steps.lock() {
-        p.clear();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = false;
-    }
-    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    *guard = MatchState::new(GameMode::FreePlay, 0, false, false);
-    Ok(build_snapshot(&guard))
+    Ok(snap)
 }
 
 #[tauri::command]
