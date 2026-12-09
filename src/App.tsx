@@ -937,6 +937,14 @@ export function App() {
           snap.state.phase === "MatchOver"
         );
       }
+      if (cmd === "load_saved_match" && snapshot?.state.id !== snap.state.id) {
+        // The backend has switched matches successfully; discard any queued
+        // HedgeHog work still tied to the outgoing position.
+        hedgeHog.interrupt();
+        hedgeHogSharded.interrupt();
+        invoke("cancel_engine_analysis").catch(() => {});
+        invoke("cancel_rollout").catch(() => {});
+      }
       setSnapshot(snap);
       setReplayIndex(null);
       setReplayBefore(false);
@@ -947,16 +955,11 @@ export function App() {
         setHistoryGameFilter("all");
       }
       setOgxmExport(null);
-      if (cmd === "new_match") {
+      if (cmd === "new_match" || cmd === "load_saved_match") {
         setResumePrompt(null);
         setHomeScreen(false);
         const list = await invoke<SavedMatchSummary[]>("list_saved_matches");
         setSavedList(list);
-      } else if (cmd === "load_saved_match") {
-        // A saved match is opened from Home; close the Home overlay only after
-        // the backend has successfully returned its snapshot.
-        setResumePrompt(null);
-        setHomeScreen(false);
       }
       const mwc = await invoke<MatchMwcInfo | null>("get_current_mwc");
       setMwcInfo(mwc);
@@ -1959,13 +1962,28 @@ export function App() {
                 </div>
                 <button type="button" className="btn-primary" onClick={handleResumePreviousGame}>ادامهٔ بازی قبلی</button>
               </div>
-            ) : snapshot.state.phase !== "MatchOver" ? (
+            ) : snapshot.state.phase === "GameOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>این دست به پایان رسیده است</strong>
+                <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
+                <button type="button" className="btn-primary" onClick={async () => {
+                  const ok = await runAction("start_next_game", undefined, "دست بعدی آغاز شد.");
+                  if (ok) setHomeScreen(false);
+                }}>شروع دست بعدی</button>
+              </div>
+            ) : snapshot.state.phase === "MatchOver" ? (
+              <div className="alert" style={{ display: "grid", gap: 10 }}>
+                <strong>مسابقه به پایان رسیده است</strong>
+                <div className="resume-meta"><span>امتیاز نهایی: سفید {state.score[0]} – {state.score[1]} سیاه</span></div>
+                <p className="muted">برای شروع مسابقهٔ تازه، یکی از حالت‌های پایین را انتخاب کنید.</p>
+              </div>
+            ) : (
               <div className="alert" style={{ display: "grid", gap: 10 }}>
                 <strong>بازی جاری</strong>
                 <div className="resume-meta"><span>حالت: {state.mode}</span><span>امتیاز: سفید {state.score[0]} – {state.score[1]} سیاه</span><span>دست {state.game_number}</span></div>
                 <button type="button" className="btn-primary" onClick={() => setHomeScreen(false)}>ادامهٔ بازی</button>
               </div>
-            ) : <p className="muted">بازی ناتمامی برای ادامه وجود ندارد.</p>}
+            )}
             <div style={{ display: "grid", gap: 8 }}>
               <h3 style={{ margin: 0 }}>شروع بازی جدید</h3>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -1993,6 +2011,7 @@ export function App() {
               {savedList.length === 0 ? <p className="muted">هنوز بازی ذخیره‌شده‌ای وجود ندارد.</p> : savedList.slice(0, 8).map((item) => (
                 <div key={item.id} className="saved-match-row">
                   <button type="button" className="move-option saved-match-load" onClick={async () => {
+                    if (item.id !== state.id && !window.confirm("بارگذاری این ذخیره، بازی جاری را جایگزین می‌کند. پیشرفت فعلی ابتدا در فهرست ذخیره‌ها نگه داشته می‌شود. ادامه می‌دهید؟")) return;
                     const ok = await runAction("load_saved_match", { id: item.id }, "Loaded saved match");
                     if (ok) setHomeScreen(false);
                   }}>

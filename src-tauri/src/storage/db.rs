@@ -388,6 +388,98 @@ impl Database {
         Ok(())
     }
 
+    /// Atomically archives the active unfinished game and installs the new match autosave.
+    /// A failure in either write rolls back both changes, so Home/New Match cannot leave
+    /// the saved-match list and active autosave describing different transitions.
+    pub fn archive_and_save_new_match(
+        &mut self,
+        current: &MatchState,
+        pending_steps: &[CheckerStep],
+        next_state: &MatchState,
+        vs_computer: bool,
+    ) -> Result<(), String> {
+        // Decode the autosave before opening the write transaction. The caller holds
+        // the application DB mutex, so no other app operation can change it meanwhile.
+        let autosave = self.load_autosave()?;
+        let mut archived_states = Vec::with_capacity(2);
+        let archived_autosave_id = autosave.as_ref().and_then(|record| {
+            if is_unfinished_resumable(&record.state, &record.pending_steps) {
+                archived_states.push(record.state.clone());
+                Some(record.state.id.as_str())
+            } else {
+                None
+            }
+        });
+        if is_unfinished_resumable(current, pending_steps)
+            && archived_autosave_id != Some(current.id.as_str())
+        {
+            archived_states.push(current.clone());
+        }
+
+        if !next_state.board.is_valid() {
+            return Err("Refusing to autosave an invalid board state.".into());
+        }
+        let now = Utc::now().to_rfc3339();
+        let next_json = serde_json::to_string(next_state)
+            .map_err(|e| format!("Failed to serialize autosave MatchState: {}", e))?;
+        let pending_json = serde_json::to_string(&[] as &[CheckerStep])
+            .map_err(|e| format!("Failed to serialize autosave pending_steps: {}", e))?;
+
+        let tx = self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start new-match transaction: {}", e))?;
+
+        for state in archived_states {
+            let state_json = serde_json::to_string(&state)
+                .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
+            let mode_str = format!("{:?}", state.mode);
+            tx.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)\n                 ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, target_score = excluded.target_score,\n                 score_white = excluded.score_white, score_black = excluded.score_black, game_number = excluded.game_number,\n                 state_json = excluded.state_json, updated_at = excluded.updated_at",
+                params![state.id, mode_str, state.target_score, state.score[0], state.score[1], state.game_number, state_json, now],
+            ).map_err(|e| format!("Failed to archive previous match: {}", e))?;
+        }
+
+        tx.execute(
+            "INSERT INTO active_autosave (id, match_id, state_json, pending_steps_json, dice_swapped, vs_computer, updated_at)\n             VALUES ('current', ?1, ?2, ?3, 0, ?4, ?5)\n             ON CONFLICT(id) DO UPDATE SET match_id = excluded.match_id, state_json = excluded.state_json,\n             pending_steps_json = excluded.pending_steps_json, dice_swapped = 0, vs_computer = excluded.vs_computer,\n             updated_at = excluded.updated_at",
+            params![next_state.id, next_json, pending_json, if vs_computer { 1i64 } else { 0i64 }, now],
+        ).map_err(|e| format!("Failed to write new-match autosave: {}", e))?;
+
+        tx.commit().map_err(|e| format!("Failed to commit new-match transaction: {}", e))?;
+        Ok(())
+    }
+
+    /// Archives the resumable autosave and removes it in one transaction for the
+    /// explicit Home-screen "start fresh" action.
+    pub fn archive_and_clear_autosave(&mut self) -> Result<Option<String>, String> {
+        let autosave = self.load_autosave()?;
+        let Some(record) = autosave else {
+            return Ok(None);
+        };
+        let archive = is_unfinished_resumable(&record.state, &record.pending_steps);
+        let archived_id = archive.then(|| record.state.id.clone());
+        let tx = self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to start archive-and-clear transaction: {}", e))?;
+
+        if archive {
+            let state = record.state;
+            let state_json = serde_json::to_string(&state)
+                .map_err(|e| format!("Failed to serialize archived MatchState: {}", e))?;
+            let now = Utc::now().to_rfc3339();
+            let mode_str = format!("{:?}", state.mode);
+            tx.execute(
+                "INSERT INTO matches (id, mode, target_score, score_white, score_black, game_number, is_ironman, state_json, created_at, updated_at)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?8)\n                 ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, target_score = excluded.target_score,\n                 score_white = excluded.score_white, score_black = excluded.score_black, game_number = excluded.game_number,\n                 state_json = excluded.state_json, updated_at = excluded.updated_at",
+                params![state.id, mode_str, state.target_score, state.score[0], state.score[1], state.game_number, state_json, now],
+            ).map_err(|e| format!("Failed to archive autosaved match: {}", e))?;
+        }
+
+        tx.execute("DELETE FROM active_autosave WHERE id = 'current'", [])
+            .map_err(|e| format!("Failed to clear active autosave: {}", e))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit archive-and-clear transaction: {}", e))?;
+        Ok(archived_id)
+    }
+
     /// Preserves the current unfinished autosave in the `matches` table so starting a new game
     /// never deletes the user's previous game.
     pub fn archive_autosave_to_matches(&self) -> Result<Option<String>, String> {
@@ -496,6 +588,92 @@ mod tests {
         assert_eq!(remaining[0].id, second.id);
         assert!(db.load_match(&first.id).is_err());
         assert!(db.delete_match(&first.id).is_err());
+    }
+
+    #[test]
+    fn new_match_atomically_archives_autosave_and_live_match_then_resets_runtime_flags() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut autosaved = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        autosaved.turn_index = 1;
+        autosaved.phase = TurnPhase::NeedRollOrDouble;
+        let mut live = autosaved.clone();
+        live.id = uuid::Uuid::new_v4().to_string();
+        live.turn_index = 2;
+
+        db.save_autosave(&autosaved, &[], true, false).unwrap();
+        let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.archive_and_save_new_match(&live, &[], &next, true).unwrap();
+
+        let mut saved_ids = db.list_matches().unwrap().into_iter().map(|item| item.id).collect::<Vec<_>>();
+        saved_ids.sort();
+        let mut expected_ids = vec![autosaved.id.clone(), live.id.clone()];
+        expected_ids.sort();
+        assert_eq!(saved_ids, expected_ids);
+
+        let active = db.load_autosave().unwrap().unwrap();
+        assert_eq!(active.state.id, next.id);
+        assert!(active.pending_steps.is_empty());
+        assert!(!active.dice_swapped);
+        assert!(active.vs_computer);
+    }
+
+    #[test]
+    fn home_start_fresh_atomically_archives_resumable_autosave_and_clears_it() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn_index = 1;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&state, &[], true, false).unwrap();
+
+        let archived = db.archive_and_clear_autosave().unwrap();
+        assert_eq!(archived, Some(state.id.clone()));
+        assert_eq!(serde_json::to_value(db.load_match(&state.id).unwrap()).unwrap(), serde_json::to_value(&state).unwrap());
+        assert!(db.load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn home_start_fresh_rolls_back_archive_if_autosave_cannot_be_cleared() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn_index = 1;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&state, &[], false, true).unwrap();
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_autosave_delete
+             BEFORE DELETE ON active_autosave
+             BEGIN SELECT RAISE(ABORT, 'forced delete failure'); END;"
+        ).unwrap();
+
+        assert!(db.archive_and_clear_autosave().is_err());
+        assert!(db.load_match(&state.id).is_err(), "archive insert must roll back");
+        assert_eq!(serde_json::to_value(db.load_autosave().unwrap().unwrap().state).unwrap(), serde_json::to_value(&state).unwrap());
+    }
+
+    #[test]
+    fn failed_new_match_autosave_rolls_back_the_previous_match_archive() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut current = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        current.turn_index = 1;
+        current.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&current, &[], false, true).unwrap();
+
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_new_match_autosave
+             BEFORE INSERT ON active_autosave
+             WHEN NEW.id = 'current'
+             BEGIN SELECT RAISE(ABORT, 'forced autosave failure'); END;"
+        ).unwrap();
+
+        let next = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let result = db.archive_and_save_new_match(&current, &[], &next, true);
+        assert!(result.is_err());
+
+        // The archive write ran first inside the transaction, but must be rolled
+        // back when installing the replacement autosave fails.
+        assert!(db.load_match(&current.id).is_err());
+        let autosave = db.load_autosave().unwrap().unwrap();
+        assert_eq!(autosave.state.id, current.id);
+        assert_eq!(serde_json::to_value(autosave.state).unwrap(), serde_json::to_value(&current).unwrap());
     }
 
     #[test]

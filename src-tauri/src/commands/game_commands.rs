@@ -137,6 +137,42 @@ fn build_snapshot(state: &MatchState) -> MatchSnapshot {
     }
 }
 
+
+
+#[cfg(test)]
+mod saved_match_switch_tests {
+    use super::*;
+
+    #[test]
+    fn selecting_the_active_match_is_a_no_op_not_a_transient_state_reset() {
+        assert!(is_reselecting_active_match("match-1", "match-1"));
+        assert!(!is_reselecting_active_match("match-1", "match-2"));
+    }
+
+    #[test]
+    fn archiving_before_loading_another_match_preserves_the_active_match() {
+        let mut db = Database::open_in_memory().expect("in-memory database");
+        let mut active = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        active.turn_index = 1;
+        active.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&active, &[], false, true)
+            .expect("save active autosave");
+
+        let saved_target = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_match(&saved_target).expect("save target match");
+
+        archive_before_new_match(&db, &active, &[])
+            .expect("archive active match before switching");
+
+        let archived = db
+            .load_match(&active.id)
+            .expect("active match must remain in saved matches");
+        assert_eq!(serde_json::to_value(&archived).unwrap(), serde_json::to_value(&active).unwrap());
+        assert!(db.list_matches().expect("list saved matches")
+            .iter()
+            .any(|item| item.id == active.id));
+    }
+}
 #[tauri::command]
 pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -469,9 +505,8 @@ pub fn prepare_new_match_and_persist(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchState, String> {
-    archive_before_new_match(db, current, pending)?;
     let next_state = MatchState::new(mode, target_score, jacoby, beaver);
-    db.save_autosave(&next_state, &[], false, vs_computer)?;
+    db.archive_and_save_new_match(current, pending, &next_state, vs_computer)?;
     Ok(next_state)
 }
 
@@ -483,27 +518,22 @@ pub fn new_match(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    // Cancel any background rollout or GNUbg analysis before switching matches.
-    app.rollout_cancel.store(true, Ordering::SeqCst);
-    app.gnubg.cancel_active();
-
-    let next_state = {
-        let pending = app
+    let snap = {
+        // Keep the same lock order as load_saved_match and archive the exact
+        // live state before replacing it. A failed DB operation must leave the
+        // active match and its analysis untouched.
+        let mut pending = app
             .pending_steps
             .lock()
-            .map_err(|_| "Pending lock poisoned")?
-            .clone();
-        let current = app
-            .current_match
-            .lock()
-            .map_err(|_| "Lock poisoned")?
-            .clone();
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app
             .vs_computer
             .lock()
             .map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        prepare_new_match_and_persist(
+
+        let next_state = prepare_new_match_and_persist(
             &mut db,
             &current,
             &pending,
@@ -512,24 +542,23 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
-        )?
+        )?;
+
+        // The replacement is now durable; only now invalidate work tied to
+        // the previous match and publish the new state.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        build_snapshot(&current)
     };
 
-    if let Ok(mut p) = app.pending_steps.lock() {
-        p.clear();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = false;
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = next_state;
-        build_snapshot(&guard)
-    };
     persist_autosave_state(&app, true)?;
     Ok(snap)
 }
@@ -1104,11 +1133,36 @@ pub fn respond_beaver(
 #[tauri::command]
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.start_next_game()?;
-        build_snapshot(&guard)
+        // Match the lock order used by new_match/load_saved_match.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        // Prepare the transition on a copy. A failed state transition or database
+        // write must leave the live completed game untouched.
+        let mut next_state = current.clone();
+        next_state.start_next_game()?;
+        let vs_computer = *app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next_state, &[], false, vs_computer)?;
+
+        // Publish the new game only after its autosave is durable.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        build_snapshot(&current)
     };
-    persist_autosave_state(&app, true)?;
+    if let Ok(mut swapped) = app.dice_swapped.lock() {
+        *swapped = false;
+    }
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
     Ok(snap)
 }
 
@@ -1616,18 +1670,50 @@ pub fn save_current_match(app: State<AppState>) -> Result<String, String> {
     Ok(guard.id.clone())
 }
 
+fn is_reselecting_active_match(active_id: &str, selected_id: &str) -> bool {
+    active_id == selected_id
+}
+
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let loaded = {
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.load_match(&id)?
+    let (snap, switched_match) = {
+        // Hold the pending-step lock through the switch so a concurrent checker
+        // move cannot slip between archiving the outgoing match and replacing it.
+        // Lock order is consistent with new_match/start_next_game: pending -> current -> DB.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if is_reselecting_active_match(&current.id, &id) {
+            // Selecting the active match is a no-op: preserve its live state,
+            // including an in-progress checker sequence and dice orientation.
+            (build_snapshot(&current), false)
+        } else {
+            let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+            archive_before_new_match(&db, &current, &pending)?;
+            let loaded = db.load_match(&id)?;
+            // Results from the outgoing match must not be applied to the newly
+            // loaded position. Cancel only after the target save was loaded.
+            app.rollout_cancel.store(true, Ordering::SeqCst);
+            app.gnubg.cancel_active();
+            *current = loaded;
+            pending.clear();
+            (build_snapshot(&current), true)
+        }
     };
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = loaded;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
+    // Transient UI state belongs to the old match and is reset only after an
+    // actual switch. Clearing it on same-ID selection would silently discard
+    // an uncommitted move and could overwrite the live autosave with stale data.
+    if switched_match {
+        if let Ok(mut swapped) = app.dice_swapped.lock() {
+            *swapped = false;
+        }
+        if let Ok(mut last) = app.last_autosave_digest.lock() {
+            *last = None;
+        }
+        persist_autosave_state(&app, true)?;
+    }
     Ok(snap)
 }
 
@@ -2605,9 +2691,8 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
 #[tauri::command]
 pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnapshot, String> {
     {
-        let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.archive_autosave_to_matches()?;
-        db.clear_autosave()?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.archive_and_clear_autosave()?;
     }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;

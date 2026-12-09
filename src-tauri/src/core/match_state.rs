@@ -1203,3 +1203,57 @@ mod crawford_tests {
         assert!(state.crawford_used);
     }
 }
+
+
+#[cfg(test)]
+mod next_game_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn starting_next_game_is_rejected_after_match_over_without_mutating_state() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [5, 2];
+        state.phase = TurnPhase::MatchOver;
+        let before = state.clone();
+
+        assert_eq!(
+            state.start_next_game().unwrap_err(),
+            "Current game is not over."
+        );
+        assert_eq!(state.game_number, before.game_number);
+        assert_eq!(state.phase, before.phase);
+        assert_eq!(state.score, before.score);
+        assert_eq!(state.board, before.board);
+    }
+
+    #[test]
+    fn next_game_enters_crawford_when_a_player_is_one_point_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert_eq!(state.game_number, 2);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert_eq!(state.score, [4, 2]);
+        assert!(state.is_crawford);
+        assert!(!state.crawford_used);
+        assert_eq!(state.cube, CubeState::default());
+        assert!(state.dice.is_none());
+    }
+
+    #[test]
+    fn game_after_crawford_clears_crawford_and_marks_it_used() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [4, 2];
+        state.is_crawford = true;
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert!(!state.is_crawford);
+        assert!(state.crawford_used);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+    }
+}
