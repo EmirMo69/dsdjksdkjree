@@ -682,6 +682,15 @@ mod beaver_tests {
     }
 
     #[test]
+    fn malformed_imported_beaver_offer_is_rejected_without_state_mutation() {
+        let mut state = beaver_offer();
+        state.turn = Player::Black;
+        let before = serde_json::to_string(&state).unwrap();
+        assert!(state.respond_beaver(true).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+    }
+
+    #[test]
     fn accepting_a_beaver_keeps_the_four_cube_and_returns_the_turn_to_the_original_doubler() {
         let mut state = beaver_offer();
         state.respond_beaver(true).unwrap();
