@@ -640,7 +640,7 @@ export function App() {
           }
           await sleep(Math.max(500, pace.step));
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("start_next_game");
+          const nextSnap = await invoke<MatchSnapshot>("start_next_game_if_unchanged", { expectedState: snapshot.state });
           if (!cancelled) {
             setSnapshot(nextSnap);
           }
@@ -649,7 +649,7 @@ export function App() {
         if (phase === "OpeningRoll") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice_if_unchanged", { expectedState: snapshot.state });
           if (!cancelled) {
             handleRollResultFeedback(openingSnap);
             setSnapshot(openingSnap);
@@ -893,7 +893,7 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_ai_move_if_unchanged", { expectedState: snapshot.state, steps: aiSteps });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
