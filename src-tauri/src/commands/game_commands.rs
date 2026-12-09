@@ -707,6 +707,14 @@ mod ai_move_freshness_tests {
             &expected,
             TurnPhase::NeedMove,
         ));
+
+        let mut changed_cube = expected.clone();
+        changed_cube.cube.value = 2;
+        assert!(!same_match_decision_position(
+            &changed_cube,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
     }
 }
 
