@@ -2275,12 +2275,14 @@ fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
 /// when taking leaves the doubler with no better equity than passing.
 fn ai_resignation_level_for_position(
     state: &MatchState,
+    ai_player: Player,
     probabilities: &ProbabilityVector,
 ) -> Option<ResignationLevel> {
+    let responder = ai_player.opponent();
     let gammon_is_meaningful = match state.mode {
         GameMode::MatchPlay => {
             state.target_score == 0
-                || state.score[Player::White.index()].saturating_add(state.cube.value)
+                || state.score[responder.index()].saturating_add(state.cube.value)
                     < state.target_score
         }
         GameMode::MoneyGame if state.jacoby && state.cube.owner.is_none() => false,
@@ -2293,8 +2295,8 @@ fn ai_resignation_level_for_position(
     )
     .ok()
     .flatten()?;
-    // A gammon resignation is illegal once the losing player has borne off.
-    if level == ResignationLevel::Gammon && state.board.off[Player::Black.index()] > 0 {
+    // A gammon resignation is illegal once the AI (the losing player) has borne off.
+    if level == ResignationLevel::Gammon && state.board.off[ai_player.index()] > 0 {
         level = ResignationLevel::Single;
     }
     Some(level)
@@ -2478,21 +2480,23 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     include_cube: bool,
+    auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let (state, resignation_allowed) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if !vs_computer
-            || guard.turn != Player::Black
+        let ai_controlled_turn = (vs_computer && guard.turn == Player::Black) || auto_play;
+        if !ai_controlled_turn
             || guard.phase != TurnPhase::NeedRollOrDouble
             || guard.dice.is_some()
             || guard.resignation_offer.is_some()
         {
             return Ok(build_snapshot(&guard));
         }
+        let ai_player = guard.turn;
         let resignation_declined = guard.move_history.iter().any(|record| {
             record.game_number == guard.game_number
-                && record.player == Player::White
+                && record.player == ai_player.opponent()
                 && is_resignation_decline_action(&record.action_type)
         });
         let valid_cube = (1..=64).contains(&guard.cube.value)
@@ -2534,7 +2538,7 @@ pub async fn check_ai_turn_decision(
         })
         .await
         {
-            resignation_level = ai_resignation_level_for_position(&state, &probabilities);
+            resignation_level = ai_resignation_level_for_position(&state, state.turn, &probabilities);
         }
     }
 
