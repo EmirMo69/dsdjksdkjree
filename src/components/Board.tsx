@@ -770,9 +770,14 @@ export const Board: React.FC<BoardProps> = ({
       if (chosen) context.applyChosenStep(chosen);
     };
     const handlePointerCancel = (event: PointerEvent) => {
-      if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+      const session = dragSessionRef.current;
+      if (session?.pointerId === event.pointerId) {
+        if (session.movedFar) suppressClickUntilRef.current = Date.now() + 350;
+        dragSessionRef.current = null;
+      }
     };
     const handleWindowBlur = () => {
+      if (dragSessionRef.current?.movedFar) suppressClickUntilRef.current = Date.now() + 350;
       dragSessionRef.current = null;
     };
 
@@ -988,7 +993,11 @@ export const Board: React.FC<BoardProps> = ({
         ref={boardFrameRef}
         onPointerDown={handleBoardPointerDown}
         onLostPointerCapture={(event) => {
-          if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+          const session = dragSessionRef.current;
+          if (session?.pointerId === event.pointerId) {
+            if (session.movedFar) suppressClickUntilRef.current = Date.now() + 350;
+            dragSessionRef.current = null;
+          }
         }}
         tabIndex={0}
         aria-label="Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
