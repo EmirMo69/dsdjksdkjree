@@ -433,20 +433,43 @@ export const Board: React.FC<BoardProps> = ({
     const width = frameEl ? frameEl.clientWidth : 800;
     const height = frameEl ? frameEl.clientHeight : 540;
     const getCheckerCenter = (relPt: number, player: Player, slot: number): { x: number; y: number } | null => {
+      if (!frameEl) return null;
+      const frameRect = frameEl.getBoundingClientRect();
+      const originX = frameRect.left + frameEl.clientLeft;
+      const originY = frameRect.top + frameEl.clientTop;
+
+      if (relPt === 25) {
+        const region = frameEl.querySelector<HTMLElement>(
+          player === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top"
+        );
+        if (!region) return null;
+        const rect = (region.querySelector<HTMLElement>(".checker") ?? region).getBoundingClientRect();
+        return { x: rect.left - originX + rect.width / 2, y: rect.top - originY + rect.height / 2 };
+      }
+
+      if (relPt === 0) {
+        const half = frameEl.querySelector<HTMLElement>(
+          player === "White" ? ".tray-half-bottom" : ".tray-half-top"
+        );
+        if (!half) return null;
+        const rect = half.getBoundingClientRect();
+        return { x: rect.left - originX + rect.width / 2, y: rect.top - originY + rect.height / 2 };
+      }
+
       if (relPt < 1 || relPt > 24) return null;
       const canonicalIdx = relToCanonical(player, relPt);
-      const point = frameEl?.querySelector<HTMLElement>(`[data-testid="point-${canonicalIdx}"]`);
-      if (!frameEl || !point) return null;
+      const point = frameEl.querySelector<HTMLElement>(`[data-testid="point-${canonicalIdx}"]`);
+      if (!point) return null;
       const pointRect = point.getBoundingClientRect();
       const checker = point.querySelector<HTMLElement>(".checkers-stack .checker");
       const checkerRect = checker?.getBoundingClientRect();
       const checkerHeight = checkerRect?.height || 44;
       const isTop = canonicalIdx >= 12;
       return {
-        x: pointRect.left - frameEl.getBoundingClientRect().left + pointRect.width / 2,
+        x: pointRect.left - originX + pointRect.width / 2,
         y: isTop
-          ? pointRect.top - frameEl.getBoundingClientRect().top + checkerHeight / 2 + slot * checkerHeight
-          : pointRect.bottom - frameEl.getBoundingClientRect().top - checkerHeight / 2 - slot * checkerHeight,
+          ? pointRect.top - originY + checkerHeight / 2 + slot * checkerHeight
+          : pointRect.bottom - originY - checkerHeight / 2 - slot * checkerHeight,
       };
     };
     const sourceCenter = getCheckerCenter(st.from, turn, 0);
@@ -474,14 +497,14 @@ export const Board: React.FC<BoardProps> = ({
     if (st.hit && st.to > 0) {
       const opp: Player = turn === "White" ? "Black" : "White";
       const oppFromRel = 25 - st.to;
-      const hitStart = getPointPercentXY(opp, oppFromRel);
-      const hitBar = getPointPercentXY(opp, 25);
+      const hitStart = getCheckerCenter(oppFromRel, opp, 0) ?? getPointPercentXY(opp, oppFromRel);
+      const hitBar = getCheckerCenter(25, opp, 0) ?? getPointPercentXY(opp, 25);
       items.push({
         batchId,
-        fromX: (hitStart.x / 100) * width,
-        fromY: (hitStart.y / 100) * height,
-        toX: (hitBar.x / 100) * width,
-        toY: (hitBar.y / 100) * height,
+        fromX: "x" in hitStart ? hitStart.x : (hitStart.x / 100) * width,
+        fromY: "y" in hitStart ? hitStart.y : (hitStart.y / 100) * height,
+        toX: "x" in hitBar ? hitBar.x : (hitBar.x / 100) * width,
+        toY: "y" in hitBar ? hitBar.y : (hitBar.y / 100) * height,
         player: opp,
         relTo: 25,
         key: `${batchId}-hit`,
