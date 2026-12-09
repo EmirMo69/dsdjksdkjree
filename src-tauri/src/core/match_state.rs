@@ -208,8 +208,9 @@ impl MatchState {
                     || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
                         && self.board.off[offer.offered_by.index()] != 0)
                     || (offer.level == ResignationLevel::Backgammon
-                        && self.board.bar[offer.offered_by.index()] == 0
-                        && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))
+                        && (self.board.off[offer.offered_by.opponent().index()] == 0
+                            || (self.board.bar[offer.offered_by.index()] == 0
+                                && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))))
                 {
                     return Err("Pending resignation metadata is inconsistent with the match position.".into());
                 }
@@ -218,11 +219,21 @@ impl MatchState {
                 if self.dice.is_some() || self.resignation_offer.is_some() {
                     return Err("Completed game cannot retain dice or a pending resignation.".into());
                 }
-                if self.phase == TurnPhase::MatchOver
-                    && (self.mode != GameMode::MatchPlay
-                        || self.score[0] < self.target_score && self.score[1] < self.target_score)
-                {
-                    return Err("Match-over phase requires a Match Play winner at the target score.".into());
+                if self.mode == GameMode::MatchPlay {
+                    let white_reached_target = self.score[Player::White.index()] >= self.target_score;
+                    let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
+                    if white_reached_target && black_reached_target {
+                        return Err("Both players cannot have reached the match target.".into());
+                    }
+                    if self.phase == TurnPhase::MatchOver {
+                        if !white_reached_target && !black_reached_target {
+                            return Err("Match-over phase requires exactly one player to have reached the target score.".into());
+                        }
+                    } else if white_reached_target || black_reached_target {
+                        return Err("A match that has reached its target score must be in MatchOver phase.".into());
+                    }
+                } else if self.phase == TurnPhase::MatchOver {
+                    return Err("Match-over phase is available only in Match Play.".into());
                 }
             }
         }
@@ -886,7 +897,7 @@ mod match_state_validation_tests {
         assert!(valid.validate_for_play().is_ok());
 
         let mut wrong_turn = valid.clone();
-        wrong_turn.turn = Player::Black;
+        wrong_turn.turn = Player::White;
         assert!(wrong_turn.validate_for_play().is_err());
 
         let mut wrong_owner = valid.clone();
@@ -912,8 +923,11 @@ mod match_state_validation_tests {
 
         let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
         valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.board = Board::empty();
         valid.board.bar[Player::White.index()] = 1;
         valid.board.set_relative_at(Player::White, 1, 14);
+        valid.board.off[Player::Black.index()] = 1;
+        valid.board.set_relative_at(Player::Black, 1, 14);
         valid.offer_resignation(ResignationLevel::Single).unwrap();
         valid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
         assert!(valid.validate_for_play().is_ok());
