@@ -2473,6 +2473,59 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     Ok(snapshot)
 }
 
+/// Applies HedgeHog's staged pre-roll probability and cube evaluation.
+/// A zero-win static evaluation is confirmed at 2-ply before XG2 resignation grading.
+/// The exact live position and the computer/Auto-play turn are revalidated in Rust.
+#[tauri::command]
+pub async fn apply_ai_turn_decision_from_hedgehog(
+    app: State<'_, AppState>,
+    expected_state: MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+    probabilities: ProbabilityVector,
+    auto_play: bool,
+) -> Result<MatchSnapshot, String> {
+    probabilities.validate()?;
+    let (snapshot, changed) = {
+        // Keep the same current-match -> vs-computer lock order as other AI decisions.
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
+            || guard.resignation_offer.is_some()
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+
+        let ai_player = guard.turn;
+        let resignation_declined = guard.move_history.iter().any(|record| {
+            record.game_number == guard.game_number
+                && record.player == ai_player.opponent()
+                && is_resignation_decline_action(&record.action_type)
+        });
+        let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
+            ai_resignation_level_for_position(&guard, ai_player, &probabilities)
+        } else {
+            None
+        };
+
+        if let Some(level) = resignation_level {
+            guard.offer_resignation(level)?;
+            (build_snapshot(&guard), true)
+        } else if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if changed {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
 /// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
 /// Resignation is considered first and requires a zero-win quick evaluation plus a 2-ply
 /// confirmation. The analysed position is revalidated before any offer is committed.
@@ -2480,6 +2533,7 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     include_cube: bool,
+    include_resignation: bool,
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     let (state, resignation_allowed) = {
@@ -2502,7 +2556,7 @@ pub async fn check_ai_turn_decision(
         });
         let valid_cube = (1..=64).contains(&guard.cube.value)
             && guard.cube.value.is_power_of_two();
-        (guard.clone(), !resignation_declined && valid_cube)
+        (guard.clone(), include_resignation && !resignation_declined && valid_cube)
     };
 
     let cube_eligible = include_cube && can_auto_offer_cube(&state);
