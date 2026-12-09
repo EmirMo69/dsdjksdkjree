@@ -787,6 +787,26 @@ pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<Match
 }
 
 #[tauri::command]
+pub fn apply_ai_move_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    steps: Vec<CheckerStep>,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove) {
+            // AI analysis is asynchronous. Never apply its move after a saved
+            // match switch, new game, or any other change to the analyzed turn.
+            return Ok(build_snapshot(&guard));
+        }
+        guard.apply_move(steps)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
 pub fn offer_resignation(
     app: State<AppState>,
     level: ResignationLevel,
