@@ -22,6 +22,11 @@ pub struct MoveSequence {
 /// Applies a single die value `die` (1..=6) from `from` (25 = bar, 1..=24 = point).
 /// Returns `None` if the step is illegal.
 pub fn try_apply_step(board: &Board, player: Player, from: u8, die: u8) -> Option<(Board, CheckerStep)> {
+    // DiceRoll fields are public and can be constructed without DiceRoll::new.
+    // Never allow zero-pip no-op moves or out-of-range bar-entry arithmetic.
+    if !(1..=6).contains(&die) {
+        return None;
+    }
     let p_idx = player.index();
     let opp_idx = player.opponent().index();
 
@@ -133,6 +138,10 @@ fn collect_moves_for_order(
 /// Generates all distinct legal move sequences for `player` given `dice`,
 /// enforcing the maximum-dice rule, higher-die rule, and deduplicating identical resulting boards.
 pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Vec<MoveSequence> {
+    // DiceRoll's public fields permit bypassing its validating constructor.
+    if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+        return Vec::new();
+    }
     let mut raw: Vec<(Vec<CheckerStep>, Board)> = Vec::new();
     let mut steps = Vec::new();
 
@@ -407,6 +416,28 @@ mod tests {
 #[cfg(test)]
 mod rule_regression_tests {
     use super::*;
+
+    #[test]
+    fn rejects_out_of_range_dice_before_step_generation_or_arithmetic() {
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 15;
+        assert!(board.is_valid());
+
+        assert!(try_apply_step(&board, Player::White, 25, 0).is_none());
+        assert!(try_apply_step(&board, Player::White, 25, 7).is_none());
+        assert!(generate_legal_moves(
+            &board,
+            Player::White,
+            DiceRoll { d1: 0, d2: 2 },
+        ).is_empty());
+        assert!(generate_legal_moves(
+            &board,
+            Player::White,
+            DiceRoll { d1: 7, d2: 2 },
+        ).is_empty());
+    }
 
     #[test]
     fn checker_on_bar_must_enter_before_any_other_checker_moves() {
