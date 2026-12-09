@@ -243,6 +243,7 @@ export const Board: React.FC<BoardProps> = ({
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const autoCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
     const timer = setTimeout(() => {
@@ -251,6 +252,15 @@ export const Board: React.FC<BoardProps> = ({
     }, delayMs);
     pendingTimersRef.current.add(timer);
     return timer;
+  };
+
+  const cancelPendingAutoCommit = () => {
+    const timer = autoCommitTimerRef.current;
+    if (timer !== null) {
+      clearTimeout(timer);
+      pendingTimersRef.current.delete(timer);
+      autoCommitTimerRef.current = null;
+    }
   };
 
   useEffect(() => () => {
@@ -279,6 +289,7 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
+    cancelPendingAutoCommit();
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
@@ -554,12 +565,21 @@ export const Board: React.FC<BoardProps> = ({
         // Persist the completed staged sequence before the delayed commit. Tutor/Hints
         // may pause or reject that commit, in which case the user must be able to resume it.
         onPendingStateChange?.(nextSteps, swapped);
-        scheduleBoardTimeout(() => {
+        autoCommitTimerRef.current = scheduleBoardTimeout(() => {
+          autoCommitTimerRef.current = null;
+          if (confirmingMoveRef.current) return;
+          confirmingMoveRef.current = true;
+          setIsConfirmingMove(true);
           void (async () => {
-            const ok = await onPlayMove(nextSteps);
-            if (ok !== false) {
-              setPendingSteps([]);
-              onPendingStateChange?.([], false);
+            try {
+              const ok = await onPlayMove(nextSteps);
+              if (ok !== false) {
+                setPendingSteps([]);
+                onPendingStateChange?.([], false);
+              }
+            } finally {
+              confirmingMoveRef.current = false;
+              setIsConfirmingMove(false);
             }
           })();
         }, checkerAnimationDurationMs + 40);
@@ -608,7 +628,8 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const handleUndoStep = () => {
-    if (pendingSteps.length === 0) return;
+    if (confirmingMoveRef.current || pendingSteps.length === 0) return;
+    cancelPendingAutoCommit();
     playUndoSound();
     const next = pendingSteps.slice(0, -1);
     setPendingSteps(next);
@@ -619,8 +640,9 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!canInteract || !dice) return;
+    if (!canInteract || !dice || confirmingMoveRef.current) return;
     if (pendingSteps.length > 0) {
+      cancelPendingAutoCommit();
       playUndoSound();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
@@ -724,6 +746,7 @@ export const Board: React.FC<BoardProps> = ({
 
   const handleConfirmPendingMove = useCallback(async () => {
     if (!matchedCompleteMove || confirmingMoveRef.current) return;
+    cancelPendingAutoCommit();
     confirmingMoveRef.current = true;
     setIsConfirmingMove(true);
     try {
