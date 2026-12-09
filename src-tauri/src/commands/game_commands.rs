@@ -2277,9 +2277,15 @@ fn ai_resignation_level_for_position(
     state: &MatchState,
     probabilities: &ProbabilityVector,
 ) -> Option<ResignationLevel> {
-    let gammon_is_meaningful = state.mode != GameMode::MatchPlay
-        || state.target_score == 0
-        || state.score[Player::White.index()].saturating_add(state.cube.value) < state.target_score;
+    let gammon_is_meaningful = match state.mode {
+        GameMode::MatchPlay => {
+            state.target_score == 0
+                || state.score[Player::White.index()].saturating_add(state.cube.value)
+                    < state.target_score
+        }
+        GameMode::MoneyGame if state.jacoby && state.cube.owner.is_none() => false,
+        _ => true,
+    };
     let mut level = choose_xg2_resignation_level(
         probabilities.p0_win,
         gammon_is_meaningful,
@@ -4063,6 +4069,20 @@ mod ai_resignation_decision_tests {
             Some(ResignationLevel::Single)
         );
         state.score[Player::White.index()] = 5;
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Gammon)
+        );
+    }
+
+    #[test]
+    fn jacoby_money_game_without_a_turned_cube_makes_gammon_resignation_single() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
+        assert_eq!(
+            ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
+            Some(ResignationLevel::Single)
+        );
+        state.cube.owner = Some(Player::Black);
         assert_eq!(
             ai_resignation_level_for_position(&state, &probabilities(0.0, 0.8)),
             Some(ResignationLevel::Gammon)
