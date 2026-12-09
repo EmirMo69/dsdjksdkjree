@@ -16,7 +16,7 @@ pub struct AutoSaveRecord {
 
 /// Returns `true` when `state` represents a valid, unfinished game worth offering to resume.
 pub fn is_unfinished_resumable(state: &MatchState, pending_steps: &[CheckerStep]) -> bool {
-    if !state.board.is_valid() {
+    if state.validate_for_play().is_err() {
         return false;
     }
     match state.phase {
@@ -139,6 +139,8 @@ impl Database {
     }
 
     pub fn save_match(&self, state: &MatchState) -> Result<(), String> {
+        state.validate_for_play()
+            .map_err(|error| format!("Refusing to save an invalid match state: {error}"))?;
         let now = Utc::now().to_rfc3339();
         let state_json = serde_json::to_string(state)
             .map_err(|e| format!("Failed to serialize MatchState: {}", e))?;
@@ -186,6 +188,8 @@ impl Database {
         let mut state: MatchState = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to deserialize MatchState: {}", e))?;
         state.normalize_legacy_resignation();
+        state.validate_for_play()
+            .map_err(|error| format!("Saved match state is invalid: {error}"))?;
         Ok(state)
     }
 
@@ -372,6 +376,8 @@ impl Database {
                 let mut state: MatchState = serde_json::from_str(&state_json)
                     .map_err(|e| format!("Corrupted autosave MatchState: {}", e))?;
                 state.normalize_legacy_resignation();
+                state.validate_for_play()
+                    .map_err(|error| format!("Corrupted autosave MatchState: {error}"))?;
                 let pending_steps: Vec<CheckerStep> = serde_json::from_str(&pending_json)
                     .map_err(|e| format!("Corrupted autosave pending_steps: {}", e))?;
                 Ok(Some(AutoSaveRecord {
@@ -422,9 +428,8 @@ impl Database {
             archived_states.push(current.clone());
         }
 
-        if !next_state.board.is_valid() {
-            return Err("Refusing to autosave an invalid board state.".into());
-        }
+        next_state.validate_for_play()
+            .map_err(|error| format!("Refusing to autosave an invalid new match: {error}"))?;
         let now = Utc::now().to_rfc3339();
         let next_json = serde_json::to_string(next_state)
             .map_err(|e| format!("Failed to serialize autosave MatchState: {}", e))?;
@@ -478,9 +483,8 @@ impl Database {
         {
             archived_states.push(current.clone());
         }
-        if !selected.board.is_valid() {
-            return Err("Refusing to activate a saved match with an invalid board.".into());
-        }
+        selected.validate_for_play()
+            .map_err(|error| format!("Refusing to activate an invalid saved match: {error}"))?;
 
         let now = Utc::now().to_rfc3339();
         let selected_json = serde_json::to_string(selected)
@@ -615,6 +619,44 @@ mod tests {
         assert_eq!(db.list_matches().unwrap().len(), 1);
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn saved_match_validation_rejects_invalid_states_without_overwriting_existing_data() {
+        let db = Database::open_in_memory().unwrap();
+        let valid = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        db.save_match(&valid).unwrap();
+
+        let mut invalid = valid.clone();
+        invalid.phase = TurnPhase::NeedMove;
+        assert!(db.save_match(&invalid).is_err());
+        assert_eq!(
+            serde_json::to_value(db.load_match(&valid.id).unwrap()).unwrap(),
+            serde_json::to_value(&valid).unwrap()
+        );
+
+        let invalid_json = serde_json::to_string(&invalid).unwrap();
+        db.conn.execute(
+            "UPDATE matches SET state_json = ?1 WHERE id = ?2",
+            params![invalid_json, valid.id],
+        ).unwrap();
+        assert!(db.load_match(&valid.id).is_err());
+    }
+
+    #[test]
+    fn invalid_autosave_state_is_rejected_when_loading() {
+        let mut db = Database::open_in_memory().unwrap();
+        let valid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        db.save_autosave(&valid, &[], false, true).unwrap();
+
+        let mut invalid = valid.clone();
+        invalid.phase = TurnPhase::NeedMove;
+        let invalid_json = serde_json::to_string(&invalid).unwrap();
+        db.conn.execute(
+            "UPDATE active_autosave SET state_json = ?1 WHERE id = 'current'",
+            params![invalid_json],
+        ).unwrap();
+        assert!(db.load_autosave().unwrap_err().contains("Corrupted autosave MatchState"));
     }
 
     #[test]
