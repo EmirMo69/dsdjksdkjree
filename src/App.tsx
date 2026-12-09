@@ -404,7 +404,7 @@ export function App() {
     };
   }, [isReplaying, cancelAiTurn]);
 
-  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
+  // Keyboard shortcuts: Space = Roll/Opening/Confirm, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
