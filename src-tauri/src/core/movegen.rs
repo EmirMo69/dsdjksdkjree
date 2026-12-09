@@ -24,7 +24,7 @@ pub struct MoveSequence {
 pub fn try_apply_step(board: &Board, player: Player, from: u8, die: u8) -> Option<(Board, CheckerStep)> {
     // DiceRoll fields are public and can be constructed without DiceRoll::new.
     // Never allow zero-pip no-op moves or out-of-range bar-entry arithmetic.
-    if !(1..=6).contains(&die) {
+    if !(1..=6).contains(&die) || !board.is_valid() {
         return None;
     }
     let p_idx = player.index();
@@ -139,7 +139,10 @@ fn collect_moves_for_order(
 /// enforcing the maximum-dice rule, higher-die rule, and deduplicating identical resulting boards.
 pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Vec<MoveSequence> {
     // DiceRoll's public fields permit bypassing its validating constructor.
-    if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+    if !(1..=6).contains(&dice.d1)
+        || !(1..=6).contains(&dice.d2)
+        || !board.is_valid()
+    {
         return Vec::new();
     }
     let mut raw: Vec<(Vec<CheckerStep>, Board)> = Vec::new();
@@ -500,6 +503,16 @@ mod rule_regression_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn invalid_board_counts_are_rejected_before_move_generation() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 15;
+        board.points[0] = i8::MIN;
+
+        assert!(try_apply_step(&board, Player::Black, 1, 1).is_none());
+        assert!(generate_legal_moves(&board, Player::Black, DiceRoll::new(1, 2).unwrap()).is_empty());
     }
 
     #[test]
