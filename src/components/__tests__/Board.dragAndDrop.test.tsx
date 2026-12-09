@@ -659,3 +659,23 @@ describe("Final checker bear-off staging", () => {
     expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
   });
 });
+
+
+describe("Move confirmation safety", () => {
+  it("submits a completed staged move only once when the dice are clicked repeatedly", async () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    await Promise.resolve();
+
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+  });
+});
