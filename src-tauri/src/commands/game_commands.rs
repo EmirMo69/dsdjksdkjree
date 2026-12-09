@@ -11,10 +11,11 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord, should_accept_xg2_resignation,
+    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
+    choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation,
 };
 use crate::engine::{
-    resolve_gnubg_notation_steps, BackgammonEngine, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
+    resolve_gnubg_notation_steps, BackgammonEngine, CubeHintAnalysis, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
 };
 use crate::storage::{is_unfinished_resumable, Database, SavedMatchSummary};
 
@@ -2272,6 +2273,27 @@ fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
 
 /// GNUbg cube equities are from the doubler's perspective; the responder takes
 /// when taking leaves the doubler with no better equity than passing.
+fn ai_resignation_level_for_position(
+    state: &MatchState,
+    probabilities: &ProbabilityVector,
+) -> Option<ResignationLevel> {
+    let gammon_is_meaningful = state.mode != GameMode::MatchPlay
+        || state.target_score == 0
+        || state.score[Player::White.index()].saturating_add(state.cube.value) < state.target_score;
+    let mut level = choose_xg2_resignation_level(
+        probabilities.p0_win,
+        gammon_is_meaningful,
+        probabilities.p3_lose_gammon,
+    )
+    .ok()
+    .flatten()?;
+    // A gammon resignation is illegal once the losing player has borne off.
+    if level == ResignationLevel::Gammon && state.board.off[Player::Black.index()] > 0 {
+        level = ResignationLevel::Single;
+    }
+    Some(level)
+}
+
 fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Option<bool> {
     if !double_take.is_finite() || !double_pass.is_finite() {
         return None;
@@ -2438,6 +2460,121 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     };
 
     if offered {
+        persist_autosave_state(&app, true)?;
+    }
+    Ok(snapshot)
+}
+
+/// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
+/// Resignation is considered first and requires a zero-win quick evaluation plus a 2-ply
+/// confirmation. The analysed position is revalidated before any offer is committed.
+#[tauri::command]
+pub async fn check_ai_turn_decision(
+    app: State<'_, AppState>,
+    include_cube: bool,
+) -> Result<MatchSnapshot, String> {
+    let (state, resignation_allowed) = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        if !vs_computer
+            || guard.turn != Player::Black
+            || guard.phase != TurnPhase::NeedRollOrDouble
+            || guard.dice.is_some()
+            || guard.resignation_offer.is_some()
+        {
+            return Ok(build_snapshot(&guard));
+        }
+        let resignation_declined = guard.move_history.iter().any(|record| {
+            record.game_number == guard.game_number
+                && record.player == Player::White
+                && is_resignation_decline_action(&record.action_type)
+        });
+        let valid_cube = (1..=64).contains(&guard.cube.value)
+            && guard.cube.value.is_power_of_two();
+        (guard.clone(), !resignation_declined && valid_cube)
+    };
+
+    let cube_eligible = include_cube && can_auto_offer_cube(&state);
+    if !resignation_allowed && !cube_eligible {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
+    if app.gnubg.get_path().is_none() || app.gnubg.prepare_analysis().is_err() {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
+
+    let analysis_state = state.clone();
+    let gnubg = Arc::clone(&app.gnubg);
+    let analysis = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_ai_turn_pre_roll(&analysis_state, resignation_allowed, cube_eligible)
+    })
+    .await;
+
+    let (quick_probabilities, cube_hint, beaver_take_equity) = match analysis {
+        Ok(Ok(result)) => result,
+        _ => (None, None, None),
+    };
+
+    let mut resignation_level = None;
+    if resignation_allowed
+        && quick_probabilities.is_some_and(|probabilities| probabilities.p0_win == 0.0)
+        && app.gnubg.prepare_analysis().is_ok()
+    {
+        let confirmation_state = state.clone();
+        let gnubg = Arc::clone(&app.gnubg);
+        if let Ok(Ok(probabilities)) = tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_resignation_probabilities(&confirmation_state, 2)
+        })
+        .await
+        {
+            resignation_level = ai_resignation_level_for_position(&state, &probabilities);
+        }
+    }
+
+    let beaver_enabled = cube_eligible
+        && state.mode == GameMode::MoneyGame
+        && state.beaver
+        && state.cube.value <= 16;
+    let should_double = if beaver_enabled {
+        cube_hint
+            .as_ref()
+            .zip(beaver_take_equity)
+            .and_then(|(hint, take_equity)| {
+                let drop_equity = -(state.cube.value.saturating_mul(2) as f64);
+                should_ai_offer_double_with_beaver(
+                    hint.no_double_equity,
+                    hint.double_pass_equity,
+                    hint.double_take_equity,
+                    take_equity,
+                    drop_equity,
+                )
+            })
+            .unwrap_or(false)
+    } else {
+        cube_hint
+            .as_ref()
+            .is_some_and(|hint| should_ai_offer_double(hint.proper_cube_action.as_deref()))
+    };
+
+    let (snapshot, changed) = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if !same_match_decision_position(&guard, &state, TurnPhase::NeedRollOrDouble) {
+            return Ok(build_snapshot(&guard));
+        }
+
+        if let Some(level) = resignation_level {
+            guard.offer_resignation(level)?;
+            (build_snapshot(&guard), true)
+        } else if should_double && guard.can_double() && can_auto_offer_cube(&guard) {
+            guard.offer_double()?;
+            (build_snapshot(&guard), true)
+        } else {
+            (build_snapshot(&guard), false)
+        }
+    };
+
+    if changed {
         persist_autosave_state(&app, true)?;
     }
     Ok(snapshot)
