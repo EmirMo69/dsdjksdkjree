@@ -2801,34 +2801,51 @@ pub fn check_resumable_game(app: State<AppState>) -> Result<Option<ResumePromptI
 
 #[tauri::command]
 pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, String> {
-    let rec = {
+    let payload = {
+        // Keep the entire restore under the same lock order as match switching.
+        // This prevents a live move or AI result from landing between reading
+        // the autosave and publishing its state plus transient UI fields.
+        let mut pending = app
+            .pending_steps
+            .lock()
+            .map_err(|_| "Pending lock poisoned")?;
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut dice_swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
+        let mut vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
         let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.load_autosave()?
-            .ok_or_else(|| "No autosaved game found to resume.".to_string())?
+        let record = db
+            .load_autosave()?
+            .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
+        if !record.state.board.is_valid() {
+            return Err("Autosaved board state is invalid.".into());
+        }
+
+        // All persisted data has been validated. Invalidate work tied to the
+        // outgoing position before atomically restoring the saved match.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = record.state.clone();
+        *pending = record.pending_steps.clone();
+        *dice_swapped = record.dice_swapped;
+        *vs_computer = record.vs_computer;
+        ResumeGamePayload {
+            snapshot: build_snapshot(&current),
+            pending_steps: record.pending_steps,
+            dice_swapped: record.dice_swapped,
+            vs_computer: record.vs_computer,
+        }
     };
-    if !rec.state.board.is_valid() {
-        return Err("Autosaved board state is invalid.".into());
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
     }
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = rec.state.clone();
-        build_snapshot(&guard)
-    };
-    if let Ok(mut p) = app.pending_steps.lock() {
-        *p = rec.pending_steps.clone();
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = rec.dice_swapped;
-    }
-    if let Ok(mut vc) = app.vs_computer.lock() {
-        *vc = rec.vs_computer;
-    }
-    Ok(ResumeGamePayload {
-        snapshot: snap,
-        pending_steps: rec.pending_steps,
-        dice_swapped: rec.dice_swapped,
-        vs_computer: rec.vs_computer,
-    })
+    Ok(payload)
 }
 
 #[tauri::command]
