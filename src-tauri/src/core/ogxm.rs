@@ -115,7 +115,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             board_after: m.board_after,
         })
         .collect();
-    state.normalize_legacy_resignation();
+    state.normalize_imported_resignation();
     Ok(state)
 }
 

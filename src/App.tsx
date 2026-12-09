@@ -949,8 +949,12 @@ export function App() {
         setSelectedHintIdx(0);
         setIsAnalyzing(false);
       }
-      setRestoredPendingSteps([]);
-      setRestoredDiceSwapped(false);
+      const resetRestoredMove =
+        ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
+          "discard_autosave_and_start_new", "respond_double", "respond_beaver",
+          "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
+        (cmd === "respond_resignation" && Boolean(args?.accept)) ||
+        (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
       if (cmd === "new_match") {
         setPendingHint(null);
         aiRunIdRef.current += 1;
@@ -963,6 +967,12 @@ export function App() {
         invoke("cancel_rollout").catch(() => {});
       }
       const snap = await invoke<MatchSnapshot>(cmd, args);
+      // Reset staged UI state only after the backend transition succeeds. A
+      // failed move/roll must leave the user's in-progress sequence intact.
+      if (resetRestoredMove) {
+        setRestoredPendingSteps([]);
+        setRestoredDiceSwapped(false);
+      }
       // Most state changes invalidate older Tutor work. Hints deliberately
       // keeps its just-committed move evaluation alive to show the warning.
       if (!preserveTutorState) tutorRunIdRef.current += 1;
@@ -1005,6 +1015,10 @@ export function App() {
         // HedgeHog work still tied to the outgoing position.
         hedgeHog.interrupt();
         hedgeHogSharded.interrupt();
+        aiRunIdRef.current += 1;
+        aiRunningRef.current = false;
+        setAiPendingSteps([]);
+        setIsAiThinking(false);
         invoke("cancel_engine_analysis").catch(() => {});
         invoke("cancel_rollout").catch(() => {});
       }

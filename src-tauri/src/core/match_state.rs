@@ -114,6 +114,22 @@ impl MatchState {
     /// Migration helper for old save formats that treated pending resignation offers
     /// as non-resumable. Live Play preserves active offers and does not call this helper.
     pub fn normalize_legacy_resignation(&mut self) -> bool {
+        if self.phase != TurnPhase::ResignationOffered || self.resignation_offer.is_some() {
+            // Offers with metadata are current, resumable Play state. Only
+            // legacy offers that lack metadata need migration.
+            return false;
+        }
+        self.phase = if self.dice.is_some() {
+            TurnPhase::NeedMove
+        } else {
+            TurnPhase::NeedRollOrDouble
+        };
+        true
+    }
+
+    /// Normalize an imported external record whose resignation offers are not
+    /// part of the resumable in-app Play protocol.
+    pub fn normalize_imported_resignation(&mut self) -> bool {
         if self.phase != TurnPhase::ResignationOffered {
             return false;
         }
@@ -166,7 +182,8 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.is_crawford || self.cube.value == 0
+        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
+            || self.cube.offered_by.is_some() || self.is_crawford || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
         }
@@ -368,8 +385,11 @@ impl MatchState {
     }
 
     pub fn roll_dice(&mut self, custom_dice: Option<DiceRoll>) -> Result<DiceRoll, String> {
-        if self.phase != TurnPhase::NeedRollOrDouble {
-            return Err("Cannot roll dice in current phase.".into());
+        if self.phase != TurnPhase::NeedRollOrDouble
+            || self.dice.is_some()
+            || self.cube.offered_by.is_some()
+        {
+            return Err("Cannot roll dice in current phase or with a pending/stale decision.".into());
         }
         self.record_no_double_decision();
         let roll = match custom_dice {
@@ -490,6 +510,18 @@ impl MatchState {
         if !matches!(self.phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove) {
             return Err("Resignation can only be offered during an active turn.".into());
         }
+        // Do not create a pending offer that cannot be resumed after a decline.
+        // Imported/legacy states may have a phase/dice mismatch or invalid dice.
+        let turn_state_is_valid = match self.phase {
+            TurnPhase::NeedRollOrDouble => self.dice.is_none(),
+            TurnPhase::NeedMove => self.dice.is_some_and(|dice| {
+                (1..=6).contains(&dice.d1) && (1..=6).contains(&dice.d2)
+            }),
+            _ => false,
+        };
+        if !turn_state_is_valid {
+            return Err("Cannot offer resignation from an inconsistent turn state.".into());
+        }
         let loser = self.turn;
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
@@ -538,7 +570,9 @@ impl MatchState {
         let offer = self.resignation_offer.ok_or("Missing resignation offer details.")?;
         let valid_resume = match offer.resume_phase {
             TurnPhase::NeedRollOrDouble => self.dice.is_none(),
-            TurnPhase::NeedMove => self.dice.is_some(),
+            TurnPhase::NeedMove => self.dice.is_some_and(|dice| {
+                (1..=6).contains(&dice.d1) && (1..=6).contains(&dice.d2)
+            }),
             _ => false,
         };
         let valid_level = match offer.level {
@@ -736,6 +770,26 @@ mod beaver_tests {
     }
 
     #[test]
+    fn stale_imported_dice_cannot_be_doubled_or_replaced_by_a_new_roll() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.dice = Some(DiceRoll::new(2, 5).unwrap());
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(!state.can_double());
+        assert!(state.offer_double().is_err());
+        assert!(state.roll_dice(Some(DiceRoll::new(1, 6).unwrap())).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+
+        state.dice = None;
+        state.cube.offered_by = Some(Player::White);
+        let before_pending_offer = serde_json::to_string(&state).unwrap();
+        assert!(!state.can_double());
+        assert!(state.roll_dice(Some(DiceRoll::new(1, 6).unwrap())).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before_pending_offer);
+    }
+
+    #[test]
     fn invalid_imported_cube_values_cannot_be_doubled() {
         for value in [0, 3, 12, 63] {
             let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
@@ -746,6 +800,45 @@ mod beaver_tests {
             assert!(state.offer_double().is_err());
             assert_eq!(serde_json::to_string(&state).unwrap(), before);
         }
+    }
+
+    #[test]
+    fn black_doubler_take_and_drop_responses_are_symmetric() {
+        let mut take = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        take.turn = Player::Black;
+        take.phase = TurnPhase::NeedRollOrDouble;
+        take.offer_double().unwrap();
+        take.respond_double(true, false).unwrap();
+        assert_eq!(take.turn, Player::Black);
+        assert_eq!(take.cube.owner, Some(Player::White));
+        assert_eq!(take.move_history.last().unwrap().player, Player::White);
+
+        let mut drop = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        drop.turn = Player::Black;
+        drop.phase = TurnPhase::NeedRollOrDouble;
+        drop.offer_double().unwrap();
+        drop.respond_double(false, false).unwrap();
+        assert_eq!(drop.score[Player::Black.index()], 1);
+        assert_eq!(drop.last_game_winner.unwrap().0, Player::Black);
+        assert_eq!(drop.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn black_doubler_beaver_response_preserves_the_original_doubler_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.cube.owner, Some(Player::White));
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+        state.respond_beaver(true).unwrap();
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.cube.value, 4);
+        assert_eq!(state.cube.owner, Some(Player::White));
+        assert_eq!(state.cube.offered_by, None);
     }
 
     #[test]
@@ -780,17 +873,18 @@ mod resignation_tests {
     use super::*;
 
     #[test]
-    fn legacy_pending_resignation_normalizes_to_original_playable_turn() {
+    fn current_pending_resignation_with_metadata_survives_normalization() {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedMove;
         state.dice = Some(DiceRoll::new(3, 5).unwrap());
         state.offer_resignation(ResignationLevel::Single).unwrap();
+        let offer = state.resignation_offer;
 
-        assert!(state.normalize_legacy_resignation());
-        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(!state.normalize_legacy_resignation());
+        assert_eq!(state.phase, TurnPhase::ResignationOffered);
         assert_eq!(state.turn, Player::White);
         assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
-        assert!(state.resignation_offer.is_none());
+        assert_eq!(state.resignation_offer, offer);
         assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
     }
 
@@ -808,7 +902,17 @@ mod resignation_tests {
         invalid_resume.phase = TurnPhase::NeedRollOrDouble;
         invalid_resume.offer_resignation(ResignationLevel::Single).unwrap();
         invalid_resume.resignation_offer.as_mut().unwrap().resume_phase = TurnPhase::OpeningRoll;
-        for mut state in [wrong_turn, invalid_level, invalid_resume] {
+
+        let mut invalid_resume_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_resume_dice.phase = TurnPhase::ResignationOffered;
+        invalid_resume_dice.dice = Some(DiceRoll { d1: 0, d2: 5 });
+        invalid_resume_dice.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedMove,
+        });
+
+        for mut state in [wrong_turn, invalid_level, invalid_resume, invalid_resume_dice] {
             let before = serde_json::to_string(&state).unwrap();
             assert!(state.respond_resignation(true).is_err());
             assert_eq!(serde_json::to_string(&state).unwrap(), before);
@@ -852,6 +956,51 @@ mod resignation_tests {
         assert_eq!(state.phase, TurnPhase::GameOver);
         assert!(state.dice.is_none());
         assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn black_resignation_is_accepted_and_awards_white_the_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(true).unwrap();
+
+        assert_eq!(state.score, [1, 0]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn declining_black_mid_turn_resignation_restores_black_dice_and_phase() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(4, 2).unwrap());
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(4, 2).unwrap()));
+        assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn black_whole_match_resignation_awards_white_only_the_points_needed() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [4, 2];
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.cube.value = 8;
+
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(true).unwrap();
+
+        assert_eq!(state.score, [7, 2]);
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 3)));
+        assert_eq!(state.phase, TurnPhase::MatchOver);
     }
 
     #[test]
@@ -906,6 +1055,27 @@ mod resignation_tests {
         assert_eq!(state.score, [3, 4]);
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
         assert!(state.resignation_offer.is_none());
+    }
+
+    #[test]
+    fn resignation_offer_rejects_phase_and_dice_mismatches_without_mutation() {
+        let mut preroll_with_stale_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        preroll_with_stale_dice.phase = TurnPhase::NeedRollOrDouble;
+        preroll_with_stale_dice.dice = Some(DiceRoll::new(2, 5).unwrap());
+
+        let mut move_without_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        move_without_dice.phase = TurnPhase::NeedMove;
+        move_without_dice.dice = None;
+
+        let mut move_with_invalid_dice = MatchState::new(GameMode::FreePlay, 0, false, false);
+        move_with_invalid_dice.phase = TurnPhase::NeedMove;
+        move_with_invalid_dice.dice = Some(DiceRoll { d1: 0, d2: 5 });
+
+        for mut state in [preroll_with_stale_dice, move_without_dice, move_with_invalid_dice] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.offer_resignation(ResignationLevel::Single).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
@@ -1166,6 +1336,19 @@ mod crawford_tests {
         assert_eq!(state.phase, TurnPhase::OpeningRoll);
         state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_double().is_err());
+    }
+
+    #[test]
+    fn crawford_game_starts_when_black_is_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.score = [2, 4];
+        state.phase = TurnPhase::GameOver;
+
+        state.start_next_game().unwrap();
+
+        assert!(state.is_crawford);
+        assert!(!state.crawford_used);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
     }
 
     #[test]

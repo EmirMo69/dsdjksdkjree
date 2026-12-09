@@ -51,35 +51,13 @@ pub struct ResumeGamePayload {
     pub vs_computer: bool,
 }
 
-pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
-    if reset_pending {
-        if let Ok(mut p) = app.pending_steps.lock() {
-            p.clear();
-        }
-        if let Ok(mut s) = app.dice_swapped.lock() {
-            *s = false;
-        }
-    }
-
-    let state = app
-        .current_match
-        .lock()
-        .map_err(|_| "Lock poisoned")?
-        .clone();
-    let pending = app
-        .pending_steps
-        .lock()
-        .map_err(|_| "Pending lock poisoned")?
-        .clone();
-    let dice_swapped = *app
-        .dice_swapped
-        .lock()
-        .map_err(|_| "Swapped lock poisoned")?;
-    let vs_computer = *app
-        .vs_computer
-        .lock()
-        .map_err(|_| "Mode lock poisoned")?;
-
+fn persist_autosave_snapshot(
+    app: &AppState,
+    state: MatchState,
+    pending: Vec<CheckerStep>,
+    dice_swapped: bool,
+    vs_computer: bool,
+) -> Result<(), String> {
     let digest = format!(
         "{}|{:?}|{}|{}",
         serde_json::to_string(&state).unwrap_or_default(),
@@ -106,6 +84,43 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         *last = Some(digest);
     }
     Ok(())
+}
+
+pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
+    // Capture one coherent snapshot. Match lifecycle commands use this same
+    // current-match -> pending-steps -> dice-orientation -> computer-mode order.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut pending = app
+        .pending_steps
+        .lock()
+        .map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app
+        .dice_swapped
+        .lock()
+        .map_err(|_| "Swapped lock poisoned")?;
+    let vs_computer_guard = app
+        .vs_computer
+        .lock()
+        .map_err(|_| "Mode lock poisoned")?;
+
+    if reset_pending {
+        pending.clear();
+        *swapped = false;
+    }
+
+    let state = current.clone();
+    let pending_snapshot = pending.clone();
+    let dice_swapped_snapshot = *swapped;
+    let vs_computer_snapshot = *vs_computer_guard;
+    // Keep the state locks until SQLite commits. Otherwise a New Match or
+    // Resume could publish a newer autosave before this older snapshot writes.
+    persist_autosave_snapshot(
+        app,
+        state,
+        pending_snapshot,
+        dice_swapped_snapshot,
+        vs_computer_snapshot,
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -523,11 +538,15 @@ pub fn new_match(
         // Keep the same lock order as load_saved_match and archive the exact
         // live state before replacing it. A failed DB operation must leave the
         // active match and its analysis untouched.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         let vs_computer = *app
             .vs_computer
             .lock()
@@ -551,16 +570,13 @@ pub fn new_match(
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         build_snapshot(&current)
     };
 
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
-    persist_autosave_state(&app, true)?;
     Ok(snap)
 }
 
@@ -779,7 +795,9 @@ pub fn offer_resignation(
         guard.offer_resignation(level)?;
         build_snapshot(&guard)
     };
-    persist_autosave_state(&app, true)?;
+    // The offer may be made mid-move. Preserve staged checker steps and
+    // dice orientation until the opponent accepts or declines the offer.
+    persist_autosave_state(&app, false)?;
     Ok(snapshot)
 }
 
@@ -1138,11 +1156,15 @@ pub fn respond_beaver(
 pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let snap = {
         // Match the lock order used by new_match/load_saved_match.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         // Prepare the transition on a copy. A failed state transition or database
         // write must leave the live completed game untouched.
         let mut next_state = current.clone();
@@ -1159,11 +1181,9 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         build_snapshot(&current)
     };
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
@@ -1680,44 +1700,53 @@ fn is_reselecting_active_match(active_id: &str, selected_id: &str) -> bool {
 
 #[tauri::command]
 pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapshot, String> {
-    let (snap, switched_match) = {
-        // Hold the pending-step lock through the switch so a concurrent checker
-        // move cannot slip between archiving the outgoing match and replacing it.
-        // Lock order is consistent with new_match/start_next_game: pending -> current -> DB.
+    let snap = {
+        // Canonical lifecycle order: current -> pending -> dice orientation
+        // -> computer mode -> DB. The DB transaction archives the outgoing
+        // position and installs the selected match as active autosave atomically.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut dice_swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = app
+            .vs_computer
+            .lock()
+            .map_err(|_| "Mode lock poisoned")?;
+
         if is_reselecting_active_match(&current.id, &id) {
-            // Selecting the active match is a no-op: preserve its live state,
-            // including an in-progress checker sequence and dice orientation.
-            (build_snapshot(&current), false)
+            // Selecting the active match is a no-op: preserve its staged move.
+            build_snapshot(&current)
         } else {
-            let db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-            archive_before_new_match(&db, &current, &pending)?;
-            let loaded = db.load_match(&id)?;
-            // Results from the outgoing match must not be applied to the newly
-            // loaded position. Cancel only after the target save was loaded.
+            let loaded = {
+                let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+                let loaded = db.load_match(&id)?;
+                db.archive_and_activate_saved_match(
+                    &current,
+                    &pending,
+                    &loaded,
+                    *vs_computer,
+                )?;
+                loaded
+            };
+
+            // Persistence succeeded. Only now invalidate old analysis and
+            // publish the selected state plus its clean transient UI state.
             app.rollout_cancel.store(true, Ordering::SeqCst);
             app.gnubg.cancel_active();
             *current = loaded;
             pending.clear();
-            (build_snapshot(&current), true)
+            *dice_swapped = false;
+            if let Ok(mut last) = app.last_autosave_digest.lock() {
+                *last = None;
+            }
+            build_snapshot(&current)
         }
     };
-    // Transient UI state belongs to the old match and is reset only after an
-    // actual switch. Clearing it on same-ID selection would silently discard
-    // an uncommitted move and could overwrite the live autosave with stale data.
-    if switched_match {
-        if let Ok(mut swapped) = app.dice_swapped.lock() {
-            *swapped = false;
-        }
-        if let Ok(mut last) = app.last_autosave_digest.lock() {
-            *last = None;
-        }
-        persist_autosave_state(&app, true)?;
-    }
     Ok(snap)
 }
 
@@ -2868,11 +2897,12 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         // Keep the entire restore under the same lock order as match switching.
         // This prevents a live move or AI result from landing between reading
         // the autosave and publishing its state plus transient UI fields.
+        // Global lifecycle lock order: current match before pending steps.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut dice_swapped = app
             .dice_swapped
             .lock()
@@ -2917,11 +2947,16 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         // Use the same lock order as New Match and saved-match switching.
         // Archive the outgoing game and install the new empty autosave before
         // publishing the new in-memory state or cancelling its active analysis.
+        // Global lifecycle lock order: current match before pending steps.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let mut pending = app
             .pending_steps
             .lock()
             .map_err(|_| "Pending lock poisoned")?;
-        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut swapped = app
+            .dice_swapped
+            .lock()
+            .map_err(|_| "Swapped lock poisoned")?;
         let mut vs_computer = app
             .vs_computer
             .lock()
@@ -2936,13 +2971,11 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
+        *swapped = false;
         *vs_computer = false;
         build_snapshot(&current)
     };
 
-    if let Ok(mut swapped) = app.dice_swapped.lock() {
-        *swapped = false;
-    }
     if let Ok(mut last) = app.last_autosave_digest.lock() {
         *last = None;
     }
@@ -2956,16 +2989,31 @@ pub fn sync_ui_autosave(
     dice_swapped: bool,
     vs_computer: bool,
 ) -> Result<(), String> {
-    if let Ok(mut p) = app.pending_steps.lock() {
-        *p = pending_steps;
-    }
-    if let Ok(mut s) = app.dice_swapped.lock() {
-        *s = dice_swapped;
-    }
-    if let Ok(mut vc) = app.vs_computer.lock() {
-        *vc = vs_computer;
-    }
-    persist_autosave_state(&app, false)
+    // Serialize UI transient state with the live match so autosave cannot
+    // combine pending steps from one turn with the board from another.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut pending = app
+        .pending_steps
+        .lock()
+        .map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app
+        .dice_swapped
+        .lock()
+        .map_err(|_| "Swapped lock poisoned")?;
+    let mut mode = app
+        .vs_computer
+        .lock()
+        .map_err(|_| "Mode lock poisoned")?;
+    *pending = pending_steps;
+    *swapped = dice_swapped;
+    *mode = vs_computer;
+
+    let state = current.clone();
+    let pending_snapshot = pending.clone();
+    let swapped_snapshot = *swapped;
+    let mode_snapshot = *mode;
+    // Serialize the SQLite write with lifecycle transitions as well as capture.
+    persist_autosave_snapshot(&app, state, pending_snapshot, swapped_snapshot, mode_snapshot)
 }
 
 
@@ -4152,8 +4200,27 @@ mod resignation_autosave_tests {
     #[test]
     fn declining_resignation_preserves_partial_move_and_dice_orientation() {
         let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(3, 5).unwrap());
+            state.offer_resignation(ResignationLevel::Single).unwrap();
+        }
+        // Offering must persist, not clear, the interrupted checker sequence.
+        persist_autosave_state(&app, false).expect("persist pending resignation");
+        let offered = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(offered.state.phase, TurnPhase::ResignationOffered);
+        assert_eq!(offered.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
+        assert!(offered.dice_swapped);
+
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.respond_resignation(false).unwrap();
+        }
         persist_autosave_state(&app, false).expect("persist declined offer");
         let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(saved.state.phase, TurnPhase::NeedMove);
+        assert_eq!(saved.state.dice, Some(DiceRoll::new(3, 5).unwrap()));
         assert_eq!(saved.pending_steps, vec![CheckerStep { from: 24, to: 23, hit: false }]);
         assert!(saved.dice_swapped);
     }
@@ -4161,10 +4228,66 @@ mod resignation_autosave_tests {
     #[test]
     fn accepting_resignation_clears_partial_move_and_dice_orientation() {
         let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(3, 5).unwrap());
+            state.offer_resignation(ResignationLevel::Single).unwrap();
+        }
+        persist_autosave_state(&app, false).expect("persist pending resignation");
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.respond_resignation(true).unwrap();
+        }
         persist_autosave_state(&app, true).expect("persist accepted offer");
         let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(saved.state.phase, TurnPhase::GameOver);
         assert!(saved.pending_steps.is_empty());
         assert!(!saved.dice_swapped);
+    }
+
+    #[test]
+    fn autosave_never_mixes_a_match_turn_with_another_turns_pending_steps() {
+        let app = Arc::new(test_app_state());
+        {
+            let mut current = app.current_match.lock().unwrap();
+            current.turn_index = 23;
+        }
+
+        let writer_app = Arc::clone(&app);
+        let writer = std::thread::spawn(move || {
+            for turn_index in 1..=600u32 {
+                let mut current = writer_app.current_match.lock().unwrap();
+                let mut pending = writer_app.pending_steps.lock().unwrap();
+                current.turn_index = turn_index;
+                let from = (turn_index % 24 + 1) as u8;
+                *pending = vec![CheckerStep {
+                    from,
+                    to: from.saturating_sub(1),
+                    hit: false,
+                }];
+            }
+        });
+
+        for _ in 0..600 {
+            persist_autosave_state(&app, false).expect("persist coherent snapshot");
+            let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+            let expected_from = (saved.state.turn_index % 24 + 1) as u8;
+            assert_eq!(
+                saved.pending_steps.first().map(|step| step.from),
+                Some(expected_from),
+                "autosave mixed turn {} with stale pending steps",
+                saved.state.turn_index
+            );
+        }
+
+        writer.join().expect("concurrent state writer");
+        persist_autosave_state(&app, false).expect("persist final coherent snapshot");
+        let saved = app.db.lock().unwrap().load_autosave().unwrap().unwrap();
+        assert_eq!(
+            saved.pending_steps.first().map(|step| step.from),
+            Some((saved.state.turn_index % 24 + 1) as u8)
+        );
     }
 }
 
