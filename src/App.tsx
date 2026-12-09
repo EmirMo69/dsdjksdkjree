@@ -708,21 +708,23 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // Standard HedgeHog positions use the bundled probability output for
-          // both XG2-style resignation grading and cube decisions. Jacoby/Beaver
-          // or another selected engine retains the verified GNUbg path.
+          // HedgeHog supplies offline resignation probabilities. Jacoby/Beaver
+          // cube decisions still use GNUbg when available, but must not prevent
+          // the offline resignation check from running first.
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
-          const useGnuBgPreRoll = activeEngine !== "hedgehog" || requiresGnuBgCubeRules;
-          let cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
-            includeCube: useGnuBgPreRoll,
-            includeResignation: useGnuBgPreRoll,
-            autoPlay,
-          });
-          if (cancelled) return;
+          const useHedgeHogResignation = activeEngine === "hedgehog";
+          let cubeSnap = snapshot;
 
-          if (!useGnuBgPreRoll) {
+          if (!useHedgeHogResignation) {
+            cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+              includeCube: true,
+              includeResignation: true,
+              autoPlay,
+            });
+            if (cancelled) return;
+          } else {
             try {
               if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog pre-roll analysis.");
               const cubeOwner: "center" | "self" | "opponent" =
@@ -758,10 +760,11 @@ export function App() {
                 }
               }
               const evaluation = cubeDecision.eval;
+              const canUseHedgeHogCube = !requiresGnuBgCubeRules;
               cubeSnap = await invoke<MatchSnapshot>("apply_ai_turn_decision_from_hedgehog", {
                 expectedState: snapshot.state,
-                shouldDouble: cubeDecision.shouldDouble,
-                cubeDisabled: cubeDecision.cubeDisabled,
+                shouldDouble: canUseHedgeHogCube && cubeDecision.shouldDouble,
+                cubeDisabled: !canUseHedgeHogCube || cubeDecision.cubeDisabled,
                 probabilities: {
                   p0_win: evaluation.win,
                   p1_win_gammon: evaluation.gammon_win,
@@ -771,10 +774,23 @@ export function App() {
                 },
                 autoPlay,
               });
+              if (cancelled) return;
+
+              // In Jacoby/Beaver Money Game, GNUbg owns the nested cube response.
+              // Run it only after HedgeHog has had the chance to offer resignation.
+              if (
+                requiresGnuBgCubeRules &&
+                cubeSnap.state.phase === "NeedRollOrDouble"
+              ) {
+                cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                  includeCube: true,
+                  includeResignation: false,
+                  autoPlay,
+                });
+              }
             } catch (error) {
               if (cancelled) return;
-              // If the local WASM/API path is unavailable, keep the verified GNUbg
-              // decision path as a fallback rather than blocking the live turn.
+              // If the local WASM/API path is unavailable, retain the GNUbg fallback.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
                 includeCube: true,
                 includeResignation: true,
