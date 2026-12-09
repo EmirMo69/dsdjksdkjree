@@ -375,6 +375,16 @@ export function App() {
     refresh();
   }, []);
 
+  // Replay is a read-only view of history. Invalidate the backend AI token as
+  // soon as the user enters it; cancelling only the React effect is not enough
+  // because an already-dispatched Tauri command may still commit in Rust.
+  useEffect(() => {
+    if (replayIndex === null) return;
+    invoke<MatchSnapshot>("cancel_ai_turn")
+      .then(setSnapshot)
+      .catch((error) => setErrorMsg(`توقف نوبت رایانه هنگام ورود به بازپخش ناموفق بود: ${String(error)}`));
+  }, [replayIndex]);
+
   // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1963,6 +1973,16 @@ export function App() {
               <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
+                if (!next) {
+                  // Settings must invalidate an in-flight Rust AI command just
+                  // like the top-bar toggle; stopping the React effect alone
+                  // cannot prevent a late backend commit.
+                  invoke<MatchSnapshot>("cancel_ai_turn")
+                    .then(setSnapshot)
+                    .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                  setAiPendingSteps([]);
+                  setIsAiThinking(false);
+                }
                 setVsComputer(next);
                 try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
                 syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);

@@ -568,6 +568,7 @@ pub fn new_match(
         // The replacement is now durable; only now invalidate work tied to
         // the previous match and publish the new state.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -1473,6 +1474,7 @@ pub fn start_next_game_if_unchanged(
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         db.save_autosave(&next_state, &[], false, vs_computer)?;
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -1511,6 +1513,7 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
 
         // Publish the new game only after its autosave is durable.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -1528,6 +1531,7 @@ pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSna
     let parsed = decode_xgid(&xgid)?;
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         *guard = parsed;
         build_snapshot(&guard)
     };
@@ -1540,6 +1544,7 @@ pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSna
     let parsed = decode_ogid(&ogid)?;
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         *guard = parsed;
         build_snapshot(&guard)
     };
@@ -1558,6 +1563,7 @@ pub fn import_ogxm(app: State<AppState>, ogxm: String) -> Result<MatchSnapshot, 
     let parsed = decode_ogxm(&ogxm)?;
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         *guard = parsed;
         build_snapshot(&guard)
     };
@@ -2070,6 +2076,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             // Persistence succeeded. Only now invalidate old analysis and
             // publish the selected state plus its clean transient UI state.
             app.rollout_cancel.store(true, Ordering::SeqCst);
+            app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
             app.gnubg.cancel_active();
             *current = loaded;
             pending.clear();
@@ -3398,6 +3405,7 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         // All persisted data has been validated. Invalidate work tied to the
         // outgoing position before atomically restoring the match.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = record.state.clone();
         *pending = restored_pending_steps.clone();
@@ -3444,6 +3452,7 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         // The DB transition succeeded. No analysis or partial move from the
         // outgoing match may be applied to this newly created position.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
