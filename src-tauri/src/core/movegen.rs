@@ -395,6 +395,27 @@ mod tests {
     }
 
     #[test]
+    fn higher_die_is_required_when_only_one_non_bearoff_die_can_be_played_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut board = Board::empty();
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 13;
+            board.set_relative_at(player, 6, 1);
+            board.set_relative_at(player.opponent(), 5, 2);
+            assert!(board.is_valid(), "{player:?} fixture must be valid");
+
+            let legal = generate_legal_moves(&board, player, DiceRoll::new(1, 2).unwrap());
+            assert_eq!(legal.len(), 1, "{player:?} should have one legal sequence");
+            assert_eq!(legal[0].steps.len(), 1);
+            assert_eq!(
+                (legal[0].steps[0].from, legal[0].steps[0].to),
+                (6, 4),
+                "{player:?} must use the higher die when the lower die is blocked"
+            );
+        }
+    }
+
+    #[test]
     fn higher_die_bears_off_last_checker_from_one_point() {
         let mut board = Board::empty();
         board.set_relative_at(Player::White, 1, 1);
