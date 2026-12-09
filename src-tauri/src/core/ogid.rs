@@ -291,12 +291,26 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     };
     let offered_by = match cube_action {
         'N' | 'T' => None,
-        'O' => Some(last_mover.ok_or("Cube offer requires a valid last-mover color.")?),
+        'O' => Some(last_mover),
         // On a passed cube, the responder is the last mover, so the offerer
         // is the opposite player.
-        'P' => Some(last_mover.ok_or("Passed cube requires a valid last-mover color.")?.opponent()),
+        'P' => Some(last_mover.opponent()),
         _ => unreachable!("cube action was validated above"),
     };
+    let cube_owner_matches_action = match cube_action {
+        'N' => true,
+        'O' => cube_owner.is_none() || cube_owner == Some(last_mover),
+        'T' => cube_owner == Some(last_mover) && cube_val >= 2,
+        'P' => cube_owner.is_none() || cube_owner == Some(last_mover.opponent()),
+        _ => false,
+    };
+    if !cube_owner_matches_action {
+        return Err(format!(
+            "OGID cube owner is inconsistent with cube action '{}' and last mover '{}'.",
+            cube_action,
+            parts[4]
+        ));
+    }
 
     let phase = match game_state {
         "" | "N" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
@@ -389,6 +403,32 @@ mod tests {
         ).is_ok());
         assert!(decode_ogid(
             "11jjjjjhhhccccc:ooddddd88866666:N0P::B:M:1:0:1:1"
+        ).is_ok());
+    }
+
+    #[test]
+    fn rejects_cube_owner_mismatches_for_offer_take_and_drop() {
+        let cases = [
+            // A redouble cannot be offered by a player who does not own the cube.
+            "W1O",
+            // A completed take must leave the cube with the last mover.
+            "N0T",
+            "W1T",
+            // On a drop, the previous owner is the offerer, not the responder.
+            "B1P",
+        ];
+        for cube in cases {
+            let state = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:{cube}::B:{}:0:0:0:1",
+                if cube.ends_with('O') { "D" } else if cube.ends_with('T') { "A" } else { "P" }
+            );
+            assert!(decode_ogid(&state).is_err(), "unexpectedly accepted {cube}");
+        }
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:B1T::B:A:0:0:0:1"
+        ).is_ok());
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:W1P::B:P:0:0:0:1"
         ).is_ok());
     }
 
