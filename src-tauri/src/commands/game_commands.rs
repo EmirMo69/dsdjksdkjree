@@ -1526,30 +1526,52 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     Ok(snap)
 }
 
+/// Persist an imported position before publishing it to the live match.
+/// Import is a full position replacement: staged checker steps and dice orientation
+/// belong to the outgoing position and must never leak into the imported one.
+fn persist_and_publish_imported_match(
+    app: &AppState,
+    imported: MatchState,
+) -> Result<MatchSnapshot, String> {
+    let snapshot = {
+        // Match lifecycle lock order: current -> pending -> dice orientation
+        // -> computer mode -> database. Keep all guards until the new autosave
+        // is committed so an AI result or UI transition cannot interleave.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        db.save_autosave(&imported, &[], false, vs_computer)?;
+
+        // The import is durable. Only now invalidate the outgoing AI cycle
+        // and publish the new state and its clean transient UI state.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = imported;
+        pending.clear();
+        *dice_swapped = false;
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_xgid(&xgid)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
 pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_ogid(&ogid)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
@@ -1561,14 +1583,7 @@ pub fn export_ogxm(app: State<AppState>) -> Result<String, String> {
 #[tauri::command]
 pub fn import_ogxm(app: State<AppState>, ogxm: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_ogxm(&ogxm)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 /// Computes a post-game error & PR summary for `game_number` (defaults to current game).
