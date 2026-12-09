@@ -703,14 +703,44 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // Check the cube only; resignation is never offered automatically.
-          // HedgeHog can evaluate standard pre-roll cube decisions locally.
-          // Jacoby/Beaver Money Games retain the verified GNUbg path.
+          // Check for a verified XG2-style resignation first. When GNUbg owns
+          // cube decisions (or Jacoby/Beaver rules require it), resignation and
+          // cube analysis share one CLI session. Standard positions keep the
+          // selected HedgeHog cube-decision path.
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
-          let cubeSnap: MatchSnapshot;
-          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
+          const useGnuBgPreRoll = activeEngine !== "hedgehog" || requiresGnuBgCubeRules;
+          let cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+            includeCube: useGnuBgPreRoll,
+          });
+          if (cancelled) return;
+          if (cubeSnap.state.phase === "ResignationOffered") {
+            setSnapshot(cubeSnap);
+            setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
+            return;
+          }
+          if (cubeSnap.state.phase === "CubeOffered") {
+            playCubeOfferSound();
+            setSnapshot(cubeSnap);
+            setHintResult(null);
+            setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
+            return;
+          }
+          // If the resignation/cube analysis observed a different position,
+          // never roll against that stale AI cycle.
+          if (
+            cubeSnap.state.id !== snapshot.state.id ||
+            cubeSnap.state.turn_index !== snapshot.state.turn_index ||
+            cubeSnap.state.turn !== turn ||
+            cubeSnap.state.phase !== "NeedRollOrDouble" ||
+            cubeSnap.ogid !== snapshot.ogid
+          ) {
+            setSnapshot(cubeSnap);
+            return;
+          }
+
+          if (!useGnuBgPreRoll && snapshot.can_double) {
             try {
               if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
               const cubeOwner: "center" | "self" | "opponent" =
@@ -742,31 +772,26 @@ export function App() {
             } catch (error) {
               if (cancelled) return;
               // Never stall the live turn if the local cube API is unavailable.
-              // GNUbg remains the fallback; no resignation is inferred here.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
             }
-          } else {
-            cubeSnap = await invoke<MatchSnapshot>("check_ai_cube");
-          }
-          if (cancelled) return;
-          if (cubeSnap.state.phase === "CubeOffered") {
-            playCubeOfferSound();
-            setSnapshot(cubeSnap);
-            setHintResult(null);
-            setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
-            return;
-          }
-          // If the position changed while GNUbg was evaluating, use the returned
-          // snapshot and do not roll against a stale decision.
-          if (
-            cubeSnap.state.id !== snapshot.state.id ||
-            cubeSnap.state.turn_index !== snapshot.state.turn_index ||
-            cubeSnap.state.turn !== turn ||
-            cubeSnap.state.phase !== "NeedRollOrDouble" ||
-            cubeSnap.ogid !== snapshot.ogid
-          ) {
-            setSnapshot(cubeSnap);
-            return;
+            if (cancelled) return;
+            if (cubeSnap.state.phase === "CubeOffered") {
+              playCubeOfferSound();
+              setSnapshot(cubeSnap);
+              setHintResult(null);
+              setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
+              return;
+            }
+            if (
+              cubeSnap.state.id !== snapshot.state.id ||
+              cubeSnap.state.turn_index !== snapshot.state.turn_index ||
+              cubeSnap.state.turn !== turn ||
+              cubeSnap.state.phase !== "NeedRollOrDouble" ||
+              cubeSnap.ogid !== snapshot.ogid
+            ) {
+              setSnapshot(cubeSnap);
+              return;
+            }
           }
 
           // Revalidate and roll atomically in Rust. A cube offer, board
