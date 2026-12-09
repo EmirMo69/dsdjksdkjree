@@ -849,6 +849,29 @@ mod play_transition_atomicity_tests {
         assert_eq!(state.phase, TurnPhase::NeedMove);
         assert!(state.move_history.is_empty());
     }
+
+    #[test]
+    fn incomplete_or_mid_sequence_invalid_moves_are_rejected_atomically() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(1, 2).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, state.turn, roll);
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+        let first = legal[0].steps[0];
+
+        let rejected_sequences = [
+            vec![first],
+            vec![first, CheckerStep { from: 25, to: 24, hit: false }],
+        ];
+        for steps in rejected_sequences {
+            let before = serde_json::to_value(&state).unwrap();
+            assert!(state.apply_move(steps).is_err());
+            assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        }
+    }
 }
 
 
