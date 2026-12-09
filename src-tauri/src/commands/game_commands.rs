@@ -167,7 +167,7 @@ mod saved_match_switch_tests {
         let archived = db
             .load_match(&active.id)
             .expect("active match must remain in saved matches");
-        assert_eq!(archived, active);
+        assert_eq!(serde_json::to_value(&archived).unwrap(), serde_json::to_value(&active).unwrap());
         assert!(db.list_matches().expect("list saved matches")
             .iter()
             .any(|item| item.id == active.id));
