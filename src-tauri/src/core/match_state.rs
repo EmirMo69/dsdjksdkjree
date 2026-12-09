@@ -144,6 +144,18 @@ impl MatchState {
         if self.is_crawford && self.crawford_used {
             return Err("A match cannot be in Crawford game after Crawford has already been used.".into());
         }
+        if self.mode == GameMode::MatchPlay {
+            let white_reached_target = self.score[Player::White.index()] >= self.target_score;
+            let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
+            if white_reached_target && black_reached_target {
+                return Err("Both players cannot have reached the match target.".into());
+            }
+            if (self.phase == TurnPhase::MatchOver) != (white_reached_target || black_reached_target) {
+                return Err("Match phase must agree with whether exactly one player reached the target score.".into());
+            }
+        } else if self.phase == TurnPhase::MatchOver {
+            return Err("Match-over phase is available only in Match Play.".into());
+        }
         if let Some(dice) = self.dice {
             if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
                 return Err("Dice values must be between 1 and 6.".into());
@@ -218,22 +230,6 @@ impl MatchState {
             TurnPhase::GameOver | TurnPhase::MatchOver => {
                 if self.dice.is_some() || self.resignation_offer.is_some() {
                     return Err("Completed game cannot retain dice or a pending resignation.".into());
-                }
-                if self.mode == GameMode::MatchPlay {
-                    let white_reached_target = self.score[Player::White.index()] >= self.target_score;
-                    let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
-                    if white_reached_target && black_reached_target {
-                        return Err("Both players cannot have reached the match target.".into());
-                    }
-                    if self.phase == TurnPhase::MatchOver {
-                        if !white_reached_target && !black_reached_target {
-                            return Err("Match-over phase requires exactly one player to have reached the target score.".into());
-                        }
-                    } else if white_reached_target || black_reached_target {
-                        return Err("A match that has reached its target score must be in MatchOver phase.".into());
-                    }
-                } else if self.phase == TurnPhase::MatchOver {
-                    return Err("Match-over phase is available only in Match Play.".into());
                 }
             }
         }
@@ -833,6 +829,25 @@ mod match_state_validation_tests {
         let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
         state.beaver = true;
         assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn match_target_score_requires_match_over_and_exactly_one_winner() {
+        let mut active = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        active.score[Player::White.index()] = 5;
+        assert!(active.validate_for_play().is_err());
+
+        let mut game_over = active.clone();
+        game_over.phase = TurnPhase::GameOver;
+        assert!(game_over.validate_for_play().is_err());
+
+        let mut valid_match_over = active.clone();
+        valid_match_over.phase = TurnPhase::MatchOver;
+        assert!(valid_match_over.validate_for_play().is_ok());
+
+        let mut both_won = valid_match_over;
+        both_won.score[Player::Black.index()] = 5;
+        assert!(both_won.validate_for_play().is_err());
     }
 
     #[test]
