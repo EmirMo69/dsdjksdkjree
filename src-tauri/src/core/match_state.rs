@@ -650,6 +650,27 @@ mod beaver_tests {
     }
 
     #[test]
+    fn malformed_imported_cube_offers_are_rejected_without_state_mutation() {
+        let mut wrong_turn = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_double().unwrap();
+        wrong_turn.turn = Player::Black;
+        let mut invalid_owner = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        invalid_owner.phase = TurnPhase::NeedRollOrDouble;
+        invalid_owner.offer_double().unwrap();
+        invalid_owner.cube.owner = Some(Player::Black);
+        let mut invalid_value = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        invalid_value.phase = TurnPhase::NeedRollOrDouble;
+        invalid_value.offer_double().unwrap();
+        invalid_value.cube.value = 3;
+        for mut state in [wrong_turn, invalid_owner, invalid_value] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_double(false, false).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn beaver_requires_a_second_decision_from_the_original_doubler() {
         let state = beaver_offer();
         assert_eq!(state.phase, TurnPhase::BeaverOffered);
@@ -739,6 +760,27 @@ mod resignation_tests {
         assert_eq!(state.dice, Some(DiceRoll::new(3, 5).unwrap()));
         assert!(state.resignation_offer.is_none());
         assert_eq!(state.move_history.last().unwrap().action_type, "resignation_offer");
+    }
+
+    #[test]
+    fn malformed_imported_resignation_offers_are_rejected_without_state_mutation() {
+        let mut wrong_turn = MatchState::new(GameMode::FreePlay, 0, false, false);
+        wrong_turn.phase = TurnPhase::NeedRollOrDouble;
+        wrong_turn.offer_resignation(ResignationLevel::Single).unwrap();
+        wrong_turn.turn = Player::Black;
+        let mut invalid_level = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        invalid_level.phase = TurnPhase::NeedRollOrDouble;
+        invalid_level.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid_level.resignation_offer.as_mut().unwrap().level = ResignationLevel::Match;
+        let mut invalid_resume = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid_resume.phase = TurnPhase::NeedRollOrDouble;
+        invalid_resume.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid_resume.resignation_offer.as_mut().unwrap().resume_phase = TurnPhase::OpeningRoll;
+        for mut state in [wrong_turn, invalid_level, invalid_resume] {
+            let before = serde_json::to_string(&state).unwrap();
+            assert!(state.respond_resignation(true).is_err());
+            assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        }
     }
 
     #[test]
