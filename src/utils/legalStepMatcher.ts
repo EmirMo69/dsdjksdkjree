@@ -164,6 +164,57 @@ export function tryApplyStep(
  * from Rust. Handles any valid die/step order even when Rust deduplicates identical
  * resulting boards across different intermediate paths.
  */
+function stepMatchesDie(step: CheckerStep, die: number): boolean {
+  return step.to === 0 ? step.from <= die : step.from - step.to === die;
+}
+
+/** Maps staged steps to the displayed dice, honoring the higher-die rule when only one die can be played. */
+export function getUsedDiceFlags(
+  dice: DiceRoll | null,
+  diceOrder: [number, number],
+  pendingSteps: CheckerStep[],
+  legalMoves: MoveSequence[],
+): [boolean, boolean] {
+  if (!dice || pendingSteps.length === 0) return [false, false];
+  if (dice.d1 === dice.d2) {
+    return [pendingSteps.length >= 2, pendingSteps.length >= 4];
+  }
+
+  if (pendingSteps.length === 1 && legalMoves[0]?.steps.length === 1) {
+    const pending = pendingSteps[0];
+    const forcedSingle = legalMoves.some((move) =>
+      move.steps.length === 1 &&
+      move.steps[0].from === pending.from &&
+      move.steps[0].to === pending.to &&
+      move.steps[0].hit === pending.hit
+    );
+    const [leftDie, rightDie] = diceOrder;
+    if (
+      forcedSingle &&
+      stepMatchesDie(pending, leftDie) &&
+      stepMatchesDie(pending, rightDie)
+    ) {
+      return leftDie > rightDie ? [true, false] : [false, true];
+    }
+  }
+
+  const [leftDie, rightDie] = diceOrder;
+  let leftUsed = false;
+  let rightUsed = false;
+  for (const step of pendingSteps) {
+    if (!leftUsed && stepMatchesDie(step, leftDie)) {
+      leftUsed = true;
+    } else if (!rightUsed && stepMatchesDie(step, rightDie)) {
+      rightUsed = true;
+    } else if (!leftUsed) {
+      leftUsed = true;
+    } else {
+      rightUsed = true;
+    }
+  }
+  return [leftUsed, rightUsed];
+}
+
 export function computePlayableNextSteps(
   initialBoard: Board,
   player: Player,

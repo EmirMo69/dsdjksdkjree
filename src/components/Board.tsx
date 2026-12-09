@@ -11,7 +11,7 @@ import {
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
-import { computePlayableNextSteps } from "../utils/legalStepMatcher";
+import { computePlayableNextSteps, getUsedDiceFlags } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
 
 interface FlyingItem {
@@ -395,27 +395,10 @@ export const Board: React.FC<BoardProps> = ({
     return s;
   }, [playableRemainingSteps]);
 
-  const usedFlags: [boolean, boolean] = useMemo(() => {
-    if (!dice || activePendingSteps.length === 0) return [false, false];
-    if (dice.d1 === dice.d2) {
-      return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
-    }
-    const [leftDie, rightDie] = diceOrder;
-    let leftUsed = false;
-    let rightUsed = false;
-    for (const st of activePendingSteps) {
-      if (!leftUsed && stepMatchesDie(st, leftDie)) {
-        leftUsed = true;
-      } else if (!rightUsed && stepMatchesDie(st, rightDie)) {
-        rightUsed = true;
-      } else if (!leftUsed) {
-        leftUsed = true;
-      } else {
-        rightUsed = true;
-      }
-    }
-    return [leftUsed, rightUsed];
-  }, [dice, diceOrder, activePendingSteps]);
+  const usedFlags: [boolean, boolean] = useMemo(
+    () => getUsedDiceFlags(dice, diceOrder, activePendingSteps, legalMoves),
+    [dice, diceOrder, activePendingSteps, legalMoves],
+  );
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];

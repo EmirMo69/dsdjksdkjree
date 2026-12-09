@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePlayableNextSteps } from "./legalStepMatcher";
+import { computePlayableNextSteps, getUsedDiceFlags } from "./legalStepMatcher";
 import type { Board, CheckerStep, DiceRoll, MoveSequence } from "../types/game";
 
 describe("computePlayableNextSteps", () => {
@@ -36,6 +36,22 @@ describe("computePlayableNextSteps", () => {
 
     expect(result.isMoveComplete).toBe(false);
     expect(result.playableSteps).toEqual([]);
+  });
+
+  it("marks the higher die as consumed for a forced single-step bear-off after swapping dice", () => {
+    const roll: DiceRoll = { d1: 3, d2: 6 };
+    const forcedStep: CheckerStep = { from: 3, to: 0, hit: false };
+    const finalBoard: Board = {
+      points: Array.from({ length: 24 }, () => 0),
+      bar: [0, 0],
+      off: [15, 15],
+    };
+    const legal: MoveSequence[] = [
+      { steps: [forcedStep], resulting_board: finalBoard },
+    ];
+
+    expect(getUsedDiceFlags(roll, [3, 6], [forcedStep], legal)).toEqual([false, true]);
+    expect(getUsedDiceFlags(roll, [6, 3], [forcedStep], legal)).toEqual([true, false]);
   });
 
   it("accepts a pending hit when its hit flag matches the board", () => {
