@@ -35,7 +35,7 @@ describe("computePlayableNextSteps", () => {
         remainingDice: [],
         isMoveComplete: false,
       });
-      expect(getUsedDiceFlags(invalid, [invalid.d1, invalid.d2], [hitMove], legalMoves))
+      expect(getUsedDiceFlags(invalid, [invalid.d1, invalid.d2] as [number, number], [hitMove], legalMoves))
         .toEqual([false, false]);
     }
   });
