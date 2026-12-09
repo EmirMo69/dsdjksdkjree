@@ -606,6 +606,8 @@ fn same_match_decision_position(
         && current.mode == expected.mode
         && current.target_score == expected.target_score
         && current.score == expected.score
+        && current.last_game_winner == expected.last_game_winner
+        && current.resignation_offer == expected.resignation_offer
         && current.is_crawford == expected.is_crawford
         && current.crawford_used == expected.crawford_used
         && current.jacoby == expected.jacoby
@@ -705,6 +707,62 @@ mod ai_move_freshness_tests {
             &expected,
             TurnPhase::NeedMove,
         ));
+
+        let mut changed_cube = expected.clone();
+        changed_cube.cube.value = 2;
+        assert!(!same_match_decision_position(
+            &changed_cube,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+}
+
+#[cfg(test)]
+mod ai_turn_generation_tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_invalidates_a_frontend_autoplay_token_without_changing_the_board() {
+        let generation = AtomicU64::new(0);
+        let token = generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+
+        assert_eq!(generation.load(Ordering::SeqCst), token);
+        generation.fetch_add(1, Ordering::SeqCst);
+
+        assert_ne!(generation.load(Ordering::SeqCst), token);
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+    }
+}
+
+#[cfg(test)]
+mod autoplay_transition_freshness_tests {
+    use super::*;
+
+    #[test]
+    fn opening_roll_and_next_game_reject_changed_captured_positions() {
+        let mut opening = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opening.phase = TurnPhase::OpeningRoll;
+        assert!(same_match_decision_position(&opening, &opening, TurnPhase::OpeningRoll));
+        let mut changed_opening = opening.clone();
+        changed_opening.turn_index += 1;
+        assert!(!same_match_decision_position(
+            &changed_opening,
+            &opening,
+            TurnPhase::OpeningRoll,
+        ));
+
+        let mut completed = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        completed.phase = TurnPhase::GameOver;
+        assert!(same_match_decision_position(&completed, &completed, TurnPhase::GameOver));
+        let mut changed_score = completed.clone();
+        changed_score.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed_score,
+            &completed,
+            TurnPhase::GameOver,
+        ));
     }
 }
 
@@ -789,13 +847,36 @@ fn ai_roll_position_matches(current: &MatchState, expected: &MatchState) -> bool
 pub fn roll_ai_dice_if_unchanged(
     app: State<AppState>,
     expected_state: MatchState,
+    expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if !ai_roll_position_matches(&guard, &expected_state) {
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !ai_roll_position_matches(&guard, &expected_state)
+        {
             return Ok(build_snapshot(&guard));
         }
         guard.roll_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn roll_opening_dice_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    expected_generation: u64,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::OpeningRoll)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.roll_opening_dice(None)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -807,6 +888,27 @@ pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> 
     let snap = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         guard.roll_opening_dice(None)?;
+        build_snapshot(&guard)
+    };
+    persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn apply_ai_move_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    steps: Vec<CheckerStep>,
+    expected_generation: u64,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove)
+        {
+            return Ok(build_snapshot(&guard));
+        }
+        guard.apply_move(steps)?;
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
@@ -1188,6 +1290,41 @@ pub fn respond_beaver(
         build_snapshot(&guard)
     };
     persist_autosave_state(&app, true)?;
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn start_next_game_if_unchanged(
+    app: State<AppState>,
+    expected_state: MatchState,
+    expected_generation: u64,
+) -> Result<MatchSnapshot, String> {
+    let snap = {
+        // Preserve the same lock order and durable-before-publish transition
+        // as the user-triggered Start Next Game command.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&current, &expected_state, TurnPhase::GameOver)
+        {
+            return Ok(build_snapshot(&current));
+        }
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let mut next_state = current.clone();
+        next_state.start_next_game()?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next_state, &[], false, vs_computer)?;
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = next_state;
+        pending.clear();
+        *swapped = false;
+        build_snapshot(&current)
+    };
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
     Ok(snap)
 }
 
@@ -2551,6 +2688,7 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 pub async fn apply_ai_turn_decision_from_hedgehog(
     app: State<'_, AppState>,
     expected_state: MatchState,
+    expected_generation: u64,
     should_double: bool,
     cube_disabled: bool,
     probabilities: ProbabilityVector,
@@ -2560,6 +2698,9 @@ pub async fn apply_ai_turn_decision_from_hedgehog(
     let (snapshot, changed) = {
         // Keep the same current-match -> vs-computer lock order as other AI decisions.
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+            return Ok(build_snapshot(&guard));
+        }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || guard.resignation_offer.is_some()
@@ -2603,6 +2744,7 @@ pub async fn apply_ai_turn_decision_from_hedgehog(
 #[tauri::command]
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
+    expected_generation: u64,
     include_cube: bool,
     include_resignation: bool,
     auto_play: bool,
@@ -2610,6 +2752,9 @@ pub async fn check_ai_turn_decision(
     let (state, resignation_allowed) = {
         // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+            return Ok(build_snapshot(&guard));
+        }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let ai_controlled_turn = (vs_computer && guard.turn == Player::Black) || auto_play;
         if !ai_controlled_turn
@@ -2695,7 +2840,9 @@ pub async fn check_ai_turn_decision(
 
     let (snapshot, changed) = {
         let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if !same_match_decision_position(&guard, &state, TurnPhase::NeedRollOrDouble) {
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &state, TurnPhase::NeedRollOrDouble)
+        {
             return Ok(build_snapshot(&guard));
         }
 
@@ -2714,6 +2861,15 @@ pub async fn check_ai_turn_decision(
         persist_autosave_state(&app, true)?;
     }
     Ok(snapshot)
+}
+
+/// Starts a new frontend-driven Auto-play cycle and returns its cancellation token.
+#[tauri::command]
+pub fn begin_ai_turn(app: State<AppState>) -> Result<u64, String> {
+    let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    // A replacement Auto-play effect supersedes any previous engine search.
+    app.gnubg.cancel_active();
+    Ok(app.ai_turn_generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1))
 }
 
 /// Invalidates an in-flight AI response/turn before the UI leaves the live board.
@@ -2736,8 +2892,16 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
-pub async fn play_ai_turn(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
-    let ai_turn_generation = app.ai_turn_generation.load(Ordering::SeqCst);
+pub async fn play_ai_turn(
+    app: State<'_, AppState>,
+    expected_generation: u64,
+) -> Result<MatchSnapshot, String> {
+    let ai_turn_generation = expected_generation;
+    // A queued IPC command may begin after Home has already invalidated this AI cycle.
+    if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
     // A resignation is a decision for the opponent, not the player who offered it.
     // Analyze from the responder's perspective and expose only that response in Play.
     let pending_resignation = {

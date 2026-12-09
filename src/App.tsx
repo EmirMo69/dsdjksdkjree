@@ -628,6 +628,10 @@ export function App() {
       aiRunningRef.current = true;
       setIsAiThinking(true);
       try {
+        // Every asynchronous Auto-play cycle gets a backend cancellation token.
+        // Home/mode changes invalidate it even if the board snapshot itself is unchanged.
+        const expectedGeneration = await invoke<number>("begin_ai_turn");
+        if (cancelled) return;
         const pace = getAutoPlayTiming(aiStepDelayRef.current);
         if (phase === "MatchOver") {
           setAutoPlay(false);
@@ -640,7 +644,7 @@ export function App() {
           }
           await sleep(Math.max(500, pace.step));
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("start_next_game");
+          const nextSnap = await invoke<MatchSnapshot>("start_next_game_if_unchanged", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             setSnapshot(nextSnap);
           }
@@ -649,7 +653,7 @@ export function App() {
         if (phase === "OpeningRoll") {
           await sleep(pace.roll);
           if (cancelled) return;
-          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice");
+          const openingSnap = await invoke<MatchSnapshot>("roll_opening_dice_if_unchanged", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             handleRollResultFeedback(openingSnap);
             setSnapshot(openingSnap);
@@ -659,7 +663,7 @@ export function App() {
         if (phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
           if (!cancelled) {
             if (
               (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") &&
@@ -681,7 +685,7 @@ export function App() {
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn");
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
@@ -714,6 +718,7 @@ export function App() {
 
           if (!useHedgeHogResignation) {
             cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+              expectedGeneration,
               includeCube: true,
               includeResignation: true,
               autoPlay,
@@ -758,6 +763,7 @@ export function App() {
               const canUseHedgeHogCube = !requiresGnuBgCubeRules;
               cubeSnap = await invoke<MatchSnapshot>("apply_ai_turn_decision_from_hedgehog", {
                 expectedState: snapshot.state,
+                expectedGeneration,
                 shouldDouble: canUseHedgeHogCube && cubeDecision.shouldDouble,
                 cubeDisabled: !canUseHedgeHogCube || cubeDecision.cubeDisabled,
                 probabilities: {
@@ -778,6 +784,7 @@ export function App() {
                 cubeSnap.state.phase === "NeedRollOrDouble"
               ) {
                 cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                  expectedGeneration,
                   includeCube: true,
                   includeResignation: false,
                   autoPlay,
@@ -787,6 +794,7 @@ export function App() {
               if (cancelled) return;
               // If the local WASM/API path is unavailable, retain the GNUbg fallback.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                expectedGeneration,
                 includeCube: true,
                 includeResignation: true,
                 autoPlay,
@@ -825,6 +833,7 @@ export function App() {
           // allow this stale Auto-play cycle to roll the new position.
           const rolledSnap = await invoke<MatchSnapshot>("roll_ai_dice_if_unchanged", {
             expectedState: snapshot.state,
+            expectedGeneration,
           });
           if (cancelled) return;
           const rollWasSkipped =
@@ -893,7 +902,7 @@ export function App() {
           await sleep(pace.end);
           if (cancelled) return;
 
-          const finalSnap = await invoke<MatchSnapshot>("apply_move", { steps: aiSteps });
+          const finalSnap = await invoke<MatchSnapshot>("apply_ai_move_if_unchanged", { expectedState: snapshot.state, steps: aiSteps, expectedGeneration });
           if (!cancelled) {
             if (
               (finalSnap.state.phase === "GameOver" || finalSnap.state.phase === "MatchOver") &&
