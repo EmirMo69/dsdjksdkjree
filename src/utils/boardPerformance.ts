@@ -1,5 +1,13 @@
 import { CheckerStep } from "../types/game";
 
+/** Radius matching the currently rendered checker diameter. */
+export function getCheckerRadius(checkerWidth: number | null | undefined): number {
+  return typeof checkerWidth === "number" && Number.isFinite(checkerWidth) && checkerWidth > 0
+    ? checkerWidth / 2
+    : 22;
+}
+
+
 /**
  * Returns the recommended steps that have not yet been played.
  *

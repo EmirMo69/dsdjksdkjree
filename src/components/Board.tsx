@@ -914,6 +914,9 @@ export const Board: React.FC<BoardProps> = ({
       rectCache.set(selector, rect);
       return rect;
     };
+    // Match the ghost checker to the rendered checker at the current board size.
+    const checkerRect = getCachedRect(".checker");
+    const checkerRadius = getCheckerRadius(checkerRect?.width);
 
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
@@ -950,8 +953,7 @@ export const Board: React.FC<BoardProps> = ({
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
       const isTop = cIdx >= 12;
-      const chipR = Math.min(r.width * 0.42, 22);
-      const stepY = chipR * 1.85;
+      const stepY = checkerRadius * 1.85;
       const x = r.left - fRect.left + r.width / 2;
       const y = isTop
         ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
@@ -970,7 +972,7 @@ export const Board: React.FC<BoardProps> = ({
 
       const p1 = getCenterForSlot(st.from, fromSlot);
       const p2 = getCenterForSlot(st.to, toSlot);
-      return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
+      return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: checkerRadius };
     });
 
     setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
@@ -1164,15 +1166,18 @@ export const Board: React.FC<BoardProps> = ({
               // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
                 <g key={idx}>
-                  <circle
+                  <foreignObject
                     className="board-arrow-ghost-checker"
-                    cx={it.x2}
-                    cy={it.y2}
-                    r="13"
-                    fill={turn === "White" ? "rgba(255,255,255,0.42)" : "rgba(24,24,24,0.38)"}
-                    stroke={turn === "White" ? "rgba(255,255,255,0.82)" : "rgba(24,24,24,0.78)"}
-                    strokeWidth="2"
-                  />
+                    x={it.x2 - it.r}
+                    y={it.y2 - it.r}
+                    width={it.r * 2}
+                    height={it.r * 2}
+                  >
+                    <div
+                      className={`checker ${turn === "White" ? "checker-white" : "checker-black"}`}
+                      style={{ width: "100%", height: "100%", opacity: 0.36 }}
+                    />
+                  </foreignObject>
                   <path
                     d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"

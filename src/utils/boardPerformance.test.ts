@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CheckerStep } from "../types/game";
-import { getRemainingBestMoveSteps, getVisibleBestMoveArrowSteps } from "./boardPerformance";
+import { getCheckerRadius, getRemainingBestMoveSteps, getVisibleBestMoveArrowSteps } from "./boardPerformance";
 
 const step = (from: number, to: number, hit = false): CheckerStep => ({ from, to, hit });
 
@@ -66,5 +66,22 @@ describe("getRemainingBestMoveSteps", () => {
   it("returns null when no recommendation is available", () => {
     expect(getRemainingBestMoveSteps(null, [])).toBeNull();
     expect(getRemainingBestMoveSteps([], [])).toBeNull();
+  });
+});
+
+
+describe("getCheckerRadius", () => {
+  it("uses exactly half the rendered checker width at each responsive size", () => {
+    const renderedCheckerWidths = [44, 38, 32];
+
+    for (const width of renderedCheckerWidths) {
+      expect(getCheckerRadius(width)).toBe(width / 2);
+    }
+  });
+
+  it("uses the board's default checker radius when no checker can be measured", () => {
+    expect(getCheckerRadius(null)).toBe(22);
+    expect(getCheckerRadius(undefined)).toBe(22);
+    expect(getCheckerRadius(0)).toBe(22);
   });
 });
