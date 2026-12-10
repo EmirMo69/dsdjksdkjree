@@ -1438,11 +1438,6 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     }
     .ok_or("GNUbg returned invalid cubeful equities; no cube advice was generated.")?;
 
-    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    if !same_match_decision_position(&current, &offered_state, TurnPhase::CubeOffered) {
-        return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
-    }
-
     let responder_probabilities = {
         let gnubg = Arc::clone(&app.gnubg);
         let probability_state = offered_state.clone();
@@ -1457,6 +1452,14 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         match_mwc.map_or((None, None, None, None, None), |(before, after_take, after_pass, status, met)| {
             (Some(before), Some(after_take), Some(after_pass), Some(status), Some(met))
         });
+
+    // The MET integration above performs a second engine analysis; revalidate
+    // the exact pending offer after it completes so a response to an old cube
+    // can never be shown for a replacement position.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::CubeOffered) {
+        return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
     let explanation_fa = match comparison.best_action.to_ascii_lowercase().as_str() {
         "take" => "طبق ارزیابی cubeful موتور GNUbg، ادامهٔ بازی پس از قبول کیوب ارزش بیشتری از رد کردن پیشنهاد دارد.".to_string(),
         "pass" => "طبق ارزیابی cubeful موتور GNUbg، گرفتن امتیاز فعلی و پایان دادن به بازی ارزش بیشتری از ادامهٔ موقعیت دارد.".to_string(),
