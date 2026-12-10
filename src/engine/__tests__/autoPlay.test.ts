@@ -30,6 +30,21 @@ describe("Cancellable AI pacing", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("cancels every outstanding wait when overlapping work is invalidated", async () => {
+    vi.useFakeTimers();
+    const pacing = createCancellableSleep();
+    let resolved = 0;
+    const first = pacing.sleep(1200).then(() => { resolved += 1; });
+    const second = pacing.sleep(2400).then(() => { resolved += 1; });
+
+    expect(vi.getTimerCount()).toBe(2);
+    pacing.cancel();
+    await Promise.all([first, second]);
+
+    expect(resolved).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("completes normally after the requested delay", async () => {
     vi.useFakeTimers();
     const pacing = createCancellableSleep();
