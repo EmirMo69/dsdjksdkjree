@@ -164,7 +164,7 @@ function configureInvoke() {
       case "get_match_snapshot": return currentSnapshot;
       case "list_saved_matches": return [];
       case "get_engine_info": return engineInfo;
-      case "get_active_engine_kind": return "hedgehog";
+      case "get_active_engine_kind": return window.localStorage.getItem("bg_active_engine") ?? "hedgehog";
       case "get_current_mwc": return null;
       case "begin_ai_turn": return ++generation;
       case "cancel_ai_turn": return currentSnapshot;
@@ -396,6 +396,29 @@ describe("Play integration", () => {
       expect(fallbackCall).toBeDefined();
       expect(fallbackCall?.[1]?.expectedState).toEqual(currentSnapshot.state);
       expect(fallbackCall?.[1]?.expectedGeneration).toBeGreaterThan(0);
+    });
+  });
+
+  it("binds direct backend AI move searches to the captured turn state", async () => {
+    window.localStorage.setItem("bg_active_engine", "auto");
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      turn: "Black",
+      phase: "NeedMove",
+      dice: { d1: 1, d2: 2 },
+    });
+    const fallbackSteps = [{ from: 24, to: 23, hit: false }];
+    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "get_ai_best_move") return fallbackSteps;
+      if (command === "apply_ai_move_if_unchanged") return currentSnapshot;
+      return currentSnapshot;
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      const moveCall = mocks.invoke.mock.calls.find(([command]) => command === "get_ai_best_move");
+      expect(moveCall?.[1]?.expectedState).toEqual(currentSnapshot.state);
+      expect(moveCall?.[1]?.expectedGeneration).toBeGreaterThan(0);
     });
   });
 
