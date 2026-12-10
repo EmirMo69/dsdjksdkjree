@@ -7,7 +7,7 @@ assert.equal(typeof csp, "string", "Tauri CSP must be an explicit string");
 
 const directives = new Map(
   csp.split(";").map((part) => {
-    const [name, ...values] = part.trim().split(/\\s+/);
+    const [name, ...values] = part.trim().split(/\s+/);
     return [name, values];
   }),
 );
