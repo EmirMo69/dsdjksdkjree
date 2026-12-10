@@ -217,6 +217,9 @@ impl MatchState {
                 }
             }
             TurnPhase::ResignationOffered => {
+                if self.cube.offered_by.is_some() {
+                    return Err("A resignation offer cannot overlap a pending cube offer.".into());
+                }
                 let offer = self.resignation_offer.ok_or("Resignation-offered phase is missing offer metadata.")?;
                 if offer.offered_by != self.turn
                     || !matches!(offer.resume_phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove)
@@ -693,6 +696,9 @@ impl MatchState {
             return Err("Cannot offer resignation from an inconsistent turn state.".into());
         }
         let loser = self.turn;
+        if self.cube.offered_by.is_some() {
+            return Err("Cannot offer resignation while a cube offer is pending.".into());
+        }
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
         }
@@ -756,7 +762,11 @@ impl MatchState {
                 && self.board.off[offer.offered_by.opponent().index()] == 0
                 && (self.board.bar[offer.offered_by.index()] > 0 || (19..=24u8).any(|p| self.board.relative_at(offer.offered_by, p) > 0)),
         };
-        if offer.offered_by != self.turn || !valid_resume || !valid_level {
+        if self.cube.offered_by.is_some()
+            || offer.offered_by != self.turn
+            || !valid_resume
+            || !valid_level
+        {
             return Err("The pending resignation offer is not valid for this game state.".into());
         }
         let responder = offer.offered_by.opponent();
@@ -1372,6 +1382,28 @@ mod resignation_tests {
         let before_response = serde_json::to_value(&imported).unwrap();
         assert!(imported.respond_resignation(true).is_err());
         assert_eq!(serde_json::to_value(&imported).unwrap(), before_response);
+    }
+
+    #[test]
+    fn resignation_transitions_reject_overlapping_cube_offers_without_mutation() {
+        let mut offering = MatchState::new(GameMode::FreePlay, 0, false, false);
+        offering.phase = TurnPhase::NeedRollOrDouble;
+        offering.cube.offered_by = Some(Player::White);
+        let before_offer = serde_json::to_value(&offering).unwrap();
+        assert!(offering.offer_resignation(ResignationLevel::Single).is_err());
+        assert_eq!(serde_json::to_value(&offering).unwrap(), before_offer);
+
+        let mut responding = MatchState::new(GameMode::FreePlay, 0, false, false);
+        responding.phase = TurnPhase::ResignationOffered;
+        responding.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        responding.cube.offered_by = Some(Player::White);
+        let before_response = serde_json::to_value(&responding).unwrap();
+        assert!(responding.respond_resignation(true).is_err());
+        assert_eq!(serde_json::to_value(&responding).unwrap(), before_response);
     }
 
     #[test]
