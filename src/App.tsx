@@ -1865,14 +1865,20 @@ export function App() {
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
             onClick={() => {
               const next = !vsComputer;
-              // If the user takes over from the computer, invalidate any Rust
-              // AI decision that is still analyzing and has not committed yet.
+              const applyModeChange = () => {
+                setVsComputer(next);
+                try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
+                syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+              };
+              // Do not hand the board to a human until the backend has invalidated
+              // the in-flight computer decision and returned its authoritative state.
               if (!next && !autoPlay) {
-                void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                void cancelAiTurn()
+                  .then(applyModeChange)
+                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                return;
               }
-              setVsComputer(next);
-              try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
-              syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+              applyModeChange();
             }}
             title="Toggle Computer opponent for Black"
           >
@@ -2027,17 +2033,24 @@ export function App() {
               <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
-                if (!next) {
-                  // Settings must invalidate an in-flight Rust AI command just
-                  // like the top-bar toggle; stopping the React effect alone
-                  // cannot prevent a late backend commit.
-                  void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
-                  setAiPendingSteps([]);
-                  setIsAiThinking(false);
+                const applyModeChange = () => {
+                  if (!next && !autoPlay) {
+                    setAiPendingSteps([]);
+                    setIsAiThinking(false);
+                  }
+                  setVsComputer(next);
+                  try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
+                  syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+                };
+                if (!next && !autoPlay) {
+                  // Keep the computer as the active owner until Rust has cancelled
+                  // its turn; otherwise the user can race the cancellation snapshot.
+                  void cancelAiTurn()
+                    .then(applyModeChange)
+                    .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                  return;
                 }
-                setVsComputer(next);
-                try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
-                syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
+                applyModeChange();
               }} />
             </label>
             <div className="settings-field">
