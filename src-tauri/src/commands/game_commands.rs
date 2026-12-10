@@ -3189,7 +3189,10 @@ pub async fn play_ai_turn(
     // Bind this IPC request to the exact position that caused the frontend to
     // schedule it. A valid generation alone is insufficient if an older
     // request is queued while the board changes through another command.
-    {
+    // Capture one immutable decision snapshot. Every response branch below
+    // must analyze and commit against this exact state; re-reading the live
+    // match between branches could otherwise answer a newer offer with an old IPC.
+    let decision_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
@@ -3198,13 +3201,12 @@ pub async fn play_ai_turn(
         {
             return Ok(build_snapshot(&guard));
         }
-    }
+        guard.clone()
+    };
     // A resignation is a decision for the opponent, not the player who offered it.
     // Analyze from the responder's perspective and expose only that response in Play.
-    let pending_resignation = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        (guard.phase == TurnPhase::ResignationOffered).then(|| guard.clone())
-    };
+    let pending_resignation =
+        (decision_state.phase == TurnPhase::ResignationOffered).then(|| decision_state.clone());
 
     if let Some(offered_state) = pending_resignation {
         let offer = offered_state.resignation_offer.ok_or("Missing resignation offer details.")?;
@@ -3244,10 +3246,8 @@ pub async fn play_ai_turn(
     // the actual four-times cube position first. If GNUbg is unavailable,
     // retain the explicit pip-count fallback so Auto-play can still finish;
     // that fallback is heuristic, not an engine-grade cube evaluation.
-    let pending_beaver_offer = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        (guard.phase == TurnPhase::BeaverOffered).then(|| guard.clone())
-    };
+    let pending_beaver_offer =
+        (decision_state.phase == TurnPhase::BeaverOffered).then(|| decision_state.clone());
 
     if let Some(offered_state) = pending_beaver_offer {
         let analysis_state = beaver_response_analysis_position(&offered_state)
@@ -3286,10 +3286,8 @@ pub async fn play_ai_turn(
         return Ok(snapshot);
     }
 
-    let pending_cube_offer = {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        (guard.phase == TurnPhase::CubeOffered).then(|| guard.clone())
-    };
+    let pending_cube_offer =
+        (decision_state.phase == TurnPhase::CubeOffered).then(|| decision_state.clone());
 
     if let Some(offered_state) = pending_cube_offer {
         let analysis_state = cube_offer_analysis_position(&offered_state)
@@ -3346,20 +3344,14 @@ pub async fn play_ai_turn(
         return Ok(snapshot);
     }
 
-    let pre_roll_or_move_state = {
+    let pre_roll_or_move_state = decision_state;
+    if matches!(
+        pre_roll_or_move_state.phase,
+        TurnPhase::GameOver | TurnPhase::MatchOver
+    ) {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-            return Ok(build_snapshot(&guard));
-        }
-        if !same_match_decision_position(&guard, &expected_state, expected_state.phase)
-            || guard.phase == TurnPhase::GameOver
-            || guard.phase == TurnPhase::CubeOffered
-            || guard.phase == TurnPhase::BeaverOffered
-        {
-            return Ok(build_snapshot(&guard));
-        }
-        guard.clone()
-    };
+        return Ok(build_snapshot(&guard));
+    }
     let state_for_ai = if pre_roll_or_move_state.phase == TurnPhase::NeedRollOrDouble {
         transition_ai_match_and_persist(
             &app,
