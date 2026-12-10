@@ -27,25 +27,32 @@
    - Stratified first-roll sampling + optional adaptive CI stopping -> CI is explicitly labeled `Approximate 95% CI (Stratified / Adaptive Stopping)`.
    - Unfinished games exceeding `max_steps_per_game` (2000) are excluded and counted in `unfinished_games` (never recorded as `0.0`).
 
-6. **GNU Backgammon Distribution (GPLv3):**
+7. **GNU Backgammon Distribution (GPLv3):**
    - Integrated strictly via External Process (`gnubg -t -q`) with zero static/dynamic linking.
    - Installer/distribution packaging of optional GnuBG binary must comply with GPLv3 separate-program & source-offer requirements before release.
 
 
-7. **Retired Phase 4 neural prototype (2026-12-04):** The unused `src-tauri/src/neural` module, `pub mod neural` export, and `tests/phase4a_neural.rs` were removed from the release branch. The Phase 4 design document is retained as an archived historical record only. This prototype was not an active production engine and must not be represented as a shipped capability.
+8. **Retired Phase 4 neural prototype (2026-12-04):** The unused `src-tauri/src/neural` module, `pub mod neural` export, and `tests/phase4a_neural.rs` were removed from the release branch. The Phase 4 design document is retained as an archived historical record only. This prototype was not an active production engine and must not be represented as a shipped capability.
 
-## Current verified status and open gaps (2026-12-05)
+## Current verified status and open gaps (2026-12-10)
 
-- **Tutor cube decision guidance — missing:** The application can evaluate/answer cube actions for computer automation and stores cube context, but there is no verified human-facing Tutor recommendation when the computer offers a double. Issue #13 tracks this as Product Task 3.4. Do not describe automatic computer cube response as Tutor guidance.
+- **Tutor cube decision guidance — implemented in PR #116:** the human-facing Tutor now displays Double/No Double advice and cube-response advice. Match Play uses HedgeHog's MWC-aware cube API; supported Money Game paths use GNUbg cubeful analysis, including Beaver response. UI tests cover Match Play MWC labels and the human player's Double/No Double panel. This does not imply XG2-calibrated cube accuracy.
 - **Match Play Tutor boundary:** HedgeHog exposes MWC-aware evaluation. The current GNUbg hint route extracts Equity and intentionally rejects Match Play rather than treating money-game Equity as MWC. Match Play loss is not classified with Money Game Equity thresholds.
 - **Rollout boundary:** Native Rollout uses heuristic playouts, not a trained neural network, and is cubeless-only. Its confidence interval is explicitly approximate under stratified/adaptive stopping. Do not claim cubeful rollout parity with XG2.
 - **Benchmark gap:** `docs/benchmark_and_acceptance_test_plan.md` is a plan, not an implemented end-to-end benchmark harness. Current unit/regression CI does not measure end-to-end dice, checker animation, Tutor, and AI-response latency across Tutor on/off and FOX/Aureus. No timing figures should be published until measured on a controlled runtime.
 - **PR calibration:** Provisional PR formulas remain uncalibrated against an independent XG2 match corpus. Do not label the result XG2-equivalent.
-- **MET data:** Formal redistribution rights for the Kazaross-XG2 MET data remain unverified; confirm before public distribution.
+- **HedgeHog redistribution gate:** official community terms allow non-commercial embedding but require engine files to be redistributed unmodified. The current bundled `ogx_worker.js` contains app-added actions (commit `2b30d14`); confirm this wrapper adaptation with HedgeHog or separate it into an app-owned adapter before release. The upstream source-derived MIT license file referenced by the previous notice is absent from this checkout and must be vendored/verified.
 - **GNUbg packaging:** GNUbg is installed temporarily for CI integration tests but is not currently bundled in the installer. Reintroduce it only for the final release workflow after GPLv3 distribution/source-offer compliance review and offline installed-app acceptance testing.
-- **Installer/GUI evidence:** The latest PR #20/#21 CI runs validated code and regressions, but installer build and install/launch/uninstall steps were skipped. They are not installer-release evidence. Do not rebuild an EXE unless explicitly requested.
+- **Installer/GUI evidence:** PR #116 push run `48627387349` and PR run `48627405069` passed regression jobs, but NSIS build, signing, install/launch/uninstall, and installer upload were skipped because the workflow is opt-in. No installer was produced by this run. Do not build an EXE unless explicitly requested.
 - **Retired neural prototype:** Phase 4 neural work remains retired; the archived design document is historical only and must not be presented as a production engine.
-- **Latest responsive-toolbar verification:** PR #21 passed Chromium/Playwright at 360, 390, 700, 900, 1024, 1280, 1366, and 1920 px with no horizontal overflow or clipped top-bar controls (PR run #746 and push run #745, SHA `38264cde20692753064878665c1a38f3093c8958`). PR #20 timing/highlight changes also passed PR run #744 and push run #743 on SHA `707dfab548aacce59dcf74264b67f50023a03f7e`.
+- **PR #116 verification:** push run `48627387349` and pull-request run `48627405069` both passed 7/7 jobs. Evidence includes 333 Rust library tests, 281 frontend tests, 78 Play-interaction tests, 48 HedgeHog OGXM-view tests, 5 GNUbg integration tests, the real HedgeHog Chromium smoke, 8 responsive widths, real checker animation, and the 648-case independent move-generation/Tutor hit-risk oracle. Windows installer steps were skipped.
+
+- **Post-Crawford cubeful comparison:** on the same 7-point Post-Crawford opening OGID at 2-ply, GNUbg (Kazaross-XG2 MET, six-digit output) reports no-double EMG `0.380317` / MWC `0.336818`; HedgeHog reports EMG `0.392024` / native MWC `0.339429`. On a common Kazaross-XG2 pass anchor `0.488030`, HedgeHog converts to MWC `0.339675`, leaving a `0.002857` MWC gap. Probability-derived cubeless MWC differs by only `0.000214` on that common anchor; the remaining difference is predominantly the cubeful future-cube uplift (`0.003071` MWC). Both recommend Optional Double / Take. This is a measured engine difference, not yet proof that either engine is wrong.
+- **Reproducible dependency resolution:** neither `package-lock.json` nor `src-tauri/Cargo.lock` is tracked. CI uses `npm install` and unlocked Cargo commands. Generate and commit both lockfiles, then move CI to `npm ci` and `cargo --locked` before release.
+- **WebView hardening:** `src-tauri/tauri.conf.json` sets `app.security.csp = null`. A strict, tested Content Security Policy is not yet configured.
+- **Dependency audit policy:** the current Windows CI audit reported zero npm vulnerabilities (0 low/moderate/high/critical), but the workflow currently logs advisories rather than failing on high/critical findings.
+- **Architecture / maintainability:** `src/App.tsx` is about 3,273 lines with 57 React hook calls; `game_commands.rs` is about 5,804 lines/225 functions; `match_state.rs` is about 2,687 lines/117 functions. These are maintainability risks, not confirmed functional defects; split only along complete feature boundaries with regression coverage.
+- **Documentation drift:** `feature_registry.json`, `WINDOWS_MVP_GUIDE.md`, the Phase 4B design, and the pre-implementation engine specification were stale relative to current code. This audit updates the registry and archive/status notes, but the full feature parity matrix still requires a row-by-row source/test review.
 
 ## Evidence discipline
 
