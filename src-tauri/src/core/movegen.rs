@@ -142,6 +142,7 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     if !(1..=6).contains(&dice.d1)
         || !(1..=6).contains(&dice.d2)
         || !board.is_valid()
+        || board.is_game_over()
     {
         return Vec::new();
     }
@@ -388,6 +389,7 @@ mod tests {
         assert!(board.is_game_over());
 
         assert!(try_apply_step(&board, Player::Black, 1, 1).is_none());
+        assert!(generate_legal_moves(&board, Player::Black, DiceRoll::new(1, 2).unwrap()).is_empty());
     }
 
     #[test]
