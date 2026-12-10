@@ -255,6 +255,34 @@ mod saved_match_switch_tests {
     }
 
     #[test]
+    fn invalid_new_match_settings_do_not_archive_or_replace_the_active_autosave() {
+        let mut db = Database::open_in_memory().expect("in-memory database");
+        let mut active = MatchState::new(GameMode::FreePlay, 0, false, false);
+        active.turn_index = 1;
+        active.phase = TurnPhase::NeedRollOrDouble;
+        db.save_autosave(&active, &[], false, true)
+            .expect("save active autosave");
+
+        let invalid_settings = [
+            (GameMode::MatchPlay, 0, false, false),
+            (GameMode::FreePlay, 5, false, false),
+            (GameMode::FreePlay, 0, true, false),
+            (GameMode::MoneyGame, 0, false, false),
+        ];
+        for (mode, target_score, jacoby, beaver) in invalid_settings {
+            let result = prepare_new_match_and_persist(
+                &mut db, &active, &[], true, mode, target_score, jacoby, beaver,
+            );
+            assert!(result.is_err(), "invalid settings must be rejected: {mode:?}");
+            let autosave = db.load_autosave().expect("load autosave")
+                .expect("active autosave must remain");
+            assert_eq!(autosave.state, active, "failed setup must preserve active match");
+            assert!(db.list_matches().expect("list matches").is_empty(),
+                "failed setup must not archive the active match");
+        }
+    }
+
+    #[test]
     fn archiving_before_loading_another_match_preserves_the_active_match() {
         let mut db = Database::open_in_memory().expect("in-memory database");
         let mut active = MatchState::new(GameMode::MatchPlay, 5, false, false);
@@ -617,6 +645,9 @@ pub fn prepare_new_match_and_persist(
     beaver: bool,
 ) -> Result<MatchState, String> {
     let next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    // Reject invalid match settings before archiving the current game or replacing
+    // its autosave. Validation must precede every persistent side effect.
+    next_state.validate_for_play()?;
     db.archive_and_save_new_match(current, pending, &next_state, vs_computer)?;
     Ok(next_state)
 }
