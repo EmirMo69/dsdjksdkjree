@@ -25,7 +25,7 @@ function pendingDouble(turn: "White" | "Black"): MatchState {
     phase: "CubeOffered",
     dice: null,
     board: { points: Array(24).fill(0), bar: [0, 0], off: [0, 0] },
-    cube: { value: 2, owner: "White", offered_by: "White" },
+    cube: { value: 2, owner: null, offered_by: "White" },
     game_number: 1,
     turn_index: 5,
     move_history: [{

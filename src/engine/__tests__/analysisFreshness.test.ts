@@ -70,6 +70,7 @@ describe("cube decision advice freshness", () => {
     const base = makeSnapshot().state;
     return {
       ...base,
+      turn: "Black",
       turn_index: 2,
       phase: "CubeOffered" as const,
       cube: { value: 2, owner: null, offered_by: "White" as const },
