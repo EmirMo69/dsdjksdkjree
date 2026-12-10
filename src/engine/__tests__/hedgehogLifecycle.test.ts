@@ -1,6 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HedgeHogClient, HedgeHogShardedClient } from "../hedgehog";
 
+class OgxmCodecWorker {
+  static instances: OgxmCodecWorker[] = [];
+  static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  terminated = false;
+
+  constructor() {
+    OgxmCodecWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
+    OgxmCodecWorker.requests.push(message);
+    const result = message.action === "ogxmParse"
+      ? { success: true, json: { format: "OGXM/2", games: [] } }
+      : message.action === "ogxmSerialize"
+        ? { success: true, data: new Uint8Array([79, 71, 88, 77]).buffer }
+        : { success: false, error: "Unexpected action" };
+    queueMicrotask(() => this.onmessage?.({
+      data: { id: message.id, type: "result", result },
+    } as MessageEvent));
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
 class PendingWorker {
   static instances: PendingWorker[] = [];
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -69,6 +99,40 @@ class ThrowingRequestWorker {
     this.terminated = true;
   }
 }
+
+describe("HedgeHogClient OGXM binary codec", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    OgxmCodecWorker.instances = [];
+    OgxmCodecWorker.requests = [];
+  });
+
+  it("parses and serializes official OGXM binary through the worker without loading a model", async () => {
+    vi.stubGlobal("Worker", OgxmCodecWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+    const document = await client.parseOgxm(new Uint8Array([79, 71, 88, 77]).buffer);
+    const binary = await client.serializeOgxm(document);
+
+    expect(document).toEqual({ format: "OGXM/2", games: [] });
+    expect(Array.from(new Uint8Array(binary))).toEqual([79, 71, 88, 77]);
+    expect(OgxmCodecWorker.requests.map((request) => request.action)).toEqual([
+      "ogxmParse",
+      "ogxmSerialize",
+    ]);
+    expect(OgxmCodecWorker.requests[0].params?.data).toBeInstanceOf(ArrayBuffer);
+    expect(OgxmCodecWorker.requests[1].params?.json).toBe(JSON.stringify(document));
+    client.dispose();
+  });
+
+  it("rejects an empty OGXM buffer before starting the worker", async () => {
+    vi.stubGlobal("Worker", OgxmCodecWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+
+    await expect(client.parseOgxm(new ArrayBuffer(0))).rejects.toThrow("non-empty OGXM");
+    expect(OgxmCodecWorker.instances).toHaveLength(0);
+    client.dispose();
+  });
+});
 
 describe("HedgeHogClient live-turn interruption", () => {
   it("cancels the active and queued analysis so the next live request can restart cleanly", async () => {
