@@ -417,7 +417,11 @@ describe("Play integration", () => {
 
     render(<App />);
     await waitFor(() => {
-      expect(mocks.invoke.mock.calls.some(([command]) => command === "get_ai_best_move")).toBe(true);
+      expect(mocks.invoke.mock.calls.some(([command, args]) =>
+        command === "get_ai_best_move" &&
+        args?.expectedState === currentSnapshot.state &&
+        args?.expectedGeneration === generation
+      )).toBe(true);
       expect(mocks.invoke.mock.calls.some(([command, args]) =>
         command === "set_active_engine_kind" && args?.kind === "auto"
       )).toBe(true);
