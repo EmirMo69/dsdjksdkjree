@@ -247,6 +247,7 @@ export function App() {
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
+  const [clearPendingTrigger, setClearPendingTrigger] = useState(0);
   const uiAutosaveQueueRef = useRef(createSerialTaskQueue());
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
 
@@ -2367,8 +2368,16 @@ export function App() {
                         {tutorWarning.showHint ? "پنهان‌کردن Hint" : "نمایش Hint"}
                       </button>
                     ) : null}
-                    <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
-                      Reconsider — برگشت و اصلاح
+                    <button
+                      type="button"
+                      className="btn-small"
+                      onClick={() => {
+                        setTutorWarning(null);
+                        setPendingHint(null);
+                        setClearPendingTrigger((value) => value + 1);
+                      }}
+                    >
+                      Undo & rethink — واگرد و انتخاب دوباره
                     </button>
                     <button
                       type="button"
@@ -2472,6 +2481,7 @@ export function App() {
             }
             vsComputer={vsComputer}
             undoTrigger={undoTrigger}
+            clearPendingTrigger={clearPendingTrigger}
             onPlayMove={handlePlayMoveWithTutor}
             onPendingStateChange={(steps, swapped) => {
               const nextKey = steps.length && snapshot?.ogid
