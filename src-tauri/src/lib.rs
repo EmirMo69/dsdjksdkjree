@@ -91,7 +91,6 @@ pub fn run() {
             check_ai_cube,
             check_ai_turn_decision,
             apply_ai_cube_decision_from_hedgehog,
-            apply_ai_turn_decision_from_hedgehog,
             get_cube_offer_advice,
             get_cube_response_advice,
             get_beaver_response_advice,
