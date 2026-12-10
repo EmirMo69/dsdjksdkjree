@@ -840,6 +840,12 @@ impl MatchState {
         if self.phase != TurnPhase::GameOver {
             return Err("Current game is not over.".into());
         }
+        if self.mode == GameMode::MatchPlay
+            && (self.target_score == 0
+                || self.score.iter().any(|score| *score >= self.target_score))
+        {
+            return Err("The match is already complete or has an invalid target score.".into());
+        }
         if self.is_crawford {
             self.is_crawford = false;
             self.crawford_used = true;
@@ -2151,6 +2157,30 @@ mod next_game_lifecycle_tests {
         assert!(!state.crawford_used);
         assert_eq!(state.cube, CubeState::default());
         assert!(state.dice.is_none());
+    }
+
+    #[test]
+    fn next_game_rejects_malformed_game_over_state_after_match_target_is_reached() {
+        for score in [[5, 2], [2, 6]] {
+            let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+            state.score = score;
+            state.phase = TurnPhase::GameOver;
+            let before = serde_json::to_value(&state).unwrap();
+
+            assert!(state.start_next_game().is_err());
+            assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn next_game_rejects_match_play_with_zero_target_without_mutation() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.target_score = 0;
+        state.phase = TurnPhase::GameOver;
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.start_next_game().is_err());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
     }
 
     #[test]
