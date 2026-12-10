@@ -207,6 +207,30 @@ onmessage = async function(e) {
                 result = { loaded: engine.isModelLoaded() };
                 break;
 
+            case 'getLastLoadError':
+                result = {
+                    error: typeof engine.getLastLoadError === 'function'
+                        ? engine.getLastLoadError() : ''
+                };
+                break;
+
+            case 'isEnsemble':
+                result = typeof engine.isEnsemble === 'function'
+                    ? { success: true, isEnsemble: engine.isEnsemble() }
+                    : { success: false, error: 'Engine has no isEnsemble' };
+                break;
+
+            case 'getOpeningRoll':
+                if (typeof engine.getOpeningRoll !== 'function') {
+                    result = { success: false, error: 'Engine has no getOpeningRoll' };
+                } else {
+                    const roll = engine.getOpeningRoll();
+                    result = roll
+                        ? { openingRoll: roll }
+                        : { success: false, error: 'Engine returned no opening roll' };
+                }
+                break;
+
             case 'getNetworkConfig':
                 result = { config: engine.getNetworkConfig() };
                 break;
