@@ -5,6 +5,17 @@ use super::board::{Board, GameOutcomeType, Player};
 use super::dice::DiceRoll;
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 
+/// A Crawford game is due exactly once, at the first completed-game boundary
+/// where either player is one-away. The same predicate is used by validation
+/// and the next-game transition to prevent lifecycle rules from drifting.
+fn is_first_crawford_score(target_score: u32, score: [u32; 2], crawford_used: bool) -> bool {
+    target_score > 1
+        && !crawford_used
+        && score
+            .iter()
+            .any(|points| target_score.saturating_sub(*points) == 1)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameMode {
     FreePlay,
@@ -158,8 +169,11 @@ impl MatchState {
         if self.mode == GameMode::MatchPlay
             && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
         {
-            let one_away = self.score.iter().any(|score| self.target_score.saturating_sub(*score) == 1);
-            let expected_crawford = self.target_score > 1 && !self.crawford_used && one_away;
+            let expected_crawford = is_first_crawford_score(
+                self.target_score,
+                self.score,
+                self.crawford_used,
+            );
             if self.is_crawford != expected_crawford {
                 return Err("An active Match Play game must be Crawford exactly when the first one-away score is reached.".into());
             }
@@ -887,12 +901,12 @@ impl MatchState {
         if self.is_crawford {
             self.is_crawford = false;
             self.crawford_used = true;
-        } else if self.mode == GameMode::MatchPlay && self.target_score > 1 && !self.crawford_used {
-            let a_away = self.target_score.saturating_sub(self.score[0]);
-            let b_away = self.target_score.saturating_sub(self.score[1]);
-            if a_away == 1 || b_away == 1 {
-                self.is_crawford = true;
-            }
+        } else if self.mode == GameMode::MatchPlay {
+            self.is_crawford = is_first_crawford_score(
+                self.target_score,
+                self.score,
+                self.crawford_used,
+            );
         }
 
         self.game_number += 1;
@@ -2602,5 +2616,65 @@ mod resignation_history_tests {
         state.move_history.last_mut().unwrap().resignation_level = None;
         state.respond_resignation(false).unwrap();
         assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
+    }
+}
+
+
+#[cfg(test)]
+mod exhaustive_crawford_score_matrix_tests {
+    use super::*;
+
+    #[test]
+    fn first_crawford_game_is_selected_for_every_valid_match_score() {
+        for target in 1..=11 {
+            for white in 0..target {
+                for black in 0..target {
+                    let expected = target > 1 && (white + 1 == target || black + 1 == target);
+                    let mut state = MatchState::new(GameMode::MatchPlay, target, false, false);
+                    state.score = [white, black];
+                    state.phase = TurnPhase::GameOver;
+
+                    state.start_next_game().unwrap();
+
+                    assert_eq!(
+                        state.is_crawford,
+                        expected,
+                        "target={target}, score=({white},{black})"
+                    );
+                    assert!(!state.crawford_used);
+                    state.validate_for_play().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn post_crawford_never_reenters_crawford_for_any_valid_match_score() {
+        for target in 2..=11 {
+            for white in 0..target {
+                for black in 0..target {
+                    let mut state = MatchState::new(GameMode::MatchPlay, target, false, false);
+                    state.score = [white, black];
+                    state.phase = TurnPhase::GameOver;
+                    state.is_crawford = true;
+
+                    state.start_next_game().unwrap();
+
+                    assert!(!state.is_crawford, "target={target}, score=({white},{black})");
+                    assert!(state.crawford_used);
+                    state.validate_for_play().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_point_match_never_schedules_a_crawford_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        assert!(!state.is_crawford);
+        assert!(!state.crawford_used);
+        state.validate_for_play().unwrap();
     }
 }
