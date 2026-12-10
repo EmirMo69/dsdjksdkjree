@@ -2012,11 +2012,17 @@ export function App() {
             {activeEngine === "hedgehog" && (
               <label className="settings-field">
                 <span>مدل HedgeHog</span>
-                <select value={hedgehogModel} onChange={(e) => {
+                <select value={hedgehogModel} onChange={async (e) => {
                   const next = e.target.value as HedgeHogModelId;
-                  setHedgehogModel(next);
-                  try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                  clearHintResult();
+                  try {
+                    const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                    setSnapshot(cancelled);
+                    setHedgehogModel(next);
+                    try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
+                    clearHintResult();
+                  } catch (error) {
+                    setAnalysisError(String(error));
+                  }
                 }}>
                   <option value="fox">FOX v1.0 · سریع‌تر</option>
                   <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
@@ -2755,11 +2761,17 @@ export function App() {
           <HintPanel
             activeEngine={activeEngine}
             hedgehogModel={hedgehogModel}
-            onHedgehogModelChange={(model) => {
-              setHedgehogModel(model);
-              try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-              clearHintResult();
-              setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+            onHedgehogModelChange={async (model) => {
+              try {
+                const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                setSnapshot(cancelled);
+                setHedgehogModel(model);
+                try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
+                clearHintResult();
+                setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+              } catch (error) {
+                setAnalysisError(String(error));
+              }
             }}
             onEngineChange={async (next) => {
               try {

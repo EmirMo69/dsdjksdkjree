@@ -3127,8 +3127,8 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
 fn is_ai_controlled_decision(state: &MatchState, vs_computer: bool, auto_play: bool) -> bool {
     let decision_player = if state.phase == TurnPhase::ResignationOffered {
         match state.resignation_offer {
-            Some(offer) => offer.offered_by.opponent(),
-            None => return false,
+            Some(offer) if offer.offered_by == state.turn => offer.offered_by.opponent(),
+            _ => return false,
         }
     } else {
         state.turn
@@ -3152,6 +3152,7 @@ mod ai_decision_control_tests {
         });
         assert!(is_ai_controlled_decision(&state, true, false));
 
+        state.turn = Player::Black;
         state.resignation_offer = Some(ResignationOffer {
             offered_by: Player::Black,
             level: ResignationLevel::Single,
