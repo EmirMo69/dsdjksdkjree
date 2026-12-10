@@ -73,7 +73,9 @@ describe("cube decision advice freshness", () => {
       turn: "Black",
       turn_index: 2,
       phase: "CubeOffered" as const,
-      cube: { value: 2, owner: null, offered_by: "White" as const },
+      // A pending Double records the offer but does not change the cube value
+      // or owner until the responder chooses Take.
+      cube: { value: 1, owner: null, offered_by: "White" as const },
       move_history: [{
         game_number: 1,
         turn_index: 2,
@@ -81,8 +83,16 @@ describe("cube decision advice freshness", () => {
         action_type: "double_offer" as const,
         dice: null,
         steps: [],
-        board_before: null,
-        cube_context_before: null,
+        board_before: base.board,
+        cube_context_before: {
+          mode: base.mode,
+          target_score: base.target_score,
+          score: [...base.score] as [number, number],
+          is_crawford: base.is_crawford,
+          jacoby: base.jacoby,
+          beaver: base.beaver,
+          cube: { value: 1, owner: null, offered_by: null },
+        },
         board_after: base.board,
       }],
     };
