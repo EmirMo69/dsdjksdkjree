@@ -14,7 +14,7 @@ import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPosition
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
-import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase } from "./engine/replayState";
+import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldCancelComputerTurnBeforeModeSwitch, shouldRunComputerTurn } from "./engine/autoPlay";
@@ -2436,7 +2436,7 @@ export function App() {
                     : state.move_history[replayIndex].board_after)
                 : state.board
             }
-            turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
+            turn={replayIndex !== null ? (getReplayTurn(state.move_history[replayIndex]) ?? state.turn) : state.turn}
             phase={
               replayIndex !== null
                 ? (getReplayResignationPhase(state.move_history[replayIndex], replayBefore) ??

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CubeState, TurnRecord } from "../../types/game";
-import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase } from "../replayState";
+import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
 
 const initialCube: CubeState = { value: 1, owner: null, offered_by: null };
 
@@ -86,6 +86,7 @@ describe("historical resignation replay", () => {
     expect(getReplayResignationPhase(response, true)).toBe("ResignationOffered");
     expect(getReplayResignationOffer(response, false)).toBeNull();
     expect(getReplayResignationPhase(response, false)).toBe("NeedMove");
+    expect(getReplayTurn(response)).toBe("White");
   });
 
   it("ends the replayed match after a whole-match resignation is accepted", () => {

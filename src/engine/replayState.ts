@@ -1,4 +1,4 @@
-import type { CubeState, ResignationOffer, TurnPhase, TurnRecord } from "../types/game";
+import type { CubeState, Player, ResignationOffer, TurnPhase, TurnRecord } from "../types/game";
 
 /**
  * Reconstructs the cube after a recorded action for board replay.
@@ -86,5 +86,16 @@ export function getReplayResignationPhase(
   if (!RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) return null;
   if (before) return "ResignationOffered";
   if (record.action_type.endsWith("_reject")) return resignationResumePhase(record);
-  return record.resignation_level === "Match" ? "MatchOver" : "GameOver";
+  return record.action_type.startsWith("match_resignation_") || record.resignation_level === "Match"
+    ? "MatchOver"
+    : "GameOver";
+}
+
+/** The offerer remains the turn owner throughout a resignation offer and response. */
+export function getReplayTurn(record: TurnRecord | null | undefined): Player | null {
+  if (!record) return null;
+  if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) {
+    return record.player === "White" ? "Black" : "White";
+  }
+  return record.player;
 }
