@@ -3304,7 +3304,7 @@ pub async fn play_ai_turn(
         let gnubg = Arc::clone(&app.gnubg);
         let hint_state = analysis_state;
         let take_equity = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_no_double_equity(&hint_state, 0).ok()
+            gnubg.analyze_no_double_equity(&hint_state, CUBE_TUTOR_LOOKAHEAD_ROLLS).ok()
         })
         .await
         .ok()
