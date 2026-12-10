@@ -2015,7 +2015,7 @@ export function App() {
                   const next = e.target.value as HedgeHogModelId;
                   try {
                     await cancelAiTurn();
-                      setHedgehogModel(next);
+                    setHedgehogModel(next);
                     try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
                     clearHintResult();
                   } catch (error) {
@@ -2768,7 +2768,6 @@ export function App() {
             onHedgehogModelChange={async (model) => {
               try {
                 await cancelAiTurn();
-                setSnapshot(cancelled);
                 setHedgehogModel(model);
                 try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
                 clearHintResult();
@@ -2780,7 +2779,6 @@ export function App() {
             onEngineChange={async (next) => {
               try {
                 await cancelAiTurn();
-                setSnapshot(cancelled);
                 if (next !== "hedgehog") {
                   await invoke("set_active_engine_kind", { kind: next });
                 }
