@@ -2464,7 +2464,13 @@ export function App() {
                 : state.cube
             }
             canDouble={replayIndex === null && can_double && state.phase !== "OpeningRoll"}
-            beaverAllowed={state.mode === "MoneyGame" && state.beaver && state.cube.value <= 16}
+            beaverAllowed={
+              state.mode === "MoneyGame" &&
+              state.beaver &&
+              (replayIndex !== null
+                ? getReplayCubeAtHistory(state.move_history, replayIndex, replayBefore).value
+                : state.cube.value) <= 16
+            }
             pipWhite={
               replayIndex !== null && state.move_history[replayIndex]
                 ? computePipCount(replayBefore && state.move_history[replayIndex].board_before
