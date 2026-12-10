@@ -745,26 +745,17 @@ export function App() {
           await sleep(pace.roll);
           if (cancelled) return;
 
-          // HedgeHog supplies offline resignation probabilities. Jacoby/Beaver
-          // cube decisions still use GNUbg when available, but must not prevent
-          // the offline resignation check from running first.
+          // The live AI may make a cube decision, but it never offers resignation.
+          // Standard positions use HedgeHog 2-ply; Jacoby/Beaver keep GNUbg's
+          // verified cube path. Both paths are revalidated against this snapshot.
           const requiresGnuBgCubeRules =
             snapshot.state.mode === "MoneyGame" &&
             (snapshot.state.jacoby || snapshot.state.beaver);
-          const useHedgeHogResignation = activeEngine !== "gnubg";
-          let cubeSnap = snapshot;
+          let cubeSnap: MatchSnapshot;
 
-          if (!useHedgeHogResignation) {
-            cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
-              expectedGeneration,
-              includeCube: true,
-              includeResignation: true,
-              autoPlay,
-            });
-            if (cancelled) return;
-          } else {
+          if (activeEngine === "hedgehog" && !requiresGnuBgCubeRules && snapshot.can_double) {
             try {
-              if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog pre-roll analysis.");
+              if (!snapshot.ogid) throw new Error("Missing OGID for HedgeHog cube analysis.");
               const cubeOwner: "center" | "self" | "opponent" =
                 snapshot.state.cube.owner === null
                   ? "center"
@@ -773,79 +764,45 @@ export function App() {
                     : "opponent";
               const scoreIndex = snapshot.state.turn === "White" ? 0 : 1;
               const matchLength = snapshot.state.mode === "MatchPlay" ? snapshot.state.target_score : 0;
-              const getDecision = (depth: 0 | 2) =>
-                hedgeHogSharded.getCubeDecision(
-                  snapshot.ogid!,
-                  snapshot.state.cube.value,
-                  cubeOwner,
-                  matchLength,
-                  snapshot.state.score[scoreIndex],
-                  snapshot.state.score[1 - scoreIndex],
-                  depth,
-                  snapshot.state.is_crawford,
-                  hedgehogModel,
-                  "high"
-                );
-
-              let cubeDecision = await getDecision(0);
+              const cubeDecision = await hedgeHogSharded.getCubeDecision(
+                snapshot.ogid,
+                snapshot.state.cube.value,
+                cubeOwner,
+                matchLength,
+                snapshot.state.score[scoreIndex],
+                snapshot.state.score[1 - scoreIndex],
+                2,
+                snapshot.state.is_crawford,
+                hedgehogModel,
+                "high"
+              );
               if (!cubeDecision.eval) {
-                throw new Error("HedgeHog static cube analysis returned no probability vector.");
+                throw new Error("HedgeHog 2-ply cube analysis returned no evaluation.");
               }
-              if (cubeDecision.eval.win === 0) {
-                cubeDecision = await getDecision(2);
-                if (!cubeDecision.eval) {
-                  throw new Error("HedgeHog 2-ply confirmation returned no probability vector.");
-                }
-              }
-              const evaluation = cubeDecision.eval;
-              const canUseHedgeHogCube = !requiresGnuBgCubeRules;
-              cubeSnap = await invoke<MatchSnapshot>("apply_ai_turn_decision_from_hedgehog", {
+              cubeSnap = await invoke<MatchSnapshot>("apply_ai_cube_decision_from_hedgehog", {
                 expectedState: snapshot.state,
                 expectedGeneration,
-                shouldDouble: canUseHedgeHogCube && cubeDecision.shouldDouble,
-                cubeDisabled: !canUseHedgeHogCube || cubeDecision.cubeDisabled,
-                probabilities: {
-                  p0_win: evaluation.win,
-                  p1_win_gammon: evaluation.gammon_win,
-                  p2_win_bg: evaluation.bg_win,
-                  p3_lose_gammon: evaluation.gammon_loss,
-                  p4_lose_bg: evaluation.bg_loss,
-                },
+                shouldDouble: cubeDecision.shouldDouble,
+                cubeDisabled: cubeDecision.cubeDisabled,
                 autoPlay,
               });
-              if (cancelled) return;
-
-              // In Jacoby/Beaver Money Game, GNUbg owns the nested cube response.
-              // Run it only after HedgeHog has had the chance to offer resignation.
-              if (
-                requiresGnuBgCubeRules &&
-                cubeSnap.state.phase === "NeedRollOrDouble"
-              ) {
-                cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
-                  expectedGeneration,
-                  includeCube: true,
-                  includeResignation: false,
-                  autoPlay,
-                });
-              }
             } catch (error) {
               if (cancelled) return;
-              // If the local WASM/API path is unavailable, retain the GNUbg fallback.
+              // Never stall the live turn if the local cube API is unavailable.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
                 expectedGeneration,
                 includeCube: true,
-                includeResignation: true,
                 autoPlay,
               });
             }
-            if (cancelled) return;
+          } else {
+            cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+              expectedGeneration,
+              includeCube: true,
+              autoPlay,
+            });
           }
-
-          if (cubeSnap.state.phase === "ResignationOffered") {
-            setSnapshot(cubeSnap);
-            setStatusMsg("رایانه با تشخیص باخت قطعی، پیشنهاد تسلیم داده است.");
-            return;
-          }
+          if (cancelled) return;
           if (cubeSnap.state.phase === "CubeOffered") {
             playCubeOfferSound();
             setSnapshot(cubeSnap);
@@ -853,8 +810,6 @@ export function App() {
             setStatusMsg("رایانه پیشنهاد دوبرابر کردن مکعب را داده است.");
             return;
           }
-          // If the resignation/cube analysis observed a different position,
-          // never roll against that stale AI cycle.
           if (
             cubeSnap.state.id !== snapshot.state.id ||
             cubeSnap.state.turn_index !== snapshot.state.turn_index ||
