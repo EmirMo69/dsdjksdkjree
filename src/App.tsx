@@ -2597,6 +2597,7 @@ export function App() {
               )}
             </div>
             {showTutorSettings && tutorMode === "tutor" && (
+              <>
               <label className="settings-field tutor-settings-field">
                 <span>کمک برای</span>
                 <select value={tutorHelpFor} onChange={(event) => changeTutorHelpFor(event.target.value as TutorHelpFor)}>
@@ -2619,6 +2620,7 @@ export function App() {
                   <option value="blunders">فقط خطاهای فاحش</option>
                 </select>
               </label>
+              </>
             )}
             <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
               <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => changeTutorMode("hands_off")}>
