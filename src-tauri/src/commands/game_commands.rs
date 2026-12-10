@@ -3059,6 +3059,7 @@ pub fn apply_ai_cube_decision_from_hedgehog(
 #[tauri::command]
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
+    expected_state: MatchState,
     expected_generation: u64,
     include_cube: bool,
     auto_play: bool,
@@ -3066,7 +3067,9 @@ pub async fn check_ai_turn_decision(
     let state = {
         // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
+        {
             return Ok(build_snapshot(&guard));
         }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
