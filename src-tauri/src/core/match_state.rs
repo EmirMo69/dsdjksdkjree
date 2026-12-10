@@ -58,6 +58,9 @@ pub struct TurnRecord {
     pub turn_index: u32,
     pub player: Player,
     pub action_type: String, // "move", "no_double", cube responses, or resignation actions
+    /// Resignation scope on offer and response events; absent on legacy records and other actions.
+    #[serde(default)]
+    pub resignation_level: Option<ResignationLevel>,
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
@@ -362,6 +365,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: offerer,
             action_type: "double_offer".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -398,6 +402,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: responder,
                 action_type: "double_pass".into(),
+                resignation_level: None,
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -423,6 +428,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: responder,
                 action_type: "beaver_offer".into(),
+                resignation_level: None,
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -443,6 +449,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: responder,
             action_type: "double_take".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -470,6 +477,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: responder,
             action_type: if take { "beaver_take" } else { "beaver_pass" }.into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -501,6 +509,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: self.turn,
             action_type: "no_double".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -542,6 +551,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: self.turn,
                 action_type: "pass_no_legal_move".into(),
+                resignation_level: None,
                 dice: Some(roll),
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -671,6 +681,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: self.turn,
             action_type: "move".into(),
+            resignation_level: None,
             dice: Some(roll),
             steps,
             board_before: Some(board_before),
@@ -747,6 +758,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: loser,
             action_type: "resignation_offer".into(),
+            resignation_level: Some(level),
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -796,6 +808,7 @@ impl MatchState {
                 (_, true) => "resignation_accept",
                 (_, false) => "resignation_reject",
             }.into(),
+            resignation_level: Some(offer.level),
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -2153,6 +2166,7 @@ mod history_compatibility_tests {
             turn_index: 1,
             player: Player::White,
             action_type: "move".into(),
+            resignation_level: None,
             dice: Some(DiceRoll::new(1, 2).unwrap()),
             steps: vec![],
             board_before: Some(Board::standard()),
@@ -2491,5 +2505,21 @@ mod scoring_regression_tests {
             match_state.last_game_winner,
             Some((Player::White, GameOutcomeType::Normal, 2))
         );
+    }
+}
+
+
+#[cfg(test)]
+mod resignation_history_tests {
+    use super::*;
+
+    #[test]
+    fn resignation_level_is_kept_on_offer_and_response_records() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
+        state.respond_resignation(false).unwrap();
+        assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
     }
 }

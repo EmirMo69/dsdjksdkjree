@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Board;
 use super::dice::DiceRoll;
-use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationOffer, TurnPhase, TurnRecord};
+use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord};
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
@@ -13,6 +13,8 @@ pub struct OgxmTurn {
     pub turn_index: u32,
     pub player: Player,
     pub action_type: String,
+    #[serde(default)]
+    pub resignation_level: Option<ResignationLevel>,
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     #[serde(default)]
@@ -68,6 +70,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
                 turn_index: r.turn_index,
                 player: r.player,
                 action_type: r.action_type.clone(),
+                resignation_level: r.resignation_level,
                 dice: r.dice,
                 steps: r.steps.clone(),
                 board_before: r.board_before.clone(),
@@ -181,6 +184,26 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             }
         }
 
+        let is_resignation_action = matches!(
+            record.action_type.as_str(),
+            "resignation_offer" | "resignation_accept" | "resignation_reject"
+                | "match_resignation_accept" | "match_resignation_reject"
+        );
+        if record.resignation_level.is_some() && !is_resignation_action {
+            return Err("OGXM non-resignation history record contains a resignation level.".into());
+        }
+        if let Some(level) = record.resignation_level {
+            let is_match_action = record.action_type.starts_with("match_resignation_");
+            if is_match_action != (level == ResignationLevel::Match) {
+                return Err("OGXM resignation level does not match its recorded action type.".into());
+            }
+            if level == ResignationLevel::Match
+                && record.cube_context_before.as_ref().is_some_and(|context| context.mode != GameMode::MatchPlay)
+            {
+                return Err("OGXM match resignation is recorded outside Match Play.".into());
+            }
+        }
+
         match record.action_type.as_str() {
             "move" => {
                 let dice = record.dice.ok_or("OGXM checker move is missing its dice.")?;
@@ -259,7 +282,13 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
                     }
                     _ => true,
                 };
+                let resignation_level_matches = match (prior.resignation_level, record.resignation_level) {
+                    (Some(offered), Some(responded)) => offered == responded,
+                    (None, None) => true,
+                    _ => false,
+                };
                 if prior.action_type != "resignation_offer"
+                    || !resignation_level_matches
                     || record.player != prior.player.opponent()
                     || (is_match_response
                         && (prior.cube_context_before.as_ref()
@@ -394,6 +423,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
             turn_index: m.turn_index,
             player: m.player,
             action_type: m.action_type,
+            resignation_level: m.resignation_level,
             dice: m.dice,
             steps: m.steps,
             board_before: m.board_before,
@@ -462,6 +492,46 @@ mod pre_action_board_ogxm_tests {
         assert_eq!(decoded.turn, Player::White);
         assert_eq!(decoded.cube.value, 4);
         assert_eq!(decoded.cube.offered_by, Some(Player::Black));
+    }
+
+    #[test]
+    fn ogxm_round_trip_preserves_resignation_level_on_offer_and_response() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        assert_eq!(decoded.move_history[0].resignation_level, Some(ResignationLevel::Gammon));
+        assert_eq!(decoded.move_history[1].resignation_level, Some(ResignationLevel::Gammon));
+    }
+
+    #[test]
+    fn legacy_ogxm_without_resignation_level_remains_importable() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.respond_resignation(false).unwrap();
+        let encoded = encode_ogxm(&state).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        for movement in value["moves"].as_array_mut().unwrap() {
+            movement.as_object_mut().unwrap().remove("resignation_level");
+        }
+        let decoded = decode_ogxm(&value.to_string()).unwrap();
+        assert!(decoded.move_history.iter().all(|record| record.resignation_level.is_none()));
+    }
+
+    #[test]
+    fn ogxm_rejects_mismatched_resignation_levels_between_offer_and_response() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        state.respond_resignation(false).unwrap();
+        let encoded = encode_ogxm(&state).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        value["moves"][1]["resignation_level"] = serde_json::json!("Single");
+        let error = decode_ogxm(&value.to_string()).unwrap_err();
+        assert!(error.contains("does not match its preceding offer"));
     }
 
     #[test]

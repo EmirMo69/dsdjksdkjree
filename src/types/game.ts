@@ -65,6 +65,8 @@ export interface TurnRecord {
   turn_index: number;
   player: Player;
   action_type: string;
+  /** Resignation scope on offer and response records; absent on legacy records. */
+  resignation_level?: ResignationLevel | null;
   dice: DiceRoll | null;
   steps: CheckerStep[];
   /** Exact board before the action; absent on legacy saved match records. */
