@@ -799,8 +799,9 @@ impl MatchState {
         let cube_context_before = self.cube_decision_context();
         // Backfill the offer's scope when responding to a legacy saved match
         // whose historical offer predates the structured resignation field.
+        let game_number = self.game_number;
         if let Some(previous_offer) = self.move_history.last_mut().filter(|record| {
-            record.game_number == self.game_number
+            record.game_number == game_number
                 && record.action_type == "resignation_offer"
                 && record.player == offer.offered_by
         }) {
