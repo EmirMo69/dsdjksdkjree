@@ -939,10 +939,9 @@ mod cube_offer_decision_lifecycle_tests {
     #[test]
     fn double_offer_advice_remains_current_only_while_offer_is_pending() {
         let expected = expected_decision();
-        let mut current = recorded_action(&expected, "double_offer");
-        current.phase = TurnPhase::CubeOffered;
-        current.turn = expected.turn.opponent();
-        current.cube.offered_by = Some(expected.turn);
+        let mut current = expected.clone();
+        current.offer_double().expect("the captured pre-roll double is legal");
+        assert_eq!(current.turn, expected.turn.opponent());
         assert!(cube_decision_action_is_current(&current, &expected));
 
         let mut wrong_responder = current.clone();
