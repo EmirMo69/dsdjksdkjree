@@ -36,9 +36,48 @@
         throw new Error("HedgeHog returned a non-finite equity value.");
       }
 
+      // Exercise the documented public model/position/feature API against the
+      // actual bundled WASM, not only the TypeScript mock-worker contract.
+      const modelLoaded = await hedgeHog.isModelLoaded();
+      const ensemble = await hedgeHog.isEnsemble();
+      const networkConfig = await hedgeHog.getNetworkConfig();
+      const modelMetadata = await hedgeHog.getModelMetadata();
+      const loadError = await hedgeHog.getLastLoadError();
+      const startingPosition = await hedgeHog.getStartingPosition();
+      const openingRoll = await hedgeHog.getOpeningRoll();
+      const startingPositionValid = await hedgeHog.isValidOgid(startingPosition);
+      const directMoves = await hedgeHog.getMoves(ogid, 3, 1);
+      const legalMoveCount = await hedgeHog.countMoves(ogid, 3, 1);
+      const expertFeatures = await hedgeHog.getExpertFeatures(ogid);
+      const activations = await hedgeHog.getActivations(ogid);
+      if (!modelLoaded || typeof ensemble !== "boolean" ||
+          !(typeof networkConfig === "string" || (networkConfig && typeof networkConfig === "object")) ||
+          !modelMetadata || typeof modelMetadata !== "object" || typeof loadError !== "string" ||
+          !startingPositionValid || ![0, 1].includes(openingRoll.startingColor) || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
+          !openingRoll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6) ||
+          directMoves.length !== legalMoveCount || !directMoves.length ||
+          !expertFeatures || typeof expertFeatures !== "object" ||
+          !activations.arch || !activations.input || !activations.output) {
+        throw new Error("One or more documented HedgeHog model/position/feature APIs returned an invalid result.");
+      }
+
       // Published OGX cube API: benchmark static and 2-ply decisions, and
       // verify that a Crawford position disables the cube.
       const cubeOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:0:0:0:1";
+      const simplifiedDouble = await hedgeHog.shouldDouble({
+        ogid: cubeOgid, cubeValue: 1, cubeOwner: "center",
+        matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false
+      });
+      const simplifiedTake = await hedgeHog.shouldTake({
+        ogid: cubeOgid, cubeValue: 1, cubeOwner: "center",
+        matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false
+      });
+      if (typeof simplifiedDouble.shouldDouble !== "boolean" ||
+          typeof simplifiedDouble.action !== "string" ||
+          typeof simplifiedTake.shouldTake !== "boolean" ||
+          typeof simplifiedTake.cubeDisabled !== "boolean") {
+        throw new Error("HedgeHog simplified cube wrappers returned incomplete results.");
+      }
       const cubeStaticStart = performance.now();
       const cubeStatic = await hedgeHog.getCubeDecision(cubeOgid, 1, "center", 0, 0, 0, 0, false);
       const cubeStaticMs = performance.now() - cubeStaticStart;
@@ -205,6 +244,13 @@
       window.__hedgehogSmokeResult = {
         success: true,
         evaluation,
+        publicApi: {
+          modelLoaded, ensemble, networkConfig, modelMetadata, loadError,
+          startingPosition, openingRoll, legalMoveCount,
+          expertFeatureCount: Object.keys(expertFeatures).length,
+          activationLayers: Object.keys(activations),
+          simplifiedDouble, simplifiedTake
+        },
         moveCount: moves.length,
         blackMoveCount: blackMoves.length,
         whiteSuccessorMetadata,

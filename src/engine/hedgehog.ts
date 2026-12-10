@@ -20,6 +20,32 @@ export interface HedgeHogEval {
 
 export type HedgeHogCubeOwner = "center" | "self" | "opponent";
 
+export interface HedgeHogBestMove {
+  resulting_ogid: string;
+  move_notation: string;
+  ply: number;
+  equity_nply: number;
+  cubeful_equity_nply?: number;
+  eval: HedgeHogEval;
+}
+export interface HedgeHogShouldDouble { shouldDouble: boolean; action: string; }
+export interface HedgeHogShouldTake {
+  shouldTake: boolean; takePoint?: number; winProb?: number; equity?: number;
+  cubeDisabled: boolean; reason?: string;
+}
+export interface HedgeHogCubeContext {
+  ogid: string; cubeValue?: number; cubeOwner?: HedgeHogCubeOwner;
+  matchLength?: number; myScore?: number; oppScore?: number; isCrawford?: boolean;
+}
+export interface HedgeHogOpeningRoll { startingColor: 0 | 1; dice: [number, number]; }
+export interface HedgeHogActivations {
+  arch: Record<string, number>;
+  input: { indices: number[]; counts: number[]; num_active: number };
+  hidden1: number[]; hidden2: number[]; expert_features: number[];
+  expert_names: string[]; expert_hidden: number[]; output: number[];
+  [key: string]: unknown;
+}
+
 export interface HedgeHogCubeDecision {
   action: string;
   shouldDouble: boolean;
@@ -281,6 +307,17 @@ export class HedgeHogClient {
     this.loadedModel = modelId;
   }
 
+
+  private enqueueWorkerTask<T>(task: () => Promise<T>, priority: EngineTaskPriority = "normal"): Promise<T> {
+    const generation = this.lifecycleGeneration;
+    return this.engineQueue.run(async () => {
+      this.assertGeneration(generation);
+      await this.ensureWorker();
+      this.assertGeneration(generation);
+      return task();
+    }, priority);
+  }
+
   async loadModel(modelId: HedgeHogModelId = "fox"): Promise<void> {
     await this.enqueueModelTask(modelId, async () => undefined);
   }
@@ -296,7 +333,163 @@ export class HedgeHogClient {
     });
   }
 
-  async getMoves(ogid: string, d1: number, d2: number, ply = 2, playedBoard?: string, modelId: HedgeHogModelId = "fox", priority: EngineTaskPriority = "normal"): Promise<HedgeHogMove[]> {
+
+
+  /** Decode an OGXM binary match using the bundled public libogxm WASM bindings. */
+  async parseOgxm(data: ArrayBuffer): Promise<unknown> {
+    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) throw new Error("A non-empty OGXM binary buffer is required.");
+    return this.enqueueWorkerTask(async () => {
+      const transferable = data.slice(0);
+      const result = await this.request<{ success: boolean; json?: unknown; error?: string; code?: string }>(
+        "ogxmParse", { data: transferable }, [transferable]
+      );
+      if (!result.success || result.json === undefined) {
+        const version = result.code === "VERSION_MISMATCH" ? " (engine reader is older than this OGXM file)" : "";
+        throw new Error((result.error || "HedgeHog could not parse the OGXM match.") + version);
+      }
+      return result.json;
+    });
+  }
+
+  /** Encode an OGXM JSON match into the binary format. */
+  async serializeOgxm(document: unknown): Promise<ArrayBuffer> {
+    let json: string;
+    try {
+      const serialized = JSON.stringify(document);
+      if (typeof serialized !== "string") throw new Error("OGXM document must be a JSON value.");
+      json = serialized;
+    } catch (error) {
+      throw new Error(`OGXM document is not serializable: ${String(error)}`);
+    }
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ success: boolean; data?: ArrayBuffer; error?: string }>(
+        "ogxmSerialize", { json }
+      );
+      if (!result.success || !(result.data instanceof ArrayBuffer) || result.data.byteLength === 0) {
+        throw new Error(result.error || "HedgeHog could not serialize the OGXM match.");
+      }
+      return result.data;
+    });
+  }
+
+  /** Published OGXEngine model metadata and introspection APIs. */
+
+  async getLastLoadError(): Promise<string> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ error?: string }>("getLastLoadError");
+      return typeof result.error === "string" ? result.error : "";
+    });
+  }
+
+  async isModelLoaded(): Promise<boolean> {
+    return this.enqueueWorkerTask(async () => (await this.request<{ loaded: boolean }>("isModelLoaded")).loaded === true);
+  }
+
+  async isEnsemble(modelId: HedgeHogModelId = "fox"): Promise<boolean> {
+    return this.enqueueModelTask(modelId, async () => (await this.request<{ isEnsemble: boolean }>("isEnsemble")).isEnsemble === true);
+  }
+
+  async getNetworkConfig(modelId: HedgeHogModelId = "fox"): Promise<string | Record<string, unknown>> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ config?: string | Record<string, unknown> }>("getNetworkConfig");
+      if (result.config === undefined || result.config === null) throw new Error("HedgeHog did not return network configuration.");
+      return result.config;
+    });
+  }
+
+  async getModelMetadata(modelId: HedgeHogModelId = "fox"): Promise<Record<string, unknown>> {
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ metadata?: Record<string, unknown> }>("getModelMetadata");
+      if (!result.metadata) throw new Error("HedgeHog did not return model metadata.");
+      return result.metadata;
+    });
+  }
+
+  async isValidOgid(ogid: string): Promise<boolean> {
+    if (!ogid) return false;
+    return this.enqueueWorkerTask(async () => (await this.request<{ valid: boolean }>("isValidOgid", { ogid })).valid === true);
+  }
+
+  async getStartingPosition(): Promise<string> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ ogid?: string }>("getStartingPosition");
+      if (typeof result.ogid !== "string" || !result.ogid) throw new Error("HedgeHog did not return its starting position.");
+      return result.ogid;
+    });
+  }
+
+  async getOpeningRoll(): Promise<HedgeHogOpeningRoll> {
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ openingRoll?: HedgeHogOpeningRoll; success?: boolean; error?: string }>("getOpeningRoll");
+      const roll = result.openingRoll;
+      if (result.success === false || !roll || ![0, 1].includes(roll.startingColor) ||
+          !Array.isArray(roll.dice) || roll.dice.length !== 2 ||
+          !roll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
+        throw new Error(result.error || `HedgeHog returned an invalid opening roll: ${JSON.stringify(roll)}`);
+      }
+      return { startingColor: roll.startingColor as 0 | 1, dice: [roll.dice[0], roll.dice[1]] };
+    });
+  }
+
+  async countMoves(ogid: string, d1: number, d2: number): Promise<number> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) throw new Error("Dice values must be integers from 1 to 6.");
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{ count: number }>("countMoves", { ogid, d1, d2 });
+      if (!Number.isInteger(result.count) || result.count < 0) throw new Error("HedgeHog returned an invalid legal-move count.");
+      return result.count;
+    });
+  }
+
+  async getExpertFeatures(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<Record<string, number | string | boolean>> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; features?: Record<string, number | string | boolean>; error?: string }>("getExpertFeatures", { ogid });
+      if (!result.success || !result.features) throw new Error(result.error || "HedgeHog could not extract expert features.");
+      return result.features;
+    });
+  }
+
+  async getActivations(ogid: string, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogActivations> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogActivations>>("getActivations", { ogid });
+      if (!result.success || !result.arch || !result.input || !result.output) throw new Error(result.error || "HedgeHog could not return network activations.");
+      return result as HedgeHogActivations;
+    });
+  }
+
+  async findBestMove(ogid: string, d1: number, d2: number, ply = 1, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogBestMove> {
+    if (!ogid) throw new Error("A valid OGID position is required.");
+    if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) throw new Error("Dice values must be integers from 1 to 6.");
+    const safePly = Math.max(1, Math.min(2, Math.trunc(ply)));
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; move?: HedgeHogBestMove; error?: string }>("findBestMove", { ogid, d1, d2, ply: safePly });
+      if (!result.success || !result.move) throw new Error(result.error || "HedgeHog could not find a best move.");
+      return result.move;
+    });
+  }
+
+  async shouldDouble(context: HedgeHogCubeContext, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogShouldDouble> {
+    if (!context.ogid) throw new Error("A valid OGID position is required.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; shouldDouble?: boolean; action?: string; error?: string }>("shouldDouble", { ...context });
+      if (!result.success || typeof result.shouldDouble !== "boolean" || typeof result.action !== "string") throw new Error(result.error || "HedgeHog could not determine the double decision.");
+      return { shouldDouble: result.shouldDouble, action: result.action };
+    });
+  }
+
+  async shouldTake(context: HedgeHogCubeContext, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogShouldTake> {
+    if (!context.ogid) throw new Error("A valid OGID position is required.");
+    return this.enqueueModelTask(modelId, async () => {
+      const result = await this.request<{ success: boolean; error?: string } & Partial<HedgeHogShouldTake>>("shouldTake", { ...context });
+      if (!result.success || typeof result.shouldTake !== "boolean" || typeof result.cubeDisabled !== "boolean") throw new Error(result.error || "HedgeHog could not determine the take decision.");
+      return result as HedgeHogShouldTake;
+    });
+  }
+
+  /** Public OGXEngine getMoves: direct neural evaluation with no lookahead (1-ply). */
+  async getMoves(ogid: string, d1: number, d2: number, ply = 1, playedBoard?: string, modelId: HedgeHogModelId = "fox", priority: EngineTaskPriority = "normal"): Promise<HedgeHogMove[]> {
     if (!ogid) throw new Error("A valid OGID position is required.");
     if (![d1, d2].every((die) => Number.isInteger(die) && die >= 1 && die <= 6)) {
       throw new Error("Dice values must be integers from 1 to 6.");
@@ -314,6 +507,22 @@ export class HedgeHogClient {
       }
       return result.moves;
     }, priority);
+  }
+
+
+  /** Exact public API alias for getMovesNPly. */
+  async getMovesNPly(ogid: string, d1: number, d2: number, ply: 1 | 2 = 2, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogMove[]> {
+    return this.getMoves(ogid, d1, d2, ply, undefined, modelId);
+  }
+
+  /** Exact public API alias for findBestMove2Ply. */
+  async findBestMove2Ply(ogid: string, d1: number, d2: number, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogBestMove> {
+    return this.findBestMove(ogid, d1, d2, 2, modelId);
+  }
+
+  /** Exact public API alias for findBestMoveNPly (community build clamps to 2-ply). */
+  async findBestMoveNPly(ogid: string, d1: number, d2: number, ply: 1 | 2 = 2, modelId: HedgeHogModelId = "fox"): Promise<HedgeHogBestMove> {
+    return this.findBestMove(ogid, d1, d2, ply, modelId);
   }
 
   async getMovesShard(
