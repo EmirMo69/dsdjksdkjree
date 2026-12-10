@@ -3161,14 +3161,16 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // commits first and is returned below, or cancellation wins. Returning the
     // authoritative snapshot prevents the UI from retaining pre-roll state when
     // an AI turn was interrupted after rolling but before applying its move.
-    let snapshot = {
-        let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    {
+        let _current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
-        build_snapshot(&current)
-    };
+    }
     persist_autosave_state(&app, false)?;
-    Ok(snapshot)
+    // Read the authoritative state after persistence, not from the earlier
+    // cancellation lock scope: a user action may have committed between them.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    Ok(build_snapshot(&current))
 }
 
 fn is_ai_controlled_decision(state: &MatchState, vs_computer: bool, auto_play: bool) -> bool {
