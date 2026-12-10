@@ -2373,6 +2373,7 @@ export function App() {
                       className="btn-small"
                       onClick={() => {
                         setTutorWarning(null);
+                        setTutorFeedback(null);
                         setPendingHint(null);
                         setClearPendingTrigger((value) => value + 1);
                       }}
