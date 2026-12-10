@@ -2916,7 +2916,11 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
 /// within the maximum supported cube value (64). Keep advice, Auto-play,
 /// and game-review branches on the same rule as MatchState::respond_double.
 fn beaver_enabled_for_cube(mode: GameMode, beaver_enabled: bool, cube_value: u32) -> bool {
-    mode == GameMode::MoneyGame && beaver_enabled && cube_value <= 16
+    mode == GameMode::MoneyGame
+        && beaver_enabled
+        && cube_value > 0
+        && cube_value <= 16
+        && cube_value.is_power_of_two()
 }
 
 fn beaver_drop_equity_in_base_cube_units(original_cube_value: u32) -> f64 {
@@ -5751,7 +5755,7 @@ mod beaver_cube_limit_tests {
         for value in [1, 2, 4, 8, 16] {
             assert!(beaver_enabled_for_cube(GameMode::MoneyGame, true, value), "value={value}");
         }
-        for value in [32, 64, 128] {
+        for value in [0, 3, 12, 32, 64, 128] {
             assert!(!beaver_enabled_for_cube(GameMode::MoneyGame, true, value), "value={value}");
         }
         assert!(!beaver_enabled_for_cube(GameMode::MoneyGame, false, 1));
