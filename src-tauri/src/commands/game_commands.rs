@@ -1179,22 +1179,31 @@ pub struct CubeResponseAdvice {
 }
 
 
-/// Returns the responder's match-winning chance before the decision and after
-/// passing. Take leaves the match score unchanged; Pass awards the current cube
-/// value to the original doubler. MWC is context only, not a conversion of GNUbg EMG.
-fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, String)> {
+/// Calculates responder MWC before the response, after taking (integrating
+/// single/gammon/backgammon outcomes at the accepted cube value), and after passing.
+/// Take does not leave the score unchanged: its MWC is the expected MET value
+/// across the possible game results at the doubled cube stake.
+fn cube_response_match_mwc(
+    state: &MatchState,
+    probabilities: &ProbabilityVector,
+) -> Option<(f64, f64, f64, String, String)> {
     if state.mode != GameMode::MatchPlay || state.target_score == 0 {
         return None;
     }
+    probabilities.validate().ok()?;
     let offerer = state.cube.offered_by?;
     let responder = offerer.opponent();
+    if state.turn != responder || state.cube.value == 0 {
+        return None;
+    }
     let met = MatchEquityTable::kazaross_xg2();
     let met_name = met.name.clone();
+    let crawford_has_been_used = state.crawford_used || state.is_crawford;
 
     let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
         let away_white = state.target_score.saturating_sub(score[0]);
         let away_black = state.target_score.saturating_sub(score[1]);
-        let post_crawford = state.crawford_used && !state.is_crawford && (away_white == 1 || away_black == 1);
+        let post_crawford = crawford_has_been_used && (away_white == 1 || away_black == 1);
         let result = met.lookup(away_white, away_black, post_crawford);
         let white_mwc = result.mwc?;
         let value = if responder == Player::White { white_mwc } else { 1.0 - white_mwc };
@@ -1204,13 +1213,42 @@ fn cube_response_match_mwc(state: &MatchState) -> Option<(f64, f64, String, Stri
     let (before, before_status) = responder_mwc(state.score)?;
     let mut pass_score = state.score;
     pass_score[offerer.index()] = pass_score[offerer.index()].saturating_add(state.cube.value);
-    let (after_pass, after_status) = responder_mwc(pass_score)?;
-    let status = if before_status == after_status {
-        before_status
-    } else {
-        format!("قبل: {before_status}؛ پس از Pass: {after_status}")
-    };
-    Some((before, after_pass, status, met_name))
+    let (after_pass, pass_status) = responder_mwc(pass_score)?;
+
+    // ProbabilityVector is expressed from the responder/on-roll perspective.
+    // Split GNUbg's cumulative gammon probabilities into mutually exclusive
+    // single, gammon, and backgammon outcomes before applying the MET.
+    let p = probabilities;
+    let weights = [
+        ((p.p0_win - p.p1_win_gammon).max(0.0), responder, 1_u32),
+        ((p.p1_win_gammon - p.p2_win_bg).max(0.0), responder, 2_u32),
+        (p.p2_win_bg, responder, 3_u32),
+        (((1.0 - p.p0_win) - p.p3_lose_gammon).max(0.0), offerer, 1_u32),
+        ((p.p3_lose_gammon - p.p4_lose_bg).max(0.0), offerer, 2_u32),
+        (p.p4_lose_bg, offerer, 3_u32),
+    ];
+    let mut weighted_mwc = 0.0;
+    let mut total_probability = 0.0;
+    let mut take_statuses: Vec<String> = Vec::new();
+    for (probability, winner, multiplier) in weights {
+        if probability <= 0.0 { continue; }
+        let mut final_score = state.score;
+        final_score[winner.index()] = final_score[winner.index()]
+            .saturating_add(state.cube.value.saturating_mul(multiplier));
+        let (mwc, status) = responder_mwc(final_score)?;
+        weighted_mwc += probability * mwc;
+        total_probability += probability;
+        if !take_statuses.contains(&status) { take_statuses.push(status); }
+    }
+    if !total_probability.is_finite() || total_probability <= 0.0 {
+        return None;
+    }
+    let after_take = weighted_mwc / total_probability;
+    let status = format!(
+        "پیش از پاسخ: {before_status}؛ Take: {}؛ Pass: {pass_status}",
+        take_statuses.join("/")
+    );
+    Some((before, after_take, after_pass, status, met_name))
 }
 
 /// Two-ply GNUbg cubeful evaluation is the minimum Tutor depth used for
@@ -1404,10 +1442,19 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         return Err("موقعیت بازی هنگام تحلیل تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
     }
 
-    let match_mwc = cube_response_match_mwc(&offered_state);
-    let (match_mwc_before, match_mwc_after_pass, match_mwc_status, match_mwc_met) =
-        match_mwc.map_or((None, None, None, None), |(before, after_pass, status, met)| {
-            (Some(before), Some(after_pass), Some(status), Some(met))
+    let responder_probabilities = {
+        let gnubg = Arc::clone(&app.gnubg);
+        let probability_state = offered_state.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            gnubg.analyze_resignation_probabilities(&probability_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)
+        })
+        .await
+        .map_err(|error| format!("Cube response MWC probability worker failed: {error}"))??
+    };
+    let match_mwc = cube_response_match_mwc(&offered_state, &responder_probabilities);
+    let (match_mwc_before, match_mwc_after_take, match_mwc_after_pass, match_mwc_status, match_mwc_met) =
+        match_mwc.map_or((None, None, None, None, None), |(before, after_take, after_pass, status, met)| {
+            (Some(before), Some(after_take), Some(after_pass), Some(status), Some(met))
         });
     let explanation_fa = match comparison.best_action.to_ascii_lowercase().as_str() {
         "take" => "طبق ارزیابی cubeful موتور GNUbg، ادامهٔ بازی پس از قبول کیوب ارزش بیشتری از رد کردن پیشنهاد دارد.".to_string(),
