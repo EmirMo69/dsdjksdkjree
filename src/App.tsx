@@ -2518,7 +2518,9 @@ export function App() {
                   setIsTutorAnalyzing(false);
                 }
               }
-              if (tutorWarning && ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey))) {
+              if ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey)) {
+                // Do not leave the previous move's clean evaluation visible
+                // while the player is staging a different decision.
                 setTutorFeedback(null);
               }
               setTutorWarning(null);
