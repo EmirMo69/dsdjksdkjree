@@ -5,10 +5,10 @@ import type { Board as BoardType, CheckerStep, MoveSequence } from "../src/types
 import "../src/styles/app.css";
 
 const board: BoardType = {
-  points: Array.from({ length: 24 }, (_, index) => index === 7 || index === 5 ? 1 : 0),
+  points: Array.from({ length: 24 }, (_, index) => index === 7 || index === 5 ? 1 : index === 23 ? -1 : 0),
   bar: [0, 0],
   // Keep the browser fixture a complete legal position for the shared move validator.
-  off: [13, 15],
+  off: [13, 14],
 };
 const steps: CheckerStep[] = [
   { from: 8, to: 5, hit: false },
@@ -17,7 +17,7 @@ const steps: CheckerStep[] = [
 const resultingBoard: BoardType = {
   points: board.points.map((count, index) => index === 7 || index === 5 ? 0 : index === 4 ? 2 : count),
   bar: [0, 0],
-  off: [13, 15],
+  off: [13, 14],
 };
 const legalMoves: MoveSequence[] = [{ steps, resulting_board: resultingBoard }];
 
@@ -40,7 +40,7 @@ function AnimationFixture() {
         canDouble={false}
         beaverAllowed={false}
         pipWhite={14}
-        pipBlack={0}
+        pipBlack={1}
         legalMoves={legalMoves}
         checkerAnimationDurationMs={145}
         onPlayMove={handlePlayerMove}

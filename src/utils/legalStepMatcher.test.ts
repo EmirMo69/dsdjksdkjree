@@ -123,6 +123,15 @@ describe("tryApplyStep input parity with Rust", () => {
     }
   });
 
+  it("rejects checker steps after either player has already won", () => {
+    const terminal = {
+      points: Array.from({ length: 24 }, (_, index) => index === 23 ? -1 : 0),
+      bar: [0, 0] as [number, number],
+      off: [15, 14] as [number, number],
+    };
+    expect(tryApplyStep(terminal, "Black", 1, 1)).toBeNull();
+  });
+
   it("rejects impossible positions where both players have borne off all checkers", () => {
     const invalid = { ...validBoard, off: [15, 15] as [number, number] };
     expect(tryApplyStep(invalid, "White", 8, 1)).toBeNull();

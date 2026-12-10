@@ -125,7 +125,7 @@ export function tryApplyStep(
   die: number
 ): { board: Board; step: CheckerStep } | null {
   if (
-    !isValidBoard(board) ||
+    !isValidBoard(board) || board.off[0] === 15 || board.off[1] === 15 ||
     !Number.isInteger(die) || die < 1 || die > 6 ||
     !Number.isInteger(from) || from < 1 || from > 25
   ) return null;

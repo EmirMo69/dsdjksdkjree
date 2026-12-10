@@ -24,7 +24,7 @@ pub struct MoveSequence {
 pub fn try_apply_step(board: &Board, player: Player, from: u8, die: u8) -> Option<(Board, CheckerStep)> {
     // DiceRoll fields are public and can be constructed without DiceRoll::new.
     // Never allow zero-pip no-op moves or out-of-range bar-entry arithmetic.
-    if !(1..=6).contains(&die) || !board.is_valid() {
+    if !(1..=6).contains(&die) || !board.is_valid() || board.is_game_over() {
         return None;
     }
     let p_idx = player.index();
@@ -377,6 +377,18 @@ pub fn validate_and_apply_step_sequence(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_step_rejects_an_already_finished_checker_position() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 15;
+        board.off[Player::Black.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 1);
+        assert!(board.is_valid());
+        assert!(board.is_game_over());
+
+        assert!(try_apply_step(&board, Player::Black, 1, 1).is_none());
+    }
 
     #[test]
     fn legal_play_uses_the_maximum_number_of_dice_for_both_players() {
