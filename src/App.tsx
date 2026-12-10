@@ -1599,7 +1599,7 @@ export function App() {
         diceCapacity > 0 &&
         maximumLegalSteps !== undefined &&
         maximumLegalSteps < diceCapacity;
-      const committed = await commitMove();
+      const committed = await runAction("apply_move", { steps });
       if (committed && forcedTurnEnd) {
         setStatusMsg("Forced — امکان استفاده از همهٔ تاس‌ها نبود؛ نوبت خودکار پایان یافت.");
       }
@@ -1651,7 +1651,7 @@ export function App() {
     if (tutorMode === "tutor") {
       // Tutor is post-move feedback: register the legal move first, then grade
       // the immutable pre-move position without holding up the next turn.
-      const committed = await runAction("apply_move", { steps });
+      const committed = await commitMove();
       if (!committed) return false;
       setPendingHint(null);
       const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
