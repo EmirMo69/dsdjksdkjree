@@ -31,15 +31,17 @@ export function getRemainingBestMoveSteps(
 
 /**
  * Returns only the still-valid recommendation arrows for the current staged turn.
- * A staged sequence outside the recommended line must hide the recommendation;
- * it must never fall back to drawing the complete, now-misleading route.
+ * Ordinary in-progress hints show only the remaining matching steps. Tutor warnings
+ * and manually requested warning hints can opt into the complete recommended route.
  */
 export function getVisibleBestMoveArrowSteps(
   bestMoveSteps: CheckerStep[] | null | undefined,
   playedSteps: CheckerStep[],
   canInteract: boolean,
+  showFullRoute = false,
 ): CheckerStep[] {
   if (!bestMoveSteps?.length) return [];
+  if (showFullRoute) return bestMoveSteps;
   if (!canInteract || playedSteps.length === 0) return bestMoveSteps;
   return getRemainingBestMoveSteps(bestMoveSteps, playedSteps) ?? [];
 }
