@@ -42,6 +42,24 @@ describe("available resignation levels", () => {
     expect(getAvailableResignationLevels(board, "White", "FreePlay")).toEqual(["Single"]);
   });
 
+  it("keeps Gammon available after the winner has borne off, but hides Backgammon", () => {
+    const whiteLosing = position();
+    whiteLosing.bar[0] = 1;
+    whiteLosing.off[1] = 1;
+    expect(getAvailableResignationLevels(whiteLosing, "White", "FreePlay")).toEqual([
+      "Single",
+      "Gammon",
+    ]);
+
+    const blackLosing = position();
+    blackLosing.points[5] = -1;
+    blackLosing.off[0] = 2;
+    expect(getAvailableResignationLevels(blackLosing, "Black", "FreePlay")).toEqual([
+      "Single",
+      "Gammon",
+    ]);
+  });
+
   it("offers whole-match resignation only in Match Play", () => {
     const board = position();
     expect(getAvailableResignationLevels(board, "White", "MatchPlay")).toEqual([
