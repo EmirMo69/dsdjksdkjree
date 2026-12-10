@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
@@ -19,6 +19,9 @@ import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/anal
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
+import { isCurrentAiCancellation } from "./engine/aiCancellation";
+import { createSerialTaskQueue } from "./utils/serialTaskQueue";
+import { getOpeningRollPlayerDice } from "./utils/openingRoll";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
 import {
   answerPracticeCard,
@@ -95,6 +98,7 @@ export function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const aiRunningRef = useRef(false);
   const aiRunIdRef = useRef(0);
+  const aiCancelRequestRef = useRef(0);
   const [aiPendingSteps, setAiPendingSteps] = useState<CheckerStep[]>([]);
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
@@ -241,7 +245,18 @@ export function App() {
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
+  const uiAutosaveQueueRef = useRef(createSerialTaskQueue());
   const [ogxmExport, setOgxmExport] = useState<string | null>(null);
+
+  // A late cancellation response must not overwrite a newer live-game snapshot.
+  const cancelAiTurn = useCallback(async () => {
+    const requestId = ++aiCancelRequestRef.current;
+    const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
+    if (isCurrentAiCancellation(requestId, aiCancelRequestRef.current)) {
+      setSnapshot(cancelledSnapshot);
+    }
+    return cancelledSnapshot;
+  }, []);
 
   const computePipCount = (b: BoardType, p: Player): number => {
     const pIdx = p === "White" ? 0 : 1;
@@ -301,11 +316,11 @@ export function App() {
     }
   };
 
-  const syncUiAutoSave = async (
+  const syncUiAutoSave = (
     pendingSteps: CheckerStep[],
     diceSwapped: boolean,
     nextVsComputer = vsComputer
-  ): Promise<boolean> => {
+  ): Promise<boolean> => uiAutosaveQueueRef.current(async () => {
     try {
       await invoke("sync_ui_autosave", {
         pendingSteps,
@@ -318,7 +333,7 @@ export function App() {
       setAutoSaveError(`خطا در ذخیره خودکار: ${String(e)}`);
       return false;
     }
-  };
+  });
 
   const handleResumePreviousGame = async () => {
     try {
@@ -375,7 +390,22 @@ export function App() {
     refresh();
   }, []);
 
-  // Keyboard shortcuts: Space = Roll/Opening, Z = Undo, Left/Right = Replay scrub, Escape = Live
+  // Replay is read-only. Cancel once on entry, not on every history scrub.
+  // Ignore a late response if the user leaves Replay or a newer action starts.
+  const isReplaying = replayIndex !== null;
+  useEffect(() => {
+    if (!isReplaying) return;
+    let active = true;
+    void cancelAiTurn().catch((error) => {
+      if (active) setErrorMsg(`توقف نوبت رایانه هنگام ورود به بازپخش ناموفق بود: ${String(error)}`);
+    });
+    return () => {
+      active = false;
+      aiCancelRequestRef.current += 1;
+    };
+  }, [isReplaying, cancelAiTurn]);
+
+  // Keyboard shortcuts: Space = Roll/Opening/Confirm, Z = Undo, Left/Right = Replay scrub, Escape = Live
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -458,7 +488,7 @@ export function App() {
       replayIndex === null &&
       shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
       vsComputer &&
-      offer.phase === "CubeOffered" &&
+      (offer.phase === "CubeOffered" || offer.phase === "BeaverOffered") &&
       offer.cube.offered_by === "Black"
     );
     if (!shouldAnalyze) {
@@ -472,7 +502,10 @@ export function App() {
     setCubeResponseAdvice(null);
     setCubeAdviceError(null);
     setCubeAdviceLoading(true);
-    invoke<CubeResponseAdvice>("get_cube_response_advice")
+    const responseCommand = offer?.phase === "BeaverOffered"
+      ? "get_beaver_response_advice"
+      : "get_cube_response_advice";
+    invoke<CubeResponseAdvice>(responseCommand)
       .then((advice) => {
         if (!cancelled) setCubeResponseAdvice(advice);
       })
@@ -586,6 +619,7 @@ export function App() {
       if (lastBlockedSoundKeyRef.current !== blockedKey) {
         lastBlockedSoundKeyRef.current = blockedKey;
         playBlockedSound();
+        setStatusMsg("Forced — هیچ حرکت قانونی با این تاس‌ها نبود؛ نوبت خودکار منتقل شد.");
       }
     }
   };
@@ -663,7 +697,7 @@ export function App() {
         if (phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             if (
               (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") &&
@@ -685,7 +719,7 @@ export function App() {
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedGeneration });
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration });
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
@@ -946,6 +980,25 @@ export function App() {
     msg?: string,
     preserveTutorState = false
   ): Promise<boolean> => {
+    const resetRestoredMove =
+      ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
+        "discard_autosave_and_start_new", "respond_double", "respond_beaver",
+        "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
+      (cmd === "respond_resignation" && Boolean(args?.accept)) ||
+      (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
+
+    // Drain queued staged-step writes before every command that clears or
+    // replaces transient Play state, not just before match switching. This
+    // prevents an older autosave from landing after a move, accepted
+    // resignation, import, roll, or next-game transition.
+    if (resetRestoredMove || cmd === "load_saved_match") {
+      const pendingForCommit = cmd === "apply_move" && Array.isArray(args?.steps)
+        ? args.steps as CheckerStep[]
+        : restoredPendingSteps;
+      const saved = await syncUiAutoSave(pendingForCommit, restoredDiceSwapped);
+      if (!saved) return false;
+    }
+    aiCancelRequestRef.current += 1;
     try {
       if (cmd !== "save_current_match" && cmd !== "export_ogxm") {
         analysisRunIdRef.current += 1;
@@ -953,12 +1006,6 @@ export function App() {
         setSelectedHintIdx(0);
         setIsAnalyzing(false);
       }
-      const resetRestoredMove =
-        ["new_match", "roll_dice", "roll_opening_dice", "apply_move", "start_next_game",
-          "discard_autosave_and_start_new", "respond_double", "respond_beaver",
-          "import_ogxm", "load_xgid_position", "load_ogid_position"].includes(cmd) ||
-        (cmd === "respond_resignation" && Boolean(args?.accept)) ||
-        (cmd === "load_saved_match" && args?.id !== snapshot?.state.id);
       if (["new_match", "load_saved_match", "resume_previous_game", "start_next_game", "discard_autosave_and_start_new"].includes(cmd)) {
         setPendingHint(null);
       }
@@ -995,13 +1042,14 @@ export function App() {
           if (snap.state.phase === "OpeningRoll") {
             msg = `Opening roll tie (${d1} vs ${d2})! Both players must roll again.`;
           } else {
+            const { whiteDie, blackDie } = getOpeningRollPlayerDice(snap.state.turn, snap.state.dice);
             const starter =
               snap.state.turn === "White"
                 ? "White"
                 : vsComputer
                   ? "Computer (Black)"
                   : "Black";
-            msg = `Opening roll: White ${d1} vs Black ${d2} — ${starter} starts!`;
+            msg = `Opening roll: White ${whiteDie} vs Black ${blackDie} — ${starter} starts!`;
           }
         }
       } else if (cmd === "offer_double") {
@@ -1537,9 +1585,29 @@ export function App() {
     setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
+    const commitMove = async (): Promise<boolean> => {
+      const dice = positionBefore?.dice;
+      const diceCapacity = dice ? (dice.d1 === dice.d2 ? 4 : 2) : 0;
+      const maximumLegalSteps = legal_moves[0]?.steps.length;
+      const playerIndex = positionBefore?.turn === "White" ? 0 : 1;
+      const gameWon = Boolean(
+        positionBefore &&
+        positionBefore.board.off[playerIndex] + steps.filter((step) => step.to === 0).length >= 15
+      );
+      const forcedTurnEnd =
+        !gameWon &&
+        diceCapacity > 0 &&
+        maximumLegalSteps !== undefined &&
+        maximumLegalSteps < diceCapacity;
+      const committed = await runAction("apply_move", { steps });
+      if (committed && forcedTurnEnd) {
+        setStatusMsg("Forced — امکان استفاده از همهٔ تاس‌ها نبود؛ نوبت خودکار پایان یافت.");
+      }
+      return committed;
+    };
 
     if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor) || !positionBefore || !positionOgid) {
-      return runAction("apply_move", { steps });
+      return commitMove();
     }
 
     if (tutorMode === "hints") {
@@ -1577,13 +1645,13 @@ export function App() {
         return false;
       }
       // A clean or unavailable Hints evaluation never blocks a legal move.
-      return runAction("apply_move", { steps });
+      return commitMove();
     }
 
     if (tutorMode === "tutor") {
       // Tutor is post-move feedback: register the legal move first, then grade
       // the immutable pre-move position without holding up the next turn.
-      const committed = await runAction("apply_move", { steps });
+      const committed = await commitMove();
       if (!committed) return false;
       setPendingHint(null);
       const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
@@ -1595,7 +1663,7 @@ export function App() {
       return true;
     }
 
-    return runAction("apply_move", { steps });
+    return commitMove();
   };
 
   useEffect(() => {
@@ -1641,6 +1709,10 @@ export function App() {
       );
       const deferredOutcome = getDeferredHintsOutcome("hints", stillBeforeCommit, evaluation?.error_class);
       if (deferredOutcome === "discard") return;
+      if (deferredOutcome === "unavailable") {
+        setStatusMsg("تحلیل Hints در دسترس نبود؛ حرکت همچنان پیش‌نمایش است و هنوز ثبت نشده. برای ثبت دوباره تأیید کنید.");
+        return;
+      }
       if (deferredOutcome === "ready_to_confirm") {
         setStatusMsg("تحلیل Hints پس از آزادشدن موتور کامل شد و خطای قابل‌هشدار پیدا نشد؛ حرکت هنوز پیش‌نمایش است. برای ثبت آن دوباره تأیید کنید.");
         return;
@@ -1759,8 +1831,7 @@ export function App() {
             hedgeHog.interrupt();
             hedgeHogSharded.interrupt();
             try {
-              const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
-              setSnapshot(cancelledSnapshot);
+              await cancelAiTurn();
             } catch (error) {
               setHomeScreen(false);
               setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
@@ -1797,9 +1868,7 @@ export function App() {
               // If the user takes over from the computer, invalidate any Rust
               // AI decision that is still analyzing and has not committed yet.
               if (!next && !autoPlay) {
-                invoke<MatchSnapshot>("cancel_ai_turn")
-                  .then(setSnapshot)
-                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
               }
               setVsComputer(next);
               try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
@@ -1816,9 +1885,7 @@ export function App() {
             onClick={() => {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
                 // UI effect cleanup alone cannot stop a Rust command already in flight.
-                invoke<MatchSnapshot>("cancel_ai_turn")
-                  .then(setSnapshot)
-                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+                void cancelAiTurn().catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
               }
               setAutoPlay(!autoPlay);
             }}
@@ -1956,6 +2023,14 @@ export function App() {
               <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
+                if (!next) {
+                  // Settings must invalidate an in-flight Rust AI command just
+                  // like the top-bar toggle; stopping the React effect alone
+                  // cannot prevent a late backend commit.
+                  void cancelAiTurn().catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                  setAiPendingSteps([]);
+                  setIsAiThinking(false);
+                }
                 setVsComputer(next);
                 try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
                 syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
@@ -2531,7 +2606,9 @@ export function App() {
             {cubeOfferAdviceError && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
               <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
             )}
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer && state.phase === "CubeOffered" && state.cube.offered_by === "Black" && (
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer &&
+              (state.phase === "CubeOffered" || state.phase === "BeaverOffered") &&
+              state.cube.offered_by === "Black" && (
               <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
                 <strong>راهنمای تصمیم کیوب</strong>
                 {cubeAdviceLoading ? (
@@ -2543,10 +2620,12 @@ export function App() {
                         Take: "قبول (Take)",
                         Pass: "رد (Pass)",
                         Beaver: "بیور (Beaver)",
+                        "Take Beaver": "قبول بیور (Take Beaver)",
+                        "Drop Beaver": "رد بیور (Drop Beaver)",
                       }[cubeResponseAdvice.recommended_action] ?? cubeResponseAdvice.recommended_action}
                     </strong>
-                    <span>ارزش قبول: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
-                    <span>ارزش رد: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
+                    <span>{state.phase === "BeaverOffered" ? "ارزش قبول Beaver" : "ارزش قبول"}: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
+                    <span>{state.phase === "BeaverOffered" ? "ارزش رد Beaver" : "ارزش رد"}: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
                     {cubeResponseAdvice.beaver_equity !== null && (
                       <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
                     )}

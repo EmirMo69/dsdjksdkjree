@@ -11,7 +11,7 @@ import {
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
-import { computePlayableNextSteps } from "../utils/legalStepMatcher";
+import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
 
 interface FlyingItem {
@@ -188,11 +188,9 @@ function getPointPercentXY(player: Player, relPt: number): { x: number; y: numbe
   return { x, y };
 }
 
-function stepMatchesDie(st: CheckerStep, die: number): boolean {
-  if (st.to > 0) {
-    return st.from - st.to === die;
-  }
-  return st.from <= die;
+function stepMatchesDie(board: BoardType, player: Player, st: CheckerStep, die: number): boolean {
+  const applied = tryApplyStep(board, player, st.from, die);
+  return Boolean(applied && applied.step.to === st.to && applied.step.hit === st.hit);
 }
 
 /** Hides destination checkers until their flying animation has actually landed. */
@@ -235,12 +233,23 @@ export const Board: React.FC<BoardProps> = ({
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const confirmingMoveRef = useRef(false);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const autoCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragSessionRef = useRef<{
+    fromPt: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    movedFar: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
     const timer = setTimeout(() => {
@@ -251,9 +260,22 @@ export const Board: React.FC<BoardProps> = ({
     return timer;
   };
 
+  const cancelPendingAutoCommit = useCallback(() => {
+    const timer = autoCommitTimerRef.current;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      pendingTimersRef.current.delete(timer);
+      autoCommitTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => () => {
-    for (const timer of pendingTimersRef.current) clearTimeout(timer);
+    for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
     pendingTimersRef.current.clear();
+    if (autoCommitTimerRef.current !== null) {
+      window.clearTimeout(autoCommitTimerRef.current);
+      autoCommitTimerRef.current = null;
+    }
   }, []);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
@@ -263,11 +285,14 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
-  const swapDiceOrder = useCallback(() => setSwapped((current) => {
-    const next = !current;
-    onPendingStateChange?.(pendingSteps, next);
-    return next;
-  }), [onPendingStateChange, pendingSteps]);
+  const swapDiceOrder = useCallback(() => {
+    dragSessionRef.current = null;
+    setSwapped((current) => {
+      const next = !current;
+      onPendingStateChange?.(pendingSteps, next);
+      return next;
+    });
+  }, [onPendingStateChange, pendingSteps]);
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -277,6 +302,7 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
+    cancelPendingAutoCommit();
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
@@ -289,7 +315,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList([]);
     prevExtLenRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardKey, interactiveTurn]);
+  }, [boardKey, interactiveTurn, cancelPendingAutoCommit]);
 
   useEffect(() => {
     if (interactiveTurn) return;
@@ -395,27 +421,10 @@ export const Board: React.FC<BoardProps> = ({
     return s;
   }, [playableRemainingSteps]);
 
-  const usedFlags: [boolean, boolean] = useMemo(() => {
-    if (!dice || activePendingSteps.length === 0) return [false, false];
-    if (dice.d1 === dice.d2) {
-      return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
-    }
-    const [leftDie, rightDie] = diceOrder;
-    let leftUsed = false;
-    let rightUsed = false;
-    for (const st of activePendingSteps) {
-      if (!leftUsed && stepMatchesDie(st, leftDie)) {
-        leftUsed = true;
-      } else if (!rightUsed && stepMatchesDie(st, rightDie)) {
-        rightUsed = true;
-      } else if (!leftUsed) {
-        leftUsed = true;
-      } else {
-        rightUsed = true;
-      }
-    }
-    return [leftUsed, rightUsed];
-  }, [dice, diceOrder, activePendingSteps]);
+  const usedFlags: [boolean, boolean] = useMemo(
+    () => getUsedDiceFlags(board, turn, dice, diceOrder, activePendingSteps, legalMoves),
+    [board, turn, dice, diceOrder, activePendingSteps, legalMoves],
+  );
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];
@@ -536,10 +545,10 @@ export const Board: React.FC<BoardProps> = ({
       chosen = candidates[0];
     } else {
       if (!leftUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, leftDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, leftDie));
       }
       if (!chosen && !rightUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, rightDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, rightDie));
       }
       if (!chosen) {
         chosen = candidates[0];
@@ -561,26 +570,61 @@ export const Board: React.FC<BoardProps> = ({
 
     triggerStepAnimation(stepToApply);
 
-    // If this step bears off the 15th checker, win immediately without requiring a dice click!
-    if (nextPreview.off[pIdx] === 15) {
-      const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
-      if (winCheck.isMoveComplete) {
-        setPendingSteps(nextSteps);
-        scheduleBoardTimeout(() => {
-          void (async () => {
+    const completion = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
+    const diceCapacity = dice ? (dice.d1 === dice.d2 ? 4 : 2) : 0;
+    const maximumLegalSteps = legalMoves[0]?.steps.length ?? 0;
+    const gameWon = nextPreview.off[pIdx] === 15;
+    // HedgeHog advances automatically after a forced partial roll (one or more
+    // dice cannot be used). A full roll still waits for the player's confirmation.
+    const forcedTurnEnd =
+      completion.isMoveComplete &&
+      !gameWon &&
+      diceCapacity > 0 &&
+      maximumLegalSteps < diceCapacity;
+
+    if (completion.isMoveComplete && (gameWon || forcedTurnEnd)) {
+      setPendingSteps(nextSteps);
+      // Persist the completed staged sequence before the delayed commit. Tutor/Hints
+      // may pause or reject that commit, in which case the user must be able to resume it.
+      onPendingStateChange?.(nextSteps, swapped);
+      autoCommitTimerRef.current = scheduleBoardTimeout(() => {
+        autoCommitTimerRef.current = null;
+        if (confirmingMoveRef.current) return;
+        confirmingMoveRef.current = true;
+        setIsConfirmingMove(true);
+        void (async () => {
+          try {
             const ok = await onPlayMove(nextSteps);
             if (ok !== false) {
               setPendingSteps([]);
               onPendingStateChange?.([], false);
             }
-          })();
-        }, checkerAnimationDurationMs + 40);
-        return;
-      }
+          } finally {
+            confirmingMoveRef.current = false;
+            setIsConfirmingMove(false);
+          }
+        })();
+      }, checkerAnimationDurationMs + 40);
+      return;
     }
 
     setPendingSteps(nextSteps);
     onPendingStateChange?.(nextSteps, swapped);
+  };
+
+  const choosePreferredStep = (candidates: CheckerStep[]): CheckerStep | undefined => {
+    if (candidates.length === 0) return undefined;
+    if (dice?.d1 === dice?.d2) return candidates[0];
+    const [leftDie, rightDie] = diceOrder;
+    if (!usedFlags[0]) {
+      const left = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, leftDie));
+      if (left) return left;
+    }
+    if (!usedFlags[1]) {
+      const right = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, rightDie));
+      if (right) return right;
+    }
+    return candidates[0];
   };
 
   const handlePointClick = (canonicalIdx: number) => {
@@ -588,39 +632,208 @@ export const Board: React.FC<BoardProps> = ({
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
       playOneClickFrom(relPt);
-    } else {
-      logMoveDiag("point_click_not_available_source", relPt, null);
+      return;
     }
+    // HedgeHog also accepts a click on the destination point, not only on
+    // the source checker. Resolve it through the same authoritative legal
+    // next-step set used by click-to-move and drag-and-drop.
+    const destinationSteps = playableRemainingSteps.filter((step) => step.to === relPt);
+    const chosen = choosePreferredStep(destinationSteps);
+    if (chosen) applyChosenStep(chosen);
+    else logMoveDiag("point_click_not_available_source_or_destination", relPt, null);
   };
 
   const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     const target = event.target;
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
     if (!point) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
     if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
       handlePointClick(canonicalIdx);
     }
   };
 
+  const handleBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!canInteract || matchedCompleteMove) {
+      dragSessionRef.current = null;
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+    if (point || bar || tray) event.currentTarget.focus({ preventScroll: true });
+    let fromPt: number | null = null;
+    if (point) {
+      const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+        fromPt = canonicalToRel(turn, canonicalIdx);
+      }
+    } else if (bar) {
+      fromPt = 25;
+    }
+    if (fromPt !== null && availableSources.has(fromPt)) {
+      dragSessionRef.current = {
+        fromPt,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        movedFar: false,
+      };
+    } else {
+      dragSessionRef.current = null;
+    }
+  };
+
   const handleBarClick = () => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     if (availableSources.has(25)) {
       playOneClickFrom(25);
     }
   };
 
   const handleBearOffClick = () => {
-    if (!canInteract || matchedCompleteMove) return;
-    const exact = playableRemainingSteps.find((st) => st.to === 0);
-    if (exact) {
-      applyChosenStep(exact);
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
     }
+    if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
+    const chosen = choosePreferredStep(playableRemainingSteps.filter((step) => step.to === 0));
+    if (chosen) applyChosenStep(chosen);
   };
 
+  const dragContextRef = useRef({
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  });
+  dragContextRef.current = {
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      if (!session.movedFar && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) > 10) {
+        session.movedFar = true;
+      }
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      dragSessionRef.current = null;
+      if (!session.movedFar) return;
+
+      // Touch pointers may be implicitly captured by the source checker, so
+      // pointerup.target can still be the source. Prefer a hit-tested destination
+      // only when the event target is the original source or is not a board point.
+      const eventTarget = event.target instanceof Element ? event.target : null;
+      const frame = boardFrameRef.current;
+      const context = dragContextRef.current;
+      const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
+      const getDropPoint = (element: Element | null): number | null => {
+        if (!element || !frame?.contains(element)) return null;
+        const point = element.closest<HTMLElement>('[data-testid^="point-"]');
+        if (point) {
+          const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+          return Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24
+            ? canonicalToRel(context.turn, canonicalIdx)
+            : null;
+        }
+        if (element.closest('[data-testid="bearoff-tray"]')) return 0;
+        if (element.closest('[data-testid="bar"]')) return 25;
+        return null;
+      };
+      const eventTargetPoint = getDropPoint(eventTarget);
+      const hitTargetPoint = getDropPoint(hitTarget);
+      const target = hitTargetPoint !== null &&
+        (eventTargetPoint === null || eventTargetPoint === session.fromPt)
+        ? hitTarget
+        : eventTarget;
+      const insideBoard = Boolean(target && frame?.contains(target));
+      // With implicit touch capture, a release outside may still dispatch
+      // click at the original source element; suppress that synthetic click too.
+      const clickMayTargetBoard = insideBoard || Boolean(eventTarget && frame?.contains(eventTarget));
+      if (clickMayTargetBoard) suppressClickUntilRef.current = Date.now() + 350;
+      if (!insideBoard || !target || !context.canInteract || context.matchedCompleteMove) return;
+
+      const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+      const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+      const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+      let toPt: number | null = null;
+      if (point) {
+        const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+        if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+          toPt = canonicalToRel(context.turn, canonicalIdx);
+        }
+      } else if (tray) {
+        toPt = 0;
+      } else if (bar) {
+        toPt = 25;
+      }
+      if (toPt === null || toPt === session.fromPt) return;
+      const chosen = context.playableRemainingSteps.find((step) => step.from === session.fromPt && step.to === toPt);
+      if (chosen) context.applyChosenStep(chosen);
+    };
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+    };
+    const handleWindowBlur = () => {
+      dragSessionRef.current = null;
+    };
+    const suppressSyntheticClickAfterDrag = (event: MouseEvent) => {
+      if (Date.now() < suppressClickUntilRef.current) {
+        suppressClickUntilRef.current = 0;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("click", suppressSyntheticClickAfterDrag, true);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("click", suppressSyntheticClickAfterDrag, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    dragSessionRef.current = null;
+  }, [boardKey, canInteract, pendingSteps]);
+
   const handleUndoStep = () => {
-    if (pendingSteps.length === 0) return;
+    dragSessionRef.current = null;
+    if (confirmingMoveRef.current || pendingSteps.length === 0) return;
+    cancelPendingAutoCommit();
     playUndoSound();
     const next = pendingSteps.slice(0, -1);
     setPendingSteps(next);
@@ -631,8 +844,10 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!canInteract || !dice) return;
+    dragSessionRef.current = null;
+    if (!canInteract || !dice || confirmingMoveRef.current) return;
     if (pendingSteps.length > 0) {
+      cancelPendingAutoCommit();
       playUndoSound();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
@@ -735,15 +950,24 @@ export const Board: React.FC<BoardProps> = ({
   }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
-    if (!matchedCompleteMove) return;
-    const ok = await onPlayMove(matchedCompleteMove.steps);
-    if (ok !== false) {
-      setPendingSteps([]);
-      onPendingStateChange?.([], false);
-    } else {
-      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    dragSessionRef.current = null;
+    if (!matchedCompleteMove || confirmingMoveRef.current) return;
+    cancelPendingAutoCommit();
+    confirmingMoveRef.current = true;
+    setIsConfirmingMove(true);
+    try {
+      const ok = await onPlayMove(matchedCompleteMove.steps);
+      if (ok !== false) {
+        setPendingSteps([]);
+        onPendingStateChange?.([], false);
+      } else {
+        logMoveDiag("confirm_move_rejected_or_paused", null, null);
+      }
+    } finally {
+      confirmingMoveRef.current = false;
+      setIsConfirmingMove(false);
     }
-  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag, cancelPendingAutoCommit]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
@@ -798,19 +1022,30 @@ export const Board: React.FC<BoardProps> = ({
       <div
         className="board-frame"
         dir="ltr"
-        style={{ direction: "ltr" }}
+        style={{ direction: "ltr", touchAction: "none" }}
         ref={boardFrameRef}
+        onPointerDown={handleBoardPointerDown}
+        onLostPointerCapture={(event) => {
+          const session = dragSessionRef.current;
+          if (session?.pointerId === event.pointerId) {
+            if (session.movedFar) suppressClickUntilRef.current = Date.now() + 350;
+            dragSessionRef.current = null;
+          }
+        }}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
+          if (!interactiveTurn || !canInteract) return;
           event.preventDefault();
-          swapDiceOrder();
+          // HedgeHog uses Space to confirm a complete checker play. Dice order
+          // is changed explicitly with right-click / the dice control, never by
+          // stealing the confirmation shortcut.
+          if (matchedCompleteMove) void handleConfirmPendingMove();
         }}
       >
         <div className="board-half">
@@ -1091,8 +1326,8 @@ export const Board: React.FC<BoardProps> = ({
           phase={phase}
           diceOrder={diceOrder}
           dieStates={dieStates}
-          canSwap={canInteract && !matchedCompleteMove}
-          canConfirm={canInteract && matchedCompleteMove !== null}
+          canSwap={canInteract && !matchedCompleteMove && !isConfirmingMove}
+          canConfirm={canInteract && matchedCompleteMove !== null && !isConfirmingMove}
           onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />

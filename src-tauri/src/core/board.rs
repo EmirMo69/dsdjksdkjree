@@ -135,6 +135,11 @@ impl Board {
     }
 
     pub fn is_valid(&self) -> bool {
+        // Negating i8::MIN in Black-relative coordinates overflows. Reject
+        // this impossible checker count before total_checkers calls relative_at.
+        if self.points.contains(&i8::MIN) {
+            return false;
+        }
         self.total_checkers(Player::White) == 15 && self.total_checkers(Player::Black) == 15
     }
 
@@ -213,6 +218,15 @@ mod tests {
         in_winner_home.set_relative_at(Player::Black, 19, 1);
         in_winner_home.set_relative_at(Player::Black, 1, 14);
         assert_eq!(in_winner_home.outcome(), Some((Player::White, GameOutcomeType::Backgammon)));
+    }
+
+    #[test]
+    fn invalid_minimum_point_count_is_rejected_without_overflow() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 15;
+        board.points[0] = i8::MIN;
+
+        assert!(!board.is_valid());
     }
 
     #[test]

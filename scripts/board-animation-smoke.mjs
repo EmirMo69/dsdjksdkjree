@@ -45,9 +45,24 @@ try {
     window.__boardAnimationSamples = samples;
   });
 
-  await page.getByTestId("point-7").first().click();
+  const source = page.getByTestId("point-7").first();
+  const destination = page.getByTestId("point-4").first();
+  const sourceBox = await source.boundingBox();
+  const destinationBox = await destination.boundingBox();
+  if (!sourceBox || !destinationBox) throw new Error("Could not measure Play drag source/destination.");
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destinationBox.x + destinationBox.width / 2, destinationBox.y + destinationBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelectorAll(".die-btn-confirm").length === 2);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 1);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 1, null, { timeout: 1500 });
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__playerMoveConfirmed?.length === 1);
+  const confirmedMove = await page.evaluate(() => window.__playerMoveConfirmed);
+  if (!confirmedMove || confirmedMove[0].from !== 8 || confirmedMove[0].to !== 5) {
+    throw new Error(`Space did not confirm the staged Play move: ${JSON.stringify(confirmedMove)}`);
+  }
   const playerResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
     const start = samples.find(sample => sample.type === "started");
@@ -85,7 +100,7 @@ try {
       errors.length) {
     throw new Error(`External AI checker animation lifecycle failed: ${JSON.stringify({ playerResult, aiResult, errors })}`);
   }
-  console.log(`PASS player and external-AI checker animations: 145ms duration; player flight ${playerResult.elapsedMs}ms; AI prop-to-flight ${aiResult.propToFlightMs}ms; AI flight ${aiResult.elapsedMs}ms; both checkers removed.`);
+  console.log(`PASS real Play drag plus player and external-AI checker animations: 145ms duration; player flight ${playerResult.elapsedMs}ms; AI prop-to-flight ${aiResult.propToFlightMs}ms; AI flight ${aiResult.elapsedMs}ms; both checkers removed.`);
   await page.close();
 } finally {
   if (browser) await browser.close();

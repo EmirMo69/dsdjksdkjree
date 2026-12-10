@@ -236,6 +236,9 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     let cube_pow: u32 = cube_chars[1]
         .to_digit(10)
         .ok_or("Invalid OGID cube power.")?;
+    if cube_pow > 6 {
+        return Err("OGID cube power must be between 0 and 6 (cube value 1 to 64).".into());
+    }
     let cube_val = 2u32.checked_pow(cube_pow).ok_or("Cube power overflow.")?;
     let cube_action = cube_chars[2];
     if !matches!(cube_action, 'N' | 'O' | 'T' | 'P') {
@@ -256,28 +259,58 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 
     let game_state = parts.get(5).copied().unwrap_or("");
 
+    // The cube action and turn-state fields describe one atomic event. Reject
+    // impossible combinations rather than silently decoding them as another phase.
+    let action_matches_state = match cube_action {
+        'N' => !matches!(game_state, "D" | "A" | "P"),
+        'O' => game_state == "D",
+        'T' => game_state == "A",
+        'P' => matches!(game_state, "P" | "M"),
+        _ => false,
+    };
+    if !action_matches_state {
+        return Err(format!(
+            "OGID cube action '{}' is inconsistent with game-state '{}'.",
+            cube_action, game_state
+        ));
+    }
+
     // IW is the one exception to the usual last-mover convention: it is the
     // canonical opening state in which White is about to make the opening roll.
     // In all other phases, the color field names the player who reached the
     // position and therefore the opposite player is to move.
     let last_mover = match parts[4] {
-        "W" => Some(Player::White),
-        "B" => Some(Player::Black),
+        "W" => Player::White,
+        "B" => Player::Black,
         _ => return Err("Invalid OGID last-mover color (must be W or B).".into()),
     };
     let turn = if game_state == "IW" {
         Player::White
     } else {
-        last_mover.expect("validated OGID color").opponent()
+        last_mover.opponent()
     };
     let offered_by = match cube_action {
         'N' | 'T' => None,
-        'O' => Some(last_mover.ok_or("Cube offer requires a valid last-mover color.")?),
+        'O' => Some(last_mover),
         // On a passed cube, the responder is the last mover, so the offerer
         // is the opposite player.
-        'P' => Some(last_mover.ok_or("Passed cube requires a valid last-mover color.")?.opponent()),
+        'P' => Some(last_mover.opponent()),
         _ => unreachable!("cube action was validated above"),
     };
+    let cube_owner_matches_action = match cube_action {
+        'N' => true,
+        'O' => cube_owner.is_none() || cube_owner == Some(last_mover),
+        'T' => cube_owner == Some(last_mover) && cube_val >= 2,
+        'P' => cube_owner.is_none() || cube_owner == Some(last_mover.opponent()),
+        _ => false,
+    };
+    if !cube_owner_matches_action {
+        return Err(format!(
+            "OGID cube owner is inconsistent with cube action '{}' and last mover '{}'.",
+            cube_action,
+            parts[4]
+        ));
+    }
 
     let phase = match game_state {
         "" | "N" | "C" | "PR" | "A" => TurnPhase::NeedRollOrDouble,
@@ -289,9 +322,15 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
         other => return Err(format!("Invalid OGID game-state code: '{}'.", other)),
     };
     let match_length_field = parts[8];
-    let is_crawford = match_length_field.ends_with('C');
-    let target_score: u32 = match_length_field
-        .trim_end_matches(|ch| ch == 'C' || ch == 'L')
+    let (score_field, is_crawford) = match match_length_field.strip_suffix('C') {
+        Some(score) if !score.is_empty() => (score, true),
+        Some(_) => return Err("Invalid OGID Crawford match length.".into()),
+        None => (match_length_field, false),
+    };
+    if score_field.is_empty() || !score_field.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("OGID match length must be a non-negative integer optionally followed by C.".into());
+    }
+    let target_score: u32 = score_field
         .parse()
         .map_err(|_| "Invalid OGID match length.")?;
     let score_w: u32 = parts[6].parse().map_err(|_| "Invalid OGID White score.")?;
@@ -320,6 +359,7 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.is_crawford = is_crawford;
     state.phase = phase;
 
+    state.validate_for_play()?;
     Ok(state)
 }
 
@@ -328,6 +368,79 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
 mod tests {
     use super::*;
     use super::super::match_state::TurnRecord;
+
+    #[test]
+    fn rejects_cube_powers_above_backgammon_limit() {
+        let base = "11jjjjjhhhccccc:ooddddd88866666:N7N::W:IW:0:0:0:0";
+        assert!(decode_ogid(base).unwrap_err().contains("cube power"));
+        let power_nine = base.replace("N7N", "N9N");
+        assert!(decode_ogid(&power_nine).is_err());
+    }
+
+    #[test]
+    fn rejects_cube_action_and_turn_state_mismatches() {
+        let cases = [
+            ("N0N", "D"),
+            ("N0O", "C"),
+            ("N0T", "C"),
+            ("N0N", "A"),
+            ("N0N", "P"),
+            ("N0P", "G"),
+            ("N0O", "P"),
+        ];
+        for (cube, phase) in cases {
+            let value = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:{cube}::W:{phase}:0:0:0:0"
+            );
+            assert!(
+                decode_ogid(&value).is_err(),
+                "unexpectedly accepted cube={cube}, state={phase}"
+            );
+        }
+        // A dropped cube can end either the game or the match.
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0P::B:P:1:0:0:1"
+        ).is_ok());
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:N0P::B:M:1:0:1:1"
+        ).is_ok());
+    }
+
+    #[test]
+    fn rejects_cube_owner_mismatches_for_offer_take_and_drop() {
+        let cases = [
+            // A redouble cannot be offered by a player who does not own the cube.
+            "W1O",
+            // A completed take must leave the cube with the last mover.
+            "N0T",
+            "W1T",
+            // On a drop, the previous owner is the offerer, not the responder.
+            "B1P",
+        ];
+        for cube in cases {
+            let state = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:{cube}::B:{}:0:0:0:1",
+                if cube.ends_with('O') { "D" } else if cube.ends_with('T') { "A" } else { "P" }
+            );
+            assert!(decode_ogid(&state).is_err(), "unexpectedly accepted {cube}");
+        }
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:B1T::B:A:0:0:0:1"
+        ).is_ok());
+        assert!(decode_ogid(
+            "11jjjjjhhhccccc:ooddddd88866666:W1P::B:P:0:0:0:1"
+        ).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsupported_match_length_suffixes() {
+        for suffix in ["5L", "5CC", "C", ""] {
+            let value = format!(
+                "11jjjjjhhhccccc:ooddddd88866666:N0N::W:IW:0:0:{suffix}:0"
+            );
+            assert!(decode_ogid(&value).is_err(), "accepted {suffix:?}");
+        }
+    }
 
     #[test]
     fn standard_starting_position_matches_official_ogid() {
@@ -511,6 +624,9 @@ mod tests {
         assert_eq!(encoded_drop.split(':').nth(4), Some("B"));
 
         let mut match_dropped = dropped;
+        match_dropped.mode = GameMode::MatchPlay;
+        match_dropped.target_score = 1;
+        match_dropped.score = [1, 0];
         match_dropped.phase = TurnPhase::MatchOver;
         let encoded_match_drop = encode_ogid(&match_dropped);
         assert_eq!(encoded_match_drop.split(':').nth(2), Some("N0P"));

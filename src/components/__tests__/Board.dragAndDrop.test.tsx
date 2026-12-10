@@ -23,7 +23,35 @@ beforeAll(() => {
   if (!Element.prototype.animate) {
     Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
   }
+  if (typeof window.PointerEvent === "undefined") {
+    class PolyfillPointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      constructor(type: string, params: PointerEventInit = {}) {
+        super(type, params);
+        this.pointerId = params.pointerId ?? 1;
+        this.pointerType = params.pointerType ?? "mouse";
+      }
+    }
+    window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
+  }
 });
+
+function dispatchPointer(
+  target: EventTarget,
+  type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
+  options: { pointerId?: number; clientX?: number; clientY?: number; button?: number; pointerType?: string } = {}
+) {
+  target.dispatchEvent(new window.PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: options.button ?? 0,
+    clientX: options.clientX ?? 0,
+    clientY: options.clientY ?? 0,
+    pointerId: options.pointerId ?? 1,
+    pointerType: options.pointerType ?? "mouse",
+  }));
+}
 
 afterEach(() => {
   cleanup();
@@ -114,6 +142,342 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   const utils = render(<Board {...props} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
+
+describe("Play pointer drag and destination click", () => {
+  it("moves a checker by dragging to a legal point and suppresses the follow-up click", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+
+    dispatchPointer(source, "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { clientX: 150, clientY: 100 });
+    fireEvent.click(destination);
+
+    expect(onPendingStateChange).toHaveBeenCalledTimes(1);
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("suppresses a captured touch click when the finger is released outside the board", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => outside,
+    });
+
+    try {
+      dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+      dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 250, clientY: 100 });
+      dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 250, clientY: 100 });
+      fireEvent.click(outside);
+      fireEvent.click(source);
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+      outside.remove();
+    }
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("maps Black drag coordinates to the correct relative points", () => {
+    const b = emptyBoard();
+    b.points[16] = -1;
+    b.points[18] = -1;
+    b.off[1] = 13;
+    b.off[0] = 15;
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const resulting = {
+      points: [...b.points],
+      bar: [0, 0] as [number, number],
+      off: [0, 13] as [number, number],
+    };
+    resulting.points[16] = 0;
+    resulting.points[18] = 0;
+    resulting.points[19] = -2;
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      turn: "Black",
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [{ steps: [first, second], resulting_board: resulting }],
+    });
+
+    dispatchPointer(screen.getByTestId("point-16"), "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(screen.getByTestId("point-19"), "pointerup", { clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("resolves touch drag destination despite implicit pointer capture on the source", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => destination,
+    });
+
+    try {
+      dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+      dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 150, clientY: 100 });
+      // With implicit touch capture, pointerup is still targeted at the source.
+      dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 150, clientY: 100 });
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("uses Space to confirm a complete move instead of swapping dice", async () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
+    );
+
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(document.activeElement).toBe(board);
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(onPlayMove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.keyDown(board, { code: "Space", key: " " });
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(onPlayMove).toHaveBeenCalledWith([first, second]);
+  });
+
+  it("moves by clicking the legal destination point", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-4"));
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("restores a valid staged prefix and swapped die orientation", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+      initialPendingSteps: [first],
+      initialDiceSwapped: true,
+    });
+
+    expect(screen.getByText("Undo")).toBeTruthy();
+    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenCalledWith([first, second], true);
+  });
+
+  it("supports dragging from the bar to a legal entry point", () => {
+    const b = emptyBoard();
+    b.bar[0] = 1;
+    b.points[5] = 14;
+    b.points[0] = -15;
+    const enter: CheckerStep = { from: 25, to: 20, hit: false };
+    const continueMove: CheckerStep = { from: 6, to: 3, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 5, d2: 3 },
+      legalMoves: [makeSeq([enter, continueMove], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("bar"), "pointerdown", { clientX: 300, clientY: 200 });
+    dispatchPointer(window, "pointermove", { clientX: 350, clientY: 150 });
+    dispatchPointer(screen.getByTestId("point-19"), "pointerup", { clientX: 350, clientY: 150 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([enter], false);
+  });
+
+  it("drags onto an opponent blot and records the hit flag", () => {
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.off[0] = 14;
+    b.points[2] = -1;
+    b.off[1] = 14;
+    const hit: CheckerStep = { from: 6, to: 3, hit: true };
+    const followUp: CheckerStep = { from: 3, to: 2, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([hit, followUp], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("point-5"), "pointerdown", { clientX: 100, clientY: 300 });
+    dispatchPointer(window, "pointermove", { clientX: 180, clientY: 300 });
+    dispatchPointer(screen.getByTestId("point-2"), "pointerup", { clientX: 180, clientY: 300 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([hit], false);
+  });
+
+  it("keeps the board focused after a bear-off tray click for Space confirmation", () => {
+    const b = emptyBoard();
+    b.points[3] = 1;
+    b.points[0] = 1;
+    b.off[0] = 13;
+    b.off[1] = 15;
+    const bearFour: CheckerStep = { from: 4, to: 0, hit: false };
+    const bearOne: CheckerStep = { from: 1, to: 0, hit: false };
+    renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 1 },
+      legalMoves: [makeSeq([bearFour, bearOne], b)],
+    });
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
+    );
+
+    fireEvent.click(screen.getByTestId("bearoff-tray"));
+    expect(document.activeElement).toBe(board);
+  });
+
+  it("supports dragging a checker to the bear-off tray", () => {
+    const b = emptyBoard();
+    b.points[3] = 1;
+    b.points[0] = 1;
+    b.off[0] = 13;
+    b.off[1] = 15;
+    const bearFour: CheckerStep = { from: 4, to: 0, hit: false };
+    const bearOne: CheckerStep = { from: 1, to: 0, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      board: b,
+      dice: { d1: 4, d2: 1 },
+      legalMoves: [makeSeq([bearFour, bearOne], b)],
+    });
+
+    dispatchPointer(screen.getByTestId("point-3"), "pointerdown", { clientX: 100, clientY: 300 });
+    dispatchPointer(window, "pointermove", { clientX: 400, clientY: 300 });
+    dispatchPointer(screen.getByTestId("bearoff-tray"), "pointerup", { clientX: 400, clientY: 300 });
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([bearFour], false);
+  });
+
+  it("keeps a small touch movement within the tap tolerance", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+
+    dispatchPointer(source, "pointerdown", { pointerType: "touch", clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerType: "touch", clientX: 106, clientY: 103 });
+    dispatchPointer(source, "pointerup", { pointerType: "touch", clientX: 106, clientY: 103 });
+    fireEvent.click(source);
+
+    expect(onPendingStateChange).toHaveBeenCalledWith([first], false);
+  });
+
+  it("cancels an active drag when the user switches dice", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+    const board = screen.getByLabelText(
+      "Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
+    );
+
+    dispatchPointer(source, "pointerdown", { clientX: 100, clientY: 100 });
+    fireEvent.contextMenu(board);
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).toHaveBeenCalledTimes(1);
+    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+  });
+
+  it("clears drag state after outside release and pointer cancellation", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    const source = screen.getByTestId("point-7");
+    const destination = screen.getByTestId("point-4");
+
+    dispatchPointer(source, "pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 1, clientX: 150, clientY: 100 });
+    dispatchPointer(window, "pointerup", { pointerId: 1, clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { pointerId: 1, clientX: 150, clientY: 100 });
+
+    dispatchPointer(source, "pointerdown", { pointerId: 2, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 2, clientX: 150, clientY: 100 });
+    dispatchPointer(window, "pointercancel", { pointerId: 2, clientX: 150, clientY: 100 });
+    dispatchPointer(destination, "pointerup", { pointerId: 2, clientX: 150, clientY: 100 });
+
+    dispatchPointer(source, "pointerdown", { pointerId: 3, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 3, clientX: 150, clientY: 100 });
+    dispatchPointer(source, "lostpointercapture", { pointerId: 3 });
+    dispatchPointer(destination, "pointerup", { pointerId: 3, clientX: 150, clientY: 100 });
+    fireEvent.click(source);
+
+    dispatchPointer(source, "pointerdown", { pointerId: 4, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { pointerId: 4, clientX: 150, clientY: 100 });
+    window.dispatchEvent(new Event("blur"));
+    dispatchPointer(destination, "pointerup", { pointerId: 4, clientX: 150, clientY: 100 });
+
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+
+  it("blocks drag input while the AI owns the turn", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPendingStateChange } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+      interactiveTurn: false,
+    });
+    dispatchPointer(screen.getByTestId("point-7"), "pointerdown", { clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 150, clientY: 100 });
+    dispatchPointer(screen.getByTestId("point-4"), "pointerup", { clientX: 150, clientY: 100 });
+    expect(onPendingStateChange).not.toHaveBeenCalled();
+  });
+});
 
 describe("Animated checker destination visibility", () => {
   it("keeps a checker hidden at its destination until the flight completes", () => {
@@ -268,20 +632,20 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(getComputedStyle(frame as Element).direction).toBe("ltr");
   });
 
-  it("swaps dice order with Space when the board is focused", () => {
+  it("does not swap dice with Space when no complete move is staged", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
 
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
-    fireEvent.keyDown(board, { code: "Space" });
+    fireEvent.keyDown(board, { code: "Space", key: " " });
 
-    expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
-    expect(onPendingStateChange).toHaveBeenCalledWith([], true);
+    expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
+    expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
   it("switches the active die with right-click anywhere when no move is pending", () => {
     const { onPendingStateChange } = renderBoard();
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
 
     fireEvent.contextMenu(board);
     expect(screen.getByLabelText("Left die value 1")).toBeTruthy();
@@ -295,7 +659,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
 
     fireEvent.click(screen.getByTestId("point-7"));
     fireEvent.click(screen.getByTestId("point-5"));
@@ -313,7 +677,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       dice: { d1: 3, d2: 1 },
       legalMoves: [makeSeq([first, second])],
     });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
 
     fireEvent.click(screen.getByLabelText("Left die value 3"));
     fireEvent.click(screen.getByTestId("point-7"));
@@ -326,7 +690,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
   it("does not swap dice with Space when the board is noninteractive", () => {
     const { onPendingStateChange } = renderBoard({ interactiveTurn: false });
-    const board = screen.getByLabelText("Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move.");
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
     fireEvent.keyDown(board, { code: "Space" });
     expect(screen.getByLabelText("Left die value 3")).toBeTruthy();
     expect(onPendingStateChange).not.toHaveBeenCalled();
@@ -421,12 +785,13 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     vi.useFakeTimers();
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { unmount } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const baselineTimers = vi.getTimerCount();
 
     fireEvent.click(screen.getByTestId("point-7"));
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBeGreaterThan(baselineTimers);
 
     unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(baselineTimers);
   });
 
   it("delegates clicks from nested point artwork to the board frame handler", () => {
@@ -635,6 +1000,171 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
         onRespondBeaver={vi.fn()}
       />
     );
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+  });
+});
+
+
+describe("Final checker bear-off staging", () => {
+  it("auto-commits a completed move when only one die can be used", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[4] = -2;
+    b.points[2] = -2;
+    b.off[0] = 14;
+    b.off[1] = 11;
+    const forcedStep: CheckerStep = { from: 6, to: 4, hit: false };
+    const { onPendingStateChange, onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 2, d2: 1 },
+      legalMoves: [makeSeq([forcedStep], b)],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([forcedStep], false);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).toHaveBeenCalledWith([forcedStep]);
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+
+  it("auto-commits partially playable doubles after the maximum legal steps", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[5] = 2;
+    b.points[1] = -2;
+    b.off[0] = 13;
+    b.off[1] = 13;
+    const step: CheckerStep = { from: 6, to: 4, hit: false };
+    const steps = [step, step];
+    const { onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 2, d2: 2 },
+      legalMoves: [makeSeq(steps, b)],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).toHaveBeenCalledWith(steps);
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+
+  it("still asks for confirmation when every rolled die can be used", async () => {
+    vi.useFakeTimers();
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-4"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+  });
+
+  it("persists the completed final bear-off before the delayed move commit", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const { onPendingStateChange, onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-0"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([finalBearOff], false);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).toHaveBeenCalledWith([finalBearOff]);
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+});
+
+
+describe("Move confirmation safety", () => {
+  it("submits a completed staged move only once when the dice are clicked repeatedly", async () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    await Promise.resolve();
+
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("Delayed final bear-off commit cancellation", () => {
+  function stageFinalBearOff() {
+    const b = emptyBoard();
+    b.points[0] = 1;
+    b.points[23] = -15;
+    b.off[0] = 14;
+    const finalBearOff: CheckerStep = { from: 1, to: 0, hit: false };
+    const result = renderBoard({
+      board: b,
+      dice: { d1: 1, d2: 2 },
+      legalMoves: [makeSeq([finalBearOff], b)],
+    });
+    result.onPlayMove.mockResolvedValue(false);
+    fireEvent.click(screen.getByTestId("point-0"));
+    return { ...result, finalBearOff };
+  }
+
+  it("cancels the delayed commit when the user undoes the final bear-off", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, onPendingStateChange } = stageFinalBearOff();
+
+    fireEvent.click(screen.getByText("Undo"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).not.toHaveBeenCalled();
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+  });
+
+  it("cancels the delayed commit when the user manually confirms first", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, finalBearOff } = stageFinalBearOff();
+
+    fireEvent.click(screen.getByLabelText("Left die value 1"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+    expect(onPlayMove).toHaveBeenCalledWith([finalBearOff]);
+  });
+
+  it("cancels the delayed commit when the user cancels the staged turn", async () => {
+    vi.useFakeTimers();
+    const { onPlayMove, onPendingStateChange } = stageFinalBearOff();
+    const board = screen.getByLabelText("Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move.");
+
+    fireEvent.contextMenu(board);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).not.toHaveBeenCalled();
     expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
   });
 });

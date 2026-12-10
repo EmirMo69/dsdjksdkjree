@@ -10,7 +10,7 @@ use crate::analysis::{
 };
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
-    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, DiceRoll, GameMode,
+    generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, CubeDecisionContext, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
     choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation,
 };
@@ -87,6 +87,92 @@ fn persist_autosave_snapshot(
     Ok(())
 }
 
+/// Apply a live-game transition to a private copy, persist the complete
+/// resulting state, and only then publish it to the in-memory match/UI.
+fn transition_match_and_persist<F>(
+    app: &AppState,
+    reset_pending: bool,
+    transition: F,
+) -> Result<MatchSnapshot, String>
+where
+    F: FnOnce(&mut MatchState) -> Result<(), String>,
+{
+    let snapshot = {
+        // Keep the same global lock order as autosave and match lifecycle code.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        let mut next = current.clone();
+        transition(&mut next)?;
+        let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
+        let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
+
+        // A failed SQLite write leaves the live state and transient UI data intact.
+        db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
+
+        *current = next;
+        if reset_pending {
+            pending.clear();
+            *dice_swapped = false;
+        }
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
+
+/// Apply an AI decision only if its analyzed position and generation are still
+/// current. Persist the private successor before publishing it to live state.
+fn transition_ai_match_and_persist<F>(
+    app: &AppState,
+    expected: &MatchState,
+    expected_generation: u64,
+    expected_phase: TurnPhase,
+    reset_pending: bool,
+    transition: F,
+) -> Result<MatchSnapshot, String>
+where
+    F: FnOnce(&mut MatchState) -> Result<(), String>,
+{
+    let snapshot = {
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&current, expected, expected_phase)
+        {
+            return Ok(build_snapshot(&current));
+        }
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        let mut next = current.clone();
+        transition(&mut next)?;
+        let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
+        let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
+        db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
+
+        *current = next;
+        if reset_pending {
+            pending.clear();
+            *dice_swapped = false;
+        }
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
 pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(), String> {
     // Capture one coherent snapshot. Match lifecycle commands use this same
     // current-match -> pending-steps -> dice-orientation -> computer-mode order.
@@ -104,14 +190,11 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         .lock()
         .map_err(|_| "Mode lock poisoned")?;
 
-    if reset_pending {
-        pending.clear();
-        *swapped = false;
-    }
-
     let state = current.clone();
-    let pending_snapshot = pending.clone();
-    let dice_swapped_snapshot = *swapped;
+    // Prepare transient resets privately. If SQLite rejects the write, the
+    // in-memory staged move and die orientation must remain untouched.
+    let pending_snapshot = if reset_pending { Vec::new() } else { pending.clone() };
+    let dice_swapped_snapshot = if reset_pending { false } else { *swapped };
     let vs_computer_snapshot = *vs_computer_guard;
     // Keep the state locks until SQLite commits. Otherwise a New Match or
     // Resume could publish a newer autosave before this older snapshot writes.
@@ -121,7 +204,12 @@ pub fn persist_autosave_state(app: &AppState, reset_pending: bool) -> Result<(),
         pending_snapshot,
         dice_swapped_snapshot,
         vs_computer_snapshot,
-    )
+    )?;
+    if reset_pending {
+        pending.clear();
+        *swapped = false;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -442,6 +530,12 @@ pub fn resolve_hedgehog_move(
     let dice = position_before
         .dice
         .ok_or("HedgeHog move resolution requires the original dice roll.")?;
+    // Diagnose the common stale-successor case before OGID's strict phase
+    // validator rejects the inconsistent pre-roll+dice combination.
+    let raw_fields: Vec<&str> = resulting_ogid.trim().split(':').collect();
+    if raw_fields.get(3).is_some_and(|field| !field.is_empty() && *field != "00") {
+        return Err("HedgeHog successor OGID unexpectedly retained a dice roll.".into());
+    }
     let resulting_state = decode_ogid(&resulting_ogid)
         .map_err(|e| format!("HedgeHog returned an invalid resulting OGID: {e}"))?;
 
@@ -568,6 +662,7 @@ pub fn new_match(
         // The replacement is now durable; only now invalidate work tied to
         // the previous match and publish the new state.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -585,13 +680,7 @@ pub fn new_match(
 pub fn roll_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
     // Live play always uses the game RNG. Manual dice are confined to
     // isolated Transcribe snapshots and never mutate the active match.
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.roll_dice(None)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.roll_dice(None).map(|_| ()))
 }
 
 /// Rolls for Auto-play only if the exact position checked by the cube
@@ -620,7 +709,7 @@ fn same_match_decision_position(
         && current.cube == expected.cube
         && current.game_number == expected.game_number
         && current.turn_index == expected.turn_index
-        && current.move_history.len() == expected.move_history.len()
+        && current.move_history == expected.move_history
 }
 
 
@@ -641,11 +730,13 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
         || current.cube.owner != expected.cube.owner
         || current.game_number != expected.game_number
         || current.turn_index != expected.turn_index.saturating_add(1)
+        || current.move_history.len() != expected.move_history.len().saturating_add(1)
+        || current.move_history.get(..expected.move_history.len()) != Some(expected.move_history.as_slice())
     {
         return false;
     }
 
-    let Some(action) = current.move_history.iter().find(|record| {
+    let Some(action) = current.move_history.last().filter(|record| {
         record.game_number == expected.game_number
             && record.turn_index == expected.turn_index.saturating_add(1)
             && record.player == expected.turn
@@ -691,6 +782,30 @@ mod ai_move_freshness_tests {
 
         assert!(!same_match_decision_position(
             &loaded,
+            &expected,
+            TurnPhase::NeedMove,
+        ));
+    }
+
+    #[test]
+    fn ai_move_result_is_rejected_when_same_position_has_replaced_history() {
+        let mut expected = expected_ai_position();
+        expected.move_history.push(crate::core::TurnRecord {
+            game_number: expected.game_number,
+            turn_index: expected.turn_index,
+            player: expected.turn,
+            action_type: "move".into(),
+            dice: expected.dice,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        let mut replaced = expected.clone();
+        replaced.move_history[0].action_type = "no_double".into();
+
+        assert!(!same_match_decision_position(
+            &replaced,
             &expected,
             TurnPhase::NeedMove,
         ));
@@ -797,6 +912,28 @@ mod cube_offer_decision_lifecycle_tests {
     }
 
     #[test]
+    fn cube_decision_action_rejects_a_replaced_history_prefix() {
+        let mut expected = expected_decision();
+        expected.move_history.push(TurnRecord {
+            game_number: expected.game_number,
+            turn_index: 11,
+            player: Player::Black,
+            action_type: "move".into(),
+            dice: None,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        let mut current = recorded_action(&expected, "double_offer");
+        current.phase = TurnPhase::CubeOffered;
+        current.cube.offered_by = Some(expected.turn);
+        current.move_history[0].action_type = "resignation_declined".into();
+
+        assert!(!cube_decision_action_is_current(&current, &expected));
+    }
+
+    #[test]
     fn double_offer_advice_remains_current_only_while_offer_is_pending() {
         let expected = expected_decision();
         let mut current = recorded_action(&expected, "double_offer");
@@ -849,18 +986,10 @@ pub fn roll_ai_dice_if_unchanged(
     expected_state: MatchState,
     expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !ai_roll_position_matches(&guard, &expected_state)
-        {
-            return Ok(build_snapshot(&guard));
-        }
-        guard.roll_dice(None)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_ai_match_and_persist(
+        &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+        |next| next.roll_dice(None).map(|_| ()),
+    )
 }
 
 #[tauri::command]
@@ -869,29 +998,15 @@ pub fn roll_opening_dice_if_unchanged(
     expected_state: MatchState,
     expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::OpeningRoll)
-        {
-            return Ok(build_snapshot(&guard));
-        }
-        guard.roll_opening_dice(None)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_ai_match_and_persist(
+        &app, &expected_state, expected_generation, TurnPhase::OpeningRoll, true,
+        |next| next.roll_opening_dice(None).map(|_| ()),
+    )
 }
 
 #[tauri::command]
 pub fn roll_opening_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.roll_opening_dice(None)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.roll_opening_dice(None).map(|_| ()))
 }
 
 #[tauri::command]
@@ -901,29 +1016,15 @@ pub fn apply_ai_move_if_unchanged(
     steps: Vec<CheckerStep>,
     expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove)
-        {
-            return Ok(build_snapshot(&guard));
-        }
-        guard.apply_move(steps)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_ai_match_and_persist(
+        &app, &expected_state, expected_generation, TurnPhase::NeedMove, true,
+        |next| next.apply_move(steps),
+    )
 }
 
 #[tauri::command]
 pub fn apply_move(app: State<AppState>, steps: Vec<CheckerStep>) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.apply_move(steps)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.apply_move(steps))
 }
 
 #[tauri::command]
@@ -931,15 +1032,8 @@ pub fn offer_resignation(
     app: State<AppState>,
     level: ResignationLevel,
 ) -> Result<MatchSnapshot, String> {
-    let snapshot = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.offer_resignation(level)?;
-        build_snapshot(&guard)
-    };
-    // The offer may be made mid-move. Preserve staged checker steps and
-    // dice orientation until the opponent accepts or declines the offer.
-    persist_autosave_state(&app, false)?;
-    Ok(snapshot)
+    // Offering may interrupt a partially staged move; preserve transient steps.
+    transition_match_and_persist(&app, false, |next| next.offer_resignation(level))
 }
 
 #[tauri::command]
@@ -947,29 +1041,13 @@ pub fn respond_resignation(
     app: State<AppState>,
     accept: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snapshot = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_resignation(accept)?;
-        build_snapshot(&guard)
-    };
-    // Declining a resignation resumes the exact interrupted turn, including
-    // any checker steps already staged in the pending-move buffer. Only an
-    // accepted resignation ends that move and clears the transient steps.
-    persist_autosave_state(&app, accept)?;
-    Ok(snapshot)
+    transition_match_and_persist(&app, accept, |next| next.respond_resignation(accept))
 }
 
 #[tauri::command]
 pub fn offer_double(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.offer_double()?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.offer_double())
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeOfferAdvice {
@@ -1270,13 +1348,7 @@ pub fn respond_double(
     take: bool,
     is_beaver: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_double(take, is_beaver)?;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    transition_match_and_persist(&app, true, |next| next.respond_double(take, is_beaver))
 }
 
 #[tauri::command]
@@ -1284,13 +1356,135 @@ pub fn respond_beaver(
     app: State<AppState>,
     take: bool,
 ) -> Result<MatchSnapshot, String> {
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        guard.respond_beaver(take)?;
-        build_snapshot(&guard)
+    transition_match_and_persist(&app, true, |next| next.respond_beaver(take))
+}
+
+fn validate_beaver_tutor_context(
+    offered_state: &MatchState,
+    beaverer: Player,
+    cube_context: &CubeDecisionContext,
+    board_before: &Board,
+) -> Result<(), String> {
+    if cube_context.mode != GameMode::MoneyGame
+        || cube_context.mode != offered_state.mode
+        || cube_context.target_score != offered_state.target_score
+        || cube_context.score != offered_state.score
+        || cube_context.is_crawford != offered_state.is_crawford
+        || cube_context.jacoby != offered_state.jacoby
+        || !cube_context.beaver
+        || cube_context.cube.offered_by != Some(beaverer.opponent())
+        || cube_context.cube.owner.is_some_and(|owner| owner != beaverer.opponent())
+        || cube_context.cube.value == 0
+        || !cube_context.cube.value.is_power_of_two()
+        || cube_context.cube.value.saturating_mul(4) != offered_state.cube.value
+        || board_before != &offered_state.board
+    {
+        return Err("زمینهٔ تاریخی مکعب با پیشنهاد Beaver فعلی هم‌خوانی ندارد.".into());
+    }
+    Ok(())
+}
+
+fn latest_beaver_offer_record(
+    state: &MatchState,
+    beaverer: Player,
+) -> Option<&TurnRecord> {
+    state.move_history.last().filter(|record| {
+        record.game_number == state.game_number
+            && record.turn_index == state.turn_index
+            && record.player == beaverer
+            && record.action_type == "beaver_offer"
+    })
+}
+
+/// Evaluates the original doubler's choice after the opponent has Beavered.
+/// Reconstructs the exact pre-double board and cube context from the Beaver record.
+#[tauri::command]
+pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<CubeResponseAdvice, String> {
+    let offered_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        if guard.phase != TurnPhase::BeaverOffered {
+            return Err("پیشنهاد Beaver فعالی وجود ندارد.".into());
+        }
+        let beaverer = guard.cube.offered_by.ok_or("Missing beaver offerer.")?;
+        if guard.mode != GameMode::MoneyGame
+            || !guard.beaver
+            || guard.cube.owner != Some(beaverer)
+            || guard.turn != beaverer.opponent()
+            || guard.dice.is_some()
+            || !(4..=64).contains(&guard.cube.value)
+            || !guard.cube.value.is_power_of_two()
+            || guard.cube.value % 4 != 0
+        {
+            return Err("وضعیت پیشنهاد Beaver برای تحلیل معتبر نیست.".into());
+        }
+        guard.clone()
     };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+
+    let beaverer = offered_state.cube.offered_by.ok_or("Missing beaver offerer.")?;
+    let beaver_record = latest_beaver_offer_record(&offered_state, beaverer)
+        .ok_or("تاریخچهٔ پیشنهاد Beaver برای بازسازی موقعیت اصلی پیدا نشد.")?;
+    let cube_context = beaver_record.cube_context_before.clone()
+        .ok_or("اطلاعات مکعب پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
+    let board_before = beaver_record.board_before.clone()
+        .ok_or("صفحهٔ پیش از پیشنهاد Beaver در تاریخچه موجود نیست.")?;
+    validate_beaver_tutor_context(&offered_state, beaverer, &cube_context, &board_before)?;
+
+    let original_cube_value = cube_context.cube.value;
+    let mut analysis_state = offered_state.clone();
+    analysis_state.board = board_before;
+    analysis_state.mode = cube_context.mode;
+    analysis_state.target_score = cube_context.target_score;
+    analysis_state.score = cube_context.score;
+    analysis_state.is_crawford = cube_context.is_crawford;
+    analysis_state.jacoby = cube_context.jacoby;
+    analysis_state.beaver = cube_context.beaver;
+    analysis_state.cube = cube_context.cube;
+    analysis_state.cube.offered_by = None;
+    analysis_state.turn = beaverer.opponent();
+    analysis_state.phase = TurnPhase::NeedRollOrDouble;
+    analysis_state.dice = None;
+
+    let gnubg = Arc::clone(&app.gnubg);
+    let (analysis, beaver_take) = tauri::async_runtime::spawn_blocking(move || {
+        gnubg.analyze_cube_hint_with_beaver(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)
+    })
+    .await
+    .map_err(|error| format!("Beaver response analysis worker failed: {error}"))??;
+
+    let beaver_take_original_scale = beaver_take * 4.0;
+    let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+    let comparison = compare_beaver_response(
+        "beaver_take",
+        beaver_take_original_scale,
+        beaver_drop_equity,
+    ).ok_or("GNUbg returned invalid equities for the Beaver response.")?;
+
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if !same_match_decision_position(&current, &offered_state, TurnPhase::BeaverOffered) {
+        return Err("موقعیت بازی هنگام تحلیل Beaver تغییر کرد؛ نتیجهٔ قدیمی کنار گذاشته شد.".into());
+    }
+
+    let explanation_fa = if comparison.best_action == "Take Beaver" {
+        "طبق ارزیابی cubeful موتور GNUbg، قبول کردن Beaver از رد کردن آن ارزش بیشتری دارد.".to_string()
+    } else {
+        "طبق ارزیابی cubeful موتور GNUbg، رد کردن Beaver و گرفتن امتیاز فعلی ارزش بیشتری دارد.".to_string()
+    };
+
+    Ok(CubeResponseAdvice {
+        recommended_action: comparison.best_action,
+        take_equity: beaver_take_original_scale,
+        pass_equity: beaver_drop_equity,
+        beaver_equity: None,
+        equity_loss_emg: comparison.equity_loss_emg,
+        match_mwc_before: None,
+        match_mwc_after_pass: None,
+        match_mwc_status: None,
+        match_mwc_met: None,
+        explanation_fa,
+        lookahead_rolls: analysis.lookahead_rolls,
+        elapsed_ms: analysis.elapsed_ms,
+        engine_version: analysis.engine_version,
+    })
 }
 
 #[tauri::command]
@@ -1316,6 +1510,7 @@ pub fn start_next_game_if_unchanged(
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
         db.save_autosave(&next_state, &[], false, vs_computer)?;
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -1354,6 +1549,7 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
 
         // Publish the new game only after its autosave is durable.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -1366,28 +1562,54 @@ pub fn start_next_game(app: State<AppState>) -> Result<MatchSnapshot, String> {
     Ok(snap)
 }
 
+/// Persist an imported position before publishing it to the live match.
+/// Import is a full position replacement: staged checker steps and dice orientation
+/// belong to the outgoing position and must never leak into the imported one.
+fn persist_and_publish_imported_match(
+    app: &AppState,
+    mut imported: MatchState,
+) -> Result<MatchSnapshot, String> {
+    imported.resolve_forced_pass_if_needed()?;
+    imported.validate_for_play()?;
+    let snapshot = {
+        // Match lifecycle lock order: current -> pending -> dice orientation
+        // -> computer mode -> database. Keep all guards until the new autosave
+        // is committed so an AI result or UI transition cannot interleave.
+        let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        db.save_autosave(&imported, &[], false, vs_computer)?;
+
+        // The import is durable. Only now invalidate the outgoing AI cycle
+        // and publish the new state and its clean transient UI state.
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+        *current = imported;
+        pending.clear();
+        *dice_swapped = false;
+        build_snapshot(&current)
+    };
+
+    if let Ok(mut last) = app.last_autosave_digest.lock() {
+        *last = None;
+    }
+    Ok(snapshot)
+}
+
 #[tauri::command]
 pub fn load_xgid_position(app: State<AppState>, xgid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_xgid(&xgid)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
 pub fn load_ogid_position(app: State<AppState>, ogid: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_ogid(&ogid)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 #[tauri::command]
@@ -1399,13 +1621,7 @@ pub fn export_ogxm(app: State<AppState>) -> Result<String, String> {
 #[tauri::command]
 pub fn import_ogxm(app: State<AppState>, ogxm: String) -> Result<MatchSnapshot, String> {
     let parsed = decode_ogxm(&ogxm)?;
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        *guard = parsed;
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
-    Ok(snap)
+    persist_and_publish_imported_match(&app, parsed)
 }
 
 /// Computes a post-game error & PR summary for `game_number` (defaults to current game).
@@ -1900,7 +2116,9 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
         } else {
             let loaded = {
                 let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-                let loaded = db.load_match(&id)?;
+                let mut loaded = db.load_match(&id)?;
+                loaded.validate_for_play()?;
+                loaded.resolve_forced_pass_if_needed()?;
                 db.archive_and_activate_saved_match(
                     &current,
                     &pending,
@@ -1913,6 +2131,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             // Persistence succeeded. Only now invalidate old analysis and
             // publish the selected state plus its clean transient UI state.
             app.rollout_cancel.store(true, Ordering::SeqCst);
+            app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
             app.gnubg.cancel_active();
             *current = loaded;
             pending.clear();
@@ -2517,6 +2736,40 @@ fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Opti
     Some(double_take <= double_pass)
 }
 
+/// Chooses the computer's response to a pending Double. In Beaver Money Games,
+/// compare Take, Pass, and Beaver from the responder's perspective using GNUbg's
+/// cubeful equities; otherwise retain the ordinary two-option comparison.
+fn ai_cube_response_action(
+    beaver_enabled: bool,
+    cube_value: u32,
+    no_double_equity: f64,
+    double_pass_equity: f64,
+    double_take_equity: f64,
+    beaver_take_equity: Option<f64>,
+) -> Option<&'static str> {
+    if beaver_enabled {
+        let beaver_take_original_scale = beaver_take_equity? * 4.0;
+        let beaver_drop_equity = -((cube_value.saturating_mul(2)) as f64);
+        let comparison = compare_beaver_enabled_cube_decision(
+            "double_take",
+            no_double_equity,
+            double_pass_equity,
+            double_take_equity,
+            beaver_take_original_scale,
+            beaver_drop_equity,
+        )?;
+        return match comparison.best_action.as_str() {
+            "Beaver" => Some("Beaver"),
+            "Take" => Some("Take"),
+            "Pass" => Some("Pass"),
+            _ => None,
+        };
+    }
+
+    should_ai_take_cube_from_equities(double_take_equity, double_pass_equity)
+        .map(|take| if take { "Take" } else { "Pass" })
+}
+
 fn should_ai_accept_resignation(
     state: &MatchState,
     offer: ResignationOffer,
@@ -2575,6 +2828,7 @@ fn should_ai_take_beaver_from_equity(take_equity: f64, drop_equity: f64) -> Opti
 
 #[tauri::command]
 pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, String> {
+    let expected_generation = app.ai_turn_generation.load(Ordering::SeqCst);
     let cube_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if can_auto_offer_cube(&guard) {
@@ -2619,25 +2873,20 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     .flatten()
     .unwrap_or(false);
 
-    let (snapshot, offered) = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        let still_same_decision =
-            same_match_decision_position(&guard, &cube_state, TurnPhase::NeedRollOrDouble)
-                && guard.can_double()
-                && can_auto_offer_cube(&guard);
-
-        if should_double && still_same_decision {
-            guard.offer_double()?;
-            (build_snapshot(&guard), true)
-        } else {
-            (build_snapshot(&guard), false)
-        }
-    };
-
-    if offered {
-        persist_autosave_state(&app, true)?;
+    if should_double {
+        transition_ai_match_and_persist(
+            &app, &cube_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| {
+                if !next.can_double() || !can_auto_offer_cube(next) {
+                    return Err("Cube decision is no longer legal.".into());
+                }
+                next.offer_double()
+            },
+        )
+    } else {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        Ok(build_snapshot(&guard))
     }
-    Ok(snapshot)
 }
 
 fn should_apply_hedgehog_cube_offer(
@@ -2658,27 +2907,30 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     cube_disabled: bool,
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
-    let (snapshot, offered) = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let expected_generation = app.ai_turn_generation.load(Ordering::SeqCst);
+    {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
         {
             return Ok(build_snapshot(&guard));
         }
-
-        if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
-            guard.offer_double()?;
-            (build_snapshot(&guard), true)
-        } else {
-            (build_snapshot(&guard), false)
-        }
-    };
-
-    if offered {
-        persist_autosave_state(&app, true)?;
     }
-    Ok(snapshot)
+    if should_double && !cube_disabled {
+        transition_ai_match_and_persist(
+            &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| {
+                if !should_apply_hedgehog_cube_offer(next, should_double, cube_disabled) {
+                    return Err("Cube decision is no longer legal.".into());
+                }
+                next.offer_double()
+            },
+        )
+    } else {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        Ok(build_snapshot(&guard))
+    }
 }
 
 /// Applies HedgeHog's staged pre-roll probability and cube evaluation.
@@ -2695,12 +2947,8 @@ pub async fn apply_ai_turn_decision_from_hedgehog(
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     probabilities.validate()?;
-    let (snapshot, changed) = {
-        // Keep the same current-match -> vs-computer lock order as other AI decisions.
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
-            return Ok(build_snapshot(&guard));
-        }
+    {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || guard.resignation_offer.is_some()
@@ -2708,34 +2956,32 @@ pub async fn apply_ai_turn_decision_from_hedgehog(
         {
             return Ok(build_snapshot(&guard));
         }
-
-        let ai_player = guard.turn;
-        let resignation_declined = guard.move_history.iter().any(|record| {
-            record.game_number == guard.game_number
-                && record.player == ai_player.opponent()
-                && is_resignation_decline_action(&record.action_type)
-        });
-        let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
-            ai_resignation_level_for_position(&guard, ai_player, &probabilities)
-        } else {
-            None
-        };
-
-        if let Some(level) = resignation_level {
-            guard.offer_resignation(level)?;
-            (build_snapshot(&guard), true)
-        } else if should_apply_hedgehog_cube_offer(&guard, should_double, cube_disabled) {
-            guard.offer_double()?;
-            (build_snapshot(&guard), true)
-        } else {
-            (build_snapshot(&guard), false)
-        }
-    };
-
-    if changed {
-        persist_autosave_state(&app, true)?;
     }
-    Ok(snapshot)
+    let ai_player = expected_state.turn;
+    let resignation_declined = expected_state.move_history.iter().any(|record| {
+        record.game_number == expected_state.game_number
+            && record.player == ai_player.opponent()
+            && is_resignation_decline_action(&record.action_type)
+    });
+    let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
+        ai_resignation_level_for_position(&expected_state, ai_player, &probabilities)
+    } else {
+        None
+    };
+    if let Some(level) = resignation_level {
+        transition_ai_match_and_persist(
+            &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| next.offer_resignation(level),
+        )
+    } else if should_apply_hedgehog_cube_offer(&expected_state, should_double, cube_disabled) {
+        transition_ai_match_and_persist(
+            &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| next.offer_double(),
+        )
+    } else {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        Ok(build_snapshot(&guard))
+    }
 }
 
 /// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
@@ -2838,29 +3084,25 @@ pub async fn check_ai_turn_decision(
             .is_some_and(|hint| should_ai_offer_double(hint.proper_cube_action.as_deref()))
     };
 
-    let (snapshot, changed) = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &state, TurnPhase::NeedRollOrDouble)
-        {
-            return Ok(build_snapshot(&guard));
-        }
-
-        if let Some(level) = resignation_level {
-            guard.offer_resignation(level)?;
-            (build_snapshot(&guard), true)
-        } else if should_double && guard.can_double() && can_auto_offer_cube(&guard) {
-            guard.offer_double()?;
-            (build_snapshot(&guard), true)
-        } else {
-            (build_snapshot(&guard), false)
-        }
-    };
-
-    if changed {
-        persist_autosave_state(&app, true)?;
+    if let Some(level) = resignation_level {
+        transition_ai_match_and_persist(
+            &app, &state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| next.offer_resignation(level),
+        )
+    } else if should_double {
+        transition_ai_match_and_persist(
+            &app, &state, expected_generation, TurnPhase::NeedRollOrDouble, true,
+            |next| {
+                if !next.can_double() || !can_auto_offer_cube(next) {
+                    return Err("Cube decision is no longer legal.".into());
+                }
+                next.offer_double()
+            },
+        )
+    } else {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        Ok(build_snapshot(&guard))
     }
-    Ok(snapshot)
 }
 
 /// Starts a new frontend-driven Auto-play cycle and returns its cancellation token.
@@ -2894,13 +3136,20 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
 #[tauri::command]
 pub async fn play_ai_turn(
     app: State<'_, AppState>,
+    expected_state: MatchState,
     expected_generation: u64,
 ) -> Result<MatchSnapshot, String> {
     let ai_turn_generation = expected_generation;
-    // A queued IPC command may begin after Home has already invalidated this AI cycle.
-    if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+    // Bind this IPC request to the exact position that caused the frontend to
+    // schedule it. A valid generation alone is insufficient if an older
+    // request is queued while the board changes through another command.
+    {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        return Ok(build_snapshot(&guard));
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, expected_state.phase)
+        {
+            return Ok(build_snapshot(&guard));
+        }
     }
     // A resignation is a decision for the opponent, not the player who offered it.
     // Analyze from the responder's perspective and expose only that response in Play.
@@ -2931,22 +3180,15 @@ pub async fn play_ai_turn(
         // without evidence; XG2 accepts gammon, backgammon, and match-winning offers.
         let accept = should_ai_accept_resignation(&offered_state, offer, probabilities);
 
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if guard.phase != TurnPhase::ResignationOffered ||
-                guard.resignation_offer != Some(offer) ||
-                !same_match_decision_position(&guard, &offered_state, TurnPhase::ResignationOffered)
-            {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_resignation(accept)?;
-            build_snapshot(&guard)
-        };
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::ResignationOffered,
+            accept,
+            |next| next.respond_resignation(accept),
+        )?;
         // A declined offer resumes the interrupted move; an accepted offer ends it.
-        persist_autosave_state(&app, accept)?;
         return Ok(snapshot);
     }
 
@@ -2985,22 +3227,14 @@ pub async fn play_ai_turn(
                 should_ai_take_cube(responder, pip_white, pip_black)
             });
 
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if !same_match_decision_position(
-                &guard,
-                &offered_state,
-                TurnPhase::BeaverOffered,
-            ) {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_beaver(take)?;
-            build_snapshot(&guard)
-        };
-        persist_autosave_state(&app, true)?;
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::BeaverOffered,
+            true,
+            |next| next.respond_beaver(take),
+        )?;
         return Ok(snapshot);
     }
 
@@ -3015,70 +3249,85 @@ pub async fn play_ai_turn(
         let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
-        let hint_state = analysis_state;
-        let hint = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_cube_hint(&hint_state, 0).ok()
+        let beaver_enabled = offered_state.mode == GameMode::MoneyGame
+            && offered_state.beaver
+            && offered_state.cube.value <= 16;
+        let analysis = tauri::async_runtime::spawn_blocking(move || {
+            if beaver_enabled {
+                let (hint, beaver_take) = gnubg.analyze_cube_hint_with_beaver(
+                    &analysis_state,
+                    CUBE_TUTOR_LOOKAHEAD_ROLLS,
+                )?;
+                Ok::<_, String>((hint, Some(beaver_take)))
+            } else {
+                Ok((gnubg.analyze_cube_hint(&analysis_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)?, None))
+            }
         })
         .await
         .ok()
-        .flatten();
+        .and_then(Result::ok);
 
         let pip_white = offered_state.board.pip_count(Player::White);
         let pip_black = offered_state.board.pip_count(Player::Black);
-        let take = hint
-            .as_ref()
-            .and_then(|result| should_ai_take_cube_from_equities(
-                result.double_take_equity,
-                result.double_pass_equity,
+        let action = analysis.as_ref()
+            .and_then(|(hint, beaver_take)| ai_cube_response_action(
+                beaver_enabled,
+                offered_state.cube.value,
+                hint.no_double_equity,
+                hint.double_pass_equity,
+                hint.double_take_equity,
+                *beaver_take,
             ))
-            .unwrap_or_else(|| should_ai_take_cube(responder, pip_white, pip_black));
-
-        let snapshot = {
-            let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-            if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-                return Ok(build_snapshot(&guard));
-            }
-            if !same_match_decision_position(
-                &guard,
-                &offered_state,
-                TurnPhase::CubeOffered,
-            ) {
-                return Ok(build_snapshot(&guard));
-            }
-            guard.respond_double(take, false)?;
-            build_snapshot(&guard)
+            .unwrap_or_else(|| {
+                if should_ai_take_cube(responder, pip_white, pip_black) { "Take" } else { "Pass" }
+            });
+        let (take, is_beaver) = match action {
+            "Beaver" => (true, true),
+            "Take" => (true, false),
+            _ => (false, false),
         };
-        persist_autosave_state(&app, true)?;
+
+        let snapshot = transition_ai_match_and_persist(
+            &app,
+            &offered_state,
+            ai_turn_generation,
+            TurnPhase::CubeOffered,
+            true,
+            |next| next.respond_double(take, is_beaver),
+        )?;
         return Ok(snapshot);
     }
 
-    let state_for_ai = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let pre_roll_or_move_state = {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
             return Ok(build_snapshot(&guard));
         }
-        if guard.phase == TurnPhase::GameOver {
-            return Ok(build_snapshot(&guard));
-        }
-        // A cube offer may have arrived after the initial snapshot. Let the
-        // refreshed UI invoke this command again for the current offer.
-        if guard.phase == TurnPhase::CubeOffered {
-            return Ok(build_snapshot(&guard));
-        }
-        // If a Beaver appeared after the initial snapshot, let the UI
-        // schedule a fresh decision pass rather than answering it with a
-        // stale checker-turn calculation.
-        if guard.phase == TurnPhase::BeaverOffered {
-            return Ok(build_snapshot(&guard));
-        }
-        if guard.phase == TurnPhase::NeedRollOrDouble {
-            guard.roll_dice(None)?;
-        }
-        if guard.phase != TurnPhase::NeedMove {
+        if !same_match_decision_position(&guard, &expected_state, expected_state.phase)
+            || guard.phase == TurnPhase::GameOver
+            || guard.phase == TurnPhase::CubeOffered
+            || guard.phase == TurnPhase::BeaverOffered
+        {
             return Ok(build_snapshot(&guard));
         }
         guard.clone()
     };
+    let state_for_ai = if pre_roll_or_move_state.phase == TurnPhase::NeedRollOrDouble {
+        transition_ai_match_and_persist(
+            &app,
+            &pre_roll_or_move_state,
+            ai_turn_generation,
+            TurnPhase::NeedRollOrDouble,
+            true,
+            |next| next.roll_dice(None).map(|_| ()),
+        )?.state
+    } else {
+        pre_roll_or_move_state
+    };
+    if state_for_ai.phase != TurnPhase::NeedMove {
+        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        return Ok(build_snapshot(&guard));
+    }
 
     let engine_kind = *app
         .active_engine
@@ -3094,20 +3343,19 @@ pub async fn play_ai_turn(
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;
 
-    let snap = {
-        let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != ai_turn_generation {
-            return Ok(build_snapshot(&guard));
-        }
-        if !same_match_decision_position(&guard, &expected_state_for_commit, TurnPhase::NeedMove) {
-            return Ok(build_snapshot(&guard));
-        }
-        if let Some(steps) = chosen_steps {
-            guard.apply_move(steps)?;
-        }
-        build_snapshot(&guard)
-    };
-    persist_autosave_state(&app, true)?;
+    let snap = transition_ai_match_and_persist(
+        &app,
+        &expected_state_for_commit,
+        ai_turn_generation,
+        TurnPhase::NeedMove,
+        true,
+        |next| {
+            if let Some(steps) = chosen_steps {
+                next.apply_move(steps)?;
+            }
+            Ok(())
+        },
+    )?;
     Ok(snap)
 }
 
@@ -3219,19 +3467,24 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         let record = db
             .load_autosave()?
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
-        if !record.state.board.is_valid() {
-            return Err("Autosaved board state is invalid.".into());
-        }
+        let mut restored_state = record.state.clone();
+        restored_state.validate_for_play()?;
+        // Older autosaves and imported positions may contain a NeedMove roll
+        // with no legal checker move. Resolve that pass before restoring the UI.
+        let forced_pass_resolved = restored_state.resolve_forced_pass_if_needed()?;
         let (restored_pending_steps, restored_dice_swapped) = sanitize_resume_pending_steps(
-            &record.state,
+            &restored_state,
             &record.pending_steps,
             record.dice_swapped,
         )?;
-        if restored_pending_steps != record.pending_steps || restored_dice_swapped != record.dice_swapped {
+        if forced_pass_resolved
+            || restored_pending_steps != record.pending_steps
+            || restored_dice_swapped != record.dice_swapped
+        {
             // Repair malformed transient UI data durably so the same bad prefix
             // cannot reappear on the next Resume attempt.
             db.save_autosave(
-                &record.state,
+                &restored_state,
                 &restored_pending_steps,
                 restored_dice_swapped,
                 record.vs_computer,
@@ -3241,8 +3494,9 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         // All persisted data has been validated. Invalidate work tied to the
         // outgoing position before atomically restoring the match.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
-        *current = record.state.clone();
+        *current = restored_state;
         *pending = restored_pending_steps.clone();
         *dice_swapped = restored_dice_swapped;
         *vs_computer = record.vs_computer;
@@ -3287,6 +3541,7 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
         // The DB transition succeeded. No analysis or partial move from the
         // outgoing match may be applied to this newly created position.
         app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
         app.gnubg.cancel_active();
         *current = next_state;
         pending.clear();
@@ -3301,9 +3556,8 @@ pub fn discard_autosave_and_start_new(app: State<AppState>) -> Result<MatchSnaps
     Ok(snap)
 }
 
-#[tauri::command]
-pub fn sync_ui_autosave(
-    app: State<AppState>,
+fn sync_ui_autosave_state(
+    app: &AppState,
     pending_steps: Vec<CheckerStep>,
     dice_swapped: bool,
     vs_computer: bool,
@@ -3311,28 +3565,35 @@ pub fn sync_ui_autosave(
     // Serialize UI transient state with the live match so autosave cannot
     // combine pending steps from one turn with the board from another.
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    let mut pending = app
-        .pending_steps
-        .lock()
-        .map_err(|_| "Pending lock poisoned")?;
-    let mut swapped = app
-        .dice_swapped
-        .lock()
-        .map_err(|_| "Swapped lock poisoned")?;
-    let mut mode = app
-        .vs_computer
-        .lock()
-        .map_err(|_| "Mode lock poisoned")?;
-    *pending = pending_steps;
-    *swapped = dice_swapped;
-    *mode = vs_computer;
+    let sanitized = sanitize_resume_pending_steps(&current, &pending_steps, dice_swapped)?;
+    if sanitized != (pending_steps.clone(), dice_swapped) {
+        return Err("UI supplied an invalid staged move or die orientation.".into());
+    }
 
-    let state = current.clone();
-    let pending_snapshot = pending.clone();
-    let swapped_snapshot = *swapped;
-    let mode_snapshot = *mode;
-    // Serialize the SQLite write with lifecycle transitions as well as capture.
-    persist_autosave_snapshot(&app, state, pending_snapshot, swapped_snapshot, mode_snapshot)
+    // Persist the requested transient state before publishing it to the shared
+    // runtime locks. A failed SQLite write must leave the in-memory state intact.
+    persist_autosave_snapshot(
+        app,
+        current.clone(),
+        pending_steps.clone(),
+        dice_swapped,
+        vs_computer,
+    )?;
+
+    *app.pending_steps.lock().map_err(|_| "Pending lock poisoned")? = pending_steps;
+    *app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")? = dice_swapped;
+    *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")? = vs_computer;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_ui_autosave(
+    app: State<AppState>,
+    pending_steps: Vec<CheckerStep>,
+    dice_swapped: bool,
+    vs_computer: bool,
+) -> Result<(), String> {
+    sync_ui_autosave_state(&app, pending_steps, dice_swapped, vs_computer)
 }
 
 
@@ -4096,6 +4357,30 @@ mod ai_cube_response_tests {
     }
 
     #[test]
+    fn ai_cube_response_can_choose_beaver_when_it_is_best() {
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.3, -0.2, Some(-0.25)),
+            Some("Beaver")
+        );
+    }
+
+    #[test]
+    fn ai_cube_response_compares_take_and_pass_when_beaver_is_not_best() {
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.2, -0.3, Some(0.0)),
+            Some("Take")
+        );
+        assert_eq!(
+            ai_cube_response_action(true, 2, 0.1, -0.4, -0.2, Some(0.0)),
+            Some("Pass")
+        );
+        assert_eq!(
+            ai_cube_response_action(false, 2, 0.1, -0.2, -0.3, None),
+            Some("Take")
+        );
+    }
+
+    #[test]
     fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
         // Original doubler prefers no-double (+0.10) to the opponent's
         // best response after a double (-0.40 in original-cube units), so it must not double.
@@ -4153,6 +4438,48 @@ mod ai_cube_response_tests {
         assert_eq!(should_ai_take_beaver_from_equity(-0.6, -0.5), Some(false));
         assert_eq!(should_ai_take_beaver_from_equity(-0.5, -0.5), Some(true));
         assert_eq!(should_ai_take_beaver_from_equity(f64::NAN, -0.5), None);
+    }
+
+    #[test]
+    fn beaver_tutor_rejects_a_historical_cube_owned_by_the_beaverer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        let mut context = state.cube_decision_context();
+        let board_before = state.board.clone();
+        state.respond_double(true, true).unwrap();
+        let beaverer = Player::Black;
+
+        assert!(validate_beaver_tutor_context(
+            &state,
+            beaverer,
+            &context,
+            &board_before,
+        ).is_ok());
+
+        context.cube.owner = Some(beaverer);
+        assert!(validate_beaver_tutor_context(
+            &state,
+            beaverer,
+            &context,
+            &board_before,
+        ).is_err());
+    }
+
+    #[test]
+    fn beaver_tutor_requires_beaver_offer_to_be_the_latest_history_action() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        let beaverer = Player::Black;
+
+        assert!(latest_beaver_offer_record(&state, beaverer).is_some());
+
+        let mut trailing = state.move_history.last().unwrap().clone();
+        trailing.action_type = "no_double".into();
+        state.move_history.push(trailing);
+        assert!(latest_beaver_offer_record(&state, beaverer).is_none());
     }
 
     #[test]
@@ -4518,6 +4845,90 @@ mod resignation_autosave_tests {
     }
 
     #[test]
+    fn failed_transition_closure_does_not_publish_or_clear_transient_state() {
+        let app = test_app_state();
+        let original = app.current_match.lock().unwrap().clone();
+        let original_pending = app.pending_steps.lock().unwrap().clone();
+        let original_swapped = *app.dice_swapped.lock().unwrap();
+
+        let error = transition_match_and_persist(&app, true, |_next| {
+            Err("injected transition failure".to_string())
+        }).expect_err("failed transition must be returned");
+
+        assert_eq!(error, "injected transition failure");
+        assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_reset_autosave_preserves_staged_steps_and_die_orientation() {
+        let app = test_app_state();
+        let original_pending = vec![CheckerStep { from: 24, to: 23, hit: false }];
+        *app.pending_steps.lock().unwrap() = original_pending.clone();
+        *app.dice_swapped.lock().unwrap() = true;
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        assert!(persist_autosave_state(&app, true).is_err());
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert!(*app.dice_swapped.lock().unwrap());
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_autosave_does_not_publish_ai_transition_or_clear_transient_state() {
+        let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedRollOrDouble;
+            state.dice = None;
+        }
+        let original = app.current_match.lock().unwrap().clone();
+        let original_pending = app.pending_steps.lock().unwrap().clone();
+        let original_swapped = *app.dice_swapped.lock().unwrap();
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        let error = transition_match_and_persist(&app, true, |next| {
+            next.roll_dice(None).map(|_| ())
+        }).expect_err("read-only SQLite must reject autosave");
+
+        assert!(error.to_lowercase().contains("readonly") || error.to_lowercase().contains("read-only"));
+        assert_eq!(serde_json::to_string(&*app.current_match.lock().unwrap()).unwrap(), serde_json::to_string(&original).unwrap());
+        assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
+        assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_ui_autosave_does_not_publish_transient_state() {
+        let app = test_app_state();
+        {
+            let mut state = app.current_match.lock().unwrap();
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(6, 1).unwrap());
+        }
+        let pending = {
+            let state = app.current_match.lock().unwrap();
+            generate_legal_moves(&state.board, state.turn, state.dice.unwrap())[0].steps
+                .first().copied().into_iter().collect::<Vec<_>>()
+        };
+        *app.pending_steps.lock().unwrap() = pending.clone();
+        *app.dice_swapped.lock().unwrap() = false;
+        *app.vs_computer.lock().unwrap() = false;
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        let error = sync_ui_autosave_state(&app, pending.clone(), true, true)
+            .expect_err("read-only SQLite must reject the UI autosave");
+
+        assert!(error.to_lowercase().contains("readonly") || error.to_lowercase().contains("read-only"));
+        assert_eq!(*app.pending_steps.lock().unwrap(), pending);
+        assert!(!*app.dice_swapped.lock().unwrap());
+        assert!(!*app.vs_computer.lock().unwrap());
+        assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
     fn declining_resignation_preserves_partial_move_and_dice_orientation() {
         let app = test_app_state();
         {
@@ -4719,6 +5130,22 @@ mod resume_pending_move_tests {
 
         assert_eq!(restored, pending);
         assert!(swapped);
+    }
+
+    #[test]
+    fn resume_round_trips_a_valid_staged_move_and_die_orientation_through_sqlite() {
+        let (state, pending) = staged_move();
+        let mut db = Database::open_in_memory().unwrap();
+        db.save_autosave(&state, &pending, true, false).unwrap();
+
+        let record = db.load_autosave().unwrap().expect("staged autosave");
+        let (restored, swapped) =
+            sanitize_resume_pending_steps(&record.state, &record.pending_steps, record.dice_swapped)
+                .unwrap();
+
+        assert_eq!(restored, pending);
+        assert!(swapped);
+        assert!(!record.vs_computer);
     }
 
     #[test]
