@@ -906,7 +906,10 @@ export function App() {
                   return fallbackSteps;
                 }
               })()
-            : await invoke<CheckerStep[] | null>("get_ai_best_move");
+            : await invoke<CheckerStep[] | null>("get_ai_best_move", {
+                expectedState: snapshot.state,
+                expectedGeneration,
+              });
           if (cancelled) return;
           // Live dice rolls resolve forced passes before entering NeedMove.
           // An absent or empty engine result here is therefore a failed AI
