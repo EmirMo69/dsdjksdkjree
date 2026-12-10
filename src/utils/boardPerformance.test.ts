@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CheckerStep } from "../types/game";
-import { getRemainingBestMoveSteps } from "./boardPerformance";
+import { getRemainingBestMoveSteps, getVisibleBestMoveArrowSteps } from "./boardPerformance";
 
 const step = (from: number, to: number, hit = false): CheckerStep => ({ from, to, hit });
 
@@ -39,6 +39,21 @@ describe("getRemainingBestMoveSteps", () => {
     const repeated = [step(13, 10), step(13, 10)];
 
     expect(getRemainingBestMoveSteps(repeated, [step(13, 10)])).toEqual([step(13, 10)]);
+  });
+
+  it("hides all recommendation arrows when the staged move is not a prefix of the best move", () => {
+    // Played: 8/3 6/5. Best: 13/8 8/7*.
+    const best = [step(13, 8), step(8, 7, true)];
+    const played = [step(8, 3), step(6, 5)];
+
+    expect(getRemainingBestMoveSteps(best, played)).toBeNull();
+    expect(getVisibleBestMoveArrowSteps(best, played, true)).toEqual([]);
+  });
+
+  it("shows only the unplayed arrows while the staged move remains on the recommended line", () => {
+    const best = [step(13, 8), step(8, 7, true)];
+
+    expect(getVisibleBestMoveArrowSteps(best, [step(13, 8)], true)).toEqual([step(8, 7, true)]);
   });
 
   it("returns null when no recommendation is available", () => {

@@ -12,7 +12,7 @@ import {
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
-import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
+import { getVisibleBestMoveArrowSteps } from "../utils/boardPerformance";
 import { getAutoPlayStepWaitMs } from "../engine/autoPlay";
 
 interface FlyingItem {
@@ -361,11 +361,10 @@ export const Board: React.FC<BoardProps> = ({
 
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
-  const remainingBestArrowSteps = useMemo(() => {
-    if (!bestArrowSteps?.length) return [];
-    if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
-    return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
-  }, [bestArrowSteps, canInteract, activePendingSteps]);
+  const remainingBestArrowSteps = useMemo(
+    () => getVisibleBestMoveArrowSteps(bestArrowSteps, activePendingSteps, canInteract),
+    [bestArrowSteps, activePendingSteps, canInteract]
+  );
 
   const arrowLayoutKey = useMemo(
     () => JSON.stringify([
@@ -1160,6 +1159,15 @@ export const Board: React.FC<BoardProps> = ({
               // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
                 <g key={idx}>
+                  <circle
+                    className="board-arrow-ghost-checker"
+                    cx={it.x2}
+                    cy={it.y2}
+                    r="13"
+                    fill={turn === "White" ? "rgba(255,255,255,0.42)" : "rgba(24,24,24,0.38)"}
+                    stroke={turn === "White" ? "rgba(255,255,255,0.82)" : "rgba(24,24,24,0.78)"}
+                    strokeWidth="2"
+                  />
                   <path
                     d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"

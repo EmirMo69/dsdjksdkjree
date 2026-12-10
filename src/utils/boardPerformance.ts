@@ -27,3 +27,19 @@ export function getRemainingBestMoveSteps(
 
   return remaining;
 }
+
+
+/**
+ * Returns only the still-valid recommendation arrows for the current staged turn.
+ * A staged sequence outside the recommended line must hide the recommendation;
+ * it must never fall back to drawing the complete, now-misleading route.
+ */
+export function getVisibleBestMoveArrowSteps(
+  bestMoveSteps: CheckerStep[] | null | undefined,
+  playedSteps: CheckerStep[],
+  canInteract: boolean,
+): CheckerStep[] {
+  if (!bestMoveSteps?.length) return [];
+  if (!canInteract || playedSteps.length === 0) return bestMoveSteps;
+  return getRemainingBestMoveSteps(bestMoveSteps, playedSteps) ?? [];
+}
