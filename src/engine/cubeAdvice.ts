@@ -175,6 +175,7 @@ export function buildHedgeHogCubeResponseAdvice(
     // cost of choosing Take when Pass is the better response.
     equity_loss_emg: decision.shouldTake ? 0 : Math.max(0, passEquity - takeEquity),
     match_mwc_before: matchMwc?.before ?? null,
+    match_mwc_after_take: null,
     match_mwc_after_pass: matchMwc?.after_pass ?? null,
     match_mwc_status: matchMwc?.status ?? null,
     match_mwc_met: matchMwc?.met ?? null,
