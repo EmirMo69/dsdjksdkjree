@@ -221,6 +221,22 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             {
                 return Err("OGXM match resignation is recorded outside Match Play.".into());
             }
+            if record.action_type == "resignation_offer" {
+                if let Some(before) = &record.board_before {
+                    if matches!(level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
+                        && (before.off[record.player.index()] != 0
+                            || before.off[record.player.opponent().index()] != 0)
+                    {
+                        return Err("OGXM gammon resignation offer is inconsistent with the historical borne-off checkers.".into());
+                    }
+                    if level == ResignationLevel::Backgammon
+                        && before.bar[record.player.index()] == 0
+                        && !(19..=24u8).any(|point| before.relative_at(record.player, point) > 0)
+                    {
+                        return Err("OGXM backgammon resignation offer has no checker on the bar or in the winner's home board.".into());
+                    }
+                }
+            }
         }
 
         match record.action_type.as_str() {
