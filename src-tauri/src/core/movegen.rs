@@ -525,6 +525,18 @@ mod rule_regression_tests {
                                 "generated sequence rejected: position={position_index}, player={player:?}, dice=({d1},{d2}), steps={:?}",
                                 sequence.steps,
                             );
+                            for prefix_len in 0..=sequence.steps.len() {
+                                assert!(
+                                    is_valid_partial_step_sequence(
+                                        board,
+                                        player,
+                                        roll,
+                                        &sequence.steps[..prefix_len],
+                                    ),
+                                    "legal prefix rejected: position={position_index}, player={player:?}, dice=({d1},{d2}), prefix={prefix_len}, steps={:?}",
+                                    sequence.steps,
+                                );
+                            }
                         }
                     }
                 }
