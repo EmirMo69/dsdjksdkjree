@@ -267,7 +267,7 @@ mod saved_match_switch_tests {
             (GameMode::MatchPlay, 0, false, false),
             (GameMode::FreePlay, 5, false, false),
             (GameMode::FreePlay, 0, true, false),
-            (GameMode::MoneyGame, 0, false, false),
+            (GameMode::MoneyGame, 1, false, false),
         ];
         for (mode, target_score, jacoby, beaver) in invalid_settings {
             let result = prepare_new_match_and_persist(
