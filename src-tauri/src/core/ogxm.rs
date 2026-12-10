@@ -278,6 +278,20 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
         }
 
         if let Some(context) = &record.cube_context_before {
+            // Validate match metadata before cube semantics so malformed score/Crawford
+            // snapshots report their primary invariant rather than a secondary cube error.
+            if context.mode == GameMode::MatchPlay
+                && context.score.iter().any(|score| *score >= context.target_score)
+            {
+                return Err("OGXM history contains a historical score beyond the match target.".into());
+            }
+            if context.is_crawford
+                && (context.mode != GameMode::MatchPlay
+                    || context.target_score <= 1
+                    || !context.score.iter().any(|score| score.saturating_add(1) == context.target_score))
+            {
+                return Err("OGXM history contains an invalid historical Crawford position.".into());
+            }
             validate_historical_cube_action(&record.action_type, record.player, context)?;
             match record.action_type.as_str() {
                 "double_pass" | "double_take" | "beaver_offer" => {
@@ -574,6 +588,7 @@ mod ogxm_history_validation_tests {
         let mut state = valid_history();
         let record = state.move_history.last_mut().unwrap();
         record.action_type = "double_take".into();
+        record.dice = None;
         record.steps.clear();
         record.board_after = record.board_before.clone().unwrap();
         assert!(validate_ogxm_history(&state).unwrap_err().contains("no matching historical double offer"));
@@ -581,6 +596,7 @@ mod ogxm_history_validation_tests {
         let mut beaver = valid_history();
         let record = beaver.move_history.last_mut().unwrap();
         record.action_type = "beaver_pass".into();
+        record.dice = None;
         record.steps.clear();
         record.board_after = record.board_before.clone().unwrap();
         assert!(validate_ogxm_history(&beaver).unwrap_err().contains("no matching historical beaver offer"));
@@ -633,6 +649,7 @@ mod ogxm_history_validation_tests {
         let mut state = valid_history();
         let record = state.move_history.last_mut().unwrap();
         record.action_type = "no_double".into();
+        record.dice = None;
         record.steps.clear();
         record.board_after = record.board_before.clone().unwrap();
         record.cube_context_before.as_mut().unwrap().cube.owner = Some(record.player.opponent());
