@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::analysis::{
-    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
+    classify_error, is_xg2_counted_no_double, is_xg2_obvious_checker_move, compare_beaver_enabled_cube_decision, compare_beaver_offer_decision, compare_beaver_response, compare_cube_decision, compute_game_summary, explain_move_difference_fa,
     build_rollout_config, run_rollout_sync, ErrorThresholds, GameSummary, MatchEquityTable, RolloutCheckpoint,
     RolloutProfile, RolloutResult, TurnAnalysis, HEURISTIC_POLICY_VERSION,
 };
@@ -1291,7 +1291,7 @@ pub async fn get_cube_offer_advice(
 
     let beaver_context = if let Some(beaver) = beaver_take {
         let take = beaver * 4.0;
-        let drop = BEAVER_DROP_EQUITY_IN_BASE_CUBE_UNITS;
+        let drop = beaver_drop_equity_in_base_cube_units(decision_state.cube.value);
         if !take.is_finite() {
             return Err("GNUbg returned an invalid Beaver equity.".into());
         }
@@ -1411,7 +1411,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         // GNUbg's nested analysis is normalized to the 4x Beaver cube.
         // Match the established game-review path by restoring original-cube units.
         let beaver_take_original_scale = beaver_take * 4.0;
-        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+        let beaver_drop_equity = beaver_drop_equity_in_base_cube_units(original_cube_value);
         if !beaver_take_original_scale.is_finite() {
             return Err("GNUbg returned an invalid Beaver equity.".into());
         }
@@ -1422,7 +1422,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
 
     let comparison = if let Some(beaver_take) = beaver_take_equity {
         let beaver_take_original_scale = beaver_take * 4.0;
-        let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+        let beaver_drop_equity = beaver_drop_equity_in_base_cube_units(original_cube_value);
         compare_beaver_enabled_cube_decision(
             "double_take",
             analysis.no_double_equity,
@@ -1600,7 +1600,7 @@ pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<Cube
     .map_err(|error| format!("Beaver response analysis worker failed: {error}"))??;
 
     let beaver_take_original_scale = beaver_take * 4.0;
-    let beaver_drop_equity = -((original_cube_value.saturating_mul(2)) as f64);
+    let beaver_drop_equity = beaver_drop_equity_in_base_cube_units(original_cube_value);
     let comparison = compare_beaver_response(
         "beaver_take",
         beaver_take_original_scale,
@@ -1986,7 +1986,7 @@ pub async fn analyze_game_summary(
                             // original cube scale before comparing it with
                             // the original Double/Take/Pass alternatives.
                             let beaver_take_equity = beaver_equity * 4.0;
-                            let drop_equity = -(ctx.cube.value.saturating_mul(2) as f64);
+                            let drop_equity = beaver_drop_equity_in_base_cube_units(ctx.cube.value);
                             if let Some(comparison) = compare_beaver_offer_decision(
                                 &rec.action_type,
                                 initial.double_pass_equity,
@@ -2122,7 +2122,7 @@ pub async fn analyze_game_summary(
                             match gnubg.analyze_no_double_equity(&beaver_position, 0) {
                                 Ok(beaver_equity) => {
                                     let beaver_drop_equity =
-                                        -(ctx.cube.value.saturating_mul(2) as f64);
+                                        beaver_drop_equity_in_base_cube_units(ctx.cube.value);
                                     let beaver_take_equity =
                                         beaver_equity * 4.0;
                                     let beaver_doubler_equity =
@@ -2837,6 +2837,13 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
+fn beaver_drop_equity_in_base_cube_units(original_cube_value: u32) -> f64 {
+    // A Beaver raises the original cube by 4x. Dropping awards the beaverer
+    // half of that displayed cube: two original-cube units, i.e. 2 * value
+    // when GNUbg equities are expressed in one-point-cube units.
+    beaver_drop_equity_in_base_cube_units(original_cube_value)
+}
+
 /// Chooses whether the original doubler should offer when the responder may
 /// Beaver. The ordinary cube equities and drop value use the original-cube
 /// scale; GNUbg's nested Beaver take equity is normalized to the 4x cube and
@@ -2908,7 +2915,7 @@ fn ai_cube_response_action(
 ) -> Option<&'static str> {
     if beaver_enabled {
         let beaver_take_original_scale = beaver_take_equity? * 4.0;
-        let beaver_drop_equity = -((cube_value.saturating_mul(2)) as f64);
+        let beaver_drop_equity = beaver_drop_equity_in_base_cube_units(cube_value);
         let comparison = compare_beaver_enabled_cube_decision(
             "double_take",
             no_double_equity,
@@ -3049,7 +3056,7 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
                 .analyze_cube_hint_with_beaver(&analysis_state, 0)
                 .ok()?;
             let beaver_drop_equity =
-                -(analysis_state.cube.value.saturating_mul(2) as f64);
+                beaver_drop_equity_in_base_cube_units(analysis_state.cube.value);
             should_ai_offer_double_with_beaver(
                 cube_hint.no_double_equity,
                 cube_hint.double_pass_equity,
@@ -3227,7 +3234,7 @@ pub async fn check_ai_turn_decision(
             .as_ref()
             .zip(beaver_take_equity)
             .and_then(|(hint, take_equity)| {
-                let drop_equity = -(state.cube.value.saturating_mul(2) as f64);
+                let drop_equity = beaver_drop_equity_in_base_cube_units(state.cube.value);
                 should_ai_offer_double_with_beaver(
                     hint.no_double_equity,
                     hint.double_pass_equity,
@@ -4649,6 +4656,13 @@ mod ai_cube_response_tests {
             ai_cube_response_action(false, 2, 0.1, -0.2, -0.3, None),
             Some("Take")
         );
+    }
+
+    #[test]
+    fn beaver_drop_equity_scales_with_the_original_cube_value() {
+        assert_eq!(beaver_drop_equity_in_base_cube_units(1), -2.0);
+        assert_eq!(beaver_drop_equity_in_base_cube_units(2), -4.0);
+        assert_eq!(beaver_drop_equity_in_base_cube_units(16), -32.0);
     }
 
     #[test]
