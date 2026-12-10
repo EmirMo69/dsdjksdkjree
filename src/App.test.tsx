@@ -351,6 +351,10 @@ describe("Play integration", () => {
 
     render(<App />);
     await waitFor(() => expect(mocks.getMoves).toHaveBeenCalled(), { timeout: 8000 });
+    // Ignore any worker setup/turn-start interrupts; assert the engine switch
+    // itself cancels both the single-worker analysis client and sharded AI client.
+    mocks.interrupt.mockClear();
+    mocks.interruptSingle.mockClear();
 
     fireEvent.click(screen.getByTestId("switch-engine"));
 
