@@ -1872,7 +1872,7 @@ export function App() {
               };
               // Do not hand the board to a human until the backend has invalidated
               // the in-flight computer decision and returned its authoritative state.
-              if (!next && !autoPlay) {
+              if (!next && !autoPlay && currentDecisionPlayer === "Black") {
                 void cancelAiTurn()
                   .then(applyModeChange)
                   .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
@@ -2033,8 +2033,9 @@ export function App() {
               <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
+                const cancelComputerTurn = !next && !autoPlay && currentDecisionPlayer === "Black";
                 const applyModeChange = () => {
-                  if (!next && !autoPlay) {
+                  if (cancelComputerTurn) {
                     setAiPendingSteps([]);
                     setIsAiThinking(false);
                   }
@@ -2042,9 +2043,9 @@ export function App() {
                   try { window.localStorage?.setItem("bg_vs_computer", String(next)); } catch { /* session choice still applies */ }
                   syncUiAutoSave(restoredPendingSteps, restoredDiceSwapped, next);
                 };
-                if (!next && !autoPlay) {
+                if (cancelComputerTurn) {
                   // Keep the computer as the active owner until Rust has cancelled
-                  // its turn; otherwise the user can race the cancellation snapshot.
+                  // its turn; on White's turn no computer action needs cancellation.
                   void cancelAiTurn()
                     .then(applyModeChange)
                     .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
