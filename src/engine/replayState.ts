@@ -193,6 +193,7 @@ export function getReplayTurn(
     case "double_offer":
     case "double_take":
     case "beaver_offer":
+    case "beaver":
     case "pass_no_legal_move":
       return opponent(record.player);
     case "move": {
