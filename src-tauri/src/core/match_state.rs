@@ -122,6 +122,11 @@ impl MatchState {
         if !self.board.is_valid() {
             return Err("Each player must have exactly fifteen checkers.".into());
         }
+        if self.board.is_game_over()
+            && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
+        {
+            return Err("A terminal checker board cannot remain in an active Play phase.".into());
+        }
         if self.game_number == 0 {
             return Err("Game number must be at least one.".into());
         }
@@ -1023,6 +1028,28 @@ mod match_state_validation_tests {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         assert!(state.validate_for_play().is_ok());
         state.dice = Some(DiceRoll::new(4, 4).unwrap());
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn terminal_checker_board_is_rejected_in_active_play_phases() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.board = Board::empty();
+        state.board.off[Player::White.index()] = 15;
+        state.board.off[Player::Black.index()] = 14;
+        state.board.set_relative_at(Player::Black, 1, 1);
+        assert!(state.board.is_valid());
+        assert!(state.board.is_game_over());
+
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.validate_for_play().unwrap_err().contains("terminal checker board"));
+
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 1).unwrap());
+        assert!(state.validate_for_play().unwrap_err().contains("terminal checker board"));
+
+        state.phase = TurnPhase::GameOver;
+        state.dice = None;
         assert!(state.validate_for_play().is_ok());
     }
 
