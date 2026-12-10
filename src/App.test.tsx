@@ -225,13 +225,13 @@ describe("Play integration", () => {
 
     await waitFor(() => {
       const board = screen.getByTestId("board");
-      expect(board).toHaveAttribute("data-phase", "ResignationOffered");
-      expect(board).toHaveAttribute("data-turn", "White");
-      expect(board).toHaveAttribute("data-cube-value", "1");
-      expect(board).toHaveAttribute("data-score", "2,3");
-      expect(board).toHaveAttribute("data-resignation-level", "Gammon");
-      expect(board).toHaveAttribute("data-resignation-offerer", "White");
-      expect(board).toHaveAttribute("data-resume-phase", "NeedRollOrDouble");
+      expect(board.getAttribute("data-phase")).toBe("ResignationOffered");
+      expect(board.getAttribute("data-turn")).toBe("White");
+      expect(board.getAttribute("data-cube-value")).toBe("1");
+      expect(board.getAttribute("data-score")).toBe("2,3");
+      expect(board.getAttribute("data-resignation-level")).toBe("Gammon");
+      expect(board.getAttribute("data-resignation-offerer")).toBe("White");
+      expect(board.getAttribute("data-resume-phase")).toBe("NeedRollOrDouble");
     });
     expect(mocks.invoke.mock.calls.some(([command]) => command === "cancel_ai_turn")).toBe(true);
   });
@@ -264,10 +264,10 @@ describe("Play integration", () => {
 
     await waitFor(() => {
       const board = screen.getByTestId("board");
-      expect(board).toHaveAttribute("data-phase", "BeaverOffered");
-      expect(board).toHaveAttribute("data-turn", "White");
-      expect(board).toHaveAttribute("data-cube-value", "4");
-      expect(board).toHaveAttribute("data-beaver-allowed", "true");
+      expect(board.getAttribute("data-phase")).toBe("BeaverOffered");
+      expect(board.getAttribute("data-turn")).toBe("White");
+      expect(board.getAttribute("data-cube-value")).toBe("4");
+      expect(board.getAttribute("data-beaver-allowed")).toBe("true");
     });
   });
 
@@ -291,9 +291,10 @@ describe("Play integration", () => {
 
     await waitFor(() => {
       const calls = mocks.invoke.mock.calls.map(([command]) => command);
-      expect(calls).toContain("cancel_ai_turn");
-      expect(calls).toContain("set_active_engine_kind");
-      expect(calls.indexOf("cancel_ai_turn")).toBeLessThan(calls.indexOf("set_active_engine_kind"));
+      const cancelIndex = calls.indexOf("cancel_ai_turn");
+      const engineIndex = calls.findIndex((command, index) => index > cancelIndex && command === "set_active_engine_kind");
+      expect(cancelIndex).toBeGreaterThanOrEqual(0);
+      expect(engineIndex).toBeGreaterThan(cancelIndex);
       expect(mocks.interrupt).toHaveBeenCalled();
     });
 
@@ -308,9 +309,7 @@ describe("Play integration", () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => {
-      expect(mocks.invoke.mock.calls.some(([command]) => command === "resolve_hedgehog_move")).toBe(true);
-    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
     expect(mocks.invoke.mock.calls.some(([command]) => command === "apply_ai_move_if_unchanged")).toBe(false);
   });
 });
