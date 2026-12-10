@@ -40,8 +40,13 @@ try {
   await page.goto(`${origin}/hedgehog-smoke.html`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__hedgehogSmokeResult !== undefined, null, { timeout: 300_000 });
   const result = await page.evaluate(() => window.__hedgehogSmokeResult);
-  if (result.engineFixture) {
-    await writeFile("hedgehog-smoke-fixture.json", JSON.stringify(result.engineFixture, null, 2));
+  const cubeDiagnostics = result.engineFixture ?? (
+    result.diagnostics?.referencePositionRaw
+      ? { referencePositions: result.diagnostics.referencePositionRaw }
+      : null
+  );
+  if (cubeDiagnostics) {
+    await writeFile("hedgehog-smoke-fixture.json", JSON.stringify(cubeDiagnostics, null, 2));
   }
   const requiredAssets = [
     "/hedgehog/ogx_worker.js",
