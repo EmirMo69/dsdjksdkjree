@@ -47,10 +47,12 @@ export function isCubeDecisionActionRecorded(
   // A Double recommendation is relevant only while that exact offer is
   // awaiting the opponent's response. Once Take/Pass is resolved, hide it.
   if (action.action_type === "double_offer") {
-    // MatchState.offer_double records the offer but deliberately keeps turn
-    // on the offerer until Take/Pass is resolved. The pending offer owner,
-    // not current.turn, identifies the responder state.
-    return current.phase === "CubeOffered" && current.cube.offered_by === player;
+    // offer_double transfers the turn to the responder while the original
+    // offer remains pending. Match the backend transition exactly.
+    const responder = player === "White" ? "Black" : "White";
+    return current.phase === "CubeOffered" &&
+      current.turn === responder &&
+      current.cube.offered_by === player;
   }
 
   // A No Double decision remains visible while the same player is playing
