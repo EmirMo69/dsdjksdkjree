@@ -260,6 +260,16 @@ export class HedgeHogClient {
     }, priority);
   }
 
+  private enqueueWorkerTask<T>(task: () => Promise<T>, priority: EngineTaskPriority = "normal"): Promise<T> {
+    const generation = this.lifecycleGeneration;
+    return this.engineQueue.run(async () => {
+      this.assertGeneration(generation);
+      await this.ensureWorker();
+      this.assertGeneration(generation);
+      return task();
+    }, priority);
+  }
+
   private async ensureModelLoaded(modelId: HedgeHogModelId, generation: number): Promise<void> {
     this.assertGeneration(generation);
     if (this.loadedModel === modelId) return;
@@ -293,6 +303,52 @@ export class HedgeHogClient {
       );
       if (!result.success || !result.eval) throw new Error(result.error || "HedgeHog could not evaluate this position.");
       return result.eval;
+    });
+  }
+
+  /** Decode an OGXM binary match using the bundled public libogxm WASM bindings. */
+  async parseOgxm(data: ArrayBuffer): Promise<unknown> {
+    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) {
+      throw new Error("A non-empty OGXM binary buffer is required.");
+    }
+    return this.enqueueWorkerTask(async () => {
+      const transferable = data.slice(0);
+      const result = await this.request<{
+        success: boolean;
+        json?: unknown;
+        error?: string;
+        code?: string;
+      }>("ogxmParse", { data: transferable }, [transferable]);
+      if (!result.success || result.json === undefined) {
+        const version = result.code === "VERSION_MISMATCH"
+          ? " (engine reader is older than this OGXM file)"
+          : "";
+        throw new Error((result.error || "HedgeHog could not parse the OGXM match.") + version);
+      }
+      return result.json;
+    });
+  }
+
+  /** Encode an OGXM JSON match into the bundled HedgeHog binary format. */
+  async serializeOgxm(document: unknown): Promise<ArrayBuffer> {
+    let json: string;
+    try {
+      const serialized = JSON.stringify(document);
+      if (typeof serialized !== "string") throw new Error("OGXM document must be a JSON value.");
+      json = serialized;
+    } catch (error) {
+      throw new Error(`OGXM document is not serializable: ${String(error)}`);
+    }
+    return this.enqueueWorkerTask(async () => {
+      const result = await this.request<{
+        success: boolean;
+        data?: ArrayBuffer;
+        error?: string;
+      }>("ogxmSerialize", { json });
+      if (!result.success || !(result.data instanceof ArrayBuffer) || result.data.byteLength === 0) {
+        throw new Error(result.error || "HedgeHog could not serialize the OGXM match.");
+      }
+      return result.data;
     });
   }
 
