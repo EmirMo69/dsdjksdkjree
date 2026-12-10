@@ -402,6 +402,9 @@ describe("Play integration", () => {
     await waitFor(() => {
       expect(mocks.invoke.mock.calls.some(([command]) => command === "get_ai_best_move")).toBe(true);
       expect(mocks.invoke.mock.calls.some(([command, args]) =>
+        command === "set_active_engine_kind" && args?.kind === "auto"
+      )).toBe(true);
+      expect(mocks.invoke.mock.calls.some(([command, args]) =>
         command === "apply_ai_move_if_unchanged" &&
         JSON.stringify(args?.steps) === JSON.stringify(fallbackSteps)
       )).toBe(true);
