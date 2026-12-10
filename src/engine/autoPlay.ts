@@ -108,3 +108,13 @@ export function shouldCancelComputerTurnOnAutoPlayStop(
   // after whole-board Auto-play is stopped; White's turn belongs to the user.
   return !vsComputer || activeDecisionPlayer !== "Black";
 }
+
+
+/** Only cancel before handing control to a human when Black's computer-owned turn is active. */
+export function shouldCancelComputerTurnBeforeModeSwitch(
+  nextVsComputer: boolean,
+  autoPlay: boolean,
+  activeDecisionPlayer: "White" | "Black",
+): boolean {
+  return !nextVsComputer && !autoPlay && activeDecisionPlayer === "Black";
+}
