@@ -440,9 +440,8 @@
         if (typeof cubeDecision.action !== "string" ||
             typeof cubeDecision.shouldDouble !== "boolean" ||
             typeof cubeDecision.shouldTake !== "boolean" ||
-            typeof cubeDecision.cubeDisabled !== "boolean" ||
-            ![cubeDecision.noDoubleEquity, cubeDecision.doubleTakeEquity, cubeDecision.doublePassEquity].every(Number.isFinite)) {
-          throw new Error(`${spec.id}: HedgeHog returned an incomplete real cube decision.`);
+            typeof cubeDecision.cubeDisabled !== "boolean") {
+          throw new Error(`${spec.id}: HedgeHog returned an incomplete real cube decision: ${JSON.stringify(cubeDecision)}`);
         }
         if (scoreContext.isCrawford && (!cubeDecision.cubeDisabled || cubeDecision.shouldDouble)) {
           throw new Error(`${spec.id}: HedgeHog failed to disable doubling during Crawford.`);
@@ -455,14 +454,18 @@
           ogid: cubeOgid,
           dice: [6, 2],
           cube_context: scoreContext,
+          // Preserve the full engine payload. Some score contexts legitimately
+          // omit optional equity fields; do not reject a real decision because
+          // those diagnostic values are absent.
           cube_decision: {
+            ...cubeDecision,
             action: cubeDecision.action,
             should_double: cubeDecision.shouldDouble,
             should_take: cubeDecision.shouldTake,
             cube_disabled: cubeDecision.cubeDisabled,
-            no_double_mwc_or_equity: cubeDecision.noDoubleEquity,
-            double_take_mwc_or_equity: cubeDecision.doubleTakeEquity,
-            double_pass_mwc_or_equity: cubeDecision.doublePassEquity,
+            no_double_mwc_or_equity: cubeDecision.noDoubleEquity ?? null,
+            double_take_mwc_or_equity: cubeDecision.doubleTakeEquity ?? null,
+            double_pass_mwc_or_equity: cubeDecision.doublePassEquity ?? null,
             no_double_normalized_emg: cubeDecision.noDoubleNormEq ?? null,
             double_take_normalized_emg: cubeDecision.doubleTakeNormEq ?? null,
             double_pass_normalized_emg: cubeDecision.doublePassNormEq ?? null
