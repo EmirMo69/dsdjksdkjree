@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use backgammon_studio_lib::analysis::extract_board_features;
 use backgammon_studio_lib::core::{
-    encode_ogid, generate_legal_moves, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
+    decode_ogid, encode_ogid, generate_legal_moves, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
 };
 use serde_json::{json, Value};
 
@@ -144,6 +144,11 @@ fn main() {
                     TurnPhase::NeedMove,
                     1,
                 );
+                let decoded_input = decode_ogid(&input_ogid).expect("fixture OGID must decode");
+                assert_eq!(decoded_input.board, *board, "OGID board round-trip: {name}");
+                assert_eq!(decoded_input.turn, *player, "OGID turn round-trip: {name}");
+                assert_eq!(decoded_input.dice, Some(dice), "OGID dice round-trip: {name}");
+                assert_eq!(decoded_input.phase, TurnPhase::NeedMove, "OGID phase round-trip: {name}");
                 let expected_board_keys: BTreeSet<String> = legal
                     .iter()
                     .map(|sequence| {
