@@ -151,7 +151,7 @@ impl MatchState {
             && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
         {
             let one_away = self.score.iter().any(|score| self.target_score.saturating_sub(*score) == 1);
-            let expected_crawford = !self.crawford_used && one_away;
+            let expected_crawford = self.target_score > 1 && !self.crawford_used && one_away;
             if self.is_crawford != expected_crawford {
                 return Err("An active Match Play game must be Crawford exactly when the first one-away score is reached.".into());
             }
