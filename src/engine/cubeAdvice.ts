@@ -23,6 +23,28 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
 
 export type CubeDecisionMetadata = Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">;
 
+function sameBoardPosition(left: MatchState["board"], right: MatchState["board"]): boolean {
+  return left.points.length === right.points.length &&
+    left.points.every((count, index) => count === right.points[index]) &&
+    left.bar[0] === right.bar[0] && left.bar[1] === right.bar[1] &&
+    left.off[0] === right.off[0] && left.off[1] === right.off[1];
+}
+
+function matchesRecordedCubeContext(
+  current: MatchState,
+  context: NonNullable<MatchState["move_history"][number]["cube_context_before"]>,
+): boolean {
+  return context.mode === current.mode &&
+    context.target_score === current.target_score &&
+    context.score[0] === current.score[0] &&
+    context.score[1] === current.score[1] &&
+    context.is_crawford === current.is_crawford &&
+    context.jacoby === current.jacoby &&
+    context.beaver === current.beaver &&
+    context.cube.value === current.cube.value &&
+    context.cube.owner === current.cube.owner;
+}
+
 export function isCubeDecisionActionRecorded(
   current: MatchState | null | undefined,
   advice: CubeDecisionMetadata,
@@ -36,14 +58,18 @@ export function isCubeDecisionActionRecorded(
       !player || current.game_number !== gameNumber ||
       current.turn_index !== turnIndex + 1) return false;
 
-  // The recorded decision must be the newest history entry. A matching older
-  // record can survive a replaced/branched history and must not keep stale advice alive.
+  // Only the exact latest action at the analyzed board/cube/match context can
+  // keep advice visible. Matching turn numbers alone is unsafe after a loaded,
+  // imported, or branched history replaces the live position.
   const action = current.move_history[current.move_history.length - 1];
   if (!action ||
       action.game_number !== gameNumber ||
       action.turn_index !== turnIndex + 1 ||
       action.player !== player ||
-      (action.action_type !== "double_offer" && action.action_type !== "no_double")) return false;
+      (action.action_type !== "double_offer" && action.action_type !== "no_double") ||
+      !sameBoardPosition(action.board_after, current.board) ||
+      !action.cube_context_before ||
+      !matchesRecordedCubeContext(current, action.cube_context_before)) return false;
   // A Double recommendation is relevant only while that exact offer is
   // awaiting the opponent's response. Once Take/Pass is resolved, hide it.
   if (action.action_type === "double_offer") {
