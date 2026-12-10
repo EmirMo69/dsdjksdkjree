@@ -180,6 +180,7 @@ beforeEach(() => {
   cleanup();
   window.localStorage.clear();
   window.localStorage.setItem("bg_active_engine", "hedgehog");
+  window.localStorage.setItem("bg_vs_computer", "false");
   window.localStorage.setItem("bg_tutor_mode", "hands_off");
   window.localStorage.setItem("bg_ai_step_delay_ms", "80");
   currentSnapshot = makeSnapshot();
