@@ -12,7 +12,7 @@ use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, CubeDecisionContext, DiceRoll, GameMode,
     MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
-    choose_xg2_resignation_level, is_resignation_decline_action, should_accept_xg2_resignation,
+    should_accept_xg2_resignation,
 };
 use crate::engine::{
     resolve_gnubg_notation_steps, BackgammonEngine, CubeHintAnalysis, EngineInfo, EngineKind, GnuBgAdapter, HeuristicEngine, HintAnalysisResult, ProbabilityVector,
@@ -2700,35 +2700,6 @@ fn cube_offer_analysis_position(state: &MatchState) -> Option<MatchState> {
 
 /// GNUbg cube equities are from the doubler's perspective; the responder takes
 /// when taking leaves the doubler with no better equity than passing.
-fn ai_resignation_level_for_position(
-    state: &MatchState,
-    ai_player: Player,
-    probabilities: &ProbabilityVector,
-) -> Option<ResignationLevel> {
-    let responder = ai_player.opponent();
-    let gammon_is_meaningful = match state.mode {
-        GameMode::MatchPlay => {
-            state.target_score == 0
-                || state.score[responder.index()].saturating_add(state.cube.value)
-                    < state.target_score
-        }
-        GameMode::MoneyGame if state.jacoby && state.cube.owner.is_none() => false,
-        _ => true,
-    };
-    let mut level = choose_xg2_resignation_level(
-        probabilities.p0_win,
-        gammon_is_meaningful,
-        probabilities.p3_lose_gammon,
-    )
-    .ok()
-    .flatten()?;
-    // A gammon resignation is illegal once the AI (the losing player) has borne off.
-    if level == ResignationLevel::Gammon && state.board.off[ai_player.index()] > 0 {
-        level = ResignationLevel::Single;
-    }
-    Some(level)
-}
-
 fn should_ai_take_cube_from_equities(double_take: f64, double_pass: f64) -> Option<bool> {
     if !double_take.is_finite() || !double_pass.is_finite() {
         return None;
@@ -2903,15 +2874,16 @@ fn should_apply_hedgehog_cube_offer(
 pub fn apply_ai_cube_decision_from_hedgehog(
     app: State<AppState>,
     expected_state: MatchState,
+    expected_generation: u64,
     should_double: bool,
     cube_disabled: bool,
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
-    let expected_generation = app.ai_turn_generation.load(Ordering::SeqCst);
     {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
             || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
         {
             return Ok(build_snapshot(&guard));
@@ -2933,57 +2905,6 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     }
 }
 
-/// Applies HedgeHog's staged pre-roll probability and cube evaluation.
-/// A zero-win static evaluation is confirmed at 2-ply before XG2 resignation grading.
-/// The exact live position and the computer/Auto-play turn are revalidated in Rust.
-#[tauri::command]
-pub async fn apply_ai_turn_decision_from_hedgehog(
-    app: State<'_, AppState>,
-    expected_state: MatchState,
-    expected_generation: u64,
-    should_double: bool,
-    cube_disabled: bool,
-    probabilities: ProbabilityVector,
-    auto_play: bool,
-) -> Result<MatchSnapshot, String> {
-    probabilities.validate()?;
-    {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
-            || guard.resignation_offer.is_some()
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
-        {
-            return Ok(build_snapshot(&guard));
-        }
-    }
-    let ai_player = expected_state.turn;
-    let resignation_declined = expected_state.move_history.iter().any(|record| {
-        record.game_number == expected_state.game_number
-            && record.player == ai_player.opponent()
-            && is_resignation_decline_action(&record.action_type)
-    });
-    let resignation_level = if !resignation_declined && probabilities.p0_win == 0.0 {
-        ai_resignation_level_for_position(&expected_state, ai_player, &probabilities)
-    } else {
-        None
-    };
-    if let Some(level) = resignation_level {
-        transition_ai_match_and_persist(
-            &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
-            |next| next.offer_resignation(level),
-        )
-    } else if should_apply_hedgehog_cube_offer(&expected_state, should_double, cube_disabled) {
-        transition_ai_match_and_persist(
-            &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
-            |next| next.offer_double(),
-        )
-    } else {
-        let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        Ok(build_snapshot(&guard))
-    }
-}
-
 /// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
 /// Resignation is considered first and requires a zero-win quick evaluation plus a 2-ply
 /// confirmation. The analysed position is revalidated before any offer is committed.
@@ -2992,10 +2913,9 @@ pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
     expected_generation: u64,
     include_cube: bool,
-    include_resignation: bool,
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
-    let (state, resignation_allowed) = {
+    let state = {
         // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
@@ -3010,19 +2930,12 @@ pub async fn check_ai_turn_decision(
         {
             return Ok(build_snapshot(&guard));
         }
-        let ai_player = guard.turn;
-        let resignation_declined = guard.move_history.iter().any(|record| {
-            record.game_number == guard.game_number
-                && record.player == ai_player.opponent()
-                && is_resignation_decline_action(&record.action_type)
-        });
-        let valid_cube = (1..=64).contains(&guard.cube.value)
-            && guard.cube.value.is_power_of_two();
-        (guard.clone(), include_resignation && !resignation_declined && valid_cube)
+        guard.clone()
     };
 
+    // The AI may choose a cube action, but it never initiates a resignation offer.
     let cube_eligible = include_cube && can_auto_offer_cube(&state);
-    if !resignation_allowed && !cube_eligible {
+    if !cube_eligible {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         return Ok(build_snapshot(&guard));
     }
@@ -3034,30 +2947,14 @@ pub async fn check_ai_turn_decision(
     let analysis_state = state.clone();
     let gnubg = Arc::clone(&app.gnubg);
     let analysis = tauri::async_runtime::spawn_blocking(move || {
-        gnubg.analyze_ai_turn_pre_roll(&analysis_state, resignation_allowed, cube_eligible)
+        gnubg.analyze_ai_turn_pre_roll(&analysis_state, false, cube_eligible)
     })
     .await;
 
-    let (quick_probabilities, cube_hint, beaver_take_equity) = match analysis {
+    let (_, cube_hint, beaver_take_equity) = match analysis {
         Ok(Ok(result)) => result,
         _ => (None, None, None),
     };
-
-    let mut resignation_level = None;
-    if resignation_allowed
-        && quick_probabilities.is_some_and(|probabilities| probabilities.p0_win == 0.0)
-        && app.gnubg.prepare_analysis().is_ok()
-    {
-        let confirmation_state = state.clone();
-        let gnubg = Arc::clone(&app.gnubg);
-        if let Ok(Ok(probabilities)) = tauri::async_runtime::spawn_blocking(move || {
-            gnubg.analyze_resignation_probabilities(&confirmation_state, 2)
-        })
-        .await
-        {
-            resignation_level = ai_resignation_level_for_position(&state, state.turn, &probabilities);
-        }
-    }
 
     let beaver_enabled = cube_eligible
         && state.mode == GameMode::MoneyGame
@@ -3084,12 +2981,7 @@ pub async fn check_ai_turn_decision(
             .is_some_and(|hint| should_ai_offer_double(hint.proper_cube_action.as_deref()))
     };
 
-    if let Some(level) = resignation_level {
-        transition_ai_match_and_persist(
-            &app, &state, expected_generation, TurnPhase::NeedRollOrDouble, true,
-            |next| next.offer_resignation(level),
-        )
-    } else if should_double {
+    if should_double {
         transition_ai_match_and_persist(
             &app, &state, expected_generation, TurnPhase::NeedRollOrDouble, true,
             |next| {
@@ -5018,93 +4910,6 @@ mod resignation_autosave_tests {
         assert_eq!(
             saved.pending_steps.first().map(|step| step.from),
             Some((saved.state.turn_index % 24 + 1) as u8)
-        );
-    }
-}
-
-#[cfg(test)]
-mod ai_resignation_decision_tests {
-    use super::*;
-
-    fn probabilities(p0_win: f64, p3_lose_gammon: f64) -> ProbabilityVector {
-        ProbabilityVector {
-            p0_win,
-            p1_win_gammon: 0.0,
-            p2_win_bg: 0.0,
-            p3_lose_gammon,
-            p4_lose_bg: 0.0,
-        }
-    }
-
-    #[test]
-    fn ai_resigns_only_after_a_zero_win_confirmation() {
-        let state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.001, 0.8)),
-            None
-        );
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Gammon)
-        );
-    }
-
-    #[test]
-    fn match_score_makes_gammon_resignation_single_when_single_already_wins_match() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
-        state.score[Player::White.index()] = 6;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Single)
-        );
-        state.score[Player::White.index()] = 5;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Gammon)
-        );
-    }
-
-    #[test]
-    fn jacoby_money_game_without_a_turned_cube_makes_gammon_resignation_single() {
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Single)
-        );
-        state.cube.owner = Some(Player::Black);
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Gammon)
-        );
-    }
-
-    #[test]
-    fn auto_play_white_uses_black_score_and_white_bear_off_for_resignation_grade() {
-        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
-        state.score[Player::Black.index()] = 6;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Single)
-        );
-        state.score[Player::Black.index()] = 5;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Gammon)
-        );
-        state.board.off[Player::White.index()] = 1;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::White, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Single)
-        );
-    }
-
-    #[test]
-    fn ai_cannot_offer_gammon_resignation_after_bearing_off() {
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        state.board.off[Player::Black.index()] = 1;
-        assert_eq!(
-            ai_resignation_level_for_position(&state, Player::Black, &probabilities(0.0, 0.8)),
-            Some(ResignationLevel::Single)
         );
     }
 }
