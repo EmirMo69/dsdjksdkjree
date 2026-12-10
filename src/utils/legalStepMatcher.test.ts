@@ -88,9 +88,9 @@ describe("computePlayableNextSteps", () => {
     const first: CheckerStep = { from: 1, to: 0, hit: false };
     const second: CheckerStep = { from: 4, to: 0, hit: false };
     const finalBoard: Board = {
-      points: Array.from({ length: 24 }, () => 0),
+      points: Array.from({ length: 24 }, (_, index) => index === 23 ? -1 : 0),
       bar: [0, 0],
-      off: [15, 15],
+      off: [15, 14],
     };
     const legal: MoveSequence[] = [{ steps: [first, second], resulting_board: finalBoard }];
 
