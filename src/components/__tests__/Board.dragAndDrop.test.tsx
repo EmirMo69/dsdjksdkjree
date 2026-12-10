@@ -975,6 +975,48 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).not.toHaveBeenCalled();
   });
 
+  it("clears the entire staged turn when clearPendingTrigger increments (Tutor Undo & rethink)", () => {
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const b = standardBoard();
+    const { onPendingStateChange, rerender } = renderBoard({
+      board: b,
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second], b)],
+      clearPendingTrigger: 0,
+    });
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-7"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
+
+    rerender(
+      <Board
+        board={b}
+        turn="White"
+        phase="NeedMove"
+        dice={{ d1: 3, d2: 1 }}
+        cube={{ value: 1, owner: null, offered_by: null }}
+        canDouble={false}
+        beaverAllowed={false}
+        pipWhite={167}
+        pipBlack={167}
+        legalMoves={[makeSeq([first, second], b)]}
+        interactiveTurn={true}
+        clearPendingTrigger={1}
+        onPlayMove={vi.fn()}
+        onPendingStateChange={onPendingStateChange}
+        onRollDice={vi.fn()}
+        onOfferDouble={vi.fn()}
+        onRespondDouble={vi.fn()}
+        onRespondBeaver={vi.fn()}
+      />
+    );
+
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([], false);
+    expect(screen.queryByText("Undo")).toBeNull();
+  });
+
   it("triggers Undo when undoTrigger increments (keyboard shortcut Z)", () => {
     const s8to5: CheckerStep = { from: 8, to: 5, hit: false };
     const s6to5: CheckerStep = { from: 6, to: 5, hit: false };
