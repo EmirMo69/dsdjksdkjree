@@ -164,12 +164,15 @@ export function tryApplyStep(
  * from Rust. Handles any valid die/step order even when Rust deduplicates identical
  * resulting boards across different intermediate paths.
  */
-function stepMatchesDie(step: CheckerStep, die: number): boolean {
-  return step.to === 0 ? step.from <= die : step.from - step.to === die;
+function stepMatchesDie(board: Board, player: Player, step: CheckerStep, die: number): boolean {
+  const applied = tryApplyStep(board, player, step.from, die);
+  return Boolean(applied && applied.step.to === step.to && applied.step.hit === step.hit);
 }
 
-/** Maps staged steps to the displayed dice, honoring the higher-die rule when only one die can be played. */
+/** Maps staged steps to the displayed dice using legal intermediate boards. */
 export function getUsedDiceFlags(
+  initialBoard: Board,
+  player: Player,
   dice: DiceRoll | null,
   diceOrder: [number, number],
   pendingSteps: CheckerStep[],
@@ -181,12 +184,15 @@ export function getUsedDiceFlags(
     !Number.isInteger(dice.d2) ||
     dice.d1 < 1 || dice.d1 > 6 ||
     dice.d2 < 1 || dice.d2 > 6 ||
-    pendingSteps.length === 0
+    pendingSteps.length === 0 ||
+    legalMoves.length === 0 ||
+    pendingSteps.length > legalMoves[0].steps.length
   ) return [false, false];
   if (dice.d1 === dice.d2) {
     return [pendingSteps.length >= 2, pendingSteps.length >= 4];
   }
 
+  const [leftDie, rightDie] = diceOrder;
   if (pendingSteps.length === 1 && legalMoves[0]?.steps.length === 1) {
     const pending = pendingSteps[0];
     const forcedSingle = legalMoves.some((move) =>
@@ -195,31 +201,78 @@ export function getUsedDiceFlags(
       move.steps[0].to === pending.to &&
       move.steps[0].hit === pending.hit
     );
-    const [leftDie, rightDie] = diceOrder;
     if (
       forcedSingle &&
-      stepMatchesDie(pending, leftDie) &&
-      stepMatchesDie(pending, rightDie)
+      stepMatchesDie(initialBoard, player, pending, leftDie) &&
+      stepMatchesDie(initialBoard, player, pending, rightDie)
     ) {
       return leftDie > rightDie ? [true, false] : [false, true];
     }
   }
 
-  const [leftDie, rightDie] = diceOrder;
-  let leftUsed = false;
-  let rightUsed = false;
-  for (const step of pendingSteps) {
-    if (!leftUsed && stepMatchesDie(step, leftDie)) {
-      leftUsed = true;
-    } else if (!rightUsed && stepMatchesDie(step, rightDie)) {
-      rightUsed = true;
-    } else if (!leftUsed) {
-      leftUsed = true;
-    } else {
-      rightUsed = true;
+  const legalHashes = getLegalBoardHashes(legalMoves);
+  const targetSteps = legalMoves[0].steps.length;
+  const canReachMemo = new Map<string, boolean>();
+  const canReachLegalBoard = (board: Board, remainingDice: number[], remainingSteps: number): boolean => {
+    const hash = boardHash(board);
+    if (legalHashes.has(hash)) return true;
+    if (remainingSteps <= 0 || remainingDice.length === 0) return false;
+    const key = `${hash}|${remainingDice.join(",")}|${remainingSteps}`;
+    const cached = canReachMemo.get(key);
+    if (cached !== undefined) return cached;
+
+    for (let i = 0; i < remainingDice.length; i++) {
+      const die = remainingDice[i];
+      const nextDice = [...remainingDice];
+      nextDice.splice(i, 1);
+      for (const from of getAvailableSources(board, player)) {
+        const applied = tryApplyStep(board, player, from, die);
+        if (applied && canReachLegalBoard(applied.board, nextDice, remainingSteps - 1)) {
+          canReachMemo.set(key, true);
+          return true;
+        }
+      }
     }
-  }
-  return [leftUsed, rightUsed];
+    canReachMemo.set(key, false);
+    return false;
+  };
+
+  const assignPendingDice = (
+    stepIndex: number,
+    board: Board,
+    remaining: { die: number; side: 0 | 1 }[],
+    used: [boolean, boolean],
+  ): [boolean, boolean] | null => {
+    if (stepIndex === pendingSteps.length) {
+      const canFinish = canReachLegalBoard(
+        board,
+        remaining.map((item) => item.die),
+        targetSteps - pendingSteps.length,
+      );
+      return canFinish ? used : null;
+    }
+
+    const pending = pendingSteps[stepIndex];
+    for (let i = 0; i < remaining.length; i++) {
+      const item = remaining[i];
+      const applied = tryApplyStep(board, player, pending.from, item.die);
+      if (!applied || applied.step.to !== pending.to || applied.step.hit !== pending.hit) continue;
+      const nextRemaining = [...remaining];
+      nextRemaining.splice(i, 1);
+      const nextUsed: [boolean, boolean] = [...used];
+      nextUsed[item.side] = true;
+      const result = assignPendingDice(stepIndex + 1, applied.board, nextRemaining, nextUsed);
+      if (result) return result;
+    }
+    return null;
+  };
+
+  return assignPendingDice(
+    0,
+    cloneBoard(initialBoard),
+    [{ die: leftDie, side: 0 }, { die: rightDie, side: 1 }],
+    [false, false],
+  ) ?? [false, false];
 }
 
 export function computePlayableNextSteps(

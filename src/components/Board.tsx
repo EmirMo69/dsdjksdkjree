@@ -11,7 +11,7 @@ import {
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
-import { computePlayableNextSteps, getUsedDiceFlags } from "../utils/legalStepMatcher";
+import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
 
 interface FlyingItem {
@@ -188,11 +188,9 @@ function getPointPercentXY(player: Player, relPt: number): { x: number; y: numbe
   return { x, y };
 }
 
-function stepMatchesDie(st: CheckerStep, die: number): boolean {
-  if (st.to > 0) {
-    return st.from - st.to === die;
-  }
-  return st.from <= die;
+function stepMatchesDie(board: BoardType, player: Player, st: CheckerStep, die: number): boolean {
+  const applied = tryApplyStep(board, player, st.from, die);
+  return Boolean(applied && applied.step.to === st.to && applied.step.hit === st.hit);
 }
 
 /** Hides destination checkers until their flying animation has actually landed. */
@@ -420,8 +418,8 @@ export const Board: React.FC<BoardProps> = ({
   }, [playableRemainingSteps]);
 
   const usedFlags: [boolean, boolean] = useMemo(
-    () => getUsedDiceFlags(dice, diceOrder, activePendingSteps, legalMoves),
-    [dice, diceOrder, activePendingSteps, legalMoves],
+    () => getUsedDiceFlags(board, turn, dice, diceOrder, activePendingSteps, legalMoves),
+    [board, turn, dice, diceOrder, activePendingSteps, legalMoves],
   );
 
   const dieStates: [number, number] = useMemo(() => {
@@ -543,10 +541,10 @@ export const Board: React.FC<BoardProps> = ({
       chosen = candidates[0];
     } else {
       if (!leftUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, leftDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, leftDie));
       }
       if (!chosen && !rightUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, rightDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, rightDie));
       }
       if (!chosen) {
         chosen = candidates[0];

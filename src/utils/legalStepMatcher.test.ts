@@ -71,6 +71,25 @@ describe("computePlayableNextSteps", () => {
     expect(getUsedDiceFlags(roll, [6, 3], [forcedStep], legal)).toEqual([true, false]);
   });
 
+  it("marks the actual low die for a lower-point bear-off when a higher checker blocks overshoot", () => {
+    const start: Board = {
+      points: Array.from({ length: 24 }, (_, index) => index === 3 || index === 0 ? 1 : 0),
+      bar: [0, 0],
+      off: [13, 15],
+    };
+    const first: CheckerStep = { from: 1, to: 0, hit: false };
+    const second: CheckerStep = { from: 4, to: 0, hit: false };
+    const finalBoard: Board = {
+      points: Array.from({ length: 24 }, () => 0),
+      bar: [0, 0],
+      off: [15, 15],
+    };
+    const legal: MoveSequence[] = [{ steps: [first, second], resulting_board: finalBoard }];
+
+    expect(getUsedDiceFlags(start, "White", { d1: 4, d2: 1 }, [4, 1], [first], legal))
+      .toEqual([false, true]);
+  });
+
   it("accepts a pending hit when its hit flag matches the board", () => {
     const result = computePlayableNextSteps(
       board,
