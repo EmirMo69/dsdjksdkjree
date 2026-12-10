@@ -887,9 +887,14 @@ export function App() {
                 });
               })()
             : await invoke<CheckerStep[] | null>("get_ai_best_move");
-          // An empty sequence is a valid forced pass. apply_move validates
-          // it against the app's legal move generator and advances the turn.
-          if (cancelled || !aiSteps) return;
+          if (cancelled) return;
+          // Live dice rolls resolve forced passes before entering NeedMove.
+          // An absent or empty engine result here is therefore a failed AI
+          // decision, not a move that can be committed to the match.
+          if (!aiSteps || aiSteps.length === 0) {
+            setErrorMsg("رایانه نتوانست برای این وضعیت حرکت قانونی پیدا کند. وضعیت بازی تغییر نکرده است.");
+            return;
+          }
 
           setAiPendingSteps([]);
           for (let i = 0; i < aiSteps.length; i++) {
