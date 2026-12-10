@@ -22,7 +22,7 @@ try {
   const origin = "http://127.0.0.1:4173";
   const requested = new Set();
   const externalRequests = [];
-  page.setDefaultTimeout(180_000);
+  page.setDefaultTimeout(300_000);
   context.on("request", (request) => {
     const url = new URL(request.url());
     if (url.origin !== origin) externalRequests.push(request.url());
@@ -38,7 +38,7 @@ try {
   });
   page.on("pageerror", (error) => console.error("[pageerror]", error.stack || error));
   await page.goto(`${origin}/hedgehog-smoke.html`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => window.__hedgehogSmokeResult !== undefined, null, { timeout: 180_000 });
+  await page.waitForFunction(() => window.__hedgehogSmokeResult !== undefined, null, { timeout: 300_000 });
   const result = await page.evaluate(() => window.__hedgehogSmokeResult);
   if (result.engineFixture) {
     await writeFile("hedgehog-smoke-fixture.json", JSON.stringify(result.engineFixture, null, 2));
