@@ -414,10 +414,59 @@
         if (candidates.length !== 14) {
           throw new Error(`${spec.id}: expected 14 legal candidates, received ${candidates.length}`);
         }
+        const scoreContext = {
+          opening_one_point_match: { matchLength: 1, myScore: 0, oppScore: 0, cubeValue: 1, isCrawford: false },
+          three_away_three_away: { matchLength: 7, myScore: 4, oppScore: 4, cubeValue: 1, isCrawford: false },
+          post_crawford_one_away_vs_three_away: { matchLength: 7, myScore: 4, oppScore: 6, cubeValue: 1, isCrawford: false },
+          crawford_6_3_seven_point_match: { matchLength: 7, myScore: 6, oppScore: 3, cubeValue: 1, isCrawford: true },
+          centered_cube_two_score_2_2: { matchLength: 7, myScore: 2, oppScore: 2, cubeValue: 2, isCrawford: false }
+        }[spec.id];
+        if (!scoreContext) throw new Error(`Missing cube score context for ${spec.id}`);
+        // The post-Crawford trailer must be the player on roll. OGID's color
+        // field is the last mover, so W means Black is now on roll.
+        const cubeOgid = spec.id === "post_crawford_one_away_vs_three_away"
+          ? spec.ogid.replace(":B:R:", ":W:R:")
+          : spec.ogid;
+        const cubeDecision = await hedgeHog.getCubeDecision(
+          cubeOgid,
+          scoreContext.cubeValue,
+          "center",
+          scoreContext.matchLength,
+          scoreContext.myScore,
+          scoreContext.oppScore,
+          2,
+          scoreContext.isCrawford
+        );
+        if (typeof cubeDecision.action !== "string" ||
+            typeof cubeDecision.shouldDouble !== "boolean" ||
+            typeof cubeDecision.shouldTake !== "boolean" ||
+            typeof cubeDecision.cubeDisabled !== "boolean" ||
+            ![cubeDecision.noDoubleEquity, cubeDecision.doubleTakeEquity, cubeDecision.doublePassEquity].every(Number.isFinite)) {
+          throw new Error(`${spec.id}: HedgeHog returned an incomplete real cube decision.`);
+        }
+        if (scoreContext.isCrawford && (!cubeDecision.cubeDisabled || cubeDecision.shouldDouble)) {
+          throw new Error(`${spec.id}: HedgeHog failed to disable doubling during Crawford.`);
+        }
+        if (spec.id === "post_crawford_one_away_vs_three_away" && cubeDecision.cubeDisabled) {
+          throw new Error("HedgeHog incorrectly disabled the trailing player's cube in Post-Crawford.");
+        }
         referencePositions.push({
           id: spec.id,
-          ogid: spec.ogid,
+          ogid: cubeOgid,
           dice: [6, 2],
+          cube_context: scoreContext,
+          cube_decision: {
+            action: cubeDecision.action,
+            should_double: cubeDecision.shouldDouble,
+            should_take: cubeDecision.shouldTake,
+            cube_disabled: cubeDecision.cubeDisabled,
+            no_double_mwc_or_equity: cubeDecision.noDoubleEquity,
+            double_take_mwc_or_equity: cubeDecision.doubleTakeEquity,
+            double_pass_mwc_or_equity: cubeDecision.doublePassEquity,
+            no_double_normalized_emg: cubeDecision.noDoubleNormEq ?? null,
+            double_take_normalized_emg: cubeDecision.doubleTakeNormEq ?? null,
+            double_pass_normalized_emg: cubeDecision.doublePassNormEq ?? null
+          },
           candidate_count: candidates.length,
           candidates: candidates.map((move) => ({
             move_notation: move.move_notation,
