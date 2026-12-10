@@ -36,24 +36,27 @@ export interface CancellableSleep {
 }
 
 /** A single pending AI pacing delay that can be released immediately on turn cancellation. */
+/** A cancellation handle that releases every outstanding AI pacing delay. */
 export function createCancellableSleep(): CancellableSleep {
-  let cancelPending: (() => void) | null = null;
+  const pendingCancels = new Set<() => void>();
   return {
     sleep(durationMs: number) {
       return new Promise((resolve) => {
+        let cancelPending: () => void;
         const timer = setTimeout(() => {
-          cancelPending = null;
+          pendingCancels.delete(cancelPending);
           resolve();
         }, Math.max(0, durationMs));
         cancelPending = () => {
           clearTimeout(timer);
-          cancelPending = null;
+          pendingCancels.delete(cancelPending);
           resolve();
         };
+        pendingCancels.add(cancelPending);
       });
     },
     cancel() {
-      cancelPending?.();
+      for (const cancelPending of [...pendingCancels]) cancelPending();
     },
   };
 }
