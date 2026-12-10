@@ -18,7 +18,7 @@ import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
-import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./engine/autoPlay";
+import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldCancelComputerTurnBeforeModeSwitch, shouldRunComputerTurn } from "./engine/autoPlay";
 import { isCurrentAiCancellation } from "./engine/aiCancellation";
 import { createSerialTaskQueue } from "./utils/serialTaskQueue";
 import { getOpeningRollPlayerDice } from "./utils/openingRoll";
@@ -1872,7 +1872,7 @@ export function App() {
               };
               // Do not hand the board to a human until the backend has invalidated
               // the in-flight computer decision and returned its authoritative state.
-              if (!next && !autoPlay && currentDecisionPlayer === "Black") {
+              if (shouldCancelComputerTurnBeforeModeSwitch(next, autoPlay, currentDecisionPlayer)) {
                 void cancelAiTurn()
                   .then(applyModeChange)
                   .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
@@ -2033,7 +2033,7 @@ export function App() {
               <span>بازی در برابر کامپیوتر</span>
               <input type="checkbox" checked={vsComputer} onChange={(e) => {
                 const next = e.target.checked;
-                const cancelComputerTurn = !next && !autoPlay && currentDecisionPlayer === "Black";
+                const cancelComputerTurn = shouldCancelComputerTurnBeforeModeSwitch(next, autoPlay, currentDecisionPlayer);
                 const applyModeChange = () => {
                   if (cancelComputerTurn) {
                     setAiPendingSteps([]);
