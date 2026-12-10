@@ -191,7 +191,6 @@ export function getReplayTurn(
   if (before) return record.player;
   switch (record.action_type) {
     case "double_offer":
-    case "double_take":
     case "beaver_offer":
     case "beaver":
     case "pass_no_legal_move":

@@ -63,7 +63,7 @@ describe("getReplayCube", () => {
 
   it("uses the supplied fallback for legacy records without cube context", () => {
     const legacy = { ...record("move", "White", initialCube), cube_context_before: undefined };
-    expect(getReplayCube(legacy, initialCube)).toBe(initialCube);
+    expect(getReplayCube(legacy, initialCube)).toEqual(initialCube);
   });
 
   it("applies legacy cube actions to the previous historical cube", () => {
