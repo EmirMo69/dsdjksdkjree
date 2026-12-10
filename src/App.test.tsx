@@ -301,6 +301,25 @@ describe("Play integration", () => {
     });
   });
 
+  it("keeps the new-match menu open when the backend refuses to start a match", async () => {
+    render(<App />);
+    await screen.findByTestId("board");
+    const previousImplementation = mocks.invoke.getMockImplementation();
+    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "new_match") throw new Error("forced new-match persistence failure");
+      return previousImplementation?.(command, args);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /مسابقهٔ جدید/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Start Match" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Money Game (Jacoby + Beaver)" })).toBeTruthy();
+    });
+    expect(mocks.invoke.mock.calls.some(([command]) => command === "new_match")).toBe(true);
+  });
+
   it("reconstructs the historical Beaver phase, responder, cube and availability", async () => {
     const context: CubeDecisionContext = {
       mode: "MoneyGame",
