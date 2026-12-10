@@ -205,7 +205,7 @@ describe("Play pointer drag and destination click", () => {
     const resulting = {
       points: [...b.points],
       bar: [0, 0] as [number, number],
-      off: [0, 13] as [number, number],
+      off: [...b.off] as [number, number],
     };
     resulting.points[16] = 0;
     resulting.points[18] = 0;
