@@ -1228,14 +1228,17 @@ fn cube_response_match_mwc(
         ((p.p3_lose_gammon - p.p4_lose_bg).max(0.0), offerer, 2_u32),
         (p.p4_lose_bg, offerer, 3_u32),
     ];
+    let accepted_cube_value = state.cube.value.saturating_mul(2);
     let mut weighted_mwc = 0.0;
     let mut total_probability = 0.0;
     let mut take_statuses: Vec<String> = Vec::new();
     for (probability, winner, multiplier) in weights {
         if probability <= 0.0 { continue; }
         let mut final_score = state.score;
+        // While the offer is pending cube.value is still the pre-double stake.
+        // Accepting the offer doubles it before any checker play resumes.
         final_score[winner.index()] = final_score[winner.index()]
-            .saturating_add(state.cube.value.saturating_mul(multiplier));
+            .saturating_add(accepted_cube_value.saturating_mul(multiplier));
         let (mwc, status) = responder_mwc(final_score)?;
         weighted_mwc += probability * mwc;
         total_probability += probability;
@@ -3835,10 +3838,11 @@ mod cube_response_match_mwc_tests {
 
         // Before response Black is 3-away against White 1-away (24.9%).
         assert!((before - 0.249).abs() < 0.0001);
-        // Under a 2-point cube: Black wins a single -> 1-away/1-away (50%);
-        // Black wins gammon/backgammon -> match win (100%); any White win loses.
-        // Weighted by GNUbg probabilities: .40*.50 + .15*1 + .05*1 = .40.
-        assert!((after_take - 0.40).abs() < 0.0001);
+        // cube.value=2 is the pre-double stake; Take accepts a 4-point cube.
+        // From [White 1-away, Black 3-away], any Black win at 4 points wins
+        // the match, while any White win loses it. Black wins with probability
+        // .40 single + .15 gammon + .05 backgammon = .60, so Take MWC is 60%.
+        assert!((after_take - 0.600).abs() < 0.0001);
         // Passing awards two points to White and ends the match.
         assert!((after_pass - 0.0).abs() < 0.0001);
         assert!(status.contains("Take:"));
