@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CubeState, TurnRecord } from "../../types/game";
-import { getReplayCube, getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
+import { getReplayCube, getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayResignationPhase, getReplayScoreAtHistory, getReplayTurn } from "../replayState";
 
 const initialCube: CubeState = { value: 1, owner: null, offered_by: null };
 
@@ -195,5 +195,48 @@ describe("history-only cube reconstruction", () => {
     const priorGame = record("double_take", "Black", { ...initialCube, offered_by: "White" });
     const newGameMove = { ...record("move", "White", initialCube), game_number: 2, cube_context_before: undefined };
     expect(getReplayCubeAtHistory([priorGame, newGameMove], 1, true)).toEqual(initialCube);
+  });
+});
+
+
+describe("historical match score reconstruction", () => {
+  it("applies a double-pass result to the pre-action match score", () => {
+    const pass = record("double_pass", "Black", { value: 2, owner: null, offered_by: "White" });
+    pass.cube_context_before = {
+      ...pass.cube_context_before!,
+      mode: "MatchPlay",
+      target_score: 5,
+      score: [4, 0],
+    };
+    expect(getReplayScoreAtHistory([pass], 0, true)).toEqual([4, 0]);
+    expect(getReplayScoreAtHistory([pass], 0, false)).toEqual([6, 0]);
+  });
+
+  it("sets the match score to the target after a whole-match resignation", () => {
+    const response = record("match_resignation_accept", "Black", initialCube, "Match");
+    response.cube_context_before = {
+      ...response.cube_context_before!,
+      mode: "MatchPlay",
+      target_score: 7,
+      score: [0, 4],
+    };
+    expect(getReplayScoreAtHistory([response], 0, true)).toEqual([0, 4]);
+    expect(getReplayScoreAtHistory([response], 0, false)).toEqual([0, 7]);
+  });
+
+  it("carries a prior game's result into legacy records without cube context", () => {
+    const pass = record("double_pass", "Black", { value: 2, owner: null, offered_by: "White" });
+    pass.cube_context_before = {
+      ...pass.cube_context_before!,
+      mode: "MatchPlay",
+      target_score: 7,
+      score: [0, 0],
+    };
+    const nextGame = {
+      ...record("move", "White", initialCube),
+      game_number: 2,
+      cube_context_before: undefined,
+    };
+    expect(getReplayScoreAtHistory([pass, nextGame], 1, true)).toEqual([2, 0]);
   });
 });

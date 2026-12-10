@@ -14,7 +14,7 @@ import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPosition
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
-import { getReplayCube, getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayTurn } from "./engine/replayState";
+import { getReplayCube, getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayScoreAtHistory, getReplayTurn } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldCancelComputerTurnBeforeModeSwitch, shouldRunComputerTurn } from "./engine/autoPlay";
@@ -2507,7 +2507,7 @@ export function App() {
             // pre-action score when replaying instead of the current match total.
             score={
               replayIndex !== null
-                ? state.move_history[replayIndex]?.cube_context_before?.score ?? state.score
+                ? getReplayScoreAtHistory(state.move_history, replayIndex, replayBefore)
                 : state.score
             }
             targetScore={
