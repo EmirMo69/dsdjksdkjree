@@ -210,6 +210,7 @@ describe("Play pointer drag and destination click", () => {
     resulting.points[16] = 0;
     resulting.points[18] = 0;
     resulting.points[19] = -2;
+    expect(resulting.off).toEqual(b.off);
     const { onPendingStateChange } = renderBoard({
       board: b,
       turn: "Black",
