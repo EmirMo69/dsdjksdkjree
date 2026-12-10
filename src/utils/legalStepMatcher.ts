@@ -20,6 +20,26 @@ function cloneBoard(board: Board): Board {
   };
 }
 
+/** Mirror Rust Board::is_valid before applying a locally staged checker step. */
+function isValidBoard(board: Board): boolean {
+  if (
+    !Array.isArray(board.points) || board.points.length !== 24 ||
+    !Array.isArray(board.bar) || board.bar.length !== 2 ||
+    !Array.isArray(board.off) || board.off.length !== 2
+  ) return false;
+
+  if (![...board.points, ...board.bar, ...board.off].every(
+    (count) => Number.isInteger(count) && count >= -15 && count <= 15
+  )) return false;
+  if (board.bar.some((count) => count < 0) || board.off.some((count) => count < 0)) return false;
+
+  const white = board.bar[0] + board.off[0] +
+    board.points.reduce((total, count) => total + Math.max(0, count), 0);
+  const black = board.bar[1] + board.off[1] +
+    board.points.reduce((total, count) => total + Math.max(0, -count), 0);
+  return white === 15 && black === 15;
+}
+
 function setRelativeAt(board: Board, player: Player, relPt: number, val: number): void {
   const idx = relToCanonical(player, relPt);
   board.points[idx] = player === "White" ? val : -val;
@@ -103,6 +123,12 @@ export function tryApplyStep(
   from: number,
   die: number
 ): { board: Board; step: CheckerStep } | null {
+  if (
+    !isValidBoard(board) ||
+    !Number.isInteger(die) || die < 1 || die > 6 ||
+    !Number.isInteger(from) || from < 1 || from > 25
+  ) return null;
+
   const pIdx = player === "White" ? 0 : 1;
   const oppIdx = 1 - pIdx;
 

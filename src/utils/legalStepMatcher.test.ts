@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePlayableNextSteps, getUsedDiceFlags } from "./legalStepMatcher";
+import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "./legalStepMatcher";
 import type { Board, CheckerStep, DiceRoll, MoveSequence } from "../types/game";
 
 describe("computePlayableNextSteps", () => {
@@ -101,5 +101,30 @@ describe("computePlayableNextSteps", () => {
   it("accepts a pending hit when its hit flag matches the board", () => {
     const result = computePlayableNextSteps(board, "White", dice, [hitMove], legalMoves);
     expect(result.isMoveComplete).toBe(true);
+  });
+});
+
+
+describe("tryApplyStep input parity with Rust", () => {
+  const validBoard: Board = {
+    points: Array.from({ length: 24 }, (_, index) =>
+      index === 7 ? 1 : index === 6 ? -1 : 0
+    ),
+    bar: [0, 0],
+    off: [14, 14],
+  };
+
+  it("rejects invalid dice and source points before board arithmetic", () => {
+    for (const die of [0, 7, 1.5, Number.NaN]) {
+      expect(tryApplyStep(validBoard, "White", 8, die)).toBeNull();
+    }
+    for (const from of [0, 26, 1.5, Number.NaN]) {
+      expect(tryApplyStep(validBoard, "White", from, 1)).toBeNull();
+    }
+  });
+
+  it("rejects malformed boards just like the Rust move generator", () => {
+    const invalid = { ...validBoard, off: [13, 14] as [number, number] };
+    expect(tryApplyStep(invalid, "White", 8, 1)).toBeNull();
   });
 });
