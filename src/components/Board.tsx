@@ -111,6 +111,7 @@ interface BoardProps {
   targetScore?: number;
   vsComputer?: boolean;
   undoTrigger?: number;
+  clearPendingTrigger?: number;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onRollDice: () => void;
@@ -221,6 +222,7 @@ export const Board: React.FC<BoardProps> = ({
   targetScore = 0,
   vsComputer = true,
   undoTrigger = 0,
+  clearPendingTrigger = 0,
   onPlayMove,
   onPendingStateChange,
   onRollDice,
@@ -866,6 +868,19 @@ export const Board: React.FC<BoardProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
+
+  // Tutor's "Undo & rethink" cancels the entire staged turn, not just its
+  // final checker step. Clear transient animation/auto-commit work first.
+  useEffect(() => {
+    if (clearPendingTrigger > 0 && pendingSteps.length > 0 && !confirmingMoveRef.current) {
+      dragSessionRef.current = null;
+      cancelPendingAutoCommit();
+      playUndoSound();
+      setPendingSteps([]);
+      onPendingStateChange?.([], swapped);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clearPendingTrigger]);
 
   useLayoutEffect(() => {
     const frame = boardFrameRef.current;
