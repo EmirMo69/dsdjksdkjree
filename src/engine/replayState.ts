@@ -272,7 +272,7 @@ export function getReplayScoreAtHistory(
     const record = history[cursor];
     const context = record.cube_context_before;
     if (context?.mode === "MatchPlay") {
-      score = [...context.score];
+      score = [context.score[0], context.score[1]];
     }
     if (cursor === index && before) return score;
 
