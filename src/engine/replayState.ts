@@ -200,3 +200,24 @@ export function getReplayTurn(
       return record.player;
   }
 }
+
+
+/** Rebuild the cube at a history index using only that game's records, never live state. */
+export function getReplayCubeAtHistory(
+  history: TurnRecord[],
+  index: number,
+  before = false,
+): CubeState {
+  const selected = history[index];
+  if (!selected) return { value: 1, owner: null, offered_by: null };
+
+  let cube: CubeState = { value: 1, owner: null, offered_by: null };
+  for (let cursor = 0; cursor < index; cursor++) {
+    const prior = history[cursor];
+    if (prior.game_number !== selected.game_number) continue;
+    cube = getReplayCube(prior, cube);
+  }
+
+  if (before) return selected.cube_context_before?.cube ?? cube;
+  return getReplayCube(selected, selected.cube_context_before?.cube ?? cube);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CubeState, TurnRecord } from "../../types/game";
-import { getReplayCube, getReplayPhase, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
+import { getReplayCube, getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
 
 const initialCube: CubeState = { value: 1, owner: null, offered_by: null };
 
@@ -150,5 +150,38 @@ describe("historical move and forced-pass replay phases", () => {
     expect(getReplayPhase(pass, true)).toBe("NeedMove");
     expect(getReplayPhase(pass, false)).toBe("NeedRollOrDouble");
     expect(getReplayTurn(pass, false)).toBe("Black");
+  });
+});
+
+
+describe("history-only cube reconstruction", () => {
+  it("uses prior same-game events for legacy records without cube context", () => {
+    const offer = record("double_offer", "White", initialCube);
+    const take = {
+      ...record("double_take", "Black", { ...initialCube, offered_by: "White" }),
+      cube_context_before: undefined,
+    };
+    const legacyMove = {
+      ...record("move", "Black", initialCube),
+      cube_context_before: undefined,
+    };
+    const history = [offer, take, legacyMove];
+
+    expect(getReplayCubeAtHistory(history, 2, true)).toEqual({
+      value: 2,
+      owner: "Black",
+      offered_by: null,
+    });
+    expect(getReplayCubeAtHistory(history, 2, false)).toEqual({
+      value: 2,
+      owner: "Black",
+      offered_by: null,
+    });
+  });
+
+  it("resets the replay cube at the start of a new game", () => {
+    const priorGame = record("double_take", "Black", { ...initialCube, offered_by: "White" });
+    const newGameMove = { ...record("move", "White", initialCube), game_number: 2, cube_context_before: undefined };
+    expect(getReplayCubeAtHistory([priorGame, newGameMove], 1, true)).toEqual(initialCube);
   });
 });
