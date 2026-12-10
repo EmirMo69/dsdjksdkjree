@@ -320,6 +320,33 @@ describe("Play integration", () => {
     expect(mocks.invoke.mock.calls.some(([command]) => command === "new_match")).toBe(true);
   });
 
+  it("does not interrupt the active computer worker when new-match persistence fails", async () => {
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      turn: "Black",
+      phase: "NeedMove",
+      dice: { d1: 1, d2: 2 },
+    });
+    mocks.getMoves.mockImplementation(() => new Promise(() => {}));
+
+    render(<App />);
+    await waitFor(() => expect(mocks.getMoves).toHaveBeenCalled(), { timeout: 8000 });
+    mocks.interrupt.mockClear();
+    mocks.interruptSingle.mockClear();
+
+    const previousImplementation = mocks.invoke.getMockImplementation();
+    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "new_match") throw new Error("forced new-match persistence failure");
+      return previousImplementation?.(command, args);
+    });
+    fireEvent.click(screen.getByRole("button", { name: /مسابقهٔ جدید/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start Match" })).toBeTruthy());
+    expect(mocks.interrupt).not.toHaveBeenCalled();
+    expect(mocks.interruptSingle).not.toHaveBeenCalled();
+  });
+
   it("reconstructs the historical Beaver phase, responder, cube and availability", async () => {
     const context: CubeDecisionContext = {
       mode: "MoneyGame",

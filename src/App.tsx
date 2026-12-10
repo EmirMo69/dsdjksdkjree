@@ -981,6 +981,10 @@ export function App() {
       if (["new_match", "load_saved_match", "resume_previous_game", "start_next_game", "discard_autosave_and_start_new"].includes(cmd)) {
         setPendingHint(null);
       }
+      const snap = await invoke<MatchSnapshot>(cmd, args);
+      // The backend persists the replacement before invalidating its AI generation.
+      // Mirror that ordering in the frontend: a failed new-match transaction must
+      // not strand the still-active game's computer turn or its local worker.
       if (cmd === "new_match") {
         aiRunIdRef.current += 1;
         aiRunningRef.current = false;
@@ -988,10 +992,11 @@ export function App() {
         setIsAiThinking(false);
         setIsAnalyzing(false);
         setIsRollingOut(false);
+        hedgeHog.interrupt();
+        hedgeHogSharded.interrupt();
         invoke("cancel_engine_analysis").catch(() => {});
         invoke("cancel_rollout").catch(() => {});
       }
-      const snap = await invoke<MatchSnapshot>(cmd, args);
       // Reset staged UI state only after the backend transition succeeds. A
       // failed move/roll must leave the user's in-progress sequence intact.
       if (resetRestoredMove) {
