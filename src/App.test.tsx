@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   getMoves: vi.fn(),
   interrupt: vi.fn(),
+  dispose: vi.fn(),
   preloadModel: vi.fn(),
 }));
 
@@ -20,6 +21,7 @@ vi.mock("./engine/hedgehog", () => ({
   },
   hedgeHogSharded: {
     interrupt: mocks.interrupt,
+    dispose: mocks.dispose,
     preloadModel: mocks.preloadModel,
     getMoves: mocks.getMoves,
     getCubeDecision: vi.fn(),
@@ -188,6 +190,7 @@ beforeEach(() => {
   mocks.invoke.mockReset();
   mocks.getMoves.mockReset().mockResolvedValue([]);
   mocks.interrupt.mockReset();
+  mocks.dispose.mockReset();
   mocks.preloadModel.mockReset().mockResolvedValue(undefined);
   configureInvoke();
 });
