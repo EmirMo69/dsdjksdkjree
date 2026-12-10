@@ -2905,9 +2905,8 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     }
 }
 
-/// Evaluates the computer's legal pre-roll resignation and (optionally) cube decision.
-/// Resignation is considered first and requires a zero-win quick evaluation plus a 2-ply
-/// confirmation. The analysed position is revalidated before any offer is committed.
+/// Evaluates only the computer's legal pre-roll cube decision.
+/// The live AI never initiates a resignation offer; it only responds to player offers.
 #[tauri::command]
 pub async fn check_ai_turn_decision(
     app: State<'_, AppState>,
