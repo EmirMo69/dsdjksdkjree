@@ -294,6 +294,35 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         post_offer.best_action, post_response.best_action
     );
 
+    // Color/turn reflection control: same 4-away trailer vs 6-away leader,
+    // with colors and score slots mirrored. The opening board is symmetric,
+    // so current-player cube equities must agree within GNUbg's printed
+    // precision. This catches accidental score-perspective or XGID turn swaps.
+    let mut post_crawford_mirror = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    post_crawford_mirror.phase = TurnPhase::NeedRollOrDouble;
+    post_crawford_mirror.score = [4, 6];
+    post_crawford_mirror.crawford_used = true;
+    post_crawford_mirror.turn = Player::White;
+    assert!(post_crawford_mirror.can_double());
+    let post_mirror = adapter
+        .analyze_cube_hint_with_met_path(&post_crawford_mirror, 2, Some(kazaross_met))
+        .expect("GNUbg should evaluate the color-reflected Post-Crawford position");
+    for (label, a, b) in [
+        ("No Double", post.no_double_equity, post_mirror.no_double_equity),
+        ("Double/Pass", post.double_pass_equity, post_mirror.double_pass_equity),
+        ("Double/Take", post.double_take_equity, post_mirror.double_take_equity),
+    ] {
+        assert!(
+            (a - b).abs() <= 0.0011,
+            "Post-Crawford color reflection changed {label}: original={a:.6}, mirror={b:.6}"
+        );
+    }
+    println!(
+        "[GNUbg Post-Crawford color-reflection] original={:.6}/{:.6}/{:.6} mirror={:.6}/{:.6}/{:.6}",
+        post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+        post_mirror.no_double_equity, post_mirror.double_pass_equity, post_mirror.double_take_equity
+    );
+
     let mut two_cube = MatchState::new(GameMode::MatchPlay, 7, false, false);
     two_cube.phase = TurnPhase::NeedRollOrDouble;
     two_cube.score = [2, 2];
