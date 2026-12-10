@@ -711,14 +711,20 @@ mod ogxm_history_validation_tests {
         assert!(validate_ogxm_history(&crawford).unwrap_err().contains("Crawford"));
 
         let mut offer = valid_history();
-        let context = offer.move_history[0].cube_context_before.as_mut().unwrap();
+        let move_record = offer.move_history.iter_mut()
+            .find(|record| record.action_type == "move")
+            .expect("valid_history must contain a checker-move record");
+        let context = move_record.cube_context_before.as_mut().unwrap();
         context.cube.offered_by = Some(Player::White);
         context.cube.owner = Some(Player::White);
         assert!(validate_ogxm_history(&offer).unwrap_err().contains("non-response action contains a pending historical cube offer"));
 
         // Independently verify that a response cannot claim an offer made by
         // a player who does not own the cube.
-        let mut invalid_offer = offer.move_history[0].cube_context_before.clone().unwrap();
+        let mut invalid_offer = offer.move_history.iter()
+            .find(|record| record.action_type == "move")
+            .and_then(|record| record.cube_context_before.clone())
+            .expect("checker-move record must retain its pre-action cube context");
         invalid_offer.cube.owner = Some(Player::Black);
         assert!(validate_historical_cube_action("double_take", Player::Black, &invalid_offer)
             .unwrap_err()
