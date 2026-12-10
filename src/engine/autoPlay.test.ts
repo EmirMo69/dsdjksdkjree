@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createCancellableSleep, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnBeforeModeSwitch, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./autoPlay";
 
 describe("shouldRunComputerTurn", () => {
