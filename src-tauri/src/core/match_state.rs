@@ -1476,7 +1476,7 @@ mod resignation_tests {
         // that completed game Crawford; the next game is the Crawford game.
         let mut game_over = MatchState::new(GameMode::MatchPlay, 3, false, false);
         game_over.score = [1, 0];
-        game_over.award_game(Player::White, GameOutcomeType::Single, 1);
+        game_over.award_game(Player::White, GameOutcomeType::Normal, 1);
         assert_eq!(game_over.phase, TurnPhase::GameOver);
         assert!(game_over.validate_for_play().is_ok());
 
@@ -1485,7 +1485,7 @@ mod resignation_tests {
         assert!(!game_over.crawford_used);
         assert!(game_over.validate_for_play().is_ok());
 
-        game_over.award_game(Player::Black, GameOutcomeType::Single, 1);
+        game_over.award_game(Player::Black, GameOutcomeType::Normal, 1);
         assert!(game_over.validate_for_play().is_ok());
         game_over.start_next_game().unwrap();
         assert!(!game_over.is_crawford);
