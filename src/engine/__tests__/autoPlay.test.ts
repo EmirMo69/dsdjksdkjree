@@ -7,6 +7,7 @@ import {
   getAutoPlayStepWaitMs,
   getAutoPlayTiming,
   shouldAutoPlayStartAnotherGame,
+  shouldCancelComputerTurnBeforeModeSwitch,
 } from "../autoPlay";
 
 afterEach(() => {
@@ -93,5 +94,15 @@ describe("Auto-play match scope", () => {
     expect(shouldAutoPlayStartAnotherGame("GameOver", "whole_match")).toBe(true);
     expect(shouldAutoPlayStartAnotherGame("GameOver", "one_game")).toBe(false);
     expect(shouldAutoPlayStartAnotherGame("MatchOver", "whole_match")).toBe(false);
+  });
+});
+
+
+describe("Computer mode handoff", () => {
+  it("cancels only when handing a computer-owned Black turn to a human", () => {
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, false, "Black")).toBe(true);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, false, "White")).toBe(false);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, true, "Black")).toBe(false);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(true, false, "Black")).toBe(false);
   });
 });
