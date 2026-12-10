@@ -648,9 +648,21 @@ pub fn prepare_new_match_and_persist(
     jacoby: bool,
     beaver: bool,
 ) -> Result<MatchState, String> {
+    // Validate the raw command arguments before MatchState::new applies its
+    // compatibility defaults (e.g. clamping a zero match target to one and
+    // discarding Money-Game-only flags in other modes).
+    if (mode == GameMode::MatchPlay && target_score == 0) {
+        return Err("Match Play requires a positive target score.".into());
+    }
+    if mode != GameMode::MatchPlay && target_score != 0 {
+        return Err("Money Game and Free Play must not have a match target.".into());
+    }
+    if mode != GameMode::MoneyGame && (jacoby || beaver) {
+        return Err("Jacoby and Beaver rules are available only in Money Game.".into());
+    }
     let next_state = MatchState::new(mode, target_score, jacoby, beaver);
-    // Reject invalid match settings before archiving the current game or replacing
-    // its autosave. Validation must precede every persistent side effect.
+    // Reject invalid state before archiving the current game or replacing its
+    // autosave. Validation must precede every persistent side effect.
     next_state.validate_for_play()?;
     db.archive_and_save_new_match(current, pending, &next_state, vs_computer)?;
     Ok(next_state)
