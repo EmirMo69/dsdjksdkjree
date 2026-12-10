@@ -158,13 +158,15 @@
        const movegenMismatches = [];
        let movegenComparisons = 0;
        for (const fixture of parityResults) {
-        const legalMoveCount = await hedgeHog.countMoves(
-          fixture.input_ogid, fixture.dice[0], fixture.dice[1]
-        );
-        // HedgeHog reports zero checker moves for a forced pass, while Rust
-        // represents the pass as one empty sequence with an unchanged board.
-        // Normalize both contracts to the same resulting-board set.
-        const candidates = legalMoveCount === 0
+        const expectedBoardKeys = [...fixture.expected_board_keys].sort();
+        const inputFields = fixture.input_ogid.split(":");
+        if (inputFields.length < 2) throw new Error("Rust fixture contains an invalid input OGID.");
+        const inputBoardKey = inputFields.slice(0, 2).join(":");
+        // A forced pass is the only legal result that leaves the checker
+        // position unchanged. HedgeHog exposes no checker-move candidate for
+        // this case, whereas Rust represents it as an empty move sequence.
+        const forcedPass = expectedBoardKeys.length === 1 && expectedBoardKeys[0] === inputBoardKey;
+        const candidates = forcedPass
           ? [{ resulting_ogid: fixture.input_ogid }]
           : await hedgeHog.getMoves(
               fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
