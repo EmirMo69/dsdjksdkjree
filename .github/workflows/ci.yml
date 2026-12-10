@@ -51,6 +51,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
+          npm run test:hedgehog-view
+          if ($LASTEXITCODE -ne 0) { throw "Vendored HedgeHog OGXM view tests failed." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
 
@@ -96,6 +98,15 @@ jobs:
           } finally {
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
+
+      - name: Upload raw HedgeHog reference-position data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hedgehog-reference-position-raw
+          path: hedgehog-smoke-fixture.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify sidebar has no horizontal overflow at desktop widths
         shell: powershell
