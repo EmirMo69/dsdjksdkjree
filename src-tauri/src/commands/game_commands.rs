@@ -2936,16 +2936,19 @@ mod hedgehog_cube_only_tests {
     #[test]
     fn pre_roll_hedgehog_decision_can_only_offer_a_cube_not_resignation() {
         let mut no_double = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        no_double.phase = TurnPhase::NeedRollOrDouble;
         apply_hedgehog_cube_decision(&mut no_double, false, false).unwrap();
         assert_eq!(no_double.phase, TurnPhase::NeedRollOrDouble);
         assert!(no_double.resignation_offer.is_none());
 
         let mut double = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        double.phase = TurnPhase::NeedRollOrDouble;
         apply_hedgehog_cube_decision(&mut double, true, false).unwrap();
         assert_eq!(double.phase, TurnPhase::CubeOffered);
         assert!(double.resignation_offer.is_none());
 
         let mut cube_disabled = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        cube_disabled.phase = TurnPhase::NeedRollOrDouble;
         apply_hedgehog_cube_decision(&mut cube_disabled, true, true).unwrap();
         assert_eq!(cube_disabled.phase, TurnPhase::NeedRollOrDouble);
         assert!(cube_disabled.resignation_offer.is_none());

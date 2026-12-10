@@ -278,6 +278,18 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
         }
 
         if let Some(context) = &record.cube_context_before {
+            if context.mode == GameMode::MatchPlay
+                && context.score.iter().any(|score| *score >= context.target_score)
+            {
+                return Err("OGXM history contains a historical score beyond the match target.".into());
+            }
+            if context.is_crawford
+                && (context.mode != GameMode::MatchPlay
+                    || context.target_score <= 1
+                    || !context.score.iter().any(|score| score.saturating_add(1) == context.target_score))
+            {
+                return Err("OGXM history contains an invalid historical Crawford position.".into());
+            }
             validate_historical_cube_action(&record.action_type, record.player, context)?;
             match record.action_type.as_str() {
                 "double_pass" | "double_take" | "beaver_offer" => {

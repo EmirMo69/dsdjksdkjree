@@ -641,7 +641,8 @@ mod rule_regression_tests {
             board.off[player.index()] = 13;
             board.set_relative_at(player, 4, 1);
             board.set_relative_at(player, 7, 1);
-            board.off[player.opponent().index()] = 15;
+            board.off[player.opponent().index()] = 14;
+            board.set_relative_at(player.opponent(), 12, 1);
 
             assert!(!board.can_bear_off(player), "{player:?} still has a checker outside home");
             assert!(try_apply_step(&board, player, 4, 4).is_none());
@@ -656,7 +657,8 @@ mod rule_regression_tests {
             board.set_relative_at(player, 4, 1);
             board.set_relative_at(player, 6, 1);
             board.set_relative_at(player, 1, 1);
-            board.off[player.opponent().index()] = 15;
+            board.off[player.opponent().index()] = 14;
+            board.set_relative_at(player.opponent(), 12, 1);
 
             assert!(try_apply_step(&board, player, 4, 6).is_none(), "{player:?}");
             assert!(try_apply_step(&board, player, 6, 6).is_some(), "{player:?}");

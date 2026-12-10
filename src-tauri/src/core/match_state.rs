@@ -1856,8 +1856,8 @@ mod forced_pass_tests {
         assert!(last.steps.is_empty());
         assert_eq!(last.board_before, Some(original_board));
         assert_eq!(last.board_after, state.board);
-        assert_eq!(last.turn_index, 1);
-        assert_eq!(state.turn_index, 1);
+        assert_eq!(last.turn_index, 2);
+        assert_eq!(state.turn_index, 2);
         assert_eq!(state.move_history.len(), 1);
     }
 

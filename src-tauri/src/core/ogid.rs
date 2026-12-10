@@ -357,7 +357,16 @@ pub fn decode_ogid(ogid: &str) -> Result<MatchState, String> {
     state.score = [score_w, score_b];
     state.turn_index = move_id;
     state.is_crawford = is_crawford;
-    state.phase = phase;
+    state.phase = if state.mode == GameMode::MatchPlay
+        && (state.score[Player::White.index()] >= state.target_score
+            || state.score[Player::Black.index()] >= state.target_score)
+    {
+        TurnPhase::MatchOver
+    } else if state.board.is_game_over() {
+        TurnPhase::GameOver
+    } else {
+        phase
+    };
 
     state.validate_for_play()?;
     Ok(state)
@@ -556,7 +565,7 @@ mod tests {
 
     #[test]
     fn decodes_checker_play_complete_and_crawford_match_modifier() {
-        let ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:2:3:5C:7";
+        let ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:4:3:5C:7";
         let decoded = decode_ogid(ogid).unwrap();
         assert_eq!(decoded.phase, TurnPhase::NeedRollOrDouble);
         assert_eq!(decoded.target_score, 5);
