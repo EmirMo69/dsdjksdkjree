@@ -238,3 +238,55 @@ impl MatchEquityTable {
         })
     }
 }
+
+
+#[cfg(test)]
+mod kazaross_xg2_score_state_tests {
+    use super::*;
+
+    #[test]
+    fn exact_pre_crawford_table_is_complementary_for_every_published_score_pair() {
+        let met = MatchEquityTable::kazaross_xg2();
+        for away_a in 1..=11 {
+            for away_b in 1..=11 {
+                let forward = met.lookup(away_a, away_b, false);
+                let reverse = met.lookup(away_b, away_a, false);
+                assert_eq!(forward.status, MetLookupStatus::Exact);
+                assert_eq!(reverse.status, MetLookupStatus::Exact);
+                let sum = forward.mwc.unwrap() + reverse.mwc.unwrap();
+                assert!((sum - 1.0).abs() < 1e-10, "{away_a}-away vs {away_b}-away: {sum}");
+            }
+        }
+    }
+
+    #[test]
+    fn post_crawford_table_uses_the_leader_and_trailer_orientation() {
+        let met = MatchEquityTable::kazaross_xg2();
+        let leader = met.lookup(1, 2, true);
+        let trailer = met.lookup(2, 1, true);
+        assert_eq!(leader.status, MetLookupStatus::Exact);
+        assert_eq!(trailer.status, MetLookupStatus::Exact);
+        assert!((leader.mwc.unwrap() - 0.750).abs() < 1e-12);
+        assert!((trailer.mwc.unwrap() - 0.250).abs() < 1e-12);
+
+        let equal = met.lookup(1, 1, true);
+        assert!((equal.mwc.unwrap() - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn post_crawford_exact_boundary_and_approximation_are_reported_correctly() {
+        let met = MatchEquityTable::kazaross_xg2();
+        assert_eq!(met.lookup(1, 10, true).status, MetLookupStatus::Exact);
+        assert_eq!(met.lookup(1, 11, true).status, MetLookupStatus::Approximate);
+        assert_eq!(met.lookup(11, 1, true).status, MetLookupStatus::Approximate);
+    }
+
+    #[test]
+    fn unavailable_match_scores_never_fall_back_to_half() {
+        let met = MatchEquityTable::kazaross_xg2();
+        let result = met.lookup(26, 3, false);
+        assert_eq!(result.status, MetLookupStatus::Unavailable);
+        assert_eq!(result.mwc, None);
+        assert!(met.mwc(26, 3, false).is_err());
+    }
+}
