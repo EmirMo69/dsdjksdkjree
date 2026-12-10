@@ -2748,7 +2748,7 @@ export function App() {
                     )}
                     <span>{cubeResponseAdvice.explanation_fa}</span>
                     <span>اختلاف ارزش تصمیم: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
-                    {cubeResponseAdvice.match_mwc_before !== null && cubeResponseAdvice.match_mwc_after_take !== null && cubeResponseAdvice.match_mwc_after_pass !== null && (
+                    {typeof cubeResponseAdvice.match_mwc_before === "number" && typeof cubeResponseAdvice.match_mwc_after_take === "number" && typeof cubeResponseAdvice.match_mwc_after_pass === "number" && (
                       <>
                         <span>شانس برد مسابقه پیش از پاسخ: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
                         <span>شانس برد مسابقه در صورت Take: <b className="mono">{(cubeResponseAdvice.match_mwc_after_take * 100).toFixed(1)}٪</b></span>
