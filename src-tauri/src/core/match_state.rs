@@ -243,10 +243,10 @@ impl MatchState {
                     || (offer.resume_phase == TurnPhase::NeedMove) != self.dice.is_some()
                     || (offer.level == ResignationLevel::Match && self.mode != GameMode::MatchPlay)
                     || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
-                        && self.board.off[offer.offered_by.index()] != 0)
+                        && (self.board.off[offer.offered_by.index()] != 0
+                            || self.board.off[offer.offered_by.opponent().index()] != 0))
                     || (offer.level == ResignationLevel::Backgammon
-                        && (self.board.off[offer.offered_by.opponent().index()] != 0
-                            || (self.board.bar[offer.offered_by.index()] == 0
+                        && (self.board.bar[offer.offered_by.index()] == 0
                                 && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))))
                 {
                     return Err("Pending resignation metadata is inconsistent with the match position.".into());
@@ -737,10 +737,12 @@ impl MatchState {
         {
             return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
         }
+        if matches!(level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
+            && self.board.off[loser.opponent().index()] != 0
+        {
+            return Err("Gammon or backgammon resignation is unavailable after the opponent has borne off a checker.".into());
+        }
         if level == ResignationLevel::Backgammon {
-            if self.board.off[loser.opponent().index()] != 0 {
-                return Err("Backgammon resignation is unavailable after the opponent has borne off a checker.".into());
-            }
             let loser_in_winner_home = self.board.bar[loser.index()] > 0
                 || (19..=24u8).any(|point| self.board.relative_at(loser, point) > 0);
             if !loser_in_winner_home {
@@ -1792,6 +1794,14 @@ mod resignation_tests {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_resignation(ResignationLevel::Gammon).is_ok());
+
+        let mut opponent_has_borne_off = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opponent_has_borne_off.phase = TurnPhase::NeedRollOrDouble;
+        opponent_has_borne_off.board.off[Player::Black.index()] = 1;
+        opponent_has_borne_off.board.points[0] += 1;
+        let before = serde_json::to_string(&opponent_has_borne_off).unwrap();
+        assert!(opponent_has_borne_off.offer_resignation(ResignationLevel::Gammon).is_err());
+        assert_eq!(serde_json::to_string(&opponent_has_borne_off).unwrap(), before);
 
         let mut backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
         backgammon.phase = TurnPhase::NeedRollOrDouble;
