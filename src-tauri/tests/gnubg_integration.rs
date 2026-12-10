@@ -207,8 +207,9 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
     let mut pre_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
     pre_crawford.phase = TurnPhase::NeedRollOrDouble;
     pre_crawford.score = [3, 5];
-    let pre = adapter.analyze_cube_hint(&pre_crawford, 0)
+    let pre = adapter.analyze_cube_hint(&pre_crawford, 2)
         .expect("GNUbg should return real Match Play cube equities before Crawford");
+    assert_eq!(pre.lookahead_rolls, 2, "Match Play comparison must use the HedgeHog 2-ply depth");
     assert!(pre.no_double_equity.is_finite());
     assert!(pre.double_pass_equity.is_finite());
     assert!(pre.double_take_equity.is_finite());
@@ -229,8 +230,9 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
     post_crawford.crawford_used = true;
     post_crawford.turn = Player::Black;
     assert!(post_crawford.can_double());
-    let post = adapter.analyze_cube_hint(&post_crawford, 0)
+    let post = adapter.analyze_cube_hint(&post_crawford, 2)
         .expect("GNUbg should return real Post-Crawford trailer cube equities");
+    assert_eq!(post.lookahead_rolls, 2, "Post-Crawford comparison must use the HedgeHog 2-ply depth");
     assert!(post.no_double_equity.is_finite());
     assert!(post.double_pass_equity.is_finite());
     assert!(post.double_take_equity.is_finite());
@@ -255,8 +257,9 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
     two_cube.phase = TurnPhase::NeedRollOrDouble;
     two_cube.score = [2, 2];
     two_cube.cube.value = 2;
-    let two = adapter.analyze_cube_hint(&two_cube, 0)
+    let two = adapter.analyze_cube_hint(&two_cube, 2)
         .expect("GNUbg should preserve a centered two-point cube in Match Play");
+    assert_eq!(two.lookahead_rolls, 2, "Centered-cube comparison must use the HedgeHog 2-ply depth");
     assert!(two.no_double_equity.is_finite());
     assert!(two.double_pass_equity.is_finite());
     assert!(two.double_take_equity.is_finite());
@@ -273,8 +276,9 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
 
     let mut beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
     beaver.phase = TurnPhase::NeedRollOrDouble;
-    let (ordinary, beaver_equity) = adapter.analyze_cube_hint_with_beaver(&beaver, 0)
+    let (ordinary, beaver_equity) = adapter.analyze_cube_hint_with_beaver(&beaver, 2)
         .expect("GNUbg should return real Double/Take/Pass and Beaver response equities");
+    assert_eq!(ordinary.lookahead_rolls, 2, "Beaver comparison must use the HedgeHog 2-ply depth");
     assert!(ordinary.no_double_equity.is_finite());
     assert!(ordinary.double_pass_equity.is_finite());
     assert!(ordinary.double_take_equity.is_finite());
@@ -311,12 +315,12 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
     );
 
     beaver.cube.value = 2;
-    let (ordinary_two, beaver_two) = adapter.analyze_cube_hint_with_beaver(&beaver, 0)
+    let (ordinary_two, beaver_two) = adapter.analyze_cube_hint_with_beaver(&beaver, 2)
         .expect("GNUbg should scale Beaver response from an original two-point cube");
     let mut expected = beaver.clone();
     expected.cube.value = 8;
     expected.cube.owner = Some(Player::Black);
-    let standalone = adapter.analyze_no_double_equity(&expected, 0)
+    let standalone = adapter.analyze_no_double_equity(&expected, 2)
         .expect("GNUbg should evaluate the matching eight-point Beaver cube");
     assert!(ordinary_two.double_take_equity.is_finite());
     assert!(beaver_two.is_finite());
