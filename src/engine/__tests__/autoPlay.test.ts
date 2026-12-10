@@ -7,6 +7,7 @@ import {
   getAutoPlayStepWaitMs,
   getAutoPlayTiming,
   shouldAutoPlayStartAnotherGame,
+  shouldCancelComputerTurnOnAutoPlayStop,
   shouldCancelComputerTurnBeforeModeSwitch,
 } from "../autoPlay";
 
@@ -97,6 +98,14 @@ describe("Auto-play match scope", () => {
   });
 });
 
+
+describe("Auto-play stop ownership", () => {
+  it("cancels only turns owned by whole-board Auto-play, not the normal Black opponent", () => {
+    expect(shouldCancelComputerTurnOnAutoPlayStop(false, "White")).toBe(true);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "White")).toBe(true);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "Black")).toBe(false);
+  });
+});
 
 describe("Computer mode handoff", () => {
   it("cancels only when handing a computer-owned Black turn to a human", () => {
