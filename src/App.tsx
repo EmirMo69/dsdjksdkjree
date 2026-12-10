@@ -1884,8 +1884,12 @@ export function App() {
             aria-pressed={autoPlay}
             onClick={() => {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
-                // UI effect cleanup alone cannot stop a Rust command already in flight.
-                void cancelAiTurn().catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+                // Keep the board non-interactive until Rust confirms cancellation;
+                // otherwise a human move can race the stale Auto-play snapshot.
+                void cancelAiTurn()
+                  .then(() => setAutoPlay(false))
+                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+                return;
               }
               setAutoPlay(!autoPlay);
             }}
