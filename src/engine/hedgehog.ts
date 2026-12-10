@@ -880,10 +880,15 @@ export class HedgeHogShardedClient extends HedgeHogClient {
       await super.loadModel(modelId);
       return;
     }
-    await Promise.all([
-      super.loadModel(modelId),
-      this.shardWorker.loadModel(modelId),
-    ]);
+    // The primary worker is the correctness path; sharding is only an
+    // optimization. Load the primary first so a secondary-worker startup or
+    // model failure can never leave live Play without a ready fallback.
+    await super.loadModel(modelId);
+    try {
+      await this.shardWorker.loadModel(modelId);
+    } catch {
+      this.disableSharding();
+    }
   }
 
   override async getMoves(
@@ -918,9 +923,11 @@ export class HedgeHogShardedClient extends HedgeHogClient {
         return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
       }
       return orderedMoves;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes("Engine has no getMovesShard")) throw error;
+    } catch {
+      // A shard is disposable acceleration, never a gameplay dependency.
+      // Worker startup, model loading, transport, and unsupported-API errors
+      // all fall back to the already-ready single-worker search. If that
+      // primary search is itself broken, its own error still reaches the UI.
       this.disableSharding();
       return super.getMoves(ogid, d1, d2, ply, playedBoard, modelId, priority);
     }
