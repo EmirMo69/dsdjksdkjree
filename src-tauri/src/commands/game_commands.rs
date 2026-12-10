@@ -2747,30 +2747,67 @@ fn should_ai_accept_resignation(
     probabilities: Option<ProbabilityVector>,
 ) -> bool {
     let responder = offer.offered_by.opponent();
-    let accept_points = match offer.level {
+    let jacoby_single = state.mode == GameMode::MoneyGame && state.jacoby && state.cube.value == 1;
+    let effective_level = if jacoby_single
+        && matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
+    {
+        ResignationLevel::Single
+    } else {
+        offer.level
+    };
+    let accept_points = match effective_level {
         ResignationLevel::Single => state.cube.value,
         ResignationLevel::Gammon => state.cube.value.saturating_mul(2),
         ResignationLevel::Backgammon => state.cube.value.saturating_mul(3),
         ResignationLevel::Match => state.target_score.saturating_sub(state.score[responder.index()]),
     };
-    let jacoby_single = state.jacoby && state.cube.value == 1;
-    let accept_would_win_match = offer.level == ResignationLevel::Match ||
-        (state.mode == GameMode::MatchPlay &&
-         state.score[responder.index()].saturating_add(if jacoby_single {
-             state.cube.value
-         } else {
-             accept_points
-         }) >= state.target_score);
+    let accept_would_win_match = effective_level == ResignationLevel::Match
+        || (state.mode == GameMode::MatchPlay
+            && state.score[responder.index()].saturating_add(accept_points) >= state.target_score);
 
     probabilities
         .and_then(|p| should_accept_xg2_resignation(
-            offer.level,
+            effective_level,
             accept_would_win_match,
             // ProbabilityVector is from the offerer's point of view. p3 is
             // the responder's chance to win a gammon or backgammon.
             p.p3_lose_gammon,
         ).ok())
-        .unwrap_or(offer.level != ResignationLevel::Single || accept_would_win_match)
+        .unwrap_or(effective_level != ResignationLevel::Single || accept_would_win_match)
+}
+
+#[cfg(test)]
+mod jacoby_resignation_response_tests {
+    use super::*;
+
+    #[test]
+    fn jacoby_centered_cube_resignation_is_treated_as_single_for_ai_response() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
+        state.jacoby = true;
+        state.cube.value = 1;
+
+        for level in [ResignationLevel::Gammon, ResignationLevel::Backgammon] {
+            let offer = ResignationOffer {
+                offered_by: Player::White,
+                level,
+                resume_phase: TurnPhase::NeedMove,
+            };
+            assert!(!should_ai_accept_resignation(&state, offer, None));
+        }
+    }
+
+    #[test]
+    fn jacoby_resignation_uses_gammon_level_after_cube_has_been_turned() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, true, false);
+        state.jacoby = true;
+        state.cube.value = 2;
+        let offer = ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Gammon,
+            resume_phase: TurnPhase::NeedMove,
+        };
+        assert!(should_ai_accept_resignation(&state, offer, None));
+    }
 }
 
 /// Reconstructs the position after a Beaver has been offered, from the
