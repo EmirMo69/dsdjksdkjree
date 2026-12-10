@@ -35,21 +35,22 @@ describe("computePlayableNextSteps", () => {
         remainingDice: [],
         isMoveComplete: false,
       });
-      expect(getUsedDiceFlags(invalid, [invalid.d1, invalid.d2] as [number, number], [hitMove], legalMoves))
-        .toEqual([false, false]);
+      expect(
+        getUsedDiceFlags(
+          board,
+          "White",
+          invalid,
+          [invalid.d1, invalid.d2] as [number, number],
+          [hitMove],
+          legalMoves,
+        ),
+      ).toEqual([false, false]);
     }
   });
 
   it("rejects a pending step whose hit flag disagrees with the board", () => {
     const staleStep: CheckerStep = { ...hitMove, hit: false };
-
-    const result = computePlayableNextSteps(
-      board,
-      "White",
-      dice,
-      [staleStep],
-      legalMoves,
-    );
+    const result = computePlayableNextSteps(board, "White", dice, [staleStep], legalMoves);
 
     expect(result.isMoveComplete).toBe(false);
     expect(result.playableSteps).toEqual([]);
@@ -58,6 +59,11 @@ describe("computePlayableNextSteps", () => {
   it("marks the higher die as consumed for a forced single-step bear-off after swapping dice", () => {
     const roll: DiceRoll = { d1: 3, d2: 6 };
     const forcedStep: CheckerStep = { from: 3, to: 0, hit: false };
+    const forcedBoard: Board = {
+      points: Array.from({ length: 24 }, (_, index) => index === 2 ? 1 : 0),
+      bar: [0, 0],
+      off: [14, 15],
+    };
     const finalBoard: Board = {
       points: Array.from({ length: 24 }, () => 0),
       bar: [0, 0],
@@ -67,8 +73,10 @@ describe("computePlayableNextSteps", () => {
       { steps: [forcedStep], resulting_board: finalBoard },
     ];
 
-    expect(getUsedDiceFlags(roll, [3, 6], [forcedStep], legal)).toEqual([false, true]);
-    expect(getUsedDiceFlags(roll, [6, 3], [forcedStep], legal)).toEqual([true, false]);
+    expect(getUsedDiceFlags(forcedBoard, "White", roll, [3, 6], [forcedStep], legal))
+      .toEqual([false, true]);
+    expect(getUsedDiceFlags(forcedBoard, "White", roll, [6, 3], [forcedStep], legal))
+      .toEqual([true, false]);
   });
 
   it("marks the actual low die for a lower-point bear-off when a higher checker blocks overshoot", () => {
@@ -91,14 +99,7 @@ describe("computePlayableNextSteps", () => {
   });
 
   it("accepts a pending hit when its hit flag matches the board", () => {
-    const result = computePlayableNextSteps(
-      board,
-      "White",
-      dice,
-      [hitMove],
-      legalMoves,
-    );
-
+    const result = computePlayableNextSteps(board, "White", dice, [hitMove], legalMoves);
     expect(result.isMoveComplete).toBe(true);
   });
 });
