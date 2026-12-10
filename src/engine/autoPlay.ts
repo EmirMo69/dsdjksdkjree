@@ -35,7 +35,6 @@ export interface CancellableSleep {
   cancel: () => void;
 }
 
-/** A single pending AI pacing delay that can be released immediately on turn cancellation. */
 /** A cancellation handle that releases every outstanding AI pacing delay. */
 export function createCancellableSleep(): CancellableSleep {
   const pendingCancels = new Set<() => void>();
