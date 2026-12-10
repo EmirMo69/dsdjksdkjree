@@ -1,6 +1,20 @@
+use std::collections::BTreeSet;
+
 use backgammon_studio_lib::analysis::extract_board_features;
-use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
+use backgammon_studio_lib::core::{
+    encode_ogid, generate_legal_moves, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
+};
 use serde_json::{json, Value};
+
+fn position_ogid(board: &Board, turn: Player, dice: Option<DiceRoll>, phase: TurnPhase, turn_index: u32) -> String {
+    let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    state.board = board.clone();
+    state.turn = turn;
+    state.dice = dice;
+    state.phase = phase;
+    state.turn_index = turn_index;
+    encode_ogid(&state)
+}
 
 fn standard() -> Board {
     Board::standard()
@@ -118,14 +132,37 @@ fn main() {
         for d1 in 1..=6 {
             for d2 in 1..=6 {
                 let dice = DiceRoll::new(d1, d2).expect("valid fixture dice");
-                let boards: Vec<Value> = generate_legal_moves(board, *player, dice)
-                    .into_iter()
-                    .map(|sequence| serde_json::to_value(sequence.resulting_board).expect("serialize board"))
+                let legal = generate_legal_moves(board, *player, dice);
+                let boards: Vec<Value> = legal
+                    .iter()
+                    .map(|sequence| serde_json::to_value(&sequence.resulting_board).expect("serialize board"))
+                    .collect();
+                let input_ogid = position_ogid(
+                    board,
+                    *player,
+                    Some(dice),
+                    TurnPhase::NeedMove,
+                    1,
+                );
+                let expected_board_keys: BTreeSet<String> = legal
+                    .iter()
+                    .map(|sequence| {
+                        let after_ogid = position_ogid(
+                            &sequence.resulting_board,
+                            player.opponent(),
+                            None,
+                            TurnPhase::NeedRollOrDouble,
+                            2,
+                        );
+                        after_ogid.split(':').take(2).collect::<Vec<_>>().join(":")
+                    })
                     .collect();
                 results.push(json!({
                     "position": name,
                     "player": if *player == Player::White { "White" } else { "Black" },
                     "dice": [d1, d2],
+                    "input_ogid": input_ogid,
+                    "expected_board_keys": expected_board_keys,
                     "boards": boards,
                 }));
             }
