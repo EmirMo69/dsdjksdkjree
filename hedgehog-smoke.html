@@ -176,7 +176,6 @@
           if (fields.length < 2) throw new Error("HedgeHog candidate has no valid resulting OGID.");
           return fields.slice(0, 2).join(":");
         }))].sort();
-        const expectedBoardKeys = [...fixture.expected_board_keys].sort();
         movegenComparisons += 1;
         if (JSON.stringify(actualBoardKeys) !== JSON.stringify(expectedBoardKeys)) {
           movegenMismatches.push({
