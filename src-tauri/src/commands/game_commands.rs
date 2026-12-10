@@ -1303,7 +1303,11 @@ pub async fn get_cube_offer_advice(
         return Err("در این وضعیت تصمیم Double/No Double در دسترس نیست.".into());
     }
 
-    let beaver_enabled = decision_state.beaver;
+    let beaver_enabled = beaver_enabled_for_cube(
+        decision_state.mode,
+        decision_state.beaver,
+        decision_state.cube.value,
+    );
     let gnubg = Arc::clone(&app.gnubg);
     let analysis_state = decision_state.clone();
     let (analysis, beaver_take) = tauri::async_runtime::spawn_blocking(move || {
@@ -1421,7 +1425,11 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     analysis_state.cube.offered_by = None;
     analysis_state.dice = None;
 
-    let beaver_enabled = analysis_state.mode == GameMode::MoneyGame && analysis_state.beaver;
+    let beaver_enabled = beaver_enabled_for_cube(
+        analysis_state.mode,
+        analysis_state.beaver,
+        analysis_state.cube.value,
+    );
     let original_cube_value = analysis_state.cube.value;
     let gnubg = Arc::clone(&app.gnubg);
     let (analysis, beaver_take_equity) = tauri::async_runtime::spawn_blocking(move || {
@@ -2128,9 +2136,11 @@ pub async fn analyze_game_summary(
 
                 match gnubg.analyze_cube_hint(&eval_state, 0) {
                     Ok(cube) => {
-                        let beaver_enabled = ctx.mode == GameMode::MoneyGame
-                            && ctx.beaver
-                            && ctx.cube.value <= 16;
+                        let beaver_enabled = beaver_enabled_for_cube(
+                            ctx.mode,
+                            ctx.beaver,
+                            ctx.cube.value,
+                        );
                         let (comparison, count_decision) = if beaver_enabled {
                             // For a pending double response, rec.player is the
                             // responder; for no-double/double-offer it is the
@@ -2875,6 +2885,13 @@ fn should_ai_offer_double(proper_cube_action: Option<&str>) -> bool {
         .is_some_and(|action| action.trim().eq_ignore_ascii_case("double"))
 }
 
+/// Beaver is a legal response only when the four-times cube remains
+/// within the maximum supported cube value (64). Keep advice, Auto-play,
+/// and game-review branches on the same rule as MatchState::respond_double.
+fn beaver_enabled_for_cube(mode: GameMode, beaver_enabled: bool, cube_value: u32) -> bool {
+    mode == GameMode::MoneyGame && beaver_enabled && cube_value <= 16
+}
+
 fn beaver_drop_equity_in_base_cube_units(original_cube_value: u32) -> f64 {
     // A Beaver raises the original cube by 4x. Dropping awards the beaverer
     // half of that displayed cube: two original-cube units, i.e. 2 * value
@@ -3083,9 +3100,11 @@ pub async fn check_ai_cube(app: State<'_, AppState>) -> Result<MatchSnapshot, St
     let gnubg = Arc::clone(&app.gnubg);
     let analysis_state = cube_state.clone();
     let should_double = tauri::async_runtime::spawn_blocking(move || {
-        let beaver_enabled = analysis_state.mode == GameMode::MoneyGame
-            && analysis_state.beaver
-            && analysis_state.cube.value <= 16;
+        let beaver_enabled = beaver_enabled_for_cube(
+            analysis_state.mode,
+            analysis_state.beaver,
+            analysis_state.cube.value,
+        );
         if beaver_enabled {
             // GNUbg's ordinary cube hint omits Beaver as a third response.
             // Fetch both evaluations in one CLI session to keep Auto-play
@@ -3264,9 +3283,7 @@ pub async fn check_ai_turn_decision(
     };
 
     let beaver_enabled = cube_eligible
-        && state.mode == GameMode::MoneyGame
-        && state.beaver
-        && state.cube.value <= 16;
+        && beaver_enabled_for_cube(state.mode, state.beaver, state.cube.value);
     let should_double = if beaver_enabled {
         cube_hint
             .as_ref()
@@ -3503,9 +3520,11 @@ pub async fn play_ai_turn(
         let offerer = offered_state.cube.offered_by.ok_or("Missing cube offerer.")?;
         let responder = offerer.opponent();
         let gnubg = Arc::clone(&app.gnubg);
-        let beaver_enabled = offered_state.mode == GameMode::MoneyGame
-            && offered_state.beaver
-            && offered_state.cube.value <= 16;
+        let beaver_enabled = beaver_enabled_for_cube(
+            offered_state.mode,
+            offered_state.beaver,
+            offered_state.cube.value,
+        );
         let analysis = tauri::async_runtime::spawn_blocking(move || {
             if beaver_enabled {
                 let (hint, beaver_take) = gnubg.analyze_cube_hint_with_beaver(
@@ -5682,5 +5701,39 @@ mod autoplay_commit_cancel_race_tests {
             TurnPhase::GameOver,
         ));
         assert_eq!(completed.phase, TurnPhase::OpeningRoll);
+    }
+}
+
+
+#[cfg(test)]
+mod beaver_cube_limit_tests {
+    use super::*;
+
+    #[test]
+    fn beaver_is_enabled_only_for_money_game_cube_values_up_to_sixteen() {
+        for value in [1, 2, 4, 8, 16] {
+            assert!(beaver_enabled_for_cube(GameMode::MoneyGame, true, value), "value={value}");
+        }
+        for value in [32, 64, 128] {
+            assert!(!beaver_enabled_for_cube(GameMode::MoneyGame, true, value), "value={value}");
+        }
+        assert!(!beaver_enabled_for_cube(GameMode::MoneyGame, false, 1));
+        assert!(!beaver_enabled_for_cube(GameMode::MatchPlay, true, 1));
+        assert!(!beaver_enabled_for_cube(GameMode::FreePlay, true, 1));
+    }
+
+    #[test]
+    fn cube_response_never_selects_beaver_when_the_original_cube_is_thirty_two() {
+        assert_eq!(
+            ai_cube_response_action(
+                beaver_enabled_for_cube(GameMode::MoneyGame, true, 32),
+                32,
+                0.1,
+                -0.2,
+                -0.3,
+                Some(-0.25),
+            ),
+            Some("Take")
+        );
     }
 }
