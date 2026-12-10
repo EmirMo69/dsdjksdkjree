@@ -197,6 +197,90 @@ fn test_gnubg_combined_ai_pre_roll_analysis() {
 
 #[test]
 #[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
+fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
+    let adapter = require_gnubg();
+
+    let mut pre_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    pre_crawford.phase = TurnPhase::NeedRollOrDouble;
+    pre_crawford.score = [3, 5];
+    let pre = adapter.analyze_cube_hint(&pre_crawford, 0)
+        .expect("GNUbg should return real Match Play cube equities before Crawford");
+    assert!(pre.no_double_equity.is_finite());
+    assert!(pre.double_pass_equity.is_finite());
+    assert!(pre.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Match Play 3-5] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        pre.proper_cube_action, pre.no_double_equity, pre.double_pass_equity,
+        pre.double_take_equity, pre.raw_output
+    );
+
+    let mut post_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    post_crawford.phase = TurnPhase::NeedRollOrDouble;
+    post_crawford.score = [6, 4];
+    post_crawford.crawford_used = true;
+    post_crawford.turn = Player::Black;
+    assert!(post_crawford.can_double());
+    let post = adapter.analyze_cube_hint(&post_crawford, 0)
+        .expect("GNUbg should return real Post-Crawford trailer cube equities");
+    assert!(post.no_double_equity.is_finite());
+    assert!(post.double_pass_equity.is_finite());
+    assert!(post.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Post-Crawford 6-4] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        post.proper_cube_action, post.no_double_equity, post.double_pass_equity,
+        post.double_take_equity, post.raw_output
+    );
+
+    let mut two_cube = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    two_cube.phase = TurnPhase::NeedRollOrDouble;
+    two_cube.score = [2, 2];
+    two_cube.cube.value = 2;
+    let two = adapter.analyze_cube_hint(&two_cube, 0)
+        .expect("GNUbg should preserve a centered two-point cube in Match Play");
+    assert!(two.no_double_equity.is_finite());
+    assert!(two.double_pass_equity.is_finite());
+    assert!(two.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Match Play centered 2-cube 2-2] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        two.proper_cube_action, two.no_double_equity, two.double_pass_equity,
+        two.double_take_equity, two.raw_output
+    );
+
+    let mut beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
+    beaver.phase = TurnPhase::NeedRollOrDouble;
+    let (ordinary, beaver_equity) = adapter.analyze_cube_hint_with_beaver(&beaver, 0)
+        .expect("GNUbg should return real Double/Take/Pass and Beaver response equities");
+    assert!(ordinary.no_double_equity.is_finite());
+    assert!(ordinary.double_pass_equity.is_finite());
+    assert!(ordinary.double_take_equity.is_finite());
+    assert!(beaver_equity.is_finite());
+    println!(
+        "[GNUbg Money Game Beaver original cube 1] no-double={:.6} pass={:.6} take={:.6} beaver-response={:.6}\n{}",
+        ordinary.no_double_equity, ordinary.double_pass_equity,
+        ordinary.double_take_equity, beaver_equity, ordinary.raw_output
+    );
+
+    beaver.cube.value = 2;
+    let (ordinary_two, beaver_two) = adapter.analyze_cube_hint_with_beaver(&beaver, 0)
+        .expect("GNUbg should scale Beaver response from an original two-point cube");
+    let mut expected = beaver.clone();
+    expected.cube.value = 8;
+    expected.cube.owner = Some(Player::Black);
+    let standalone = adapter.analyze_no_double_equity(&expected, 0)
+        .expect("GNUbg should evaluate the matching eight-point Beaver cube");
+    assert!(ordinary_two.double_take_equity.is_finite());
+    assert!(beaver_two.is_finite());
+    assert!((beaver_two - standalone).abs() < 1e-6);
+    println!(
+        "[GNUbg Money Game Beaver original cube 2] no-double={:.6} pass={:.6} take={:.6} beaver-response={:.6} standalone-8-cube={:.6}",
+        ordinary_two.no_double_equity, ordinary_two.double_pass_equity,
+        ordinary_two.double_take_equity, beaver_two, standalone
+    );
+}
+
+#[test]
+#[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
 fn test_gnubg_timeout_and_cancellation() {
     let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
     let adapter = Arc::new(require_gnubg());
