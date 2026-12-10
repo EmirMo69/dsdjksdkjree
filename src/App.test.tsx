@@ -199,7 +199,7 @@ describe("Play integration", () => {
   it("replays a historical resignation offer instead of leaking the live match state", async () => {
     const context: CubeDecisionContext = {
       mode: "MatchPlay",
-      target_score: 5,
+      target_score: 7,
       score: [2, 3],
       is_crawford: false,
       jacoby: false,
@@ -209,7 +209,7 @@ describe("Play integration", () => {
     const offer = makeRecord("resignation_offer", "White", context, "Gammon");
     currentSnapshot = makeSnapshot({
       mode: "MatchPlay",
-      target_score: 5,
+      target_score: 7,
       score: [5, 4],
       turn: "Black",
       phase: "NeedRollOrDouble",
