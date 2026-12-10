@@ -1242,6 +1242,9 @@ mod match_state_validation_tests {
     fn pending_backgammon_resignation_requires_a_checker_on_bar_or_in_winner_home() {
         let mut invalid = MatchState::new(GameMode::FreePlay, 0, false, false);
         invalid.phase = TurnPhase::NeedRollOrDouble;
+        invalid.board = Board::empty();
+        invalid.board.set_relative_at(Player::White, 1, 15);
+        invalid.board.set_relative_at(Player::Black, 1, 15);
         invalid.offer_resignation(ResignationLevel::Single).unwrap();
         invalid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
         assert!(invalid.validate_for_play().is_err());
@@ -1251,10 +1254,8 @@ mod match_state_validation_tests {
         valid.board = Board::empty();
         valid.board.bar[Player::White.index()] = 1;
         valid.board.set_relative_at(Player::White, 1, 14);
-        valid.board.off[Player::Black.index()] = 1;
-        valid.board.set_relative_at(Player::Black, 1, 14);
-        valid.offer_resignation(ResignationLevel::Single).unwrap();
-        valid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
+        valid.board.set_relative_at(Player::Black, 1, 15);
+        valid.offer_resignation(ResignationLevel::Backgammon).unwrap();
         assert!(valid.validate_for_play().is_ok());
     }
 
@@ -1804,7 +1805,7 @@ mod resignation_tests {
         let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
         valid.board = Board::empty();
         valid.board.bar[Player::White.index()] = 1;
-        valid.board.off[Player::White.index()] = 14;
+        valid.board.set_relative_at(Player::White, 1, 14);
         valid.board.set_relative_at(Player::Black, 1, 15);
         valid.phase = TurnPhase::NeedRollOrDouble;
         valid.offer_resignation(ResignationLevel::Backgammon).unwrap();
