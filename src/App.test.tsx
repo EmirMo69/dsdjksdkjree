@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("./engine/hedgehog", () => ({
   hedgeHog: {
     interrupt: mocks.interrupt,
+    dispose: mocks.dispose,
     preloadModel: mocks.preloadModel,
     getMoves: mocks.getMoves,
     getCubeDecision: vi.fn(),
