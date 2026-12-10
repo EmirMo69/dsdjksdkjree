@@ -1558,7 +1558,12 @@ fn validate_beaver_tutor_context(
         || cube_context.score != offered_state.score
         || cube_context.is_crawford != offered_state.is_crawford
         || cube_context.jacoby != offered_state.jacoby
-        || !cube_context.beaver
+        || !beaver_enabled_for_cube(
+            cube_context.mode,
+            cube_context.beaver,
+            cube_context.cube.value,
+        )
+        || offered_state.cube.value > 64
         || cube_context.cube.offered_by != Some(beaverer.opponent())
         || cube_context.cube.owner.is_some_and(|owner| owner != beaverer.opponent())
         || cube_context.cube.value == 0
