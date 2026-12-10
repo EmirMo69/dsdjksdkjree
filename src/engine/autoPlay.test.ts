@@ -24,7 +24,7 @@ describe("shouldRunComputerTurn", () => {
     expect(shouldRunComputerTurn(false, true, true, false, false, false, false)).toBe(true);
   });
 
-  it("does not start a replacement AI cycle while Auto-play cancellation is pending", () => {
+  it("does not start a replacement AI cycle while an AI cycle cancellation is pending", () => {
     expect(shouldRunComputerTurn(false, true, true, false, false, false, false, true)).toBe(false);
   });
 });
