@@ -425,6 +425,49 @@ describe("Play integration", () => {
     expect(screen.getByText("67.0٪")).toBeTruthy();
   });
 
+  it("evaluates the human player's Double/No Double decision in Tutor mode", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      mode: "MatchPlay",
+      target_score: 7,
+      score: [0, 0],
+      turn: "White",
+      phase: "NeedRollOrDouble",
+    });
+    currentSnapshot.can_double = true;
+    mocks.getCubeDecision.mockResolvedValueOnce({
+      action: "double",
+      shouldDouble: true,
+      shouldTake: true,
+      cubeDisabled: false,
+      reason: "Double is preferred.",
+      noDoubleEquity: 0.1,
+      doubleTakeEquity: 0.2,
+      doublePassEquity: 0.3,
+      noDoubleNormEq: 0.1,
+      doubleTakeNormEq: 0.2,
+      doublePassNormEq: 0.3,
+    });
+
+    render(<App />);
+
+    const advice = await screen.findByTestId("cube-offer-advice");
+    expect(advice.textContent).toContain("Double");
+    expect(advice.textContent).toContain("No Double");
+    expect(mocks.getCubeDecision).toHaveBeenCalled();
+    expect(mocks.getCubeDecision.mock.calls[0].slice(0, 8)).toEqual([
+      "OGID:test",
+      1,
+      "center",
+      7,
+      0,
+      0,
+      2,
+      false,
+    ]);
+  });
+
   it("binds the GNUbg cube fallback to the exact HedgeHog decision position", async () => {
     window.localStorage.setItem("bg_vs_computer", "true");
     currentSnapshot = makeSnapshot({ turn: "Black", phase: "NeedRollOrDouble" });
