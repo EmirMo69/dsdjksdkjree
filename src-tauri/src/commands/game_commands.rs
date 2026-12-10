@@ -276,7 +276,7 @@ mod saved_match_switch_tests {
             assert!(result.is_err(), "invalid settings must be rejected: {mode:?}");
             let autosave = db.load_autosave().expect("load autosave")
                 .expect("active autosave must remain");
-            assert_eq!(autosave.state, active, "failed setup must preserve active match");
+            assert_eq!(serde_json::to_value(&autosave.state).unwrap(), serde_json::to_value(&active).unwrap(), "failed setup must preserve active match");
             assert!(db.list_matches().expect("list matches").is_empty(),
                 "failed setup must not archive the active match");
         }
