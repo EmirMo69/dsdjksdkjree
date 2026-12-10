@@ -23,6 +23,10 @@ describe("shouldRunComputerTurn", () => {
   it("allows explicit Auto-play even when versus-computer mode is off", () => {
     expect(shouldRunComputerTurn(false, true, true, false, false, false, false)).toBe(true);
   });
+
+  it("does not start a replacement AI cycle while Auto-play cancellation is pending", () => {
+    expect(shouldRunComputerTurn(false, true, true, false, false, false, false, true)).toBe(false);
+  });
 });
 
 
