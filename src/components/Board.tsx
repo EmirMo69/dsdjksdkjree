@@ -753,10 +753,11 @@ export const Board: React.FC<BoardProps> = ({
       const eventTarget = event.target instanceof Element ? event.target : null;
       const frame = boardFrameRef.current;
       const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
-      // Some WebView/test implementations return a stale or unrelated hit-test
-      // element. Prefer it only when it belongs to this board; otherwise use the
-      // pointer event target supplied by the browser.
-      const target = hitTarget && frame?.contains(hitTarget) ? hitTarget : eventTarget;
+      // Mouse pointerup targets the actual released element. Touch pointer capture
+      // can keep the source as event.target, so use hit-testing for touch instead.
+      const target = event.pointerType === "mouse" && eventTarget && frame?.contains(eventTarget)
+        ? eventTarget
+        : hitTarget && frame?.contains(hitTarget) ? hitTarget : eventTarget;
       const insideBoard = Boolean(target && frame?.contains(target));
       // With implicit touch capture, a release outside may still dispatch
       // click at the original source element; suppress that synthetic click too.
