@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Independent reference oracle for all 36 ordered dice rolls on curated positions, including hits and blocks.
+"""Independent oracle for legal move boards and Tutor hit-risk counts.
 
-The Rust example emits the production move generator's resulting boards. This
-module independently enumerates legal checker steps and compares final boards,
-not move notation, so equivalent step orders are treated as the same result.
+The Rust example emits production legal boards plus its Tutor hit-risk count.
+This module independently enumerates legal moves and derives hit rolls from
+the resulting bar counts, then compares both outputs against the oracle.
 """
 from __future__ import annotations
 
@@ -139,6 +139,7 @@ def main():
     position_by_name = {item["name"]: item for item in fixture["positions"]}
     checked = 0
     contact_hit_rolls = {}
+    risk_hit_rolls = {name: 0 for name in position_by_name}
     for result in fixture["results"]:
         position = position_by_name[result["position"]]
         expected = reference_boards(position["board"], result["player"], *result["dice"])
@@ -169,6 +170,19 @@ def main():
             print(f"  Oracle only: {len(expected - actual)}")
             return 1
 
+        # Tutor risk is the number of ordered rolls where at least one legal
+        # opponent sequence hits this player's blot at any step. A hit moves
+        # one of this player's checkers to their bar and remains visible in
+        # every final board, so this oracle needs no Rust feature logic.
+        risk_attacker = "Black" if result["player"] == "White" else "White"
+        risk_expected = reference_boards(
+            position["board"], risk_attacker, *result["dice"]
+        )
+        own_bar = 0 if result["player"] == "White" else 1
+        starting_bar = position["board"]["bar"][own_bar]
+        if any(board[1][own_bar] > starting_bar for board in risk_expected):
+            risk_hit_rolls[result["position"]] += 1
+
         if result["position"].startswith(("contact-blot-", "contact-block-")):
             opponent_bar = 1 if result["player"] == "White" else 0
             can_hit = any(board[1][opponent_bar] > 0 for board in expected)
@@ -188,9 +202,19 @@ def main():
                 f"{hit_rolls}/36 rolls, expected {expected_hits}/36"
             )
 
-    print(f"Independent move-generation oracle passed: {checked} position/side/roll cases; "
-          f"contact hit coverage verified at 17/36 for blots and 0/36 for blocked points; "
-          f"bar-entry hits and forced passes verified.")
+    for name, position in position_by_name.items():
+        expected_hits = position["risk"]["total_hit_shots"]
+        actual_hits = risk_hit_rolls[name]
+        if actual_hits != expected_hits:
+            raise AssertionError(
+                f"Tutor hit-risk mismatch for {name}: oracle={actual_hits}/36, "
+                f"Rust={expected_hits}/36"
+            )
+
+    print(f"Independent move-generation and Tutor hit-risk oracle passed: "
+          f"{checked} position/side/roll cases; {len(position_by_name)} independent "
+          f"risk totals matched; contact hit coverage verified at 17/36 for blots "
+          f"and 0/36 for blocked points; bar-entry hits and forced passes verified.")
     return 0
 
 
