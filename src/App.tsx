@@ -12,7 +12,7 @@ import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
 import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
-import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, type TutorHoldFrom } from "./engine/tutorPolicy";
+import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, shouldShowTutorBestMoveArrows, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
 import { getReplayCubeAtHistory, getReplayPhase, getReplayResignationOffer, getReplayScoreAtHistory, getReplayTurn } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
@@ -2430,7 +2430,7 @@ export function App() {
                   </button>
                 ) : (
                   <>
-                    {tutorWarning.bestSteps?.length ? (
+                    {tutorWarning.bestSteps?.length && tutorMode !== "tutor" ? (
                       <button
                         type="button"
                         className="btn-small"
@@ -2439,6 +2439,8 @@ export function App() {
                       >
                         {tutorWarning.showHint ? "پنهان‌کردن Hint" : "نمایش Hint"}
                       </button>
+                    ) : tutorWarning.bestSteps?.length && tutorMode === "tutor" ? (
+                      <span className="muted-inline" role="status">فلش‌های بهترین حرکت روی تخته نمایش داده شده‌اند.</span>
                     ) : null}
                     <button
                       type="button"
@@ -2533,8 +2535,8 @@ export function App() {
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
-                : tutorWarning?.showHint
-                  ? (tutorWarning.bestSteps ?? null)
+                : shouldShowTutorBestMoveArrows(tutorMode, Boolean(tutorWarning), Boolean(tutorWarning?.showHint))
+                  ? (tutorWarning?.bestSteps ?? null)
                   : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}

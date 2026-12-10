@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDeferredTutorOutcome, getTutorPolicyAction, isTutorEvaluationCurrent } from "../tutorPolicy";
+import { getDeferredTutorOutcome, getTutorPolicyAction, isTutorEvaluationCurrent, shouldShowTutorBestMoveArrows } from "../tutorPolicy";
 
 describe("getTutorPolicyAction", () => {
   it("keeps Hands-off completely advisory-free regardless of evaluation", () => {
@@ -84,5 +84,21 @@ describe("getDeferredTutorOutcome", () => {
     expect(getDeferredTutorOutcome(true, "Inaccuracy", "errors")).toBe("confirm_again");
     expect(getDeferredTutorOutcome(true, "Mistake", "blunders")).toBe("confirm_again");
     expect(getDeferredTutorOutcome(true, null, "errors")).toBe("confirm_again");
+  });
+});
+
+
+describe("shouldShowTutorBestMoveArrows", () => {
+  it("shows the best-move arrows automatically for a held Tutor warning", () => {
+    expect(shouldShowTutorBestMoveArrows("tutor", true, false)).toBe(true);
+  });
+
+  it("keeps the explicit Hint toggle in Hints mode", () => {
+    expect(shouldShowTutorBestMoveArrows("hints", true, false)).toBe(false);
+    expect(shouldShowTutorBestMoveArrows("hints", true, true)).toBe(true);
+  });
+
+  it("never shows warning arrows without a current warning", () => {
+    expect(shouldShowTutorBestMoveArrows("tutor", false, false)).toBe(false);
   });
 });

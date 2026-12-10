@@ -63,3 +63,13 @@ export function getDeferredTutorOutcome(
     ? "warn"
     : "confirm_again";
 }
+
+
+/** Tutor warnings surface the best-move arrows immediately; Hints keeps its explicit toggle. */
+export function shouldShowTutorBestMoveArrows(
+  mode: TutorMode,
+  warningExists: boolean,
+  manuallyRequested: boolean,
+): boolean {
+  return warningExists && (mode === "tutor" || manuallyRequested);
+}
