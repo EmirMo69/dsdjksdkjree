@@ -382,6 +382,32 @@ describe("Play integration", () => {
     });
   });
 
+  it("falls back to the backend move engine when the live HedgeHog search fails", async () => {
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      turn: "Black",
+      phase: "NeedMove",
+      dice: { d1: 1, d2: 2 },
+    });
+    mocks.getMoves.mockRejectedValueOnce(new Error("worker unavailable"));
+    const fallbackSteps = [{ from: 24, to: 23, hit: false }];
+    const previousImplementation = mocks.invoke.getMockImplementation();
+    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "get_ai_best_move") return fallbackSteps;
+      if (command === "apply_ai_move_if_unchanged") return currentSnapshot;
+      return previousImplementation?.(command, args);
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(mocks.invoke.mock.calls.some(([command]) => command === "get_ai_best_move")).toBe(true);
+      expect(mocks.invoke.mock.calls.some(([command, args]) =>
+        command === "apply_ai_move_if_unchanged" &&
+        JSON.stringify(args?.steps) === JSON.stringify(fallbackSteps)
+      )).toBe(true);
+    });
+  });
+
   it("invalidates a pending HedgeHog move before switching engines", async () => {
     window.localStorage.setItem("bg_vs_computer", "true");
     currentSnapshot = makeSnapshot({
