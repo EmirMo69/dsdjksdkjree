@@ -823,9 +823,9 @@ impl MatchState {
     }
 
     fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
-        // Cube offers are transient decisions, never part of a completed game's
-        // live state. The offer/response remains in move_history for replay.
-        self.cube.offered_by = None;
+        // Keep cube.offered_by as the terminal pass marker: OGID encodes a
+        // completed double/Beaver pass with cube action "P". The full offer
+        // and response context is also retained in move_history.
         self.resignation_offer = None;
         self.dice = None;
         self.score[winner.index()] += pts;
@@ -1026,7 +1026,7 @@ mod match_state_validation_tests {
     }
 
     #[test]
-    fn completed_games_clear_pending_cube_offer_metadata_after_double_pass() {
+    fn completed_double_pass_retains_terminal_ogid_pass_marker() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
@@ -1034,28 +1034,30 @@ mod match_state_validation_tests {
 
         state.respond_double(false, false).unwrap();
         assert_eq!(state.phase, TurnPhase::GameOver);
-        assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.cube.offered_by, Some(Player::White));
         assert!(state.dice.is_none());
         assert!(state.resignation_offer.is_none());
         assert!(state.validate_for_play().is_ok());
+        assert_eq!(encode_ogid(&state).split(':').nth(2).unwrap(), "N0P");
         assert_eq!(state.move_history.last().unwrap().action_type, "double_pass");
     }
 
     #[test]
-    fn completed_games_clear_pending_beaver_metadata_after_beaver_pass() {
+    fn completed_beaver_pass_retains_terminal_ogid_pass_marker() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_double().unwrap();
         state.respond_double(true, true).unwrap();
         assert_eq!(state.phase, TurnPhase::BeaverOffered);
-        assert!(state.cube.offered_by.is_some());
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
 
         state.respond_beaver(false).unwrap();
         assert_eq!(state.phase, TurnPhase::GameOver);
-        assert_eq!(state.cube.offered_by, None);
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
         assert!(state.dice.is_none());
         assert!(state.resignation_offer.is_none());
         assert!(state.validate_for_play().is_ok());
+        assert_eq!(encode_ogid(&state).split(':').nth(2).unwrap(), "B2P");
         assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
     }
 
