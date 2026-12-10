@@ -1,10 +1,24 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const ogxmFixture = await readFile("tests/fixtures/hedgehog/analysis.ogxm");
+  const movegenFixture = JSON.parse(execFileSync(
+    "cargo",
+    ["run", "--quiet", "--manifest-path", "src-tauri/Cargo.toml", "--example", "movegen_fixture"],
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }
+  ));
+  await page.addInitScript((payload) => {
+    window.__ogxmFixtureBase64 = payload.ogxm;
+    window.__movegenFixtureBase64 = payload.movegen;
+  }, {
+    ogxm: ogxmFixture.toString("base64"),
+    movegen: Buffer.from(JSON.stringify(movegenFixture), "utf8").toString("base64")
+  });
   const origin = "http://127.0.0.1:4173";
   const requested = new Set();
   const externalRequests = [];
