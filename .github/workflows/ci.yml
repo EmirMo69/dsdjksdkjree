@@ -20,6 +20,32 @@ on:
         default: false
 
 jobs:
+  dependency-lockfile-snapshot:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Generate npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Generate Cargo lockfile
+        working-directory: src-tauri
+        run: cargo generate-lockfile
+      - name: Upload generated lockfiles for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lockfiles-bootstrap
+          path: |
+            package-lock.json
+            src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
+
   frontend-unit-regression:
     runs-on: ubuntu-24.04
     steps:
