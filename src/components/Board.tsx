@@ -263,17 +263,17 @@ export const Board: React.FC<BoardProps> = ({
   const cancelPendingAutoCommit = useCallback(() => {
     const timer = autoCommitTimerRef.current;
     if (timer !== null) {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       pendingTimersRef.current.delete(timer);
       autoCommitTimerRef.current = null;
     }
   }, []);
 
   useEffect(() => () => {
-    for (const timer of pendingTimersRef.current) clearTimeout(timer);
+    for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
     pendingTimersRef.current.clear();
     if (autoCommitTimerRef.current !== null) {
-      clearTimeout(autoCommitTimerRef.current);
+      window.clearTimeout(autoCommitTimerRef.current);
       autoCommitTimerRef.current = null;
     }
   }, []);
@@ -748,16 +748,30 @@ export const Board: React.FC<BoardProps> = ({
       if (!session.movedFar) return;
 
       // Touch pointers may be implicitly captured by the source checker, so
-      // pointerup.target can still be the source. Resolve the physical release
-      // location first, falling back to the event target in test/webview shims.
+      // pointerup.target can still be the source. Prefer a hit-tested destination
+      // only when the event target is the original source or is not a board point.
       const eventTarget = event.target instanceof Element ? event.target : null;
       const frame = boardFrameRef.current;
       const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
-      // Mouse pointerup targets the actual released element. Touch pointer capture
-      // can keep the source as event.target, so use hit-testing for touch instead.
-      const target = event.pointerType === "mouse" && eventTarget && frame?.contains(eventTarget)
-        ? eventTarget
-        : hitTarget && frame?.contains(hitTarget) ? hitTarget : eventTarget;
+      const getDropPoint = (element: Element | null): number | null => {
+        if (!element || !frame?.contains(element)) return null;
+        const point = element.closest<HTMLElement>('[data-testid^="point-"]');
+        if (point) {
+          const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+          return Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24
+            ? canonicalToRel(context.turn, canonicalIdx)
+            : null;
+        }
+        if (element.closest('[data-testid="bearoff-tray"]')) return 0;
+        if (element.closest('[data-testid="bar"]')) return 25;
+        return null;
+      };
+      const eventTargetPoint = getDropPoint(eventTarget);
+      const hitTargetPoint = getDropPoint(hitTarget);
+      const target = hitTargetPoint !== null &&
+        (eventTargetPoint === null || eventTargetPoint === session.fromPt)
+        ? hitTarget
+        : eventTarget;
       const insideBoard = Boolean(target && frame?.contains(target));
       // With implicit touch capture, a release outside may still dispatch
       // click at the original source element; suppress that synthetic click too.
