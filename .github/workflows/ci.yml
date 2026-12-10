@@ -31,6 +31,8 @@ jobs:
           node-version: "22.12"
       - name: Install frontend dependencies
         run: npm install
+      - name: Validate restrictive Tauri WebView CSP
+        run: npm run test:csp
       - name: Run complete frontend regression suite
         run: npm test
 
@@ -118,6 +120,8 @@ jobs:
         run: |
           npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+          npm run test:csp
+          if ($LASTEXITCODE -ne 0) { throw "Tauri WebView CSP validation failed." }
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
           npm run test:hedgehog-view
