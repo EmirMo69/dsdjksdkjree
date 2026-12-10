@@ -247,7 +247,7 @@ impl MatchState {
                             || self.board.off[offer.offered_by.opponent().index()] != 0))
                     || (offer.level == ResignationLevel::Backgammon
                         && (self.board.bar[offer.offered_by.index()] == 0
-                                && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))))
+                                && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0)))
                 {
                     return Err("Pending resignation metadata is inconsistent with the match position.".into());
                 }
