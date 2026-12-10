@@ -782,17 +782,24 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     expect(onPendingStateChange).toHaveBeenLastCalledWith([s8to3, s9to3], false);
   });
 
-  it("clears pending animation and sound timers when the board unmounts", () => {
+  it("clears every board-owned animation and sound timer when the board unmounts", () => {
     vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { unmount } = renderBoard({ legalMoves: [makeSeq([step])] });
-    const baselineTimers = vi.getTimerCount();
+    const firstBoardTimer = setTimeoutSpy.mock.results.length;
 
     fireEvent.click(screen.getByTestId("point-7"));
-    expect(vi.getTimerCount()).toBeGreaterThan(baselineTimers);
+    const boardTimerHandles = setTimeoutSpy.mock.results
+      .slice(firstBoardTimer)
+      .map((result) => result.value);
+    expect(boardTimerHandles.length).toBeGreaterThan(0);
 
     unmount();
-    expect(vi.getTimerCount()).toBe(baselineTimers);
+    for (const timer of boardTimerHandles) {
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(timer);
+    }
   });
 
   it("delegates clicks from nested point artwork to the board frame handler", () => {
