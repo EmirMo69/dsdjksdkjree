@@ -2598,16 +2598,26 @@ pub fn get_active_engine_kind(app: State<AppState>) -> Result<EngineKind, String
     Ok(*guard)
 }
 
+fn set_active_engine_kind_state(app: &AppState, kind: EngineKind) -> Result<EngineKind, String> {
+    let mut active = app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
+    if *active == kind {
+        return Ok(kind);
+    }
+
+    // Persist the engine choice before publishing it or invalidating the
+    // current AI generation. A failed settings write leaves both untouched.
+    let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.set_setting("active_engine", kind.as_setting_str())?;
+    *active = kind;
+    app.rollout_cancel.store(true, Ordering::SeqCst);
+    app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+    app.gnubg.cancel_active();
+    Ok(kind)
+}
+
 #[tauri::command]
 pub fn set_active_engine_kind(app: State<AppState>, kind: EngineKind) -> Result<EngineKind, String> {
-    {
-        let mut guard = app.active_engine.lock().map_err(|_| "Engine lock poisoned")?;
-        *guard = kind;
-    }
-    if let Ok(db) = app.db.lock() {
-        db.set_setting("active_engine", kind.as_setting_str())?;
-    }
-    Ok(kind)
+    set_active_engine_kind_state(&app, kind)
 }
 
 /// Computes the AI's chosen legal move steps for the current `NeedMove` state without applying them yet,
@@ -4912,6 +4922,46 @@ mod resignation_autosave_tests {
         assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 7);
         assert!(!app.rollout_cancel.load(Ordering::SeqCst));
         assert!(!*app.vs_computer.lock().unwrap());
+    }
+
+    #[test]
+    fn changing_active_engine_invalidates_the_ai_generation_and_persists_first() {
+        let app = test_app_state();
+        app.ai_turn_generation.store(11, Ordering::SeqCst);
+
+        assert_eq!(set_active_engine_kind_state(&app, EngineKind::Gnubg).unwrap(), EngineKind::Gnubg);
+
+        assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 12);
+        assert!(app.rollout_cancel.load(Ordering::SeqCst));
+        assert_eq!(*app.active_engine.lock().unwrap(), EngineKind::Gnubg);
+        assert_eq!(
+            app.db.lock().unwrap().get_setting("active_engine").unwrap().as_deref(),
+            Some("gnubg")
+        );
+    }
+
+    #[test]
+    fn selecting_the_same_engine_does_not_cancel_a_valid_ai_generation() {
+        let app = test_app_state();
+        app.ai_turn_generation.store(11, Ordering::SeqCst);
+
+        set_active_engine_kind_state(&app, EngineKind::Auto).unwrap();
+
+        assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 11);
+        assert!(!app.rollout_cancel.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn failed_engine_setting_write_keeps_engine_and_ai_generation_unchanged() {
+        let app = test_app_state();
+        app.ai_turn_generation.store(11, Ordering::SeqCst);
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        assert!(set_active_engine_kind_state(&app, EngineKind::Gnubg).is_err());
+
+        assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 11);
+        assert!(!app.rollout_cancel.load(Ordering::SeqCst));
+        assert_eq!(*app.active_engine.lock().unwrap(), EngineKind::Auto);
     }
 
     #[test]
