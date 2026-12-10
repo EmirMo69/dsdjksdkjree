@@ -71,13 +71,20 @@ impl MatchEquityTable {
         }
 
         let mut post_crawford = vec![0.5; max_away + 1];
-        let pc_core = [0.0, 0.50, 0.750, 0.815, 0.867, 0.905, 0.933, 0.953, 0.967, 0.977, 0.984];
+        // The upstream Kazaross-XG2 XML stores the trailer's MWC for
+        // 1-away vs N-away. This engine stores the leader's MWC, so invert
+        // each published trailer value. Values beyond 10-away remain marked
+        // Approximate because the published tail is extrapolated.
+        #[rustfmt::skip]
+        let post_crawford_trailer_mwc: [f64; 25] = [
+            0.500000, 0.488030, 0.322640, 0.310020, 0.190120,
+            0.180720, 0.115590, 0.109060, 0.069530, 0.065161,
+            0.042069, 0.039060, 0.025371, 0.023428, 0.015304,
+            0.014050, 0.009240, 0.008420, 0.005560, 0.005050,
+            0.003360, 0.003030, 0.002030, 0.001820, 0.001230,
+        ];
         for b in 1..=max_away {
-            if b <= exact_post_crawford_max {
-                post_crawford[b] = pc_core[b];
-            } else {
-                post_crawford[b] = 1.0 - 0.5 * (0.68_f64).powi((b as i32) - 1);
-            }
+            post_crawford[b] = 1.0 - post_crawford_trailer_mwc[b - 1];
         }
 
         Self {
@@ -260,17 +267,38 @@ mod kazaross_xg2_score_state_tests {
     }
 
     #[test]
-    fn post_crawford_table_uses_the_leader_and_trailer_orientation() {
+    fn post_crawford_table_matches_published_kazaross_xg2_values_and_orientation() {
         let met = MatchEquityTable::kazaross_xg2();
-        let leader = met.lookup(1, 2, true);
-        let trailer = met.lookup(2, 1, true);
-        assert_eq!(leader.status, MetLookupStatus::Exact);
-        assert_eq!(trailer.status, MetLookupStatus::Exact);
-        assert!((leader.mwc.unwrap() - 0.750).abs() < 1e-12);
-        assert!((trailer.mwc.unwrap() - 0.250).abs() < 1e-12);
+        // Published post-Crawford row in GNUbg's Kazaross-XG2.xml is the
+        // trailer's MWC. The application stores the leader's complementary MWC.
+        let trailer_mwc = [
+            0.500000, 0.488030, 0.322640, 0.310020, 0.190120,
+            0.180720, 0.115590, 0.109060, 0.069530, 0.065161,
+            0.042069, 0.039060, 0.025371, 0.023428, 0.015304,
+            0.014050, 0.009240, 0.008420, 0.005560, 0.005050,
+            0.003360, 0.003030, 0.002030, 0.001820, 0.001230,
+        ];
 
-        let equal = met.lookup(1, 1, true);
-        assert!((equal.mwc.unwrap() - 0.5).abs() < 1e-12);
+        for (index, expected_trailer_mwc) in trailer_mwc.iter().enumerate() {
+            let away = (index + 1) as u32;
+            let leader = met.lookup(1, away, true);
+            let trailer = met.lookup(away, 1, true);
+            let expected_status = if away <= 10 {
+                MetLookupStatus::Exact
+            } else {
+                MetLookupStatus::Approximate
+            };
+            assert_eq!(leader.status, expected_status, "leader 1-away vs {away}-away");
+            assert_eq!(trailer.status, expected_status, "trailer {away}-away vs 1-away");
+            assert!(
+                (leader.mwc.unwrap() - (1.0 - expected_trailer_mwc)).abs() < 1e-12,
+                "leader 1-away vs {away}-away"
+            );
+            assert!(
+                (trailer.mwc.unwrap() - expected_trailer_mwc).abs() < 1e-12,
+                "trailer {away}-away vs 1-away"
+            );
+        }
     }
 
     #[test]
