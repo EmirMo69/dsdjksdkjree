@@ -5742,6 +5742,28 @@ mod beaver_cube_limit_tests {
     }
 
     #[test]
+    fn beaver_tutor_rejects_a_historical_cube_context_above_sixteen() {
+        let mut offered = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        offered.phase = TurnPhase::BeaverOffered;
+        offered.turn = Player::White;
+        offered.cube.value = 128;
+        offered.cube.owner = Some(Player::Black);
+        offered.cube.offered_by = Some(Player::Black);
+
+        let mut context = offered.cube_decision_context();
+        context.cube.value = 32;
+        context.cube.owner = None;
+        context.cube.offered_by = Some(Player::White);
+
+        assert!(validate_beaver_tutor_context(
+            &offered,
+            Player::Black,
+            &context,
+            &offered.board,
+        ).is_err());
+    }
+
+    #[test]
     fn cube_response_never_selects_beaver_when_the_original_cube_is_thirty_two() {
         assert_eq!(
             ai_cube_response_action(
