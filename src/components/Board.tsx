@@ -271,7 +271,9 @@ export const Board: React.FC<BoardProps> = ({
     }
   }, []);
 
-  useEffect(() => () => {
+  // Run timer cancellation in the layout cleanup so pending board timers
+  // are gone synchronously before the unmounted board can leave stale work.
+  useLayoutEffect(() => () => {
     for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
     pendingTimersRef.current.clear();
     if (autoCommitTimerRef.current !== null) {
