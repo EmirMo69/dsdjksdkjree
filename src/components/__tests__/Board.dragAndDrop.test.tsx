@@ -793,8 +793,11 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     fireEvent.click(screen.getByTestId("point-7"));
     const boardTimerHandles = setTimeoutSpy.mock.results
       .slice(firstBoardTimer)
+      .filter((_, index) => Number(setTimeoutSpy.mock.calls[firstBoardTimer + index]?.[1]) >= 100)
       .map((result) => result.value);
-    expect(boardTimerHandles.length).toBeGreaterThan(0);
+    // Board-owned sound, checker-animation, and forced-commit delays are all
+    // >= 100ms; short React/jsdom scheduler timers are intentionally excluded.
+    expect(boardTimerHandles.length).toBeGreaterThanOrEqual(3);
 
     unmount();
     for (const timer of boardTimerHandles) {
