@@ -752,6 +752,7 @@ export const Board: React.FC<BoardProps> = ({
       // only when the event target is the original source or is not a board point.
       const eventTarget = event.target instanceof Element ? event.target : null;
       const frame = boardFrameRef.current;
+      const context = dragContextRef.current;
       const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
       const getDropPoint = (element: Element | null): number | null => {
         if (!element || !frame?.contains(element)) return null;
@@ -777,7 +778,6 @@ export const Board: React.FC<BoardProps> = ({
       // click at the original source element; suppress that synthetic click too.
       const clickMayTargetBoard = insideBoard || Boolean(eventTarget && frame?.contains(eventTarget));
       if (clickMayTargetBoard) suppressClickUntilRef.current = Date.now() + 350;
-      const context = dragContextRef.current;
       if (!insideBoard || !target || !context.canInteract || context.matchedCompleteMove) return;
 
       const point = target.closest<HTMLElement>('[data-testid^="point-"]');
