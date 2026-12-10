@@ -2492,7 +2492,7 @@ export function App() {
                 : null;
               const activeKey = tutorEvaluationRef.current?.key ?? null;
               if (
-                tutorMode === "hints" &&
+                tutorMode !== "hands_off" &&
                 ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey))
               ) {
                 tutorRunIdRef.current += 1;
@@ -2504,6 +2504,9 @@ export function App() {
                   else invoke("cancel_engine_analysis").catch(() => {});
                   setIsTutorAnalyzing(false);
                 }
+              }
+              if (tutorWarning && ((activeKey && activeKey !== nextKey) || (queuedKey && queuedKey !== nextKey))) {
+                setTutorFeedback(null);
               }
               setTutorWarning(null);
               setRestoredPendingSteps(steps);
