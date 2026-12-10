@@ -1974,16 +1974,22 @@ export function App() {
               <span>موتور تحلیل</span>
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
-                setActiveEngine(next);
-                clearHintResult();
-                try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
-                if (next !== "hedgehog") {
-                  try { await invoke("set_active_engine_kind", { kind: next }); }
-                  catch (error) { setAnalysisError(String(error)); }
-                } else {
-                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                try {
+                  const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                  setSnapshot(cancelled);
+                  if (next !== "hedgehog") {
+                    await invoke("set_active_engine_kind", { kind: next });
+                  }
+                  setActiveEngine(next);
+                  try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
+                  clearHintResult();
+                  if (next === "hedgehog") {
+                    setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                  }
+                  setHintResult(null);
+                } catch (error) {
+                  setAnalysisError(String(error));
                 }
-                setHintResult(null);
               }}>
                 <option value="auto">خودکار</option>
                 <option value="gnubg">GNU Backgammon</option>
@@ -2756,19 +2762,26 @@ export function App() {
               setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
             }}
             onEngineChange={async (next) => {
-              setActiveEngine(next);
-              clearHintResult();
               try {
-                window.localStorage?.setItem("bg_active_engine", next);
-              } catch {
-                // Engine selection still applies for this session if storage is unavailable.
+                const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                setSnapshot(cancelled);
+                if (next !== "hedgehog") {
+                  await invoke("set_active_engine_kind", { kind: next });
+                }
+                setActiveEngine(next);
+                clearHintResult();
+                try {
+                  window.localStorage?.setItem("bg_active_engine", next);
+                } catch {
+                  // Engine selection still applies for this session if storage is unavailable.
+                }
+                if (next === "hedgehog") {
+                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                }
+                setHintResult(null);
+              } catch (error) {
+                setAnalysisError(String(error));
               }
-              if (next !== "hedgehog") {
-                await invoke("set_active_engine_kind", { kind: next }).catch(() => {});
-              } else {
-                setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
-              }
-              setHintResult(null);
             }}
             uiMode={uiMode}
             engineInfo={engineInfo}
