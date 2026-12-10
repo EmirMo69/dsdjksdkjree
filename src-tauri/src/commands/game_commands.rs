@@ -2704,10 +2704,17 @@ pub fn set_active_engine_kind(app: State<AppState>, kind: EngineKind) -> Result<
 /// Computes the AI's chosen legal move steps for the current `NeedMove` state without applying them yet,
 /// allowing the UI to animate each step smoothly before committing via `apply_move`.
 #[tauri::command]
-pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<CheckerStep>>, String> {
+pub async fn get_ai_best_move(
+    app: State<'_, AppState>,
+    expected_state: MatchState,
+    expected_generation: u64,
+) -> Result<Option<Vec<CheckerStep>>, String> {
     let (state_for_ai, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if guard.phase != TurnPhase::NeedMove || guard.dice.is_none() {
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove)
+            || guard.dice.is_none()
+        {
             return Ok(None);
         }
         let kind = *app
@@ -2718,11 +2725,22 @@ pub async fn get_ai_best_move(app: State<'_, AppState>) -> Result<Option<Vec<Che
     };
 
     let gnubg = Arc::clone(&app.gnubg);
-    tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
+    let steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
         pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
     })
     .await
-    .map_err(|e| format!("AI move calculation failed: {}", e))
+    .map_err(|e| format!("AI move calculation failed: {}", e))?;
+
+    // A worker result is useful only while the exact position that requested it
+    // remains live. Do not animate or expose a stale move after a match switch,
+    // manual action, engine cancellation, or replacement AI cycle.
+    let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
+        || !same_match_decision_position(&current, &state_for_ai, TurnPhase::NeedMove)
+    {
+        return Ok(None);
+    }
+    Ok(steps)
 }
 
 /// Conservative pip-count fallback used when the AI must answer a cube offer.
