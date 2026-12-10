@@ -6,9 +6,12 @@ import type { CubeState, Player, ResignationOffer, TurnPhase, TurnRecord } from 
  * replay is the post-action board.
  */
 export function getReplayCube(record: TurnRecord | null | undefined, fallback: CubeState): CubeState {
-  const before = record?.cube_context_before?.cube;
-  if (!record || !before) return fallback;
+  if (!record) return fallback;
 
+  // New records carry the exact pre-action cube. Legacy records do not, so
+  // replay must apply their action to the previous historical cube, not the
+  // current live match cube.
+  const before = record.cube_context_before?.cube ?? fallback;
   const cube: CubeState = { ...before };
   switch (record.action_type) {
     case "double_offer":

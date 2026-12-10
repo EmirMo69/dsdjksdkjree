@@ -65,6 +65,18 @@ describe("getReplayCube", () => {
     const legacy = { ...record("move", "White", initialCube), cube_context_before: undefined };
     expect(getReplayCube(legacy, initialCube)).toBe(initialCube);
   });
+
+  it("applies legacy cube actions to the previous historical cube", () => {
+    const legacyTake = {
+      ...record("double_take", "Black", initialCube),
+      cube_context_before: undefined,
+    };
+    expect(getReplayCube(legacyTake, { ...initialCube, offered_by: "White" })).toEqual({
+      value: 2,
+      owner: "Black",
+      offered_by: null,
+    });
+  });
 });
 
 
