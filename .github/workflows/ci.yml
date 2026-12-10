@@ -204,7 +204,7 @@ jobs:
         run: |
           $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
           if (!$env:GNUBG_TEST_EXECUTABLE -or !(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "CI-only GNUbg CLI is missing." }
-          cargo test --verbose
+          cargo test --verbose -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
           python ../scripts/verify_movegen.py
           if ($LASTEXITCODE -ne 0) { throw "Independent 18-position hit-risk move-generation oracle failed." }
