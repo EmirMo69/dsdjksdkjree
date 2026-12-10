@@ -13,6 +13,7 @@ import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
 import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
+import { getAutoPlayStepWaitMs } from "../engine/autoPlay";
 
 interface FlyingItem {
   batchId: number;
@@ -610,7 +611,7 @@ export const Board: React.FC<BoardProps> = ({
             setIsConfirmingMove(false);
           }
         })();
-      }, checkerAnimationDurationMs + 40);
+      }, getAutoPlayStepWaitMs(0, checkerAnimationDurationMs));
       return;
     }
 
