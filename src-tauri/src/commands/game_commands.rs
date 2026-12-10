@@ -1438,16 +1438,18 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
     }
     .ok_or("GNUbg returned invalid cubeful equities; no cube advice was generated.")?;
 
-    let responder_probabilities = {
+    let match_mwc = if offered_state.mode == GameMode::MatchPlay {
         let gnubg = Arc::clone(&app.gnubg);
         let probability_state = offered_state.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        let responder_probabilities = tauri::async_runtime::spawn_blocking(move || {
             gnubg.analyze_resignation_probabilities(&probability_state, CUBE_TUTOR_LOOKAHEAD_ROLLS)
         })
         .await
-        .map_err(|error| format!("Cube response MWC probability worker failed: {error}"))??
+        .map_err(|error| format!("Cube response MWC probability worker failed: {error}"))??;
+        cube_response_match_mwc(&offered_state, &responder_probabilities)
+    } else {
+        None
     };
-    let match_mwc = cube_response_match_mwc(&offered_state, &responder_probabilities);
     let (match_mwc_before, match_mwc_after_take, match_mwc_after_pass, match_mwc_status, match_mwc_met) =
         match_mwc.map_or((None, None, None, None, None), |(before, after_take, after_pass, status, met)| {
             (Some(before), Some(after_take), Some(after_pass), Some(status), Some(met))
