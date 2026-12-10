@@ -1417,6 +1417,9 @@ mod resignation_tests {
 
     #[test]
     fn active_match_requires_the_first_one_away_game_to_be_crawford() {
+        let one_point_match = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        assert!(one_point_match.validate_for_play().is_ok());
+
         let mut skipped_crawford = MatchState::new(GameMode::MatchPlay, 3, false, false);
         skipped_crawford.score = [2, 0];
         assert!(skipped_crawford.validate_for_play().is_err());
