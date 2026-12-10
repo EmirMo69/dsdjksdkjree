@@ -12,7 +12,7 @@ import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
 import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
-import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
+import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
@@ -113,6 +113,11 @@ export function App() {
       const saved = window.localStorage?.getItem("bg_tutor_help_for");
       return saved === "checker" || saved === "cube" ? saved : "all";
     } catch { return "all"; }
+  });
+  const [tutorHoldFrom, setTutorHoldFrom] = useState<TutorHoldFrom>(() => {
+    try {
+      return window.localStorage?.getItem("bg_tutor_hold_from") === "blunders" ? "blunders" : "errors";
+    } catch { return "errors"; }
   });
   const [showTutorSettings, setShowTutorSettings] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
@@ -1630,7 +1635,7 @@ export function App() {
         )
       ) return false;
 
-      if (getTutorPolicyAction("tutor", evaluation?.error_class) === "block_with_warning" && evaluation) {
+      if (getTutorPolicyAction("tutor", evaluation?.error_class, tutorHoldFrom) === "block_with_warning" && evaluation) {
         const label = evaluation.error_class === "Blunder"
           ? "اشتباه فاحش (Blunder)"
           : "اشتباه (Mistake)";
@@ -1682,7 +1687,7 @@ export function App() {
           queued.positionOgid,
           queued.positionBefore,
         );
-        const outcome = getDeferredTutorOutcome(stillBeforeCommit, evaluation?.error_class);
+        const outcome = getDeferredTutorOutcome(stillBeforeCommit, evaluation?.error_class, tutorHoldFrom);
         if (outcome === "discard") return;
         if (outcome === "confirm_again") {
           setStatusMsg(evaluation
@@ -1746,7 +1751,7 @@ export function App() {
         showHint: false,
       });
     });
-  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, tutorHelpFor, activeEngine, hedgehogModel, lookaheadRolls]);
+  }, [pendingHint, isAiThinking, snapshot, vsComputer, tutorMode, tutorHelpFor, tutorHoldFrom, activeEngine, hedgehogModel, lookaheadRolls]);
 
   const handleSave = async (): Promise<boolean> => {
     try {
@@ -2596,6 +2601,20 @@ export function App() {
                   <option value="all">همهٔ تصمیم‌ها</option>
                   <option value="checker">فقط حرکت مهره‌ها</option>
                   <option value="cube">فقط تصمیم‌های کیوب</option>
+                </select>
+              </label>
+              <label className="settings-field tutor-settings-field">
+                <span>توقف روی</span>
+                <select
+                  value={tutorHoldFrom}
+                  onChange={(event) => {
+                    const value = event.target.value as TutorHoldFrom;
+                    setTutorHoldFrom(value);
+                    try { window.localStorage?.setItem("bg_tutor_hold_from", value); } catch { /* session choice still applies */ }
+                  }}
+                >
+                  <option value="errors">اشتباه‌ها و خطاهای فاحش</option>
+                  <option value="blunders">فقط خطاهای فاحش</option>
                 </select>
               </label>
             )}
