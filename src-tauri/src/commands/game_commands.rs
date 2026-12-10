@@ -2841,7 +2841,7 @@ fn beaver_drop_equity_in_base_cube_units(original_cube_value: u32) -> f64 {
     // A Beaver raises the original cube by 4x. Dropping awards the beaverer
     // half of that displayed cube: two original-cube units, i.e. 2 * value
     // when GNUbg equities are expressed in one-point-cube units.
-    beaver_drop_equity_in_base_cube_units(original_cube_value)
+    -((original_cube_value.saturating_mul(2)) as f64)
 }
 
 /// Chooses whether the original doubler should offer when the responder may
