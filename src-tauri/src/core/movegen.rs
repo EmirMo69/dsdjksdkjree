@@ -22,9 +22,22 @@ pub struct MoveSequence {
 /// Applies a single die value `die` (1..=6) from `from` (25 = bar, 1..=24 = point).
 /// Returns `None` if the step is illegal.
 pub fn try_apply_step(board: &Board, player: Player, from: u8, die: u8) -> Option<(Board, CheckerStep)> {
-    // DiceRoll fields are public and can be constructed without DiceRoll::new.
-    // Never allow zero-pip no-op moves or out-of-range bar-entry arithmetic.
+    // Keep the public entry point defensive for imported and externally built states.
     if !(1..=6).contains(&die) || !board.is_valid() || board.is_game_over() {
+        return None;
+    }
+    try_apply_step_on_valid_board(board, player, from, die)
+}
+
+/// Fast path for recursive move generation. The caller has already validated the
+/// starting board, and every produced board preserves the checker-count invariant.
+fn try_apply_step_on_valid_board(
+    board: &Board,
+    player: Player,
+    from: u8,
+    die: u8,
+) -> Option<(Board, CheckerStep)> {
+    if !(1..=6).contains(&die) {
         return None;
     }
     let p_idx = player.index();
@@ -111,7 +124,7 @@ fn collect_moves_for_order(
     let mut moved = false;
 
     if board.bar[player.index()] > 0 {
-        if let Some((next_board, step)) = try_apply_step(board, player, 25, die) {
+        if let Some((next_board, step)) = try_apply_step_on_valid_board(board, player, 25, die) {
             moved = true;
             current_steps.push(step);
             collect_moves_for_order(&next_board, player, dice_order, idx + 1, current_steps, results);
@@ -120,7 +133,7 @@ fn collect_moves_for_order(
     } else {
         for from in (1..=24u8).rev() {
             if board.relative_at(player, from) > 0 {
-                if let Some((next_board, step)) = try_apply_step(board, player, from, die) {
+                if let Some((next_board, step)) = try_apply_step_on_valid_board(board, player, from, die) {
                     moved = true;
                     current_steps.push(step);
                     collect_moves_for_order(&next_board, player, dice_order, idx + 1, current_steps, results);
@@ -253,7 +266,7 @@ pub fn is_valid_partial_step_sequence(
             let mut next_dice = remaining_dice.to_vec();
             next_dice.remove(index);
             for from in 1..=25 {
-                if let Some((next_board, _)) = try_apply_step(current, player, from, die) {
+                if let Some((next_board, _)) = try_apply_step_on_valid_board(current, player, from, die) {
                     if can_reach_legal_board(
                         &next_board,
                         player,
@@ -353,7 +366,7 @@ pub fn validate_and_apply_step_sequence(
         let mut next_board: Option<Board> = None;
 
         for (i, &die) in available_dice.iter().enumerate() {
-            if let Some((nb, applied_step)) = try_apply_step(&cur_board, player, st.from, die) {
+            if let Some((nb, applied_step)) = try_apply_step_on_valid_board(&cur_board, player, st.from, die) {
                 if applied_step.to == st.to && applied_step.hit == st.hit {
                     matched_idx = Some(i);
                     next_board = Some(nb);
