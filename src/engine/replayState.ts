@@ -181,6 +181,10 @@ export function getReplayTurn(
 ): Player | null {
   if (!record) return null;
   if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) return opponent(record.player);
+  if (record.action_type === "double_take") {
+    return before ? record.player : opponent(record.player);
+  }
+  if (record.action_type === "beaver_take") return record.player;
   if (before) return record.player;
   switch (record.action_type) {
     case "double_offer":

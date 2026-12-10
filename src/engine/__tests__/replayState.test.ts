@@ -107,6 +107,7 @@ describe("historical cube and beaver replay phases", () => {
     const take = record("double_take", "Black", { ...initialCube, offered_by: "White" });
     expect(getReplayPhase(take, true)).toBe("CubeOffered");
     expect(getReplayPhase(take, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(take, true)).toBe("Black");
     expect(getReplayTurn(take, false)).toBe("White");
   });
 
@@ -119,6 +120,7 @@ describe("historical cube and beaver replay phases", () => {
     const take = record("beaver_take", "White", { value: 4, owner: "Black", offered_by: "Black" });
     expect(getReplayPhase(take, true)).toBe("BeaverOffered");
     expect(getReplayPhase(take, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(take, true)).toBe("White");
     expect(getReplayTurn(take, false)).toBe("White");
   });
 
