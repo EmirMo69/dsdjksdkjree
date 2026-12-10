@@ -785,7 +785,8 @@ impl MatchState {
         let valid_level = match offer.level {
             ResignationLevel::Match => self.mode == GameMode::MatchPlay && self.target_score > 0,
             ResignationLevel::Single => true,
-            ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0,
+            ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0
+                && self.board.off[offer.offered_by.opponent().index()] == 0,
             ResignationLevel::Backgammon => self.board.off[offer.offered_by.index()] == 0
                 && self.board.off[offer.offered_by.opponent().index()] == 0
                 && (self.board.bar[offer.offered_by.index()] > 0 || (19..=24u8).any(|p| self.board.relative_at(offer.offered_by, p) > 0)),
@@ -1810,6 +1811,25 @@ mod resignation_tests {
         backgammon.board.bar[Player::White.index()] = 1;
         backgammon.board.points[23] -= 1;
         assert!(backgammon.offer_resignation(ResignationLevel::Backgammon).is_ok());
+    }
+
+    #[test]
+    fn pending_gammon_resignation_rejects_position_after_opponent_bears_off() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.board = Board::empty();
+        state.board.set_relative_at(Player::White, 1, 15);
+        state.board.set_relative_at(Player::Black, 1, 14);
+        state.board.off[Player::Black.index()] = 1;
+        state.phase = TurnPhase::ResignationOffered;
+        state.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Gammon,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        assert!(state.validate_for_play().is_err());
+        let before = serde_json::to_string(&state).unwrap();
+        assert!(state.respond_resignation(true).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
     }
 
     #[test]
