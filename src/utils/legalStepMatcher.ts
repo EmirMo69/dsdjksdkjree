@@ -325,27 +325,59 @@ export function computePlayableNextSteps(
   }
 
   const targetLen = legalMoves[0].steps.length;
-  if (pendingSteps.length > targetLen) {
-    return { playableSteps: [], remainingDice: [], isMoveComplete: false };
-  }
   const available = dice.d1 === dice.d2 ? [dice.d1, dice.d1, dice.d1, dice.d1] : [dice.d1, dice.d2];
-  const legalHashes = getLegalBoardHashes(legalMoves);
-  const memo = new Map<string, boolean>();
+  let curBoard = cloneBoard(initialBoard);
 
+  for (const st of pendingSteps) {
+    let matchedIdx = -1;
+    let nextBoard: Board | null = null;
+    for (let i = 0; i < available.length; i++) {
+      const res = tryApplyStep(curBoard, player, st.from, available[i]);
+      if (res && res.step.to === st.to && res.step.hit === st.hit) {
+        matchedIdx = i;
+        nextBoard = res.board;
+        break;
+      }
+    }
+    if (matchedIdx === -1 || !nextBoard) {
+      return { playableSteps: [], remainingDice: available, isMoveComplete: false };
+    }
+    available.splice(matchedIdx, 1);
+    curBoard = nextBoard;
+  }
+
+  const legalHashes = getLegalBoardHashes(legalMoves);
+  const curHash = boardHash(curBoard);
+  const stepsRemaining = targetLen - pendingSteps.length;
+
+  if (stepsRemaining <= 0) {
+    return {
+      playableSteps: [],
+      remainingDice: available,
+      isMoveComplete: pendingSteps.length > 0 && legalHashes.has(curHash),
+    };
+  }
+
+  const memo = new Map<string, boolean>();
   const canReachLegalBoard = (b: Board, remDice: number[], remSteps: number): boolean => {
-    if (remSteps === 0) return legalHashes.has(boardHash(b));
+    if (remSteps === 0) {
+      return legalHashes.has(boardHash(b));
+    }
     const key = `${boardHash(b)}|${remDice.join(",")}|${remSteps}`;
     const cached = memo.get(key);
     if (cached !== undefined) return cached;
 
     const triedDice = new Set<number>();
     const sources = getAvailableSources(b, player);
+
     for (let i = 0; i < remDice.length; i++) {
       const die = remDice[i];
       if (triedDice.has(die)) continue;
       triedDice.add(die);
+
       const nextDice = [...remDice];
       nextDice.splice(i, 1);
+
       for (const from of sources) {
         const applied = tryApplyStep(b, player, from, die);
         if (applied && canReachLegalBoard(applied.board, nextDice, remSteps - 1)) {
@@ -354,62 +386,24 @@ export function computePlayableNextSteps(
         }
       }
     }
+
     memo.set(key, false);
     return false;
   };
-
-  // Pending steps are not annotated with a die. Explore every assignment and
-  // keep one that still permits completion to a Rust-generated legal board.
-  const resolvePending = (
-    stepIndex: number,
-    current: Board,
-    remaining: number[],
-  ): { board: Board; remainingDice: number[] } | null => {
-    if (stepIndex === pendingSteps.length) {
-      return canReachLegalBoard(current, remaining, targetLen - pendingSteps.length)
-        ? { board: current, remainingDice: remaining }
-        : null;
-    }
-    const expected = pendingSteps[stepIndex];
-    const triedDice = new Set<number>();
-    for (let i = 0; i < remaining.length; i++) {
-      const die = remaining[i];
-      if (triedDice.has(die)) continue;
-      triedDice.add(die);
-      const applied = tryApplyStep(current, player, expected.from, die);
-      if (!applied || applied.step.to !== expected.to || applied.step.hit !== expected.hit) continue;
-      const nextDice = [...remaining];
-      nextDice.splice(i, 1);
-      const resolved = resolvePending(stepIndex + 1, applied.board, nextDice);
-      if (resolved) return resolved;
-    }
-    return null;
-  };
-
-  const resolved = resolvePending(0, cloneBoard(initialBoard), available);
-  if (!resolved) {
-    return { playableSteps: [], remainingDice: available, isMoveComplete: false };
-  }
-  const { board: curBoard, remainingDice } = resolved;
-  const stepsRemaining = targetLen - pendingSteps.length;
-  if (stepsRemaining <= 0) {
-    return {
-      playableSteps: [],
-      remainingDice,
-      isMoveComplete: legalHashes.has(boardHash(curBoard)),
-    };
-  }
 
   const playableSteps: CheckerStep[] = [];
   const seenStepKey = new Set<string>();
   const triedFirstDice = new Set<number>();
   const sources = getAvailableSources(curBoard, player);
-  for (let i = 0; i < remainingDice.length; i++) {
-    const die = remainingDice[i];
+
+  for (let i = 0; i < available.length; i++) {
+    const die = available[i];
     if (triedFirstDice.has(die)) continue;
     triedFirstDice.add(die);
-    const nextDice = [...remainingDice];
+
+    const nextDice = [...available];
     nextDice.splice(i, 1);
+
     for (const from of sources) {
       const applied = tryApplyStep(curBoard, player, from, die);
       if (!applied) continue;
@@ -422,5 +416,9 @@ export function computePlayableNextSteps(
     }
   }
 
-  return { playableSteps, remainingDice, isMoveComplete: false };
+  return {
+    playableSteps,
+    remainingDice: available,
+    isMoveComplete: false,
+  };
 }

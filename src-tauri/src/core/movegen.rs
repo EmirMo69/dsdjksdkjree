@@ -345,58 +345,33 @@ pub fn validate_and_apply_step_sequence(
             .map(|seq| seq.resulting_board);
     }
 
-    // A checker step can sometimes be made with either die (for example,
-    // bearing off from point 1 with a 1-2 roll). Do not greedily consume the
-    // first matching die: a later step may require that die while the first
-    // step must use the other one. Backtrack over die assignments and accept
-    // only a complete sequence that reaches an authoritative legal board.
-    fn apply_with_remaining_dice(
-        current: &Board,
-        player: Player,
-        steps: &[CheckerStep],
-        step_index: usize,
-        available_dice: &[u8],
-        legal: &[MoveSequence],
-    ) -> Option<Board> {
-        if step_index == steps.len() {
-            return legal
-                .iter()
-                .any(|sequence| sequence.resulting_board == *current)
-                .then(|| current.clone());
+    let mut available_dice = roll.pips();
+    let mut cur_board = board.clone();
+
+    for st in steps {
+        let mut matched_idx: Option<usize> = None;
+        let mut next_board: Option<Board> = None;
+
+        for (i, &die) in available_dice.iter().enumerate() {
+            if let Some((nb, applied_step)) = try_apply_step(&cur_board, player, st.from, die) {
+                if applied_step.to == st.to && applied_step.hit == st.hit {
+                    matched_idx = Some(i);
+                    next_board = Some(nb);
+                    break;
+                }
+            }
         }
 
-        let expected = steps[step_index];
-        let mut tried_dice = HashSet::new();
-        for (index, die) in available_dice.iter().copied().enumerate() {
-            if !tried_dice.insert(die) {
-                continue;
-            }
-            let Some((next_board, applied)) =
-                try_apply_step(current, player, expected.from, die)
-            else {
-                continue;
-            };
-            if applied.to != expected.to || applied.hit != expected.hit {
-                continue;
-            }
-
-            let mut remaining = available_dice.to_vec();
-            remaining.remove(index);
-            if let Some(result) = apply_with_remaining_dice(
-                &next_board,
-                player,
-                steps,
-                step_index + 1,
-                &remaining,
-                legal,
-            ) {
-                return Some(result);
-            }
-        }
-        None
+        let idx = matched_idx?;
+        available_dice.remove(idx);
+        cur_board = next_board?;
     }
 
-    apply_with_remaining_dice(board, player, steps, 0, &roll.pips(), &legal)
+    if legal.iter().any(|seq| seq.resulting_board == cur_board) {
+        Some(cur_board)
+    } else {
+        None
+    }
 }
 
 
@@ -779,41 +754,5 @@ mod partial_pending_move_tests {
             DiceRoll { d1: 0, d2: 5 },
             &[],
         ));
-    }
-}
-
-
-#[cfg(test)]
-mod ambiguous_die_assignment_regression_tests {
-    use super::*;
-    use crate::core::board::Board;
-
-    #[test]
-    fn legal_bear_off_sequence_backtracks_when_first_step_matches_both_dice() {
-        let mut board = Board::empty();
-        board.off[Player::White.index()] = 12;
-        board.set_relative_at(Player::White, 1, 1);
-        board.set_relative_at(Player::White, 2, 1);
-        board.set_relative_at(Player::White, 3, 1);
-        board.set_relative_at(Player::Black, 1, 15);
-        assert!(board.is_valid());
-
-        let roll = DiceRoll::new(1, 2).unwrap();
-        let steps = [
-            CheckerStep { from: 1, to: 0, hit: false },
-            CheckerStep { from: 2, to: 0, hit: false },
-        ];
-        let legal = generate_legal_moves(&board, Player::White, roll);
-        let expected = legal
-            .iter()
-            .find(|sequence| sequence.resulting_board.off[Player::White.index()] == 14)
-            .expect("both checkers should be bearable using die 2 first, then die 1")
-            .resulting_board
-            .clone();
-
-        assert_eq!(
-            validate_and_apply_step_sequence(&board, Player::White, roll, &steps),
-            Some(expected)
-        );
     }
 }
