@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { shouldCancelComputerTurnBeforeModeSwitch, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./autoPlay";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCancellableSleep, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnBeforeModeSwitch, shouldCancelComputerTurnOnAutoPlayStop, shouldRunComputerTurn } from "./autoPlay";
 
 describe("shouldRunComputerTurn", () => {
   const activeGame = [true, false, true, false, false, false, false] as const;
@@ -51,5 +51,48 @@ describe("shouldCancelComputerTurnBeforeModeSwitch", () => {
 
   it("does not cancel when enabling the computer opponent", () => {
     expect(shouldCancelComputerTurnBeforeModeSwitch(true, false, "Black")).toBe(false);
+  });
+});
+
+
+describe("Auto-play lifecycle boundaries", () => {
+  it("starts another game only for whole-match Auto-play after GameOver", () => {
+    expect(shouldAutoPlayStartAnotherGame("GameOver", "whole_match")).toBe(true);
+    expect(shouldAutoPlayStartAnotherGame("GameOver", "one_game")).toBe(false);
+    expect(shouldAutoPlayStartAnotherGame("MatchOver", "whole_match")).toBe(false);
+  });
+
+  it("releases every pending pacing wait immediately when the run is cancelled", async () => {
+    vi.useFakeTimers();
+    try {
+      const pacing = createCancellableSleep();
+      let firstFinished = false;
+      let secondFinished = false;
+      const first = pacing.sleep(2_000).then(() => { firstFinished = true; });
+      const second = pacing.sleep(5_000).then(() => { secondFinished = true; });
+
+      pacing.cancel();
+      await Promise.all([first, second]);
+
+      expect(firstFinished).toBe(true);
+      expect(secondFinished).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not leave a cancelled pacing wait pending when cancellation is repeated", async () => {
+    vi.useFakeTimers();
+    try {
+      const pacing = createCancellableSleep();
+      const pending = pacing.sleep(1_000);
+      pacing.cancel();
+      pacing.cancel();
+      await expect(pending).resolves.toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
