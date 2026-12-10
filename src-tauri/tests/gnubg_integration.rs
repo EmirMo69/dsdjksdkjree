@@ -6,6 +6,9 @@ static GNU_BG_TEST_LOCK: Mutex<()> = Mutex::new(());
 use std::thread;
 use std::time::Duration;
 
+use backgammon_studio_lib::analysis::{
+    compare_beaver_enabled_cube_decision, compare_beaver_response, compare_cube_decision,
+};
 use backgammon_studio_lib::core::{
     decode_xgid, encode_xgid, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
 };
@@ -215,6 +218,11 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         pre.double_take_equity, pre.raw_output
     );
 
+    let pre_response = compare_cube_decision(
+        "double_take", pre.no_double_equity, pre.double_pass_equity, pre.double_take_equity,
+    ).expect("GNUbg response equities should classify Take or Pass");
+    println!("[GNUbg Match Play 3-5 responder choice] {}", pre_response.best_action);
+
     let mut post_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
     post_crawford.phase = TurnPhase::NeedRollOrDouble;
     post_crawford.score = [6, 4];
@@ -232,6 +240,17 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         post.double_take_equity, post.raw_output
     );
 
+    let post_offer = compare_cube_decision(
+        "double_offer", post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+    ).expect("Post-Crawford GNUbg equities should classify Double or No Double");
+    let post_response = compare_cube_decision(
+        "double_take", post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+    ).expect("Post-Crawford GNUbg response equities should classify Take or Pass");
+    println!(
+        "[GNUbg Post-Crawford decisions] offer={} response={}",
+        post_offer.best_action, post_response.best_action
+    );
+
     let mut two_cube = MatchState::new(GameMode::MatchPlay, 7, false, false);
     two_cube.phase = TurnPhase::NeedRollOrDouble;
     two_cube.score = [2, 2];
@@ -247,6 +266,11 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         two.double_take_equity, two.raw_output
     );
 
+    let offer_comparison = compare_cube_decision(
+        "double_offer", two.no_double_equity, two.double_pass_equity, two.double_take_equity,
+    ).expect("GNUbg two-cube offer equities should classify");
+    println!("[GNUbg Match Play centered 2-cube decision] {}", offer_comparison.best_action);
+
     let mut beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
     beaver.phase = TurnPhase::NeedRollOrDouble;
     let (ordinary, beaver_equity) = adapter.analyze_cube_hint_with_beaver(&beaver, 0)
@@ -259,6 +283,31 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         "[GNUbg Money Game Beaver original cube 1] no-double={:.6} pass={:.6} take={:.6} beaver-response={:.6}\n{}",
         ordinary.no_double_equity, ordinary.double_pass_equity,
         ordinary.double_take_equity, beaver_equity, ordinary.raw_output
+    );
+
+    let beaver_comparison = compare_beaver_enabled_cube_decision(
+        "double_offer",
+        ordinary.no_double_equity,
+        ordinary.double_pass_equity,
+        ordinary.double_take_equity,
+        beaver_equity * 4.0,
+        -2.0,
+    ).expect("GNUbg Beaver-enabled decision should classify Double/No Double");
+    let beaver_response = compare_beaver_enabled_cube_decision(
+        "double_take",
+        ordinary.no_double_equity,
+        ordinary.double_pass_equity,
+        ordinary.double_take_equity,
+        beaver_equity * 4.0,
+        -2.0,
+    ).expect("GNUbg Beaver-enabled response should classify Take/Pass/Beaver");
+    let beaver_take_or_drop = compare_beaver_response(
+        "beaver_take", beaver_equity * 4.0, -2.0,
+    ).expect("GNUbg Beaver follow-up should classify Take or Drop");
+    println!(
+        "[GNUbg Beaver decisions] offer={} response={} original-doubler-followup={}",
+        beaver_comparison.best_action, beaver_response.best_action,
+        beaver_take_or_drop.best_action
     );
 
     beaver.cube.value = 2;
