@@ -5588,7 +5588,7 @@ mod post_crawford_boundary_tests {
 #[cfg(test)]
 mod autoplay_commit_cancel_race_tests {
     use super::*;
-    use std::sync::{Arc, Barrier, Mutex};
+    use std::sync::Barrier;
     use std::thread;
 
     fn live_need_roll_state() -> MatchState {
@@ -5669,7 +5669,7 @@ mod autoplay_commit_cancel_race_tests {
         completed.phase = TurnPhase::GameOver;
         completed.score = [1, 0];
         let old_token = 12;
-        let mut generation = AtomicU64::new(old_token);
+        let generation = AtomicU64::new(old_token);
 
         completed.start_next_game().unwrap();
         generation.fetch_add(1, Ordering::SeqCst);
