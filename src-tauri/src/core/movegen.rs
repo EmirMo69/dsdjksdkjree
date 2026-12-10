@@ -307,7 +307,7 @@ pub fn is_valid_partial_step_sequence(
             if !tried_dice.insert(die) {
                 continue;
             }
-            if let Some((next_board, applied)) = try_apply_step(current, player, expected.from, die) {
+            if let Some((next_board, applied)) = try_apply_step_on_valid_board(current, player, expected.from, die) {
                 if applied.to != expected.to || applied.hit != expected.hit {
                     continue;
                 }
