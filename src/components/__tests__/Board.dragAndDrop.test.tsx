@@ -987,7 +987,9 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     });
 
     fireEvent.click(screen.getByTestId("point-7"));
-    fireEvent.click(screen.getByTestId("point-7"));
+    // The second checker is at point 6; clicking the shared destination
+    // stages its legal continuation (rather than clicking the first source twice).
+    fireEvent.click(screen.getByTestId("point-4"));
     expect(onPendingStateChange).toHaveBeenLastCalledWith([first, second], false);
 
     rerender(
