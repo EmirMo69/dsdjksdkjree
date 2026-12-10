@@ -722,7 +722,6 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
         || current.crawford_used != expected.crawford_used
         || current.jacoby != expected.jacoby
         || current.beaver != expected.beaver
-        || current.turn != expected.turn
         || expected.phase != TurnPhase::NeedRollOrDouble
         || current.dice.is_some() && current.phase != TurnPhase::NeedMove
         || current.board != expected.board
@@ -748,7 +747,11 @@ fn cube_decision_action_is_current(current: &MatchState, expected: &MatchState) 
 
     match action.action_type.as_str() {
         "double_offer" => {
+            // offer_double transfers the turn to the responder while the
+            // original offer remains pending. The recorded decision is still
+            // current only in that exact responder state.
             current.phase == TurnPhase::CubeOffered
+                && current.turn == expected.turn.opponent()
                 && current.cube.offered_by == Some(expected.turn)
                 && current.dice.is_none()
         }
@@ -938,8 +941,13 @@ mod cube_offer_decision_lifecycle_tests {
         let expected = expected_decision();
         let mut current = recorded_action(&expected, "double_offer");
         current.phase = TurnPhase::CubeOffered;
+        current.turn = expected.turn.opponent();
         current.cube.offered_by = Some(expected.turn);
         assert!(cube_decision_action_is_current(&current, &expected));
+
+        let mut wrong_responder = current.clone();
+        wrong_responder.turn = expected.turn;
+        assert!(!cube_decision_action_is_current(&wrong_responder, &expected));
 
         current.phase = TurnPhase::NeedRollOrDouble;
         current.cube.offered_by = None;
