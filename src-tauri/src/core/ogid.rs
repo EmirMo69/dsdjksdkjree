@@ -678,6 +678,7 @@ mod tests {
             turn_index: 1,
             player: Player::Black,
             action_type: "double_take".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: None,
