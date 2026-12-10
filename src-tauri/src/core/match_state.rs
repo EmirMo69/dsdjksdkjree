@@ -1647,6 +1647,81 @@ mod forced_pass_tests {
         assert!(last.steps.is_empty());
         assert_eq!(last.board_before, Some(original_board));
         assert_eq!(last.board_after, state.board);
+        assert_eq!(last.turn_index, 0);
+        assert_eq!(state.turn_index, 1);
+        assert_eq!(state.move_history.len(), 1);
+    }
+
+    #[test]
+    fn forced_single_die_move_is_accepted_and_advances_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 6, 1);
+        board.set_relative_at(Player::Black, 5, 2);
+        board.set_relative_at(Player::Black, 3, 2);
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 11;
+        assert!(board.is_valid());
+
+        state.board = board.clone();
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(2, 1).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert_eq!(legal.len(), 1);
+        assert_eq!(legal[0].steps.len(), 1);
+        assert_eq!(legal[0].steps[0].from, 6);
+        assert_eq!(legal[0].steps[0].to, 4);
+
+        state.apply_move(legal[0].steps.clone()).expect("forced single-die move should commit");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        assert_eq!(state.turn_index, 1);
+        let last = state.move_history.last().expect("forced move should be recorded");
+        assert_eq!(last.action_type, "move");
+        assert_eq!(last.player, Player::White);
+        assert_eq!(last.steps, legal[0].steps);
+        assert_eq!(last.board_before, Some(board));
+        assert_eq!(last.board_after, state.board);
+        state.validate_for_play().expect("next player's state should be valid");
+    }
+
+    #[test]
+    fn partially_playable_doubles_commit_the_maximum_steps_and_advance_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 6, 2);
+        board.set_relative_at(Player::Black, 2, 2);
+        board.off[Player::White.index()] = 13;
+        board.off[Player::Black.index()] = 13;
+        assert!(board.is_valid());
+
+        state.board = board.clone();
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(2, 2).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+
+        state.apply_move(legal[0].steps.clone()).expect("maximum playable double steps should commit");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        assert_eq!(state.turn_index, 1);
+        let last = state.move_history.last().expect("double move should be recorded");
+        assert_eq!(last.action_type, "move");
+        assert_eq!(last.steps.len(), 2);
+        assert_eq!(last.board_before, Some(board));
+        assert_eq!(last.board_after, state.board);
+        state.validate_for_play().expect("next player's state should be valid");
     }
 }
 

@@ -1030,6 +1030,30 @@ describe("Final checker bear-off staging", () => {
     expect(screen.getByText("Undo")).toBeTruthy();
   });
 
+  it("auto-commits partially playable doubles after the maximum legal steps", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[5] = 2;
+    b.points[1] = -2;
+    b.off[0] = 13;
+    b.off[1] = 13;
+    const step: CheckerStep = { from: 6, to: 4, hit: false };
+    const steps = [step, step];
+    const { onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 2, d2: 2 },
+      legalMoves: [makeSeq(steps, b)],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    fireEvent.click(screen.getByTestId("point-5"));
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onPlayMove).toHaveBeenCalledWith(steps);
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+
   it("still asks for confirmation when every rolled die can be used", async () => {
     vi.useFakeTimers();
     const first: CheckerStep = { from: 8, to: 5, hit: false };
