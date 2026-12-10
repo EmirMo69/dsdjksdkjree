@@ -2868,6 +2868,43 @@ fn should_apply_hedgehog_cube_offer(
     should_double && !cube_disabled && state.can_double() && can_auto_offer_cube(state)
 }
 
+fn apply_hedgehog_cube_decision(
+    state: &mut MatchState,
+    should_double: bool,
+    cube_disabled: bool,
+) -> Result<(), String> {
+    if !should_double || cube_disabled {
+        return Ok(());
+    }
+    if !should_apply_hedgehog_cube_offer(state, should_double, cube_disabled) {
+        return Err("Cube decision is no longer legal.".into());
+    }
+    state.offer_double()
+}
+
+#[cfg(test)]
+mod hedgehog_cube_only_tests {
+    use super::*;
+
+    #[test]
+    fn pre_roll_hedgehog_decision_can_only_offer_a_cube_not_resignation() {
+        let mut no_double = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        apply_hedgehog_cube_decision(&mut no_double, false, false).unwrap();
+        assert_eq!(no_double.phase, TurnPhase::NeedRollOrDouble);
+        assert!(no_double.resignation_offer.is_none());
+
+        let mut double = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        apply_hedgehog_cube_decision(&mut double, true, false).unwrap();
+        assert_eq!(double.phase, TurnPhase::CubeOffered);
+        assert!(double.resignation_offer.is_none());
+
+        let mut cube_disabled = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        apply_hedgehog_cube_decision(&mut cube_disabled, true, true).unwrap();
+        assert_eq!(cube_disabled.phase, TurnPhase::NeedRollOrDouble);
+        assert!(cube_disabled.resignation_offer.is_none());
+    }
+}
+
 /// Applies a HedgeHog pre-roll cube decision only if the exact analyzed position is still live.
 /// This command intentionally does not evaluate or offer resignation.
 #[tauri::command]
@@ -2892,12 +2929,7 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     if should_double && !cube_disabled {
         transition_ai_match_and_persist(
             &app, &expected_state, expected_generation, TurnPhase::NeedRollOrDouble, true,
-            |next| {
-                if !should_apply_hedgehog_cube_offer(next, should_double, cube_disabled) {
-                    return Err("Cube decision is no longer legal.".into());
-                }
-                next.offer_double()
-            },
+            |next| apply_hedgehog_cube_decision(next, should_double, cube_disabled),
         )
     } else {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
