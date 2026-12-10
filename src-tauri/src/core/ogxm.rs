@@ -659,6 +659,23 @@ mod ogxm_history_validation_tests {
     }
 
     #[test]
+    fn rejects_historical_gammon_resignation_after_either_player_bore_off() {
+        let mut state = valid_history();
+        let record = &mut state.move_history[0];
+        let mut before = Board::empty();
+        before.set_relative_at(Player::White, 1, 15);
+        before.set_relative_at(Player::Black, 1, 14);
+        before.off[Player::Black.index()] = 1;
+        record.action_type = "resignation_offer".into();
+        record.resignation_level = Some(ResignationLevel::Gammon);
+        record.dice = None;
+        record.steps.clear();
+        record.board_before = Some(before.clone());
+        record.board_after = before;
+        assert!(validate_ogxm_history(&state).unwrap_err().contains("gammon resignation offer"));
+    }
+
+    #[test]
     fn rejects_dice_attached_to_cube_and_no_double_actions() {
         let mut state = valid_history();
         let record = state.move_history.last_mut().unwrap();
