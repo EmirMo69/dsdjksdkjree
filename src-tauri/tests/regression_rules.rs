@@ -567,7 +567,9 @@ fn test_ogid_round_trip_and_standard_starting_position() {
     m2.dice = Some(DiceRoll::new(6, 3).unwrap());
     m2.cube.value = 4;
     m2.cube.owner = Some(Player::White);
-    m2.score = [5, 2];
+    // Crawford starts only when a player is exactly one-away; 5/7 is
+    // two-away and must be rejected by the shared MatchState validator.
+    m2.score = [6, 2];
     m2.is_crawford = true;
     m2.phase = TurnPhase::NeedMove;
 
@@ -578,7 +580,7 @@ fn test_ogid_round_trip_and_standard_starting_position() {
     assert_eq!(d2.dice, Some(DiceRoll::new(6, 3).unwrap()));
     assert_eq!(d2.cube.value, 4);
     assert_eq!(d2.cube.owner, Some(Player::White));
-    assert_eq!(d2.score, [5, 2]);
+    assert_eq!(d2.score, [6, 2]);
     assert_eq!(d2.target_score, 7);
     assert!(d2.is_crawford);
 
