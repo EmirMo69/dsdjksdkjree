@@ -105,19 +105,6 @@ where
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
 
-        // Engine selection can invalidate the generation without taking the
-        // match lock. Recheck after the last potentially blocking lock so an
-        // old AI result cannot commit after an engine switch.
-        if !ai_request_is_current(
-            app.ai_turn_generation.load(Ordering::SeqCst),
-            expected_generation,
-            &current,
-            expected,
-            expected_phase,
-        ) {
-            return Ok(build_snapshot(&current));
-        }
-
         let mut next = current.clone();
         transition(&mut next)?;
         // Never persist or publish a state that violates Play invariants.
@@ -171,6 +158,19 @@ where
         let mut dice_swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+
+        // Engine selection can invalidate the generation without taking the
+        // match lock. Recheck after the last potentially blocking lock so an
+        // old AI result cannot commit after an engine switch.
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &current,
+            expected,
+            expected_phase,
+        ) {
+            return Ok(build_snapshot(&current));
+        }
 
         let mut next = current.clone();
         transition(&mut next)?;
