@@ -570,34 +570,42 @@ export const Board: React.FC<BoardProps> = ({
 
     triggerStepAnimation(stepToApply);
 
-    // If this step bears off the 15th checker, win immediately without requiring a dice click!
-    if (nextPreview.off[pIdx] === 15) {
-      const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
-      if (winCheck.isMoveComplete) {
-        setPendingSteps(nextSteps);
-        // Persist the completed staged sequence before the delayed commit. Tutor/Hints
-        // may pause or reject that commit, in which case the user must be able to resume it.
-        onPendingStateChange?.(nextSteps, swapped);
-        autoCommitTimerRef.current = scheduleBoardTimeout(() => {
-          autoCommitTimerRef.current = null;
-          if (confirmingMoveRef.current) return;
-          confirmingMoveRef.current = true;
-          setIsConfirmingMove(true);
-          void (async () => {
-            try {
-              const ok = await onPlayMove(nextSteps);
-              if (ok !== false) {
-                setPendingSteps([]);
-                onPendingStateChange?.([], false);
-              }
-            } finally {
-              confirmingMoveRef.current = false;
-              setIsConfirmingMove(false);
+    const completion = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
+    const diceCapacity = dice ? (dice.d1 === dice.d2 ? 4 : 2) : 0;
+    const maximumLegalSteps = legalMoves[0]?.steps.length ?? 0;
+    const gameWon = nextPreview.off[pIdx] === 15;
+    // HedgeHog advances automatically after a forced partial roll (one or more
+    // dice cannot be used). A full roll still waits for the player's confirmation.
+    const forcedTurnEnd =
+      completion.isMoveComplete &&
+      !gameWon &&
+      diceCapacity > 0 &&
+      maximumLegalSteps < diceCapacity;
+
+    if (completion.isMoveComplete && (gameWon || forcedTurnEnd)) {
+      setPendingSteps(nextSteps);
+      // Persist the completed staged sequence before the delayed commit. Tutor/Hints
+      // may pause or reject that commit, in which case the user must be able to resume it.
+      onPendingStateChange?.(nextSteps, swapped);
+      autoCommitTimerRef.current = scheduleBoardTimeout(() => {
+        autoCommitTimerRef.current = null;
+        if (confirmingMoveRef.current) return;
+        confirmingMoveRef.current = true;
+        setIsConfirmingMove(true);
+        void (async () => {
+          try {
+            const ok = await onPlayMove(nextSteps);
+            if (ok !== false) {
+              setPendingSteps([]);
+              onPendingStateChange?.([], false);
             }
-          })();
-        }, checkerAnimationDurationMs + 40);
-        return;
-      }
+          } finally {
+            confirmingMoveRef.current = false;
+            setIsConfirmingMove(false);
+          }
+        })();
+      }, checkerAnimationDurationMs + 40);
+      return;
     }
 
     setPendingSteps(nextSteps);

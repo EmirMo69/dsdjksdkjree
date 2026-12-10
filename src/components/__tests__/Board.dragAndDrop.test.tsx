@@ -1005,6 +1005,49 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
 
 
 describe("Final checker bear-off staging", () => {
+  it("auto-commits a completed move when only one die can be used", async () => {
+    vi.useFakeTimers();
+    const b = emptyBoard();
+    b.points[5] = 1;
+    b.points[4] = -2;
+    b.points[2] = -2;
+    b.off[0] = 14;
+    b.off[1] = 11;
+    const forcedStep: CheckerStep = { from: 6, to: 4, hit: false };
+    const { onPendingStateChange, onPlayMove } = renderBoard({
+      board: b,
+      dice: { d1: 2, d2: 1 },
+      legalMoves: [makeSeq([forcedStep], b)],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-5"));
+    expect(onPendingStateChange).toHaveBeenLastCalledWith([forcedStep], false);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).toHaveBeenCalledWith([forcedStep]);
+    expect(screen.getByText("Undo")).toBeTruthy();
+  });
+
+  it("still asks for confirmation when every rolled die can be used", async () => {
+    vi.useFakeTimers();
+    const first: CheckerStep = { from: 8, to: 5, hit: false };
+    const second: CheckerStep = { from: 6, to: 5, hit: false };
+    const { onPlayMove } = renderBoard({
+      dice: { d1: 3, d2: 1 },
+      legalMoves: [makeSeq([first, second])],
+    });
+    onPlayMove.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByTestId("point-7"));
+    fireEvent.click(screen.getByTestId("point-4"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onPlayMove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Left die value 3"));
+    expect(onPlayMove).toHaveBeenCalledTimes(1);
+  });
+
   it("persists the completed final bear-off before the delayed move commit", async () => {
     vi.useFakeTimers();
     const b = emptyBoard();

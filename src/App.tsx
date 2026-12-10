@@ -619,6 +619,7 @@ export function App() {
       if (lastBlockedSoundKeyRef.current !== blockedKey) {
         lastBlockedSoundKeyRef.current = blockedKey;
         playBlockedSound();
+        setStatusMsg("Forced — هیچ حرکت قانونی با این تاس‌ها نبود؛ نوبت خودکار منتقل شد.");
       }
     }
   };
@@ -1584,9 +1585,29 @@ export function App() {
     setIsAnalyzing(false);
     const positionBefore = snapshot?.state;
     const positionOgid = snapshot?.ogid ?? "";
+    const commitMove = async (): Promise<boolean> => {
+      const dice = positionBefore?.dice;
+      const diceCapacity = dice ? (dice.d1 === dice.d2 ? 4 : 2) : 0;
+      const maximumLegalSteps = legal_moves[0]?.steps.length;
+      const playerIndex = positionBefore?.turn === "White" ? 0 : 1;
+      const gameWon = Boolean(
+        positionBefore &&
+        positionBefore.board.off[playerIndex] + steps.filter((step) => step.to === 0).length >= 15
+      );
+      const forcedTurnEnd =
+        !gameWon &&
+        diceCapacity > 0 &&
+        maximumLegalSteps !== undefined &&
+        maximumLegalSteps < diceCapacity;
+      const committed = await commitMove();
+      if (committed && forcedTurnEnd) {
+        setStatusMsg("Forced — امکان استفاده از همهٔ تاس‌ها نبود؛ نوبت خودکار پایان یافت.");
+      }
+      return committed;
+    };
 
     if (!shouldAnalyzeTutorChecker(tutorMode, tutorHelpFor) || !positionBefore || !positionOgid) {
-      return runAction("apply_move", { steps });
+      return commitMove();
     }
 
     if (tutorMode === "hints") {
@@ -1624,7 +1645,7 @@ export function App() {
         return false;
       }
       // A clean or unavailable Hints evaluation never blocks a legal move.
-      return runAction("apply_move", { steps });
+      return commitMove();
     }
 
     if (tutorMode === "tutor") {
@@ -1642,7 +1663,7 @@ export function App() {
       return true;
     }
 
-    return runAction("apply_move", { steps });
+    return commitMove();
   };
 
   useEffect(() => {
