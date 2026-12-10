@@ -145,9 +145,13 @@ where
 {
     let snapshot = {
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&current, expected, expected_phase)
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &current,
+            expected,
+            expected_phase,
+        ) {
             return Ok(build_snapshot(&current));
         }
         let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
@@ -733,6 +737,20 @@ pub fn roll_dice(app: State<AppState>) -> Result<MatchSnapshot, String> {
 /// Rolls for Auto-play only if the exact position checked by the cube
 /// evaluator is still current. This closes the race between the async GNUbg
 /// check and the subsequent dice roll.
+/// A worker may commit only while both its generation token and the
+/// complete decision position still match. Call while holding current_match,
+/// using the same lock order as cancel_ai_turn and lifecycle transitions.
+fn ai_request_is_current(
+    current_generation: u64,
+    expected_generation: u64,
+    current: &MatchState,
+    expected: &MatchState,
+    phase: TurnPhase,
+) -> bool {
+    current_generation == expected_generation
+        && same_match_decision_position(current, expected, phase)
+}
+
 fn same_match_decision_position(
     current: &MatchState,
     expected: &MatchState,
@@ -2782,10 +2800,13 @@ pub async fn get_ai_best_move(
 ) -> Result<Option<Vec<CheckerStep>>, String> {
     let (state_for_ai, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedMove)
-            || guard.dice.is_none()
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &guard,
+            &expected_state,
+            TurnPhase::NeedMove,
+        ) || guard.dice.is_none() {
             return Ok(None);
         }
         let kind = *app
@@ -2807,9 +2828,13 @@ pub async fn get_ai_best_move(
     // remains live. Do not animate or expose a stale move after a match switch,
     // manual action, engine cancellation, or replacement AI cycle.
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-    if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-        || !same_match_decision_position(&current, &state_for_ai, TurnPhase::NeedMove)
-    {
+    if !ai_request_is_current(
+        app.ai_turn_generation.load(Ordering::SeqCst),
+        expected_generation,
+        &current,
+        &state_for_ai,
+        TurnPhase::NeedMove,
+    ) {
         return Ok(None);
     }
     Ok(steps)
@@ -5556,5 +5581,106 @@ mod post_crawford_boundary_tests {
     fn post_crawford_flag_does_not_change_non_one_away_scores() {
         let state = boundary_state(TurnPhase::NeedRollOrDouble, false, true);
         assert!(!is_post_crawford_match_score(&state, 2, 3));
+    }
+}
+
+
+#[cfg(test)]
+mod autoplay_commit_cancel_race_tests {
+    use super::*;
+    use std::sync::{Arc, Barrier, Mutex};
+    use std::thread;
+
+    fn live_need_roll_state() -> MatchState {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.turn = Player::White;
+        state.turn_index = 9;
+        state
+    }
+
+    #[test]
+    fn stopped_autoplay_and_ai_commit_are_serialized_by_the_match_lock() {
+        // This mirrors the production lock discipline: cancel_ai_turn and
+        // transition_ai_match_and_persist both lock current_match before
+        // checking/incrementing the generation token.
+        for _ in 0..64 {
+            let state = Arc::new(Mutex::new(live_need_roll_state()));
+            let generation = Arc::new(AtomicU64::new(41));
+            let barrier = Arc::new(Barrier::new(3));
+            let expected = state.lock().unwrap().clone();
+
+            let commit_state = Arc::clone(&state);
+            let commit_generation = Arc::clone(&generation);
+            let commit_barrier = Arc::clone(&barrier);
+            let commit = thread::spawn(move || {
+                commit_barrier.wait();
+                let mut current = commit_state.lock().unwrap();
+                if ai_request_is_current(
+                    commit_generation.load(Ordering::SeqCst),
+                    41,
+                    &current,
+                    &expected,
+                    TurnPhase::NeedRollOrDouble,
+                ) {
+                    current.turn_index += 1;
+                    true
+                } else {
+                    false
+                }
+            });
+
+            let cancel_state = Arc::clone(&state);
+            let cancel_generation = Arc::clone(&generation);
+            let cancel_barrier = Arc::clone(&barrier);
+            let cancel = thread::spawn(move || {
+                cancel_barrier.wait();
+                let _current = cancel_state.lock().unwrap();
+                cancel_generation.fetch_add(1, Ordering::SeqCst);
+            });
+
+            barrier.wait();
+            let committed = commit.join().unwrap();
+            cancel.join().unwrap();
+            let current = state.lock().unwrap();
+            assert_eq!(generation.load(Ordering::SeqCst), 42);
+            assert_eq!(current.turn_index, if committed { 10 } else { 9 });
+        }
+    }
+
+    #[test]
+    fn cancellation_token_rejects_an_ai_result_even_when_the_board_is_unchanged() {
+        let state = live_need_roll_state();
+        assert!(ai_request_is_current(7, 7, &state, &state, TurnPhase::NeedRollOrDouble));
+        assert!(!ai_request_is_current(8, 7, &state, &state, TurnPhase::NeedRollOrDouble));
+    }
+
+    #[test]
+    fn manual_state_change_rejects_an_ai_result_even_with_the_same_generation() {
+        let expected = live_need_roll_state();
+        let mut changed = expected.clone();
+        changed.turn_index += 1;
+        assert!(!ai_request_is_current(7, 7, &changed, &expected, TurnPhase::NeedRollOrDouble));
+    }
+
+    #[test]
+    fn starting_the_next_game_invalidates_every_worker_from_the_completed_game() {
+        let mut completed = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        completed.phase = TurnPhase::GameOver;
+        completed.score = [1, 0];
+        let old_token = 12;
+        let mut generation = AtomicU64::new(old_token);
+
+        completed.start_next_game().unwrap();
+        generation.fetch_add(1, Ordering::SeqCst);
+
+        assert!(!ai_request_is_current(
+            generation.load(Ordering::SeqCst),
+            old_token,
+            &completed,
+            &completed,
+            TurnPhase::GameOver,
+        ));
+        assert_eq!(completed.phase, TurnPhase::OpeningRoll);
     }
 }
