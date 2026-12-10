@@ -1431,6 +1431,13 @@ mod resignation_tests {
 
         game_over.start_next_game().unwrap();
         assert!(game_over.is_crawford);
+        assert!(!game_over.crawford_used);
+        assert!(game_over.validate_for_play().is_ok());
+
+        game_over.award_game(Player::Black, GameOutcomeType::Single, 1);
+        assert!(game_over.validate_for_play().is_ok());
+        game_over.start_next_game().unwrap();
+        assert!(!game_over.is_crawford);
         assert!(game_over.crawford_used);
         assert!(game_over.validate_for_play().is_ok());
     }
