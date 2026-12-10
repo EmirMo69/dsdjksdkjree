@@ -328,17 +328,35 @@ export function computePlayableNextSteps(
   const available = dice.d1 === dice.d2 ? [dice.d1, dice.d1, dice.d1, dice.d1] : [dice.d1, dice.d2];
   let curBoard = cloneBoard(initialBoard);
 
-  for (const st of pendingSteps) {
+  for (let stepIndex = 0; stepIndex < pendingSteps.length; stepIndex++) {
+    const st = pendingSteps[stepIndex];
     let matchedIdx = -1;
     let nextBoard: Board | null = null;
+    const matchingDice: number[] = [];
     for (let i = 0; i < available.length; i++) {
       const res = tryApplyStep(curBoard, player, st.from, available[i]);
       if (res && res.step.to === st.to && res.step.hit === st.hit) {
-        matchedIdx = i;
-        nextBoard = res.board;
-        break;
+        matchingDice.push(i);
+        if (!nextBoard) nextBoard = res.board;
       }
     }
+
+    // If a single forced bear-off can use either die (exact or overshoot),
+    // backgammon rules require the higher die. Greedy array order otherwise
+    // consumes the low die when the dice were rolled in low-high order.
+    if (
+      dice.d1 !== dice.d2 &&
+      targetLen === 1 &&
+      pendingSteps.length === 1 &&
+      matchingDice.length === 2
+    ) {
+      matchedIdx = available[matchingDice[0]] > available[matchingDice[1]]
+        ? matchingDice[0]
+        : matchingDice[1];
+    } else {
+      matchedIdx = matchingDice[0] ?? -1;
+    }
+
     if (matchedIdx === -1 || !nextBoard) {
       return { playableSteps: [], remainingDice: available, isMoveComplete: false };
     }
