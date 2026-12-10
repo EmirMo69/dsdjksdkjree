@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CubeState, TurnRecord } from "../../types/game";
-import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
+import { getReplayCube, getReplayPhase, getReplayResignationOffer, getReplayResignationPhase, getReplayTurn } from "../replayState";
 
 const initialCube: CubeState = { value: 1, owner: null, offered_by: null };
 
@@ -93,5 +93,60 @@ describe("historical resignation replay", () => {
     const response = record("match_resignation_accept", "Black", initialCube, "Match");
     expect(getReplayResignationPhase(response, true)).toBe("ResignationOffered");
     expect(getReplayResignationPhase(response, false)).toBe("MatchOver");
+  });
+});
+
+
+describe("historical cube and beaver replay phases", () => {
+  it("reconstructs the before and after phases and responder turn for double and take", () => {
+    const offer = record("double_offer", "White", initialCube);
+    expect(getReplayPhase(offer, true)).toBe("NeedRollOrDouble");
+    expect(getReplayPhase(offer, false)).toBe("CubeOffered");
+    expect(getReplayTurn(offer, false)).toBe("Black");
+
+    const take = record("double_take", "Black", { ...initialCube, offered_by: "White" });
+    expect(getReplayPhase(take, true)).toBe("CubeOffered");
+    expect(getReplayPhase(take, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(take, false)).toBe("White");
+  });
+
+  it("reconstructs the Beaver response phase and turn", () => {
+    const beaver = record("beaver_offer", "Black", { ...initialCube, offered_by: "White" });
+    expect(getReplayPhase(beaver, true)).toBe("CubeOffered");
+    expect(getReplayPhase(beaver, false)).toBe("BeaverOffered");
+    expect(getReplayTurn(beaver, false)).toBe("White");
+
+    const take = record("beaver_take", "White", { value: 4, owner: "Black", offered_by: "Black" });
+    expect(getReplayPhase(take, true)).toBe("BeaverOffered");
+    expect(getReplayPhase(take, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(take, false)).toBe("White");
+  });
+
+  it("recognizes a cube pass that ends the match", () => {
+    const pass = record("double_pass", "Black", { value: 2, owner: null, offered_by: "White" });
+    pass.cube_context_before = {
+      ...pass.cube_context_before!,
+      mode: "MatchPlay",
+      target_score: 5,
+      score: [4, 0],
+    };
+    expect(getReplayPhase(pass, true)).toBe("CubeOffered");
+    expect(getReplayPhase(pass, false)).toBe("MatchOver");
+  });
+});
+
+describe("historical move and forced-pass replay phases", () => {
+  it("moves from NeedMove to the next player's roll after a normal move", () => {
+    const move = record("move", "White", initialCube);
+    expect(getReplayPhase(move, true)).toBe("NeedMove");
+    expect(getReplayPhase(move, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(move, false)).toBe("Black");
+  });
+
+  it("reconstructs the automatic forced-pass transition", () => {
+    const pass = { ...record("pass_no_legal_move", "White", initialCube), dice: { d1: 2, d2: 5 } };
+    expect(getReplayPhase(pass, true)).toBe("NeedMove");
+    expect(getReplayPhase(pass, false)).toBe("NeedRollOrDouble");
+    expect(getReplayTurn(pass, false)).toBe("Black");
   });
 });

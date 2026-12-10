@@ -45,8 +45,30 @@ const RESIGNATION_RESPONSE_ACTIONS = new Set([
   "match_resignation_reject",
 ]);
 
+function opponent(player: Player): Player {
+  return player === "White" ? "Black" : "White";
+}
+
 function resignationResumePhase(record: TurnRecord): TurnPhase {
   return record.dice ? "NeedMove" : "NeedRollOrDouble";
+}
+
+function gameEndPhase(record: TurnRecord, winner: Player, points: number): TurnPhase {
+  const context = record.cube_context_before;
+  if (context?.mode === "MatchPlay") {
+    const winnerIndex = winner === "White" ? 0 : 1;
+    if (context.score[winnerIndex] + points >= context.target_score) return "MatchOver";
+  }
+  return "GameOver";
+}
+
+function resignationPoints(record: TurnRecord): number {
+  const cubeValue = record.cube_context_before?.cube.value ?? 1;
+  switch (record.resignation_level) {
+    case "Backgammon": return cubeValue * 3;
+    case "Gammon": return cubeValue * 2;
+    default: return cubeValue;
+  }
 }
 
 /** Rebuild the offer shown at a historical point without consulting live MatchState. */
@@ -66,7 +88,7 @@ export function getReplayResignationOffer(
   }
   if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type) && before) {
     return {
-      offered_by: record.player === "White" ? "Black" : "White",
+      offered_by: opponent(record.player),
       level: record.resignation_level,
       resume_phase: resignationResumePhase(record),
     };
@@ -74,28 +96,103 @@ export function getReplayResignationOffer(
   return null;
 }
 
-/** Historical resignation events have phases that cannot be inferred from dice alone. */
-export function getReplayResignationPhase(
+/** Rebuild the historical phase from the selected event, never from live MatchState. */
+export function getReplayPhase(
   record: TurnRecord | null | undefined,
   before: boolean,
 ): TurnPhase | null {
   if (!record) return null;
-  if (record.action_type === "resignation_offer") {
-    return before ? resignationResumePhase(record) : "ResignationOffered";
+  switch (record.action_type) {
+    case "double_offer":
+      return before ? "NeedRollOrDouble" : "CubeOffered";
+    case "double_take":
+      return before ? "CubeOffered" : "NeedRollOrDouble";
+    case "double_pass":
+      return before
+        ? "CubeOffered"
+        : gameEndPhase(record, opponent(record.player), record.cube_context_before?.cube.value ?? 1);
+    case "beaver_offer":
+      return before ? "CubeOffered" : "BeaverOffered";
+    case "beaver_take":
+      return before ? "BeaverOffered" : "NeedRollOrDouble";
+    case "beaver_pass":
+      return before
+        ? "BeaverOffered"
+        : gameEndPhase(record, opponent(record.player), Math.floor((record.cube_context_before?.cube.value ?? 4) / 2));
+    case "beaver":
+      return before ? "CubeOffered" : "NeedRollOrDouble";
+    case "no_double":
+      return before ? "NeedRollOrDouble" : "NeedMove";
+    case "pass_no_legal_move":
+      return before ? "NeedMove" : "NeedRollOrDouble";
+    case "move": {
+      if (before) return "NeedMove";
+      const winnerIndex = record.player === "White" ? 0 : 1;
+      if (record.board_after.off[winnerIndex] !== 15) return "NeedRollOrDouble";
+      const loser = opponent(record.player);
+      const loserIndex = loser === "White" ? 0 : 1;
+      let multiplier = 1;
+      if (record.board_after.off[loserIndex] === 0) {
+        const loserInWinnerHome = record.player === "White"
+          ? record.board_after.points.slice(0, 6).some(point => point < 0)
+          : record.board_after.points.slice(18, 24).some(point => point > 0);
+        multiplier = record.board_after.bar[loserIndex] > 0 || loserInWinnerHome ? 3 : 2;
+      }
+      const context = record.cube_context_before;
+      if (
+        context?.mode === "MoneyGame" &&
+        context.jacoby &&
+        context.cube.owner === null &&
+        context.cube.value === 1
+      ) {
+        multiplier = 1;
+      }
+      return gameEndPhase(record, record.player, (context?.cube.value ?? 1) * multiplier);
+    }
+    case "resignation_offer":
+      return before ? resignationResumePhase(record) : "ResignationOffered";
+    case "resignation_accept":
+    case "match_resignation_accept":
+      return before
+        ? "ResignationOffered"
+        : (record.action_type.startsWith("match_resignation_") || record.resignation_level === "Match")
+          ? "MatchOver"
+          : gameEndPhase(record, record.player, resignationPoints(record));
+    case "resignation_reject":
+    case "match_resignation_reject":
+      return before ? "ResignationOffered" : resignationResumePhase(record);
+    default:
+      return null;
   }
-  if (!RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) return null;
-  if (before) return "ResignationOffered";
-  if (record.action_type.endsWith("_reject")) return resignationResumePhase(record);
-  return record.action_type.startsWith("match_resignation_") || record.resignation_level === "Match"
-    ? "MatchOver"
-    : "GameOver";
 }
 
-/** The offerer remains the turn owner throughout a resignation offer and response. */
-export function getReplayTurn(record: TurnRecord | null | undefined): Player | null {
+/** Backward-compatible name for callers that only need resignation phases. */
+export function getReplayResignationPhase(
+  record: TurnRecord | null | undefined,
+  before: boolean,
+): TurnPhase | null {
+  return getReplayPhase(record, before);
+}
+
+/** Resolve the active player at the selected point in a historical transition. */
+export function getReplayTurn(
+  record: TurnRecord | null | undefined,
+  before = false,
+): Player | null {
   if (!record) return null;
-  if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) {
-    return record.player === "White" ? "Black" : "White";
+  if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) return opponent(record.player);
+  if (before) return record.player;
+  switch (record.action_type) {
+    case "double_offer":
+    case "double_take":
+    case "beaver_offer":
+    case "pass_no_legal_move":
+      return opponent(record.player);
+    case "move": {
+      const winnerIndex = record.player === "White" ? 0 : 1;
+      return record.board_after.off[winnerIndex] === 15 ? record.player : opponent(record.player);
+    }
+    default:
+      return record.player;
   }
-  return record.player;
 }
