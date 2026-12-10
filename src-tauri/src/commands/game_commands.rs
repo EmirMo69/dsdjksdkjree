@@ -105,6 +105,19 @@ where
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
 
+        // Engine selection can invalidate the generation without taking the
+        // match lock. Recheck after the last potentially blocking lock so an
+        // old AI result cannot commit after an engine switch.
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &current,
+            expected,
+            expected_phase,
+        ) {
+            return Ok(build_snapshot(&current));
+        }
+
         let mut next = current.clone();
         transition(&mut next)?;
         // Never persist or publish a state that violates Play invariants.
@@ -1705,6 +1718,11 @@ pub fn start_next_game_if_unchanged(
         next_state.start_next_game()?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        // A settings change may invalidate the token while this transition
+        // waits for SQLite; never start the next game with that stale token.
+        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation {
+            return Ok(build_snapshot(&current));
+        }
         db.save_autosave(&next_state, &[], false, vs_computer)?;
         app.rollout_cancel.store(true, Ordering::SeqCst);
         app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
