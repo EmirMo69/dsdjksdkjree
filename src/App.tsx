@@ -121,6 +121,7 @@ export function App() {
     committed: boolean;
     bestSteps?: CheckerStep[] | null;
     showHint?: boolean;
+    evaluation?: MoveDecisionEvaluation | null;
   } | null>(null);
   const [pendingHint, setPendingHint] = useState<{
     positionBefore: MatchState;
@@ -1609,18 +1610,43 @@ export function App() {
     }
 
     if (tutorMode === "tutor") {
-      // Tutor is post-move feedback: register the legal move first, then grade
-      // the immutable pre-move position without holding up the next turn.
-      const committed = await commitMove();
-      if (!committed) return false;
-      setPendingHint(null);
-      const nextTurnIsComputer = autoPlay || (vsComputer && positionBefore.turn === "White");
-      if (shouldQueuePostMoveTutorAnalysis(nextTurnIsComputer, aiRunningRef.current, isAiThinking)) {
+      // HedgeHog-style Tutor evaluates the complete legal move before it is
+      // committed. A classified Mistake/Blunder is held for an explicit choice;
+      // clean moves and unavailable analysis remain non-blocking.
+      if (shouldDeferHintsUntilAiIdle(aiRunningRef.current, isAiThinking)) {
         setPendingHint({ positionBefore, steps, positionOgid });
-      } else {
-        void evaluateTutorDecision(positionBefore, steps, positionOgid, false);
+        return false;
       }
-      return true;
+      const evaluationEntry = startTutorEvaluation(positionBefore, steps, positionOgid);
+      const evaluation = await evaluationEntry.promise;
+      if (
+        evaluationEntry.runId !== tutorRunIdRef.current ||
+        !isTutorPositionCurrent(
+          snapshotRef.current?.ogid ?? null,
+          snapshotRef.current?.state ?? null,
+          positionOgid,
+          positionBefore,
+        )
+      ) return false;
+
+      if (getTutorPolicyAction("tutor", evaluation?.error_class) === "block_with_warning" && evaluation) {
+        const label = evaluation.error_class === "Blunder"
+          ? "اشتباه فاحش (Blunder)"
+          : "اشتباه (Mistake)";
+        setTutorWarning({
+          messageFa: `${label}. افت ارزش: ${formatTutorScoreLoss(evaluation.score_label, evaluation.equity_loss)}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+          pendingSteps: steps,
+          committed: false,
+          bestSteps: evaluation.best_steps ?? null,
+          showHint: false,
+          evaluation,
+        });
+        return false;
+      }
+
+      // Evaluation is advisory: never block a legal move when analysis is
+      // unavailable or classifies it below the Tutor hold threshold.
+      return commitMove();
     }
 
     return commitMove();
@@ -2327,8 +2353,12 @@ export function App() {
                       type="button"
                       className="btn-small btn-warn"
                       onClick={async () => {
-                        const committed = await runAction("apply_move", { steps: tutorWarning.pendingSteps });
-                        if (committed) setTutorWarning(null);
+                        const warning = tutorWarning;
+                        const committed = await runAction("apply_move", { steps: warning.pendingSteps });
+                        if (committed) {
+                          if (warning.evaluation) setTutorFeedback(warning.evaluation);
+                          setTutorWarning(null);
+                        }
                       }}
                     >
                       Play Anyway — ثبت همین حرکت
