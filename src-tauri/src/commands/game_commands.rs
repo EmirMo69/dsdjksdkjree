@@ -107,6 +107,8 @@ where
 
         let mut next = current.clone();
         transition(&mut next)?;
+        // Never persist or publish a state that violates Play invariants.
+        next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
         let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
 
@@ -155,6 +157,8 @@ where
 
         let mut next = current.clone();
         transition(&mut next)?;
+        // Never persist or publish a state that violates Play invariants.
+        next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
         let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
         db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
