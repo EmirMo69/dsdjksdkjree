@@ -3851,6 +3851,28 @@ mod cube_response_match_mwc_tests {
     }
 
     #[test]
+    fn three_away_cube_response_take_mwc_is_not_the_pre_response_fifty_percent() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [4, 4]; // Both players are three-away.
+        state.cube.value = 1; // Centered cube before the offered double.
+        state.cube.offered_by = Some(Player::White);
+        state.turn = Player::Black;
+        state.phase = TurnPhase::CubeOffered;
+
+        let (before, after_take, after_pass, _, _) =
+            cube_response_match_mwc(&state, &probabilities()).expect("exact MET should be available");
+
+        assert!((before - 0.500).abs() < 0.0001);
+        // Passing awards one point to White: Black becomes 3-away against
+        // White 2-away, which is 40.2% in the Kazaross-XG2 table.
+        assert!((after_pass - 0.402).abs() < 0.0001);
+        // Take accepts a two-point cube. Its MWC is the probability-weighted
+        // MET value of all six possible game outcomes, not the current 50%.
+        assert!((after_take - 0.5751).abs() < 0.0001);
+        assert!((after_take - before).abs() > 0.01);
+    }
+
+    #[test]
     fn actual_post_crawford_position_uses_post_crawford_table_for_before_and_pass() {
         let state = match_state(Player::Black, true);
         let (before, _after_take, after_pass, status, _) =
