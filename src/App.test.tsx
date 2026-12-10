@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   getMoves: vi.fn(),
   interrupt: vi.fn(),
+  interruptSingle: vi.fn(),
   dispose: vi.fn(),
   preloadModel: vi.fn(),
 }));
@@ -14,7 +15,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
 vi.mock("./engine/hedgehog", () => ({
   hedgeHog: {
-    interrupt: mocks.interrupt,
+    interrupt: mocks.interruptSingle,
     dispose: mocks.dispose,
     preloadModel: mocks.preloadModel,
     getMoves: mocks.getMoves,
@@ -191,6 +192,7 @@ beforeEach(() => {
   mocks.invoke.mockReset();
   mocks.getMoves.mockReset().mockResolvedValue([]);
   mocks.interrupt.mockReset();
+  mocks.interruptSingle.mockReset();
   mocks.dispose.mockReset();
   mocks.preloadModel.mockReset().mockResolvedValue(undefined);
   configureInvoke();
@@ -359,6 +361,7 @@ describe("Play integration", () => {
       expect(cancelIndex).toBeGreaterThanOrEqual(0);
       expect(engineIndex).toBeGreaterThan(cancelIndex);
       expect(mocks.interrupt).toHaveBeenCalled();
+      expect(mocks.interruptSingle).toHaveBeenCalled();
     });
 
     await act(async () => {
