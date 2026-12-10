@@ -872,7 +872,7 @@ export const Board: React.FC<BoardProps> = ({
   // Tutor's "Undo & rethink" cancels the entire staged turn, not just its
   // final checker step. Clear transient animation/auto-commit work first.
   useEffect(() => {
-    if (clearPendingTrigger > 0 && pendingSteps.length > 0 && !confirmingMoveRef.current) {
+    if (clearPendingTrigger > 0 && pendingSteps.length > 0) {
       dragSessionRef.current = null;
       cancelPendingAutoCommit();
       playUndoSound();
