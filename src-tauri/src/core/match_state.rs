@@ -1657,8 +1657,8 @@ mod forced_pass_tests {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         let mut board = Board::empty();
         board.set_relative_at(Player::White, 6, 1);
-        board.set_relative_at(Player::Black, 5, 2);
-        board.set_relative_at(Player::Black, 3, 2);
+        board.set_relative_at(Player::White, 5, -2);
+        board.set_relative_at(Player::White, 3, -2);
         board.off[Player::White.index()] = 14;
         board.off[Player::Black.index()] = 11;
         assert!(board.is_valid());
@@ -1695,7 +1695,7 @@ mod forced_pass_tests {
         let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
         let mut board = Board::empty();
         board.set_relative_at(Player::White, 6, 2);
-        board.set_relative_at(Player::Black, 2, 2);
+        board.set_relative_at(Player::White, 2, -2);
         board.off[Player::White.index()] = 13;
         board.off[Player::Black.index()] = 13;
         assert!(board.is_valid());
