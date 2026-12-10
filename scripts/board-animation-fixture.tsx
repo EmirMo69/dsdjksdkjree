@@ -17,7 +17,7 @@ const steps: CheckerStep[] = [
 const resultingBoard: BoardType = {
   points: board.points.map((count, index) => index === 7 || index === 5 ? 0 : index === 4 ? 2 : count),
   bar: [0, 0],
-  off: [14, 15],
+  off: [13, 15],
 };
 const legalMoves: MoveSequence[] = [{ steps, resulting_board: resultingBoard }];
 
@@ -39,7 +39,7 @@ function AnimationFixture() {
         cube={{ value: 1, owner: null, offered_by: null }}
         canDouble={false}
         beaverAllowed={false}
-        pipWhite={8}
+        pipWhite={14}
         pipBlack={0}
         legalMoves={legalMoves}
         checkerAnimationDurationMs={145}
@@ -60,7 +60,7 @@ function AnimationFixture() {
         cube={{ value: 1, owner: null, offered_by: null }}
         canDouble={false}
         beaverAllowed={false}
-        pipWhite={8}
+        pipWhite={14}
         pipBlack={0}
         legalMoves={legalMoves}
         externalPendingSteps={aiPendingSteps}
