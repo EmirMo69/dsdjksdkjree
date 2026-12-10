@@ -857,35 +857,49 @@ export function App() {
           if (cancelled) return;
           const aiSteps = activeEngine === "hedgehog"
             ? await (async () => {
-                if (!snapshot.ogid || !snapshot.state.dice) {
-                  throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+                try {
+                  if (!snapshot.ogid || !snapshot.state.dice) {
+                    throw new Error("HedgeHog به شناسه OGID و تاس‌های معتبر نیاز دارد.");
+                  }
+                  const candidates = await hedgeHogSharded.getMoves(
+                    snapshot.ogid,
+                    snapshot.state.dice.d1,
+                    snapshot.state.dice.d2,
+                    2,
+                    undefined,
+                    hedgehogModel,
+                    "high"
+                  );
+                  const useMatchMwc = snapshot.state.mode === "MatchPlay";
+                  if (useMatchMwc && candidates.some((candidate) =>
+                    !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
+                  )) {
+                    throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
+                  }
+                  // The worker returns generation order; always choose the top move in the correct currency.
+                  const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
+                  if (!best) {
+                    throw new Error("HedgeHog حرکتی برنگرداند.");
+                  }
+                  // Resolve by the engine's resulting position, not by guessing
+                  // point coordinates: this also handles bar entry and bearing off.
+                  return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
+                    positionBefore: snapshot.state,
+                    resultingOgid: best.resulting_ogid,
+                  });
+                } catch (hedgehogError) {
+                  if (cancelled) throw hedgehogError;
+                  // The backend Auto engine tries GNUbg and then the native heuristic.
+                  // The final commit still validates this exact snapshot and generation.
+                  const fallbackSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+                  if (!fallbackSteps?.length) {
+                    throw new Error(
+                      `HedgeHog failed (${String(hedgehogError)}); the fallback engine could not produce a legal move either.`
+                    );
+                  }
+                  setStatusMsg("HedgeHog در این نوبت پاسخ نداد؛ حرکت با موتور جایگزین انتخاب شد.");
+                  return fallbackSteps;
                 }
-                const candidates = await hedgeHogSharded.getMoves(
-                  snapshot.ogid,
-                  snapshot.state.dice.d1,
-                  snapshot.state.dice.d2,
-                  2,
-                  undefined,
-                  hedgehogModel,
-                  "high"
-                );
-                const useMatchMwc = snapshot.state.mode === "MatchPlay";
-                if (useMatchMwc && candidates.some((candidate) =>
-                  !Number.isFinite(candidate.mwc) || candidate.mwc! < 0 || candidate.mwc! > 1
-                )) {
-                  throw new Error("HedgeHog برای انتخاب حرکت در این مسابقه MWC معتبر برنگرداند.");
-                }
-                // The worker returns generation order; always choose the top move in the correct currency.
-                const best = topTutorCandidates(candidates, 1, useMatchMwc ? "mwc" : "equity")[0];
-                if (!best) {
-                  throw new Error("HedgeHog حرکتی برنگرداند.");
-                }
-                // Resolve by the engine's resulting position, not by guessing
-                // point coordinates: this also handles bar entry and bearing off.
-                return await invoke<CheckerStep[]>("resolve_hedgehog_move", {
-                  positionBefore: snapshot.state,
-                  resultingOgid: best.resulting_ogid,
-                });
               })()
             : await invoke<CheckerStep[] | null>("get_ai_best_move");
           if (cancelled) return;
