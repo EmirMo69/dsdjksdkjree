@@ -1685,9 +1685,13 @@ pub fn start_next_game_if_unchanged(
         // Preserve the same lock order and durable-before-publish transition
         // as the user-triggered Start Next Game command.
         let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&current, &expected_state, TurnPhase::GameOver)
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &current,
+            &expected_state,
+            TurnPhase::GameOver,
+        ) {
             return Ok(build_snapshot(&current));
         }
         let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
@@ -3211,10 +3215,13 @@ pub fn apply_ai_cube_decision_from_hedgehog(
     {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play)
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &guard,
+            &expected_state,
+            TurnPhase::NeedRollOrDouble,
+        ) || !can_apply_hedgehog_cube_decision(&guard, vs_computer, auto_play) {
             return Ok(build_snapshot(&guard));
         }
     }
@@ -3242,9 +3249,13 @@ pub async fn check_ai_turn_decision(
     let state = {
         // Match the current-match -> vs-computer lock order used by New Match.
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &expected_state, TurnPhase::NeedRollOrDouble)
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &guard,
+            &expected_state,
+            TurnPhase::NeedRollOrDouble,
+        ) {
             return Ok(build_snapshot(&guard));
         }
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
@@ -3420,10 +3431,13 @@ pub async fn play_ai_turn(
     let decision_state = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-        if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
-            || !same_match_decision_position(&guard, &expected_state, expected_state.phase)
-            || !is_ai_controlled_decision(&guard, vs_computer, auto_play)
-        {
+        if !ai_request_is_current(
+            app.ai_turn_generation.load(Ordering::SeqCst),
+            expected_generation,
+            &guard,
+            &expected_state,
+            expected_state.phase,
+        ) || !is_ai_controlled_decision(&guard, vs_computer, auto_play) {
             return Ok(build_snapshot(&guard));
         }
         guard.clone()
