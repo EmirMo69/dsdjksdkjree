@@ -147,6 +147,15 @@ impl MatchState {
         if self.is_crawford && self.target_score <= 1 {
             return Err("A one-point match cannot have a Crawford game.".into());
         }
+        if self.mode == GameMode::MatchPlay
+            && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
+        {
+            let one_away = self.score.iter().any(|score| self.target_score.saturating_sub(*score) == 1);
+            let expected_crawford = !self.crawford_used && one_away;
+            if self.is_crawford != expected_crawford {
+                return Err("An active Match Play game must be Crawford exactly when the first one-away score is reached.".into());
+            }
+        }
         if self.mode == GameMode::MatchPlay {
             let white_reached_target = self.score[Player::White.index()] >= self.target_score;
             let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
@@ -1404,6 +1413,26 @@ mod resignation_tests {
         let before_response = serde_json::to_value(&responding).unwrap();
         assert!(responding.respond_resignation(true).is_err());
         assert_eq!(serde_json::to_value(&responding).unwrap(), before_response);
+    }
+
+    #[test]
+    fn active_match_requires_the_first_one_away_game_to_be_crawford() {
+        let mut skipped_crawford = MatchState::new(GameMode::MatchPlay, 3, false, false);
+        skipped_crawford.score = [2, 0];
+        assert!(skipped_crawford.validate_for_play().is_err());
+
+        // Reaching one-away at the end of a game does not retroactively mark
+        // that completed game Crawford; the next game is the Crawford game.
+        let mut game_over = MatchState::new(GameMode::MatchPlay, 3, false, false);
+        game_over.score = [1, 0];
+        game_over.award_game(Player::White, GameOutcomeType::Single, 1);
+        assert_eq!(game_over.phase, TurnPhase::GameOver);
+        assert!(game_over.validate_for_play().is_ok());
+
+        game_over.start_next_game().unwrap();
+        assert!(game_over.is_crawford);
+        assert!(game_over.crawford_used);
+        assert!(game_over.validate_for_play().is_ok());
     }
 
     #[test]
