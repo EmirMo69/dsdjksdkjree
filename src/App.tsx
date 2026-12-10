@@ -893,7 +893,10 @@ export function App() {
                   if (cancelled) throw hedgehogError;
                   // The backend Auto engine tries GNUbg and then the native heuristic.
                   // The final commit still validates this exact snapshot and generation.
-                  const fallbackSteps = await invoke<CheckerStep[] | null>("get_ai_best_move");
+                  const fallbackSteps = await invoke<CheckerStep[] | null>("get_ai_best_move", {
+                    expectedState: snapshot.state,
+                    expectedGeneration,
+                  });
                   if (!fallbackSteps?.length) {
                     throw new Error(
                       `HedgeHog failed (${String(hedgehogError)}); the fallback engine could not produce a legal move either.`
