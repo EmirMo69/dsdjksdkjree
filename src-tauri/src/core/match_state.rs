@@ -1853,9 +1853,13 @@ mod resignation_tests {
         opponent_has_borne_off.board.set_relative_at(Player::White, 1, 15);
         opponent_has_borne_off.board.set_relative_at(Player::Black, 1, 14);
         opponent_has_borne_off.board.off[Player::Black.index()] = 1;
-        let before = serde_json::to_string(&opponent_has_borne_off).unwrap();
-        assert!(opponent_has_borne_off.offer_resignation(ResignationLevel::Gammon).is_err());
-        assert_eq!(serde_json::to_string(&opponent_has_borne_off).unwrap(), before);
+        assert!(opponent_has_borne_off.offer_resignation(ResignationLevel::Gammon).is_ok());
+        assert_eq!(opponent_has_borne_off.phase, TurnPhase::ResignationOffered);
+        assert_eq!(
+            opponent_has_borne_off.resignation_offer.map(|offer| offer.level),
+            Some(ResignationLevel::Gammon)
+        );
+        assert!(opponent_has_borne_off.validate_for_play().is_ok());
 
         let mut backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
         backgammon.phase = TurnPhase::NeedRollOrDouble;
