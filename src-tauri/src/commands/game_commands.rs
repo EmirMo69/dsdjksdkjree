@@ -1169,6 +1169,7 @@ pub struct CubeResponseAdvice {
     pub beaver_equity: Option<f64>,
     pub equity_loss_emg: f64,
     pub match_mwc_before: Option<f64>,
+    pub match_mwc_after_take: Option<f64>,
     pub match_mwc_after_pass: Option<f64>,
     pub match_mwc_status: Option<String>,
     pub match_mwc_met: Option<String>,
@@ -1470,6 +1471,7 @@ pub async fn get_cube_response_advice(app: State<'_, AppState>) -> Result<CubeRe
         beaver_equity,
         equity_loss_emg: comparison.equity_loss_emg,
         match_mwc_before,
+        match_mwc_after_take,
         match_mwc_after_pass,
         match_mwc_status,
         match_mwc_met,
@@ -1615,6 +1617,7 @@ pub async fn get_beaver_response_advice(app: State<'_, AppState>) -> Result<Cube
         beaver_equity: None,
         equity_loss_emg: comparison.equity_loss_emg,
         match_mwc_before: None,
+        match_mwc_after_take: None,
         match_mwc_after_pass: None,
         match_mwc_status: None,
         match_mwc_met: None,
@@ -3798,41 +3801,55 @@ pub fn sync_ui_autosave(
 mod cube_response_match_mwc_tests {
     use super::*;
 
+    fn probabilities() -> ProbabilityVector {
+        ProbabilityVector {
+            p0_win: 0.60,
+            p1_win_gammon: 0.20,
+            p2_win_bg: 0.05,
+            p3_lose_gammon: 0.10,
+            p4_lose_bg: 0.02,
+        }
+    }
+
     fn match_state(offerer: Player, crawford_used: bool) -> MatchState {
         let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
         state.score = [6, 4]; // White is 1-away; Black is 3-away.
         state.crawford_used = crawford_used;
         state.cube.value = 2;
         state.cube.offered_by = Some(offerer);
+        state.turn = offerer.opponent();
         state.phase = TurnPhase::CubeOffered;
         state
     }
 
     #[test]
-    fn pre_crawford_one_away_score_does_not_use_post_crawford_table() {
+    fn take_mwc_is_expected_met_value_of_all_six_game_outcomes() {
         let state = match_state(Player::White, false);
-        let (before, after_pass, status, met) =
-            cube_response_match_mwc(&state).expect("pre-Crawford MET should be available");
+        let (before, after_take, after_pass, status, met) =
+            cube_response_match_mwc(&state, &probabilities()).expect("pre-Crawford MET should be available");
 
-        // White is 1-away and Black is 3-away before Crawford has been used.
-        // The pre-Crawford table gives White 75.1%, hence Black 24.9%.
+        // Before response Black is 3-away against White 1-away (24.9%).
         assert!((before - 0.249).abs() < 0.0001);
-        // Passing awards two points to White, reaching the match target immediately.
+        // Under a 2-point cube: Black wins a single -> 1-away/1-away (50%);
+        // Black wins gammon/backgammon -> match win (100%); any White win loses.
+        // Weighted by GNUbg probabilities: .40*.50 + .15*1 + .05*1 = .40.
+        assert!((after_take - 0.40).abs() < 0.0001);
+        // Passing awards two points to White and ends the match.
         assert!((after_pass - 0.0).abs() < 0.0001);
-        assert!(status.contains("Exact"));
+        assert!(status.contains("Take:"));
+        assert!(status.contains("Pass:"));
         assert!(met.contains("Kazaross-XG2"));
     }
 
     #[test]
-    fn actual_post_crawford_position_uses_post_crawford_table() {
+    fn actual_post_crawford_position_uses_post_crawford_table_for_before_and_pass() {
         let state = match_state(Player::Black, true);
-        let (before, after_pass, status, _) =
-            cube_response_match_mwc(&state).expect("post-Crawford MET should be available");
+        let (before, _after_take, after_pass, status, _) =
+            cube_response_match_mwc(&state, &probabilities()).expect("post-Crawford MET should be available");
 
         // White is 1-away and Black is 3-away in a genuine Post-Crawford match.
-        // The Post-Crawford table gives White 81.5%.
         assert!((before - 0.815).abs() < 0.0001);
-        // Passing awards two points to Black, making White 1-away vs Black 1-away.
+        // Passing awards two points to Black, making the match 1-away/1-away.
         assert!((after_pass - 0.500).abs() < 0.0001);
         assert!(status.contains("Exact"));
     }
@@ -3841,10 +3858,17 @@ mod cube_response_match_mwc_tests {
     fn non_match_play_and_missing_cube_offer_have_no_match_mwc() {
         let mut money = MatchState::new(GameMode::MoneyGame, 0, false, false);
         money.cube.offered_by = Some(Player::White);
-        assert!(cube_response_match_mwc(&money).is_none());
+        assert!(cube_response_match_mwc(&money, &probabilities()).is_none());
 
         let mut match_without_offer = MatchState::new(GameMode::MatchPlay, 7, false, false);
-        assert!(cube_response_match_mwc(&match_without_offer).is_none());
+        assert!(cube_response_match_mwc(&match_without_offer, &probabilities()).is_none());
+    }
+
+    #[test]
+    fn response_mwc_rejects_probabilities_for_the_wrong_player_to_roll() {
+        let mut state = match_state(Player::White, false);
+        state.turn = Player::White;
+        assert!(cube_response_match_mwc(&state, &probabilities()).is_none());
     }
 }
 
