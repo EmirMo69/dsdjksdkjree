@@ -68,3 +68,21 @@ describe("getDeferredTutorOutcome", () => {
     expect(getDeferredTutorOutcome(true, "Blunder", "blunders")).toBe("warn");
   });
 });
+
+
+describe("getDeferredTutorOutcome", () => {
+  it("discards deferred analysis after the live position changes", () => {
+    expect(getDeferredTutorOutcome(false, "Blunder")).toBe("discard");
+  });
+
+  it("shows a Tutor warning when the selected hold threshold is reached", () => {
+    expect(getDeferredTutorOutcome(true, "Mistake", "errors")).toBe("warn");
+    expect(getDeferredTutorOutcome(true, "Blunder", "blunders")).toBe("warn");
+  });
+
+  it("requires the player to confirm again for a clean, below-threshold, or unavailable result", () => {
+    expect(getDeferredTutorOutcome(true, "Inaccuracy", "errors")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, "Mistake", "blunders")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, null, "errors")).toBe("confirm_again");
+  });
+});
