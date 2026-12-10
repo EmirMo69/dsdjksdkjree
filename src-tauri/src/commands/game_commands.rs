@@ -1180,6 +1180,19 @@ pub struct CubeResponseAdvice {
 }
 
 
+/// A completed Crawford game counts as played at the GameOver boundary,
+/// before start_next_game flips the persistent crawford_used flag. During the
+/// Crawford game itself, its score is still pre-Post-Crawford.
+fn has_crawford_been_played(state: &MatchState) -> bool {
+    state.crawford_used
+        || (state.is_crawford
+            && matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver))
+}
+
+fn is_post_crawford_match_score(state: &MatchState, away_white: u32, away_black: u32) -> bool {
+    has_crawford_been_played(state) && (away_white == 1 || away_black == 1)
+}
+
 /// Calculates responder MWC before the response, after taking (integrating
 /// single/gammon/backgammon outcomes at the accepted cube value), and after passing.
 /// Take does not leave the score unchanged: its MWC is the expected MET value
@@ -1199,7 +1212,7 @@ fn cube_response_match_mwc(
     }
     let met = MatchEquityTable::kazaross_xg2();
     let met_name = met.name.clone();
-    let crawford_has_been_used = state.crawford_used || state.is_crawford;
+    let crawford_has_been_used = has_crawford_been_played(state);
 
     let responder_mwc = |score: [u32; 2]| -> Option<(f64, String)> {
         let away_white = state.target_score.saturating_sub(score[0]);
@@ -2584,7 +2597,7 @@ pub fn get_current_mwc(app: State<AppState>) -> Result<Option<MatchMwcInfo>, Str
     }
     let away_w = state.target_score.saturating_sub(state.score[0]);
     let away_b = state.target_score.saturating_sub(state.score[1]);
-    let is_post_crawford = !state.is_crawford && (away_w == 1 || away_b == 1);
+    let is_post_crawford = is_post_crawford_match_score(&state, away_w, away_b);
     let met = MatchEquityTable::kazaross_xg2();
     let res = met.lookup(away_w, away_b, is_post_crawford);
     Ok(Some(MatchMwcInfo {
@@ -5498,5 +5511,50 @@ mod ai_move_result_tests {
         assert!(state.dice.is_none());
         assert_eq!(state.turn, Player::Black);
         assert_eq!(state.move_history.last().unwrap().action_type, "move");
+    }
+}
+
+
+#[cfg(test)]
+mod post_crawford_boundary_tests {
+    use super::*;
+
+    fn boundary_state(phase: TurnPhase, is_crawford: bool, crawford_used: bool) -> MatchState {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [6, 4]; // White is one-away; Black is three-away.
+        state.phase = phase;
+        state.is_crawford = is_crawford;
+        state.crawford_used = crawford_used;
+        state
+    }
+
+    #[test]
+    fn pre_crawford_game_over_boundary_is_not_misclassified_as_post_crawford() {
+        let state = boundary_state(TurnPhase::GameOver, false, false);
+        assert!(!is_post_crawford_match_score(&state, 1, 3));
+    }
+
+    #[test]
+    fn active_crawford_game_is_not_post_crawford() {
+        let state = boundary_state(TurnPhase::NeedRollOrDouble, true, false);
+        assert!(!is_post_crawford_match_score(&state, 1, 3));
+    }
+
+    #[test]
+    fn completed_crawford_game_uses_post_crawford_before_next_game_starts() {
+        let state = boundary_state(TurnPhase::GameOver, true, false);
+        assert!(is_post_crawford_match_score(&state, 1, 3));
+    }
+
+    #[test]
+    fn active_post_crawford_game_uses_post_crawford_table() {
+        let state = boundary_state(TurnPhase::NeedRollOrDouble, false, true);
+        assert!(is_post_crawford_match_score(&state, 1, 3));
+    }
+
+    #[test]
+    fn post_crawford_flag_does_not_change_non_one_away_scores() {
+        let state = boundary_state(TurnPhase::NeedRollOrDouble, false, true);
+        assert!(!is_post_crawford_match_score(&state, 2, 3));
     }
 }
