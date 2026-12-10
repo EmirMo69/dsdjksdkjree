@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use backgammon_studio_lib::analysis::{
     compare_beaver_enabled_cube_decision, compare_beaver_response, compare_cube_decision,
+    MatchEquityTable,
 };
 use backgammon_studio_lib::core::{
     decode_xgid, encode_xgid, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
@@ -273,13 +274,81 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         let post_kazaross = adapter
             .analyze_cube_hint_with_met_path(&post_crawford, 2, Some(kazaross_met))
             .expect("GNUbg should evaluate the same Post-Crawford position with Kazaross-XG2 MET");
+        let no_double_line = post_kazaross.raw_output.lines()
+            .find(|line| line.contains("No double") && !line.contains("Proper cube action"))
+            .expect("GNUbg raw cube report should contain its No double line");
+        let printed_equity = no_double_line.split_whitespace().last()
+            .expect("GNUbg No double line should end in its equity");
+        let printed_digits = printed_equity.split('.').nth(1).map(str::len).unwrap_or(0);
+        assert!(
+            printed_digits >= 6,
+            "GNUbg must expose at least six decimal places for exact cross-engine comparison; got {printed_equity}"
+        );
+
+        let probability_line = post_kazaross.raw_output.lines().find(|line| {
+            let fields = line.split_whitespace().collect::<Vec<_>>();
+            fields.len() == 7 && fields[3] == "-"
+                && fields[0].parse::<f64>().is_ok()
+                && fields[1].parse::<f64>().is_ok()
+                && fields[2].parse::<f64>().is_ok()
+                && fields[4].parse::<f64>().is_ok()
+                && fields[5].parse::<f64>().is_ok()
+                && fields[6].parse::<f64>().is_ok()
+        }).expect("GNUbg raw cube report should contain its six-outcome probability row");
+        let fields = probability_line.split_whitespace().collect::<Vec<_>>();
+        let gnubg_probabilities = [
+            fields[0].parse::<f64>().unwrap(),
+            fields[1].parse::<f64>().unwrap(),
+            fields[2].parse::<f64>().unwrap(),
+            fields[4].parse::<f64>().unwrap(),
+            fields[5].parse::<f64>().unwrap(),
+            fields[6].parse::<f64>().unwrap(),
+        ];
+        // Exact Fox v1.0 probabilities captured from the same standard-opening
+        // Post-Crawford OGID at 2-ply in the HedgeHog reference artifact.
+        let hedgehog_probabilities = [
+            0.5239623188972473,
+            0.15365846455097198,
+            0.007793392054736614,
+            0.12654651701450348,
+            0.00702175498008728,
+        ];
+        let probability_deltas = [
+            gnubg_probabilities[0] - hedgehog_probabilities[0],
+            gnubg_probabilities[1] - hedgehog_probabilities[1],
+            gnubg_probabilities[2] - hedgehog_probabilities[2],
+            gnubg_probabilities[4] - hedgehog_probabilities[3],
+            gnubg_probabilities[5] - hedgehog_probabilities[4],
+        ];
+        let official_pc_pass_mwc = MatchEquityTable::kazaross_xg2()
+            .mwc(2, 1, true)
+            .expect("Kazaross-XG2 Post-Crawford 2-away vs 1-away MWC should be exact");
+        let gnubg_no_double_mwc =
+            (post_kazaross.no_double_equity + 1.0) * 0.5 * official_pc_pass_mwc;
         println!(
-            "[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+            "[Cross-engine Post-Crawford exact] GNUbg-EMG={:.8} GNUbg-MWC={:.8} KXG2-pass-anchor={:.8} HedgeHog-MWC={:.8} HedgeHog-EMG={:.8} HedgeHog-pass-anchor={:.8}",
+            post_kazaross.no_double_equity,
+            gnubg_no_double_mwc,
+            official_pc_pass_mwc,
+            0.33942911028862_f64,
+            0.39202427864074707_f64,
+            0.4876770079135895_f64
+        );
+        println!(
+            "[Cross-engine Post-Crawford probabilities] GNUbg={:.8}/{:.8}/{:.8}/{:.8}/{:.8} HedgeHog={:.8}/{:.8}/{:.8}/{:.8}/{:.8} delta={:.8}/{:.8}/{:.8}/{:.8}/{:.8}",
+            gnubg_probabilities[0], gnubg_probabilities[1], gnubg_probabilities[2],
+            gnubg_probabilities[4], gnubg_probabilities[5],
+            hedgehog_probabilities[0], hedgehog_probabilities[1], hedgehog_probabilities[2],
+            hedgehog_probabilities[3], hedgehog_probabilities[4],
+            probability_deltas[0], probability_deltas[1], probability_deltas[2],
+            probability_deltas[3], probability_deltas[4]
+        );
+        println!(
+            "[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] action={:?} no-double={:.8} pass={:.8} take={:.8}\\n{}",
             post_kazaross.proper_cube_action, post_kazaross.no_double_equity,
             post_kazaross.double_pass_equity, post_kazaross.double_take_equity,
             post_kazaross.raw_output
-        );
-    } else {
+        );    } else {
         println!("[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] skipped: {kazaross_met} not installed");
     }
 

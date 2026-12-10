@@ -479,7 +479,8 @@ impl GnuBgAdapter {
         let plies = lookahead_rolls.min(4);
         let version = self.detect_version().ok();
         let script = format!(
-            "{met_command}set confirm new off\n\
+            "set output digits 8\n\
+             {met_command}set confirm new off\n\
              set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              hint",
