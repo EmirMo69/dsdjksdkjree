@@ -258,8 +258,9 @@ export function App() {
   // A late cancellation response must not overwrite a newer live-game snapshot.
   const cancelAiTurn = useCallback(async () => {
     const requestId = ++aiCancelRequestRef.current;
-    // The Rust command cancels GNUbg; Auto-play's sharded HedgeHog worker
-    // lives in the frontend and must be interrupted separately.
+    // Rust cancels GNUbg; both local clients must also be interrupted because
+    // live Auto-play uses the sharded client while Tutor/Hints use the single worker.
+    hedgeHog.interrupt();
     hedgeHogSharded.interrupt();
     const cancelledSnapshot = await invoke<MatchSnapshot>("cancel_ai_turn");
     if (isCurrentAiCancellation(requestId, aiCancelRequestRef.current)) {
