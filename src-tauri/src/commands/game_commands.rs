@@ -2558,6 +2558,16 @@ pub fn reset_rollout_checkpoint(app: State<AppState>, job_id: String) -> Result<
     db.delete_rollout_checkpoint(&job_id)
 }
 
+fn apply_ai_move_result(
+    state: &mut MatchState,
+    chosen_steps: Option<Vec<CheckerStep>>,
+) -> Result<(), String> {
+    let steps = chosen_steps.ok_or_else(|| {
+        "AI could not produce a legal move for the current position.".to_string()
+    })?;
+    state.apply_move(steps)
+}
+
 fn pick_move_with_engine(
     kind: EngineKind,
     gnubg: &GnuBgAdapter,
@@ -3309,12 +3319,7 @@ pub async fn play_ai_turn(
         ai_turn_generation,
         TurnPhase::NeedMove,
         true,
-        |next| {
-            if let Some(steps) = chosen_steps {
-                next.apply_move(steps)?;
-            }
-            Ok(())
-        },
+        |next| apply_ai_move_result(next, chosen_steps),
     )?;
     Ok(snap)
 }
@@ -5060,5 +5065,41 @@ mod resume_pending_move_tests {
         state.dice = Some(DiceRoll::new(2, 5).unwrap());
 
         assert!(sanitize_resume_pending_steps(&state, &[], false).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod ai_move_result_tests {
+    use super::*;
+
+    #[test]
+    fn missing_ai_move_is_an_error_and_preserves_the_live_position() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(6, 1).unwrap());
+        let before = serde_json::to_value(&state).unwrap();
+
+        let result = apply_ai_move_result(&mut state, None);
+
+        assert!(result.is_err());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    }
+
+    #[test]
+    fn selected_ai_move_is_validated_and_committed() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(6, 1).unwrap());
+        let steps = generate_legal_moves(&state.board, state.turn, state.dice.unwrap())[0]
+            .steps
+            .clone();
+
+        apply_ai_move_result(&mut state, Some(steps)).unwrap();
+
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert!(state.dice.is_none());
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.move_history.last().unwrap().action_type, "move");
     }
 }
