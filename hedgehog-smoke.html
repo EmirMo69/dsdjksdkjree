@@ -158,9 +158,17 @@
        const movegenMismatches = [];
        let movegenComparisons = 0;
        for (const fixture of parityResults) {
-        const candidates = await hedgeHog.getMoves(
-          fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
+        const legalMoveCount = await hedgeHog.countMoves(
+          fixture.input_ogid, fixture.dice[0], fixture.dice[1]
         );
+        // HedgeHog reports zero checker moves for a forced pass, while Rust
+        // represents the pass as one empty sequence with an unchanged board.
+        // Normalize both contracts to the same resulting-board set.
+        const candidates = legalMoveCount === 0
+          ? [{ resulting_ogid: fixture.input_ogid }]
+          : await hedgeHog.getMoves(
+              fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
+            );
         const actualBoardKeys = [...new Set(candidates.map((candidate) => {
           const fields = String(candidate.resulting_ogid ?? "").split(":");
           if (fields.length < 2) throw new Error("HedgeHog candidate has no valid resulting OGID.");
