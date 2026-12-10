@@ -137,7 +137,7 @@ impl Board {
     pub fn is_valid(&self) -> bool {
         // Negating i8::MIN in Black-relative coordinates overflows. Reject
         // this impossible checker count before total_checkers calls relative_at.
-        if self.points.contains(&i8::MIN) {
+        if self.points.contains(&i8::MIN) || (self.off[0] == 15 && self.off[1] == 15) {
             return false;
         }
         self.total_checkers(Player::White) == 15 && self.total_checkers(Player::Black) == 15
@@ -218,6 +218,15 @@ mod tests {
         in_winner_home.set_relative_at(Player::Black, 19, 1);
         in_winner_home.set_relative_at(Player::Black, 1, 14);
         assert_eq!(in_winner_home.outcome(), Some((Player::White, GameOutcomeType::Backgammon)));
+    }
+
+    #[test]
+    fn rejects_a_position_where_both_players_have_borne_off_all_checkers() {
+        let mut board = Board::empty();
+        board.off = [15, 15];
+
+        assert!(!board.is_valid());
+        assert!(board.is_game_over());
     }
 
     #[test]
