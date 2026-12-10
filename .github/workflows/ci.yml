@@ -62,6 +62,18 @@ jobs:
       - name: TypeScript and production bundle
         run: npm run build
 
+  hedgehog-reference-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Run upstream HedgeHog view and OGXM reference tests
+        run: npm run test:hedgehog-view
+
   rust-play-core-regression:
     runs-on: ubuntu-latest
     steps:
