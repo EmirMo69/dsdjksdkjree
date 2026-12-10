@@ -1,0 +1,316 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Board as BoardType, CubeDecisionContext, EngineInfo, MatchSnapshot, MatchState, TurnRecord } from "./types/game";
+
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  getMoves: vi.fn(),
+  interrupt: vi.fn(),
+  preloadModel: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+
+vi.mock("./engine/hedgehog", () => ({
+  hedgeHog: {
+    interrupt: mocks.interrupt,
+    preloadModel: mocks.preloadModel,
+    getMoves: mocks.getMoves,
+    getCubeDecision: vi.fn(),
+  },
+  hedgeHogSharded: {
+    interrupt: mocks.interrupt,
+    preloadModel: mocks.preloadModel,
+    getMoves: mocks.getMoves,
+    getCubeDecision: vi.fn(),
+  },
+}));
+
+vi.mock("./components/Board", async () => {
+  const React = await import("react");
+  return {
+    Board: (props: any) => React.createElement("div", {
+      "data-testid": "board",
+      "data-phase": props.phase,
+      "data-turn": props.turn,
+      "data-cube-value": String(props.cube?.value ?? ""),
+      "data-score": props.score?.join(",") ?? "",
+      "data-resignation-level": props.resignationOffer?.level ?? "none",
+      "data-resignation-offerer": props.resignationOffer?.offered_by ?? "none",
+      "data-resume-phase": props.resignationOffer?.resume_phase ?? "none",
+      "data-beaver-allowed": String(Boolean(props.beaverAllowed)),
+    }),
+  };
+});
+
+vi.mock("./components/HintPanel", async () => {
+  const React = await import("react");
+  return {
+    HintPanel: (props: any) => React.createElement(
+      "button",
+      {
+        type: "button",
+        "data-testid": "switch-engine",
+        onClick: () => props.onEngineChange?.("auto"),
+      },
+      "Switch engine",
+    ),
+  };
+});
+
+vi.mock("./components/TutorFeedbackDetails", () => ({ TutorFeedbackDetails: () => null }));
+vi.mock("./components/GameSummaryDecisionList", () => ({ GameSummaryDecisionList: () => null }));
+vi.mock("./components/PracticePanel", () => ({ PracticePanel: () => null }));
+vi.mock("./components/StudyPanel", () => ({ StudyPanel: () => null }));
+vi.mock("./components/TranscribePanel", () => ({ TranscribePanel: () => null }));
+vi.mock("./components/GuideModal", () => ({ GuideModal: () => null }));
+vi.mock("./utils/sound", () => ({
+  playBlockedSound: vi.fn(),
+  playCubeDropSound: vi.fn(),
+  playCubeOfferSound: vi.fn(),
+  playCubeTakeSound: vi.fn(),
+  playDiceSound: vi.fn(),
+  playGameEndSound: vi.fn(),
+  setSoundEnabled: vi.fn(),
+}));
+
+import App from "./App";
+
+const emptyBoard: BoardType = {
+  points: Array(24).fill(0),
+  bar: [0, 0],
+  off: [0, 0],
+};
+
+const engineInfo: EngineInfo = {
+  capabilities: {
+    engine_id: "native",
+    display_name: "Native",
+    version: "1",
+    integration_kind: "native",
+    max_lookahead_rolls: 2,
+    supports_rollout: true,
+    supports_bearoff_db: false,
+    is_ready: true,
+  },
+  executable_path: null,
+  notes: "",
+};
+
+let currentSnapshot: MatchSnapshot;
+let generation = 0;
+
+function makeSnapshot(overrides: Partial<MatchState> = {}): MatchSnapshot {
+  const state: MatchState = {
+    id: "live-match",
+    mode: "MoneyGame",
+    target_score: 0,
+    score: [0, 0],
+    is_crawford: false,
+    crawford_used: false,
+    jacoby: false,
+    beaver: false,
+    turn: "White",
+    phase: "NeedRollOrDouble",
+    dice: null,
+    board: emptyBoard,
+    cube: { value: 1, owner: null, offered_by: null },
+    game_number: 1,
+    turn_index: 0,
+    move_history: [],
+    last_game_winner: null,
+    resignation_offer: null,
+    ...overrides,
+  };
+  return {
+    state,
+    xgid: "XGID:test",
+    ogid: "OGID:test",
+    pip_white: 0,
+    pip_black: 0,
+    can_double: false,
+    legal_moves: [],
+  };
+}
+
+function makeRecord(
+  action_type: string,
+  player: "White" | "Black",
+  cube_context_before: CubeDecisionContext,
+  resignation_level?: TurnRecord["resignation_level"],
+): TurnRecord {
+  return {
+    game_number: 1,
+    turn_index: 2,
+    player,
+    action_type,
+    dice: null,
+    steps: [],
+    board_after: emptyBoard,
+    cube_context_before,
+    resignation_level,
+  };
+}
+
+function configureInvoke() {
+  mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+    switch (command) {
+      case "check_resumable_game": return null;
+      case "get_match_snapshot": return currentSnapshot;
+      case "list_saved_matches": return [];
+      case "get_engine_info": return engineInfo;
+      case "get_active_engine_kind": return "hedgehog";
+      case "get_current_mwc": return null;
+      case "begin_ai_turn": return ++generation;
+      case "cancel_ai_turn": return currentSnapshot;
+      case "set_active_engine_kind": return args?.kind ?? "auto";
+      case "get_ai_best_move": return null;
+      case "resolve_hedgehog_move": return [];
+      case "apply_ai_move_if_unchanged": return currentSnapshot;
+      case "play_ai_turn": return currentSnapshot;
+      case "sync_ui_autosave": return null;
+      case "sync_ui_autosave_state": return null;
+      case "get_cube_offer_advice": return null;
+      default: return currentSnapshot;
+    }
+  });
+}
+
+beforeEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  window.localStorage.setItem("bg_active_engine", "hedgehog");
+  window.localStorage.setItem("bg_tutor_mode", "hands_off");
+  window.localStorage.setItem("bg_ai_step_delay_ms", "80");
+  currentSnapshot = makeSnapshot();
+  generation = 0;
+  mocks.invoke.mockReset();
+  mocks.getMoves.mockReset().mockResolvedValue([]);
+  mocks.interrupt.mockReset();
+  mocks.preloadModel.mockReset().mockResolvedValue(undefined);
+  configureInvoke();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("Play integration", () => {
+  it("replays a historical resignation offer instead of leaking the live match state", async () => {
+    const context: CubeDecisionContext = {
+      mode: "MatchPlay",
+      target_score: 5,
+      score: [2, 3],
+      is_crawford: false,
+      jacoby: false,
+      beaver: false,
+      cube: { value: 1, owner: null, offered_by: null },
+    };
+    const offer = makeRecord("resignation_offer", "White", context, "Gammon");
+    currentSnapshot = makeSnapshot({
+      mode: "MatchPlay",
+      target_score: 5,
+      score: [5, 4],
+      turn: "Black",
+      phase: "NeedRollOrDouble",
+      cube: { value: 16, owner: "Black", offered_by: null },
+      game_number: 2,
+      turn_index: 10,
+      move_history: [offer],
+    });
+
+    render(<App />);
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByRole("button", { name: /Resignation offered/i }));
+
+    await waitFor(() => {
+      const board = screen.getByTestId("board");
+      expect(board).toHaveAttribute("data-phase", "ResignationOffered");
+      expect(board).toHaveAttribute("data-turn", "White");
+      expect(board).toHaveAttribute("data-cube-value", "1");
+      expect(board).toHaveAttribute("data-score", "2,3");
+      expect(board).toHaveAttribute("data-resignation-level", "Gammon");
+      expect(board).toHaveAttribute("data-resignation-offerer", "White");
+      expect(board).toHaveAttribute("data-resume-phase", "NeedRollOrDouble");
+    });
+    expect(mocks.invoke.mock.calls.some(([command]) => command === "cancel_ai_turn")).toBe(true);
+  });
+
+  it("reconstructs the historical Beaver phase, responder, cube and availability", async () => {
+    const context: CubeDecisionContext = {
+      mode: "MoneyGame",
+      target_score: 0,
+      score: [0, 0],
+      is_crawford: false,
+      jacoby: false,
+      beaver: true,
+      cube: { value: 1, owner: null, offered_by: "White" },
+    };
+    const beaverOffer = makeRecord("beaver_offer", "Black", context);
+    currentSnapshot = makeSnapshot({
+      mode: "MoneyGame",
+      beaver: true,
+      turn: "Black",
+      phase: "NeedRollOrDouble",
+      cube: { value: 32, owner: "Black", offered_by: null },
+      game_number: 2,
+      turn_index: 10,
+      move_history: [beaverOffer],
+    });
+
+    render(<App />);
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByRole("button", { name: /Beaver offered/i }));
+
+    await waitFor(() => {
+      const board = screen.getByTestId("board");
+      expect(board).toHaveAttribute("data-phase", "BeaverOffered");
+      expect(board).toHaveAttribute("data-turn", "White");
+      expect(board).toHaveAttribute("data-cube-value", "4");
+      expect(board).toHaveAttribute("data-beaver-allowed", "true");
+    });
+  });
+
+  it("invalidates a pending HedgeHog move before switching engines", async () => {
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      turn: "Black",
+      phase: "NeedMove",
+      dice: { d1: 1, d2: 2 },
+    });
+
+    let resolveMoves!: (moves: any[]) => void;
+    mocks.getMoves.mockImplementation(() => new Promise((resolve) => {
+      resolveMoves = resolve;
+    }));
+
+    render(<App />);
+    await waitFor(() => expect(mocks.getMoves).toHaveBeenCalled(), { timeout: 8000 });
+
+    fireEvent.click(screen.getByTestId("switch-engine"));
+
+    await waitFor(() => {
+      const calls = mocks.invoke.mock.calls.map(([command]) => command);
+      expect(calls).toContain("cancel_ai_turn");
+      expect(calls).toContain("set_active_engine_kind");
+      expect(calls.indexOf("cancel_ai_turn")).toBeLessThan(calls.indexOf("set_active_engine_kind"));
+      expect(mocks.interrupt).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      resolveMoves([{
+        move_notation: "13/10",
+        resulting_ogid: "OGID:after",
+        equity_nply: 0,
+        cubeless_equity: 0,
+        checkers_off: 0,
+      }]);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mocks.invoke.mock.calls.some(([command]) => command === "resolve_hedgehog_move")).toBe(true);
+    });
+    expect(mocks.invoke.mock.calls.some(([command]) => command === "apply_ai_move_if_unchanged")).toBe(false);
+  });
+});
