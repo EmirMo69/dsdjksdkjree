@@ -2532,6 +2532,10 @@ export function App() {
                 : pip_black
             }
             legalMoves={replayIndex !== null ? [] : legal_moves}
+            showFullRoute={
+              replayIndex === null &&
+              shouldShowTutorBestMoveArrows(tutorMode, Boolean(tutorWarning), Boolean(tutorWarning?.showHint))
+            }
             bestArrowSteps={
               replayIndex !== null
                 ? (replayBefore ? replayBestSteps : null)
