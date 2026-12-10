@@ -2725,8 +2725,9 @@ pub async fn get_ai_best_move(
     };
 
     let gnubg = Arc::clone(&app.gnubg);
+    let analysis_state = state_for_ai.clone();
     let steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
+        pick_move_with_engine(engine_kind, &gnubg, &analysis_state)
     })
     .await
     .map_err(|e| format!("AI move calculation failed: {}", e))?;
