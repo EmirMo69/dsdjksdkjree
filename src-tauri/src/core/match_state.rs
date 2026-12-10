@@ -823,6 +823,11 @@ impl MatchState {
     }
 
     fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
+        // Cube offers are transient decisions, never part of a completed game's
+        // live state. The offer/response remains in move_history for replay.
+        self.cube.offered_by = None;
+        self.resignation_offer = None;
+        self.dice = None;
         self.score[winner.index()] += pts;
         self.last_game_winner = Some((winner, outcome_type, pts));
 
@@ -1018,6 +1023,40 @@ mod match_state_validation_tests {
         let mut both_won = valid_match_over;
         both_won.score[Player::Black.index()] = 5;
         assert!(both_won.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn completed_games_clear_pending_cube_offer_metadata_after_double_pass() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+
+        state.respond_double(false, false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.cube.offered_by, None);
+        assert!(state.dice.is_none());
+        assert!(state.resignation_offer.is_none());
+        assert!(state.validate_for_play().is_ok());
+        assert_eq!(state.move_history.last().unwrap().action_type, "double_pass");
+    }
+
+    #[test]
+    fn completed_games_clear_pending_beaver_metadata_after_beaver_pass() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert!(state.cube.offered_by.is_some());
+
+        state.respond_beaver(false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.cube.offered_by, None);
+        assert!(state.dice.is_none());
+        assert!(state.resignation_offer.is_none());
+        assert!(state.validate_for_play().is_ok());
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
     }
 
     #[test]
