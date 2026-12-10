@@ -797,6 +797,15 @@ impl MatchState {
         }
         let responder = offer.offered_by.opponent();
         let cube_context_before = self.cube_decision_context();
+        // Backfill the offer's scope when responding to a legacy saved match
+        // whose historical offer predates the structured resignation field.
+        if let Some(previous_offer) = self.move_history.last_mut().filter(|record| {
+            record.game_number == self.game_number
+                && record.action_type == "resignation_offer"
+                && record.player == offer.offered_by
+        }) {
+            previous_offer.resignation_level = Some(offer.level);
+        }
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,
@@ -2518,7 +2527,8 @@ mod resignation_history_tests {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         state.phase = TurnPhase::NeedRollOrDouble;
         state.offer_resignation(ResignationLevel::Gammon).unwrap();
-        assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
+        // Simulate a pre-migration save whose pending offer lacks the new field.
+        state.move_history.last_mut().unwrap().resignation_level = None;
         state.respond_resignation(false).unwrap();
         assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
     }
