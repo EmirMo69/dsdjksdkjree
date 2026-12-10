@@ -237,6 +237,64 @@ describe("Play integration", () => {
     expect(mocks.invoke.mock.calls.some(([command]) => command === "cancel_ai_turn")).toBe(true);
   });
 
+  it("cancels a delayed AI move on Replay entry and restarts the live turn on exit", async () => {
+    const context: CubeDecisionContext = {
+      mode: "MoneyGame",
+      target_score: 0,
+      score: [0, 0],
+      is_crawford: false,
+      jacoby: false,
+      beaver: false,
+      cube: { value: 1, owner: null, offered_by: null },
+    };
+    const offer = makeRecord("resignation_offer", "White", context, "Gammon");
+    currentSnapshot = makeSnapshot({
+      turn: "Black",
+      phase: "NeedMove",
+      dice: { d1: 1, d2: 2 },
+      cube: { value: 4, owner: "White", offered_by: null },
+      move_history: [offer],
+    });
+    window.localStorage.setItem("bg_vs_computer", "true");
+
+    let resolveMoves!: (moves: any[]) => void;
+    mocks.getMoves
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveMoves = resolve;
+      }))
+      .mockResolvedValue([]);
+
+    render(<App />);
+    await waitFor(() => expect(mocks.getMoves).toHaveBeenCalled(), { timeout: 8000 });
+
+    fireEvent.click(screen.getByRole("button", { name: /Resignation offered/i }));
+    await waitFor(() => {
+      const board = screen.getByTestId("board");
+      expect(board.getAttribute("data-phase")).toBe("ResignationOffered");
+      expect(board.getAttribute("data-turn")).toBe("White");
+      expect(board.getAttribute("data-resignation-level")).toBe("Gammon");
+      expect(mocks.invoke.mock.calls.some(([command]) => command === "cancel_ai_turn")).toBe(true);
+    });
+
+    await act(async () => {
+      resolveMoves([{
+        move_notation: "13/10",
+        resulting_ogid: "OGID:late",
+        equity_nply: 0,
+        cubeless_equity: 0,
+        checkers_off: 0,
+      }]);
+      await Promise.resolve();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(mocks.invoke.mock.calls.some(([command]) => command === "apply_ai_move_if_unchanged")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    await waitFor(() => {
+      expect(mocks.invoke.mock.calls.filter(([command]) => command === "begin_ai_turn").length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   it("reconstructs the historical Beaver phase, responder, cube and availability", async () => {
     const context: CubeDecisionContext = {
       mode: "MoneyGame",
