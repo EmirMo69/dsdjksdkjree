@@ -20,6 +20,63 @@ on:
         default: false
 
 jobs:
+  frontend-unit-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Run complete frontend regression suite
+        run: npm test
+
+  play-interaction-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Test board input, dice presentation, hints and Tutor feedback
+        run: npx vitest run src/components/__tests__/Board.dragAndDrop.test.tsx src/components/__tests__/BoardDice.colors.test.tsx src/components/__tests__/HintPanel.test.tsx src/components/__tests__/TutorFeedbackDetails.test.tsx src/App.test.tsx
+
+  frontend-production-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm install
+      - name: TypeScript and production bundle
+        run: npm run build
+
+  rust-play-core-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run complete Rust Play core regression suite
+        working-directory: src-tauri
+        run: cargo test --lib --verbose
+
   windows-build-and-regression:
     runs-on: windows-latest
     steps:
