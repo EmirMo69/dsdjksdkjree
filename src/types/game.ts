@@ -224,6 +224,7 @@ export interface CubeResponseAdvice {
   beaver_equity: number | null;
   equity_loss_emg: number;
   match_mwc_before: number | null;
+  match_mwc_after_take: number | null;
   match_mwc_after_pass: number | null;
   match_mwc_status: string | null;
   match_mwc_met: string | null;
