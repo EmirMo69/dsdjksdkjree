@@ -408,10 +408,11 @@ describe("Play integration", () => {
       dice: { d1: 1, d2: 2 },
     });
     const fallbackSteps = [{ from: 24, to: 23, hit: false }];
+    const previousImplementation = mocks.invoke.getMockImplementation();
     mocks.invoke.mockImplementation(async (command: string, args?: any) => {
       if (command === "get_ai_best_move") return fallbackSteps;
       if (command === "apply_ai_move_if_unchanged") return currentSnapshot;
-      return currentSnapshot;
+      return previousImplementation?.(command, args);
     });
 
     render(<App />);
