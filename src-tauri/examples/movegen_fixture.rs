@@ -1,3 +1,4 @@
+use backgammon_studio_lib::analysis::extract_board_features;
 use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
 use serde_json::{json, Value};
 
@@ -38,6 +39,37 @@ fn contact_position(player: Player, target_count: i8) -> Board {
     board
 }
 
+fn contact_multi_blot_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 13;
+    board.off[player.opponent().index()] = 13;
+    for point in [13, 10] {
+        board.set_relative_at(player, point, 1);
+    }
+    for point in [7, 4] {
+        board.set_relative_at(player, point, -1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
+fn prime_contact_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 1;
+    board.off[player.opponent().index()] = 13;
+    for point in 8..=13 {
+        board.set_relative_at(player, point, 2);
+    }
+    for point in [6, 5] {
+        board.set_relative_at(player, point, 1);
+    }
+    for point in [7, 4] {
+        board.set_relative_at(player, point, -1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
 fn bar_blot_position(player: Player) -> Board {
     let mut board = Board::empty();
     board.bar[player.index()] = 1;
@@ -71,6 +103,10 @@ fn main() {
         ("contact-blot-black", contact_position(Player::Black, 1), Player::Black),
         ("contact-block-white", contact_position(Player::White, 2), Player::White),
         ("contact-block-black", contact_position(Player::Black, 2), Player::Black),
+        ("contact-multi-blot-white", contact_multi_blot_position(Player::White), Player::White),
+        ("contact-multi-blot-black", contact_multi_blot_position(Player::Black), Player::Black),
+        ("prime-contact-white", prime_contact_position(Player::White), Player::White),
+        ("prime-contact-black", prime_contact_position(Player::Black), Player::Black),
         ("bar-blot-white", bar_blot_position(Player::White), Player::White),
         ("bar-blot-black", bar_blot_position(Player::Black), Player::Black),
         ("bar-blocked-white", bar_blocked_position(Player::White), Player::White),
@@ -100,5 +136,8 @@ fn main() {
         "name": name,
         "player": if *player == Player::White { "White" } else { "Black" },
         "board": board,
+        "risk": {
+            "total_hit_shots": extract_board_features(board, *player).total_hit_shots,
+        },
     })).collect::<Vec<_>>(), "results": results }));
 }
