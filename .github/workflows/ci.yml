@@ -127,7 +127,7 @@ jobs:
           cargo test --verbose
           if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
           python ../scripts/verify_movegen.py
-          if ($LASTEXITCODE -ne 0) { throw "Independent 36-roll move-generation oracle failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Independent 18-position hit-risk move-generation oracle failed." }
 
       # Build and smoke-test the installer on this feature branch; other branches remain opt-in.
       - name: Build Windows NSIS Installer & Verify Output
