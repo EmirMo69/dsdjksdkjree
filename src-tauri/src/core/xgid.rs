@@ -28,8 +28,8 @@ fn char_to_count(c: char) -> Result<i8, String> {
 /// `XGID=<26-chars>:<cube_pow>:<cube_owner>:<turn>:<dice>:<score_w>:<score_b>:<crawford_jacoby>:<match_len>:<max_cube>`
 ///
 /// Note: Standard XGID has no dedicated field for an unresolved `TurnPhase::OpeningRoll`.
-/// During `OpeningRoll`, `dice` is encoded as `"00"` (or the tied opening dice if tied),
-/// and `decode_xgid` maps positions with/without dice to `NeedMove` / `NeedRollOrDouble`.
+/// During `OpeningRoll`, `dice` is encoded as `"00"` (or the tied opening dice if tied).
+/// Decoding infers terminal GameOver/MatchOver phases from the board and match score.
 pub fn encode_xgid(state: &MatchState) -> String {
     let mut chars = String::with_capacity(26);
     chars.push(count_to_char(-(state.board.bar[1] as i8))); // Black bar
@@ -188,7 +188,16 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
     state.dice = dice;
     state.score = [score_w, score_b];
     state.is_crawford = mode == GameMode::MatchPlay && cj_flag == 1;
-    state.phase = if dice.is_some() {
+    state.phase = if mode == GameMode::MatchPlay
+        && (score_w >= target_score || score_b >= target_score)
+    {
+        TurnPhase::MatchOver
+    } else if board.is_game_over() {
+        if dice.is_some() {
+            return Err("A terminal XGID checker board cannot contain active dice.".into());
+        }
+        TurnPhase::GameOver
+    } else if dice.is_some() {
         TurnPhase::NeedMove
     } else {
         TurnPhase::NeedRollOrDouble
@@ -247,6 +256,38 @@ mod strict_parser_tests {
         assert!(decode_xgid(&rolled).is_ok());
         rolled = replace_field(&base, 4, "12");
         assert!(decode_xgid(&rolled).is_ok());
+    }
+
+    #[test]
+    fn infers_terminal_game_and_match_phases_from_xgid_position() {
+        let mut finished_game = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        finished_game.board = Board::empty();
+        finished_game.board.off[Player::White.index()] = 15;
+        finished_game.board.off[Player::Black.index()] = 14;
+        finished_game.board.set_relative_at(Player::Black, 1, 1);
+        finished_game.phase = TurnPhase::GameOver;
+        let decoded_game = decode_xgid(&encode_xgid(&finished_game)).unwrap();
+        assert_eq!(decoded_game.phase, TurnPhase::GameOver);
+        assert_eq!(decoded_game.board, finished_game.board);
+
+        let mut finished_match = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        finished_match.score[Player::White.index()] = 5;
+        finished_match.phase = TurnPhase::MatchOver;
+        let decoded_match = decode_xgid(&encode_xgid(&finished_match)).unwrap();
+        assert_eq!(decoded_match.phase, TurnPhase::MatchOver);
+    }
+
+    #[test]
+    fn rejects_terminal_xgid_positions_that_still_contain_dice() {
+        let mut terminal = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        terminal.board = Board::empty();
+        terminal.board.off[Player::White.index()] = 15;
+        terminal.board.off[Player::Black.index()] = 14;
+        terminal.board.set_relative_at(Player::Black, 1, 1);
+        terminal.phase = TurnPhase::GameOver;
+        let encoded = encode_xgid(&terminal);
+        let with_dice = replace_field(&encoded, 4, "31");
+        assert!(decode_xgid(&with_dice).unwrap_err().contains("terminal XGID"));
     }
 
     #[test]
