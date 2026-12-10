@@ -12,7 +12,7 @@ import {
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
 import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
-import { getVisibleBestMoveArrowSteps } from "../utils/boardPerformance";
+import { getCheckerRadius, getVisibleBestMoveArrowSteps } from "../utils/boardPerformance";
 import { getAutoPlayStepWaitMs } from "../engine/autoPlay";
 
 interface FlyingItem {
@@ -957,7 +957,7 @@ export const Board: React.FC<BoardProps> = ({
       const x = r.left - fRect.left + r.width / 2;
       const y = isTop
         ? r.top - fRect.top + checkerRadius + 4 + clampedSlot * stepY
-        : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
+        : r.bottom - fRect.top - checkerRadius - 4 - clampedSlot * stepY;
       return { x, y };
     };
 
