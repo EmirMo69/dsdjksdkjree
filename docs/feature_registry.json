@@ -98,23 +98,25 @@
       "id": "B3",
       "name": "3-ply Analysis",
       "reference": "XG2/HH",
-      "status": "Unavailable",
+      "status": "Partial",
       "phase": 4,
-      "notes": "The bundled HedgeHog community build is capped at 2-ply and the current GNUbg adapter exposes 0/1/2-ply only."
+      "notes": "GNUbg backend adapter accepts up to 4-ply, but the frontend selector exposes only 0/1/2; HedgeHog Tutor is fixed at 2-ply. 3-ply is not yet a user-selectable, runtime-verified feature."
     },
     {
       "id": "B4",
       "name": "4-ply Analysis",
       "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
+      "status": "Partial",
+      "phase": 4,
+      "notes": "GNUbg backend adapter accepts up to 4-ply, but the frontend selector exposes only 0/1/2; 4-ply has no dedicated integration/UX acceptance test."
     },
     {
       "id": "B5",
       "name": "5-ply+ Analysis",
       "reference": "XG2",
-      "status": "Not Started",
-      "phase": 4
+      "status": "Unavailable",
+      "phase": 4,
+      "notes": "The current GNUbg adapter clamps to 4-ply and the bundled HedgeHog path is fixed at 2-ply; 5-ply is unavailable."
     },
     {
       "id": "B8",
@@ -229,7 +231,7 @@
       "reference": "Architecture",
       "status": "Implemented",
       "phase": 0,
-      "notes": "Engine adapter and capability contract are present for the current engines."
+      "notes": "Backend engine adapter/capability contract is present; frontend does not yet consume max_lookahead_rolls to expose GNUbg's 3/4-ply options."
     },
     {
       "id": "K1",

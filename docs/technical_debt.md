@@ -7,7 +7,7 @@
 2. **GNU Backgammon 6-Value Mapping & 0-Based Ply:**
    - `Win` -> `p0_win`, `Wg` -> `p1_win_gammon`, `Wbg` -> `p2_win_bg`, `Lose = 1 - p0_win`, `Lg` -> `p3_lose_gammon`, `Lbg` -> `p4_lose_bg`.
    - `ProbabilityVector::validate()` enforces `0 <= p2 <= p1 <= p0 <= 1` and `0 <= p4 <= p3 <= 1 - p0 <= 1` with `0.002` rounding tolerance for 3-decimal text outputs.
-   - GnuBG `0-ply` = static evaluation (0-roll lookahead); GnuBG `1-ply` = 1-roll lookahead; GnuBG `2-ply` = 2-roll lookahead. UI labels explicitly display `GnuBG N-ply (N-roll lookahead)`.
+   - GnuBG `0-ply` = static evaluation; `1..=4-ply` are configured as 1..=4-roll lookahead in the adapter. The current frontend depth selector exposes only `0/1/2`; 3/4-ply are backend capability only and lack UI/runtime acceptance coverage. HedgeHog's current Tutor path is fixed at 2-ply.
 
 3. **PR Calculation Status (Provisional):**
    - Phase 3 implements `Provisional PR = 500 * (checker_error + cube_error) / (N_checker + N_cube)` and separate `Checker PR` / `Cube PR` with forced-move exclusion and `Unit_MWC` EMG conversion.
@@ -47,6 +47,7 @@
 - **PR #116 verification:** push run `48627387349` and pull-request run `48627405069` both passed 7/7 jobs. Evidence includes 333 Rust library tests, 281 frontend tests, 78 Play-interaction tests, 48 HedgeHog OGXM-view tests, 5 GNUbg integration tests, the real HedgeHog Chromium smoke, 8 responsive widths, real checker animation, and the 648-case independent move-generation/Tutor hit-risk oracle. Windows installer steps were skipped.
 
 - **Post-Crawford cubeful comparison:** on the same 7-point Post-Crawford opening OGID at 2-ply, GNUbg (Kazaross-XG2 MET, six-digit output) reports no-double EMG `0.380317` / MWC `0.336818`; HedgeHog reports EMG `0.392024` / native MWC `0.339429`. On a common Kazaross-XG2 pass anchor `0.488030`, HedgeHog converts to MWC `0.339675`, leaving a `0.002857` MWC gap. Probability-derived cubeless MWC differs by only `0.000214` on that common anchor; the remaining difference is predominantly the cubeful future-cube uplift (`0.003071` MWC). Both recommend Optional Double / Take. This is a measured engine difference, not yet proof that either engine is wrong.
+- **Engine-depth capability mismatch:** `GnuBgAdapter::info()` advertises `max_lookahead_rolls=4` and `analyze_hint()` accepts up to 4, while the frontend selector exposes only 0/1/2 and does not consume `max_lookahead_rolls`. Either wire capability-driven depth options and add real 3/4-ply GNUbg integration tests, or advertise only the user-accessible maximum. Do not list 3/4-ply as shipped UI features yet.
 - **Reproducible dependency resolution:** neither `package-lock.json` nor `src-tauri/Cargo.lock` is tracked. CI uses `npm install` and unlocked Cargo commands. Generate and commit both lockfiles, then move CI to `npm ci` and `cargo --locked` before release.
 - **WebView hardening:** `src-tauri/tauri.conf.json` sets `app.security.csp = null`. A strict, tested Content Security Policy is not yet configured.
 - **Dependency audit policy:** the current Windows CI audit reported zero npm vulnerabilities (0 low/moderate/high/critical). The latest workflow change now fails the Windows job if high or critical npm advisories are reported; moderate/low advisories remain visible in logs.
