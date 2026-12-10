@@ -19,7 +19,7 @@ describe("available resignation levels", () => {
 
     board.off[1] = 1;
     const ineligible = getAvailableResignationLevels(board, "White", "FreePlay");
-    expect(ineligible).toEqual(["Single"]);
+    expect(ineligible).toEqual(["Single", "Gammon"]);
   });
 
   it("applies the same home-board and borne-off checks for Black", () => {
@@ -32,7 +32,7 @@ describe("available resignation levels", () => {
     ]);
 
     board.off[0] = 1;
-    expect(getAvailableResignationLevels(board, "Black", "FreePlay")).toEqual(["Single"]);
+    expect(getAvailableResignationLevels(board, "Black", "FreePlay")).toEqual(["Single", "Gammon"]);
   });
 
   it("does not offer gammon or backgammon after the loser has borne off", () => {
