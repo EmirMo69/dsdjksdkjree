@@ -504,6 +504,7 @@ describe("In-flight destination rendering", () => {
     b.points[5] = 1;
     b.points[2] = -1;
     b.points[0] = -14;
+    b.off[0] = 14; // Keep the fixture a valid 15-checker position.
     const hit: CheckerStep = { from: 6, to: 3, hit: true };
 
     const { container } = renderBoard({
@@ -524,6 +525,7 @@ describe("In-flight destination rendering", () => {
     b.points[5] = 1;
     b.points[2] = -1;
     b.points[0] = -14;
+    b.off[0] = 14; // Keep the fixture a valid 15-checker position.
     const hit: CheckerStep = { from: 6, to: 3, hit: true };
     const { container } = renderBoard({
       board: b,
