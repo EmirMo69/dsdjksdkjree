@@ -238,6 +238,7 @@ export function App() {
     catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
   const [autoPlay, setAutoPlay] = useState(false);
+  const autoPlayStoppingRef = useRef(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
     try {
       return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
@@ -637,7 +638,7 @@ export function App() {
 
   useEffect(() => {
     if (!snapshot) return;
-    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null)) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null, autoPlayStoppingRef.current)) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
@@ -1936,9 +1937,18 @@ export function App() {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
                 // Keep the board non-interactive until Rust confirms cancellation;
                 // otherwise a human move can race the stale Auto-play snapshot.
+                // Block replacement effects synchronously while Rust invalidates
+                // the active generation and returns its authoritative snapshot.
+                autoPlayStoppingRef.current = true;
                 void cancelAiTurn()
-                  .then(() => setAutoPlay(false))
-                  .catch((error) => setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`));
+                  .then(() => {
+                    autoPlayStoppingRef.current = false;
+                    setAutoPlay(false);
+                  })
+                  .catch((error) => {
+                    autoPlayStoppingRef.current = false;
+                    setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`);
+                  });
                 return;
               }
               setAutoPlay(!autoPlay);
