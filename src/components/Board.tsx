@@ -272,6 +272,10 @@ export const Board: React.FC<BoardProps> = ({
   useEffect(() => () => {
     for (const timer of pendingTimersRef.current) clearTimeout(timer);
     pendingTimersRef.current.clear();
+    if (autoCommitTimerRef.current !== null) {
+      clearTimeout(autoCommitTimerRef.current);
+      autoCommitTimerRef.current = null;
+    }
   }, []);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
@@ -739,8 +743,12 @@ export const Board: React.FC<BoardProps> = ({
       // pointerup.target can still be the source. Resolve the physical release
       // location first, falling back to the event target in test/webview shims.
       const eventTarget = event.target instanceof Element ? event.target : null;
-      const target = document.elementFromPoint?.(event.clientX, event.clientY) ?? eventTarget;
       const frame = boardFrameRef.current;
+      const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
+      // Some WebView/test implementations return a stale or unrelated hit-test
+      // element. Prefer it only when it belongs to this board; otherwise use the
+      // pointer event target supplied by the browser.
+      const target = hitTarget && frame?.contains(hitTarget) ? hitTarget : eventTarget;
       const insideBoard = Boolean(target && frame?.contains(target));
       // With implicit touch capture, a release outside may still dispatch
       // click at the original source element; suppress that synthetic click too.
