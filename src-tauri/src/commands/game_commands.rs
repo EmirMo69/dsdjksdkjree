@@ -3873,6 +3873,25 @@ mod cube_response_match_mwc_tests {
     }
 
     #[test]
+    fn three_away_cube_response_mwc_is_symmetric_for_black_offerers() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.score = [4, 4]; // Both players are three-away.
+        state.cube.value = 1;
+        state.cube.offered_by = Some(Player::Black);
+        state.turn = Player::White;
+        state.phase = TurnPhase::CubeOffered;
+
+        let (before, after_take, after_pass, _, _) =
+            cube_response_match_mwc(&state, &probabilities()).expect("exact MET should be available");
+
+        assert!((before - 0.500).abs() < 0.0001);
+        // Passing awards one point to Black; White is now 3-away against
+        // Black 2-away, the exact mirror of the White-offerer regression.
+        assert!((after_pass - 0.598).abs() < 0.0001);
+        assert!((after_take - 0.5751).abs() < 0.0001);
+    }
+
+    #[test]
     fn actual_post_crawford_position_uses_post_crawford_table_for_before_and_pass() {
         let state = match_state(Player::Black, true);
         let (before, _after_take, after_pass, status, _) =
