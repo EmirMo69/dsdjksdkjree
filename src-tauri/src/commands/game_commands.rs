@@ -3886,8 +3886,8 @@ mod cube_response_match_mwc_tests {
 
         assert!((before - 0.500).abs() < 0.0001);
         // Passing awards one point to Black; White is now 3-away against
-        // Black 2-away, the exact mirror of the White-offerer regression.
-        assert!((after_pass - 0.598).abs() < 0.0001);
+        // Black 2-away, so the responder's MWC is 40.2%.
+        assert!((after_pass - 0.402).abs() < 0.0001);
         assert!((after_take - 0.5751).abs() < 0.0001);
     }
 
