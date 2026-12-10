@@ -141,4 +141,31 @@ describe("tryApplyStep input parity with Rust", () => {
     const invalid = { ...validBoard, off: [13, 14] as [number, number] };
     expect(tryApplyStep(invalid, "White", 8, 1)).toBeNull();
   });
+
+  it("backtracks die assignment when the first staged bear-off can use either die", () => {
+    const start: Board = {
+      points: Array.from({ length: 24 }, (_, index) =>
+        index < 3 ? 1 : index === 23 ? -15 : 0
+      ),
+      bar: [0, 0],
+      off: [12, 0],
+    };
+    const first: CheckerStep = { from: 1, to: 0, hit: false };
+    const second: CheckerStep = { from: 2, to: 0, hit: false };
+    const finalBoard: Board = {
+      points: Array.from({ length: 24 }, (_, index) => index === 23 ? -15 : 0),
+      bar: [0, 0],
+      off: [15, 0],
+    };
+    const legal: MoveSequence[] = [{ steps: [first, second], resulting_board: finalBoard }];
+    const roll: DiceRoll = { d1: 1, d2: 2 };
+
+    expect(computePlayableNextSteps(start, "White", roll, [], legal).playableSteps)
+      .toContainEqual(first);
+    const afterFirst = computePlayableNextSteps(start, "White", roll, [first], legal);
+    expect(afterFirst.playableSteps).toContainEqual(second);
+    expect(getUsedDiceFlags(start, "White", roll, [1, 2], [first], legal))
+      .toEqual([false, true]);
+  });
+
 });

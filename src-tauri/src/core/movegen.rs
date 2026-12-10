@@ -756,3 +756,39 @@ mod partial_pending_move_tests {
         ));
     }
 }
+
+
+#[cfg(test)]
+mod ambiguous_die_assignment_regression_tests {
+    use super::*;
+    use crate::core::board::Board;
+
+    #[test]
+    fn legal_bear_off_sequence_backtracks_when_first_step_matches_both_dice() {
+        let mut board = Board::empty();
+        board.off[Player::White.index()] = 12;
+        board.set_relative_at(Player::White, 1, 1);
+        board.set_relative_at(Player::White, 2, 1);
+        board.set_relative_at(Player::White, 3, 1);
+        board.set_relative_at(Player::Black, 1, 15);
+        assert!(board.is_valid());
+
+        let roll = DiceRoll::new(1, 2).unwrap();
+        let steps = [
+            CheckerStep { from: 1, to: 0, hit: false },
+            CheckerStep { from: 2, to: 0, hit: false },
+        ];
+        let legal = generate_legal_moves(&board, Player::White, roll);
+        let expected = legal
+            .iter()
+            .find(|sequence| sequence.resulting_board.off[Player::White.index()] == 14)
+            .expect("both checkers should be bearable using die 2 first, then die 1")
+            .resulting_board
+            .clone();
+
+        assert_eq!(
+            validate_and_apply_step_sequence(&board, Player::White, roll, &steps),
+            Some(expected)
+        );
+    }
+}
