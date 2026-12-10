@@ -224,6 +224,29 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
     ).expect("GNUbg response equities should classify Take or Pass");
     println!("[GNUbg Match Play 3-5 responder choice] {}", pre_response.best_action);
 
+    // Exact score match for the HedgeHog 3-away / 3-away reference fixture.
+    let mut three_away_each = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    three_away_each.phase = TurnPhase::NeedRollOrDouble;
+    three_away_each.score = [4, 4];
+    let balanced = adapter.analyze_cube_hint(&three_away_each, 2)
+        .expect("GNUbg should evaluate the exact HedgeHog 4-4 Match Play reference score");
+    assert_eq!(balanced.lookahead_rolls, 2);
+    assert!(balanced.no_double_equity.is_finite());
+    assert!(balanced.double_pass_equity.is_finite());
+    assert!(balanced.double_take_equity.is_finite());
+    let balanced_offer = compare_cube_decision(
+        "double_offer", balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+    ).expect("Exact 4-4 reference offer equities should classify");
+    let balanced_response = compare_cube_decision(
+        "double_take", balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+    ).expect("Exact 4-4 reference response equities should classify");
+    println!(
+        "[GNUbg Match Play 4-4 HedgeHog reference] offer={} response={} no-double={:.6} pass={:.6} take={:.6}\\n{}",
+        balanced_offer.best_action, balanced_response.best_action,
+        balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+        balanced.raw_output
+    );
+
     let mut post_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
     post_crawford.phase = TurnPhase::NeedRollOrDouble;
     post_crawford.score = [6, 4];
