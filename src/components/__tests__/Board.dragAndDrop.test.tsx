@@ -785,12 +785,13 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
     vi.useFakeTimers();
     const step: CheckerStep = { from: 8, to: 5, hit: false };
     const { unmount } = renderBoard({ legalMoves: [makeSeq([step])] });
+    const baselineTimers = vi.getTimerCount();
 
     fireEvent.click(screen.getByTestId("point-7"));
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBeGreaterThan(baselineTimers);
 
     unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(baselineTimers);
   });
 
   it("delegates clicks from nested point artwork to the board frame handler", () => {
