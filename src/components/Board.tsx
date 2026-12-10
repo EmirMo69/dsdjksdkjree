@@ -102,6 +102,7 @@ interface BoardProps {
   pipBlack: number;
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
+  showFullRoute?: boolean;
   externalPendingSteps?: CheckerStep[];
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
@@ -213,6 +214,7 @@ export const Board: React.FC<BoardProps> = ({
   pipBlack,
   legalMoves,
   bestArrowSteps,
+  showFullRoute = false,
   externalPendingSteps,
   initialPendingSteps,
   initialDiceSwapped = false,
@@ -362,19 +364,22 @@ export const Board: React.FC<BoardProps> = ({
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
   const remainingBestArrowSteps = useMemo(
-    () => getVisibleBestMoveArrowSteps(bestArrowSteps, activePendingSteps, canInteract),
-    [bestArrowSteps, activePendingSteps, canInteract]
+    () => getVisibleBestMoveArrowSteps(bestArrowSteps, activePendingSteps, canInteract, showFullRoute),
+    [bestArrowSteps, activePendingSteps, canInteract, showFullRoute]
   );
+  // Tutor warnings and manually requested warning hints describe the original
+  // position, not the staged (possibly incorrect) preview position.
+  const arrowPreviewBoard = showFullRoute ? board : previewBoard;
 
   const arrowLayoutKey = useMemo(
     () => JSON.stringify([
       remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
-      previewBoard.points,
-      previewBoard.bar,
-      previewBoard.off,
+      arrowPreviewBoard.points,
+      arrowPreviewBoard.bar,
+      arrowPreviewBoard.off,
       turn,
     ]),
-    [remainingBestArrowSteps, previewBoard, turn]
+    [remainingBestArrowSteps, arrowPreviewBoard, turn]
   );
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
@@ -912,11 +917,11 @@ export const Board: React.FC<BoardProps> = ({
 
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
-      simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
+      simCount.set(rel, Math.max(0, relativeAt(arrowPreviewBoard, turn, rel)));
     }
     const pIdx = turn === "White" ? 0 : 1;
-    simCount.set(25, previewBoard.bar[pIdx]);
-    simCount.set(0, previewBoard.off[pIdx]);
+    simCount.set(25, arrowPreviewBoard.bar[pIdx]);
+    simCount.set(0, arrowPreviewBoard.off[pIdx]);
 
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
@@ -969,7 +974,7 @@ export const Board: React.FC<BoardProps> = ({
     });
 
     setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
-  }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
+  }, [remainingBestArrowSteps, arrowPreviewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
     dragSessionRef.current = null;
