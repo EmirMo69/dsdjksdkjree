@@ -956,7 +956,7 @@ export const Board: React.FC<BoardProps> = ({
       const stepY = checkerRadius * 1.85;
       const x = r.left - fRect.left + r.width / 2;
       const y = isTop
-        ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
+        ? r.top - fRect.top + checkerRadius + 4 + clampedSlot * stepY
         : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
       return { x, y };
     };
