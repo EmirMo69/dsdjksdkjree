@@ -139,7 +139,14 @@ fn validate_historical_cube_action(
                 return Err("OGXM beaver response has an invalid historical beaverer, responder, or cube state.".into());
             }
         }
-        _ => {}
+        _ => {
+            // A pending offer is meaningful only on the matching response
+            // event. It must never leak into a checker move, resignation,
+            // or unrelated historical decision snapshot.
+            if cube.offered_by.is_some() {
+                return Err("OGXM non-response action contains a pending historical cube offer.".into());
+            }
+        }
     }
     Ok(())
 }
