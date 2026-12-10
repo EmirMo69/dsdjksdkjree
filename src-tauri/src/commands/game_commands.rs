@@ -3540,16 +3540,21 @@ fn sync_ui_autosave_state(
     dice_swapped: bool,
     vs_computer: bool,
 ) -> Result<(), String> {
-    // Serialize UI transient state with the live match so autosave cannot
-    // combine pending steps from one turn with the board from another.
+    // Keep the same lock order as match transitions. The computer-control
+    // mode is part of the active AI decision context, not merely a UI preference.
     let current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+    let mut mode = app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+    let mode_changed = *mode != vs_computer;
+
     let sanitized = sanitize_resume_pending_steps(&current, &pending_steps, dice_swapped)?;
     if sanitized != (pending_steps.clone(), dice_swapped) {
         return Err("UI supplied an invalid staged move or die orientation.".into());
     }
 
-    // Persist the requested transient state before publishing it to the shared
-    // runtime locks. A failed SQLite write must leave the in-memory state intact.
+    // Persist before invalidating or publishing. A failed SQLite write must
+    // leave the live mode and the currently running AI generation untouched.
     persist_autosave_snapshot(
         app,
         current.clone(),
@@ -3558,9 +3563,14 @@ fn sync_ui_autosave_state(
         vs_computer,
     )?;
 
-    *app.pending_steps.lock().map_err(|_| "Pending lock poisoned")? = pending_steps;
-    *app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")? = dice_swapped;
-    *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")? = vs_computer;
+    if mode_changed {
+        app.rollout_cancel.store(true, Ordering::SeqCst);
+        app.ai_turn_generation.fetch_add(1, Ordering::SeqCst);
+        app.gnubg.cancel_active();
+    }
+    *pending = pending_steps;
+    *swapped = dice_swapped;
+    *mode = vs_computer;
     Ok(())
 }
 
@@ -4876,6 +4886,32 @@ mod resignation_autosave_tests {
         assert_eq!(*app.pending_steps.lock().unwrap(), original_pending);
         assert_eq!(*app.dice_swapped.lock().unwrap(), original_swapped);
         assert!(app.db.lock().unwrap().load_autosave().unwrap().is_none());
+    }
+
+    #[test]
+    fn changing_computer_control_invalidates_the_active_ai_generation_after_persist() {
+        let app = test_app_state();
+        app.ai_turn_generation.store(7, Ordering::SeqCst);
+
+        sync_ui_autosave_state(&app, vec![], false, true).unwrap();
+
+        assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 8);
+        assert!(app.rollout_cancel.load(Ordering::SeqCst));
+        assert!(*app.vs_computer.lock().unwrap());
+        assert_eq!(app.db.lock().unwrap().load_autosave().unwrap().unwrap().vs_computer, true);
+    }
+
+    #[test]
+    fn failed_computer_control_autosave_keeps_ai_generation_and_mode_unchanged() {
+        let app = test_app_state();
+        app.ai_turn_generation.store(7, Ordering::SeqCst);
+        app.db.lock().unwrap().set_query_only_for_tests(true).unwrap();
+
+        assert!(sync_ui_autosave_state(&app, vec![], false, true).is_err());
+
+        assert_eq!(app.ai_turn_generation.load(Ordering::SeqCst), 7);
+        assert!(!app.rollout_cancel.load(Ordering::SeqCst));
+        assert!(!*app.vs_computer.lock().unwrap());
     }
 
     #[test]
