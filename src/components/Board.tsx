@@ -252,7 +252,9 @@ export const Board: React.FC<BoardProps> = ({
   const suppressClickUntilRef = useRef(0);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
-    const timer = setTimeout(() => {
+    // Pair window.setTimeout with window.clearTimeout so jsdom/WebView
+    // and browser timer handles are always cancelled by the same scheduler.
+    const timer = window.setTimeout(() => {
       pendingTimersRef.current.delete(timer);
       callback();
     }, delayMs);
