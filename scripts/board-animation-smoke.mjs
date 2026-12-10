@@ -54,14 +54,27 @@ try {
   await page.mouse.down();
   await page.mouse.move(destinationBox.x + destinationBox.width / 2, destinationBox.y + destinationBox.height / 2, { steps: 6 });
   await page.mouse.up();
-  await page.waitForFunction(() => document.querySelectorAll(".die-btn-confirm").length === 2);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 1);
   await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 1, null, { timeout: 1500 });
+
+  // Stage the second legal die step so the full two-die move remains pending
+  // for explicit Space confirmation instead of auto-committing a forced partial roll.
+  const secondSource = page.getByTestId("point-5").first();
+  const secondSourceBox = await secondSource.boundingBox();
+  if (!secondSourceBox) throw new Error("Could not measure the second Play checker source.");
+  await page.mouse.move(secondSourceBox.x + secondSourceBox.width / 2, secondSourceBox.y + secondSourceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destinationBox.x + destinationBox.width / 2, destinationBox.y + destinationBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 2);
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 2, null, { timeout: 1500 });
+  await page.waitForFunction(() => document.querySelectorAll(".die-btn-confirm").length === 2);
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => window.__playerMoveConfirmed?.length === 1);
+  await page.waitForFunction(() => window.__playerMoveConfirmed?.length === 2);
   const confirmedMove = await page.evaluate(() => window.__playerMoveConfirmed);
-  if (!confirmedMove || confirmedMove[0].from !== 8 || confirmedMove[0].to !== 5) {
-    throw new Error(`Space did not confirm the staged Play move: ${JSON.stringify(confirmedMove)}`);
+  if (!confirmedMove || confirmedMove[0].from !== 8 || confirmedMove[0].to !== 5 ||
+      confirmedMove[1].from !== 6 || confirmedMove[1].to !== 5) {
+    throw new Error(`Space did not confirm the complete staged Play move: ${JSON.stringify(confirmedMove)}`);
   }
   const playerResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
@@ -78,14 +91,14 @@ try {
     window.__aiTriggerAt = performance.now();
     document.querySelector("#trigger-ai-move")?.click();
   });
-  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 2, null, { timeout: 1500 });
-  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 2, null, { timeout: 1500 });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 3, null, { timeout: 1500 });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 3, null, { timeout: 1500 });
   const aiResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
     const starts = samples.filter(sample => sample.type === "started");
     const ends = samples.filter(sample => sample.type === "removed");
-    const start = starts[1];
-    const end = ends[1];
+    const start = starts[2];
+    const end = ends[2];
     return {
       start,
       end,

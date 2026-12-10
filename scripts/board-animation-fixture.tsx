@@ -5,14 +5,17 @@ import type { Board as BoardType, CheckerStep, MoveSequence } from "../src/types
 import "../src/styles/app.css";
 
 const board: BoardType = {
-  points: Array.from({ length: 24 }, (_, index) => index === 7 ? 1 : 0),
+  points: Array.from({ length: 24 }, (_, index) => index === 7 || index === 5 ? 1 : 0),
   bar: [0, 0],
   // Keep the browser fixture a complete legal position for the shared move validator.
-  off: [14, 15],
+  off: [13, 15],
 };
-const steps: CheckerStep[] = [{ from: 8, to: 5, hit: false }];
+const steps: CheckerStep[] = [
+  { from: 8, to: 5, hit: false },
+  { from: 6, to: 5, hit: false },
+];
 const resultingBoard: BoardType = {
-  points: board.points.map((count, index) => index === 7 ? 0 : index === 4 ? 1 : count),
+  points: board.points.map((count, index) => index === 7 || index === 5 ? 0 : index === 4 ? 2 : count),
   bar: [0, 0],
   off: [14, 15],
 };
