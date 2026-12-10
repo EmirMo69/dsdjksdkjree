@@ -20,6 +20,7 @@ import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiId
 import { shouldQueuePostMoveTutorAnalysis } from "./engine/tutorScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldCancelComputerTurnBeforeModeSwitch, shouldRunComputerTurn } from "./engine/autoPlay";
 import { isCurrentAiCancellation } from "./engine/aiCancellation";
+import { getAvailableResignationLevels } from "./engine/resignation";
 import { createSerialTaskQueue } from "./utils/serialTaskQueue";
 import { getOpeningRollPlayerDice } from "./utils/openingRoll";
 import { DEFAULT_CHECKER_ANIMATION_DURATION_MS, clampCheckerAnimationDuration, parseCheckerAnimationDuration } from "./engine/boardAnimation";
@@ -1763,19 +1764,11 @@ export function App() {
   const canOfferResignation = replayIndex === null && !autoPlay &&
     (state.phase === "NeedRollOrDouble" || state.phase === "NeedMove") &&
     (!vsComputer || currentDecisionPlayer === "White");
-  const resignationPlayerIndex = state.turn === "White" ? 0 : 1;
-  const canOfferGammon = state.board.off[resignationPlayerIndex] === 0;
-  const hasCheckerInWinnerHome = state.turn === "White"
-    ? state.board.points.slice(18, 24).some((count) => count > 0)
-    : state.board.points.slice(0, 6).some((count) => count < 0);
-  const resignationOptions: ResignationLevel[] = [
-    "Single",
-    ...(canOfferGammon ? ["Gammon" as const] : []),
-    ...(canOfferGammon && (state.board.bar[resignationPlayerIndex] > 0 || hasCheckerInWinnerHome)
-      ? ["Backgammon" as const]
-      : []),
-    ...(state.mode === "MatchPlay" ? ["Match" as const] : []),
-  ];
+  const resignationOptions: ResignationLevel[] = getAvailableResignationLevels(
+    state.board,
+    state.turn,
+    state.mode,
+  );
 
   const formatSteps = (steps: CheckerStep[]) =>
     steps
