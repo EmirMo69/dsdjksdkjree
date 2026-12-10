@@ -4666,6 +4666,17 @@ mod ai_cube_response_tests {
     }
 
     #[test]
+    fn two_point_cube_beaver_response_uses_the_four_point_drop_value() {
+        // With a two-point original cube, dropping Beaver costs four points.
+        // At the original doubler's scale the Beaver take is -3 and drop is -4;
+        // the responder prefers Beaver to the ordinary -2.5 Take/Pass branches.
+        assert_eq!(
+            ai_cube_response_action(true, 2, -2.7, -2.5, -2.5, Some(-0.75)),
+            Some("Beaver")
+        );
+    }
+
+    #[test]
     fn beaver_enabled_ai_double_uses_the_worst_responder_option() {
         // Original doubler prefers no-double (+0.10) to the opponent's
         // best response after a double (-0.40 in original-cube units), so it must not double.
