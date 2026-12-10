@@ -384,6 +384,47 @@ describe("Play integration", () => {
     });
   });
 
+  it("shows separate pre-response, actual Take and Pass MWC labels for Match Play cube advice", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      mode: "MatchPlay",
+      target_score: 7,
+      score: [2, 3],
+      turn: "White",
+      phase: "CubeOffered",
+      cube: { value: 2, owner: null, offered_by: "Black" },
+    });
+    const advice = {
+      recommended_action: "Take",
+      take_equity: 0.12,
+      pass_equity: 0.08,
+      beaver_equity: null,
+      equity_loss_emg: 0,
+      match_mwc_before: 0.61,
+      match_mwc_after_take: 0.67,
+      match_mwc_after_pass: 0.54,
+      match_mwc_status: "Exact",
+      match_mwc_met: "Kazaross-XG2",
+      explanation_fa: "Take is preferred.",
+      lookahead_rolls: 2,
+      elapsed_ms: 12,
+      engine_version: "GNUbg",
+    };
+    const previousImplementation = mocks.invoke.getMockImplementation();
+    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "get_cube_response_advice") return advice;
+      return previousImplementation?.(command, args);
+    });
+
+    render(<App />);
+    expect(await screen.findByText(/شانس برد مسابقه در صورت Take/)).toBeTruthy();
+    expect(screen.getByText(/پیش از پاسخ/)).toBeTruthy();
+    expect(screen.getByText(/شانس برد مسابقه در صورت Pass/)).toBeTruthy();
+    expect(screen.queryByText(/شانس برد مسابقهٔ شما با Take/)).toBeNull();
+    expect(screen.getByText("67.0٪")).toBeTruthy();
+  });
+
   it("binds the GNUbg cube fallback to the exact HedgeHog decision position", async () => {
     window.localStorage.setItem("bg_vs_computer", "true");
     currentSnapshot = makeSnapshot({ turn: "Black", phase: "NeedRollOrDouble" });
