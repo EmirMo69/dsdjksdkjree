@@ -77,6 +77,18 @@ describe("computePlayableNextSteps", () => {
       .toEqual([false, true]);
     expect(getUsedDiceFlags(forcedBoard, "White", roll, [6, 3], [forcedStep], legal))
       .toEqual([true, false]);
+
+    const stagedLowHigh = computePlayableNextSteps(
+      forcedBoard, "White", roll, [forcedStep], legal,
+    );
+    expect(stagedLowHigh.remainingDice).toEqual([3]);
+    expect(stagedLowHigh.isMoveComplete).toBe(true);
+
+    const stagedHighLow = computePlayableNextSteps(
+      forcedBoard, "White", { d1: 6, d2: 3 }, [forcedStep], legal,
+    );
+    expect(stagedHighLow.remainingDice).toEqual([3]);
+    expect(stagedHighLow.isMoveComplete).toBe(true);
   });
 
   it("marks the actual low die for a lower-point bear-off when a higher checker blocks overshoot", () => {
