@@ -4002,8 +4002,9 @@ mod cube_response_match_mwc_tests {
         let (before, _after_take, after_pass, status, _) =
             cube_response_match_mwc(&state, &probabilities()).expect("post-Crawford MET should be available");
 
-        // White is 1-away and Black is 3-away in a genuine Post-Crawford match.
-        assert!((before - 0.815).abs() < 0.0001);
+        // White is 1-away and Black is 3-away. Kazaross-XG2 gives
+        // the trailer 32.264%, so the leader/responder has 67.736%.
+        assert!((before - 0.67736).abs() < 0.0001);
         // Passing awards two points to Black, making the match 1-away/1-away.
         assert!((after_pass - 0.500).abs() < 0.0001);
         assert!(status.contains("Exact"));
