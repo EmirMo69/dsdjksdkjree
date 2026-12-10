@@ -49,7 +49,16 @@ function AnimationFixture() {
         onRespondDouble={() => {}}
         onRespondBeaver={() => {}}
       />
-      <button id="trigger-ai-move" type="button" onClick={() => setAiPendingSteps(steps)}>
+      <button
+        id="trigger-ai-move"
+        type="button"
+        onClick={() => {
+          // Mirror App.tsx: the live AI reveals and animates each checker step
+          // incrementally rather than publishing the whole sequence at once.
+          setAiPendingSteps(steps.slice(0, 1));
+          window.setTimeout(() => setAiPendingSteps(steps), 200);
+        }}
+      >
         Trigger AI move
       </button>
       <Board

@@ -91,29 +91,39 @@ try {
     window.__aiTriggerAt = performance.now();
     document.querySelector("#trigger-ai-move")?.click();
   });
-  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 3, null, { timeout: 1500 });
-  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 3, null, { timeout: 1500 });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "started").length >= 4, null, { timeout: 1500 });
+  await page.waitForFunction(() => window.__boardAnimationSamples?.filter(sample => sample.type === "removed").length >= 4, null, { timeout: 1500 });
   const aiResult = await page.evaluate(() => {
     const samples = window.__boardAnimationSamples;
     const starts = samples.filter(sample => sample.type === "started");
     const ends = samples.filter(sample => sample.type === "removed");
-    const start = starts[2];
-    const end = ends[2];
+    const firstStart = starts[2];
+    const firstEnd = ends[2];
+    const secondStart = starts[3];
+    const secondEnd = ends[3];
     return {
-      start,
-      end,
-      propToFlightMs: Math.round((start.at - window.__aiTriggerAt) * 100) / 100,
-      elapsedMs: start && end ? Math.round((end.at - start.at) * 100) / 100 : null,
+      firstStart,
+      firstEnd,
+      secondStart,
+      secondEnd,
+      firstPropToFlightMs: Math.round((firstStart.at - window.__aiTriggerAt) * 100) / 100,
+      secondPropToFlightMs: Math.round((secondStart.at - window.__aiTriggerAt) * 100) / 100,
+      firstElapsedMs: firstStart && firstEnd ? Math.round((firstEnd.at - firstStart.at) * 100) / 100 : null,
+      secondElapsedMs: secondStart && secondEnd ? Math.round((secondEnd.at - secondStart.at) * 100) / 100 : null,
       visibleFlyingCheckersAfter: document.querySelectorAll(".flying-checker").length,
     };
   });
-  if (!aiResult.start || !aiResult.end || aiResult.start.animationCount !== 1 ||
-      !aiResult.start.durations.includes(145) || aiResult.propToFlightMs < 0 || aiResult.propToFlightMs > 250 ||
-      aiResult.elapsedMs < 145 || aiResult.elapsedMs > 500 || aiResult.visibleFlyingCheckersAfter !== 0 ||
-      errors.length) {
+  const aiFlights = [
+    { start: aiResult.firstStart, end: aiResult.firstEnd, delay: aiResult.firstPropToFlightMs, elapsed: aiResult.firstElapsedMs },
+    { start: aiResult.secondStart, end: aiResult.secondEnd, delay: aiResult.secondPropToFlightMs, elapsed: aiResult.secondElapsedMs },
+  ];
+  if (aiFlights.some(flight => !flight.start || !flight.end || flight.start.animationCount !== 1 ||
+      !flight.start.durations.includes(145) || flight.delay < 0 || flight.delay > 250 ||
+      flight.elapsed < 145 || flight.elapsed > 500) ||
+      aiResult.visibleFlyingCheckersAfter !== 0 || errors.length) {
     throw new Error(`External AI checker animation lifecycle failed: ${JSON.stringify({ playerResult, aiResult, errors })}`);
   }
-  console.log(`PASS real Play drag plus player and external-AI checker animations: 145ms duration; player flight ${playerResult.elapsedMs}ms; AI prop-to-flight ${aiResult.propToFlightMs}ms; AI flight ${aiResult.elapsedMs}ms; both checkers removed.`);
+  console.log(`PASS real Play drag plus player and external-AI checker animations: 145ms duration; player flight ${playerResult.elapsedMs}ms; AI flights ${aiResult.firstElapsedMs}ms/${aiResult.secondElapsedMs}ms; both AI checkers removed.`);
   await page.close();
 } finally {
   if (browser) await browser.close();
