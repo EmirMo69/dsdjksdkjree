@@ -192,7 +192,7 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
         && (score_w >= target_score || score_b >= target_score)
     {
         TurnPhase::MatchOver
-    } else if board.is_game_over() {
+    } else if state.board.is_game_over() {
         if dice.is_some() {
             return Err("A terminal XGID checker board cannot contain active dice.".into());
         }
