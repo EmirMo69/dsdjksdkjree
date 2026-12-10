@@ -797,6 +797,7 @@ export function App() {
               if (cancelled) return;
               // Never stall the live turn if the local cube API is unavailable.
               cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+                expectedState: snapshot.state,
                 expectedGeneration,
                 includeCube: true,
                 autoPlay,
@@ -804,6 +805,7 @@ export function App() {
             }
           } else {
             cubeSnap = await invoke<MatchSnapshot>("check_ai_turn_decision", {
+              expectedState: snapshot.state,
               expectedGeneration,
               includeCube: true,
               autoPlay,
