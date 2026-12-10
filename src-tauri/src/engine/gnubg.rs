@@ -453,17 +453,37 @@ impl GnuBgAdapter {
         state: &MatchState,
         lookahead_rolls: u8,
     ) -> Result<CubeHintAnalysis, String> {
+        self.analyze_cube_hint_with_met_path(state, lookahead_rolls, None)
+    }
+
+    /// Runs the same native cube analysis with an explicitly selected GNUbg MET.
+    /// This is useful for deterministic cross-engine comparisons; normal calls
+    /// preserve the user's GNUbg match-equity-table setting.
+    pub fn analyze_cube_hint_with_met_path(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+        met_path: Option<&str>,
+    ) -> Result<CubeHintAnalysis, String> {
         if state.dice.is_some() {
             return Err("Cube analysis requires a position without rolled dice.".into());
         }
+        let met_command = match met_path {
+            Some(path) if path.trim().is_empty() || path.contains('"') || path.contains('\n') || path.contains('\r') => {
+                return Err("GNUbg MET path must be non-empty and cannot contain quotes or line breaks.".into());
+            }
+            Some(path) => format!("set matchequitytable \"{}\"\n", path),
+            None => String::new(),
+        };
         let xgid = encode_xgid(state);
         let plies = lookahead_rolls.min(4);
         let version = self.detect_version().ok();
         let script = format!(
-            "set confirm new off\n\
+            "{met_command}set confirm new off\n\
              set evaluation cubedecision evaluation plies {plies}\n\
              set xgid {xgid}\n\
              hint",
+            met_command = met_command,
             plies = plies,
             xgid = xgid,
         );

@@ -265,6 +265,24 @@ fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
         post.double_take_equity, post.raw_output
     );
 
+    // HedgeHog's reference uses Kazaross-XG2. GNUbg installations can retain
+    // another user-selected MET, so repeat the identical position with the
+    // bundled Kazaross-XG2 table to isolate MET effects from depth/position.
+    let kazaross_met = "/usr/share/gnubg/met/Kazaross-XG2.xml";
+    if std::path::Path::new(kazaross_met).is_file() {
+        let post_kazaross = adapter
+            .analyze_cube_hint_with_met_path(&post_crawford, 2, Some(kazaross_met))
+            .expect("GNUbg should evaluate the same Post-Crawford position with Kazaross-XG2 MET");
+        println!(
+            "[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+            post_kazaross.proper_cube_action, post_kazaross.no_double_equity,
+            post_kazaross.double_pass_equity, post_kazaross.double_take_equity,
+            post_kazaross.raw_output
+        );
+    } else {
+        println!("[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] skipped: {kazaross_met} not installed");
+    }
+
     let post_offer = compare_cube_decision(
         "double_offer", post.no_double_equity, post.double_pass_equity, post.double_take_equity,
     ).expect("Post-Crawford GNUbg equities should classify Double or No Double");
