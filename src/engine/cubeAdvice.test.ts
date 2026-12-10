@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant } from "./cubeAdvice";
-import type { CubeDecisionMetadata, MatchState } from "../types/game";
+import type { CubeDecisionMetadata } from "./cubeAdvice";
+import type { MatchState } from "../types/game";
 
 const metadata: CubeDecisionMetadata = {
   decision_match_id: "match-1",
