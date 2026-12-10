@@ -16,7 +16,7 @@
       "reference": "HH/XG2",
       "status": "Partial",
       "phase": 1,
-      "notes": "Match Play and Crawford lifecycle are implemented for the current supported target lengths; the advertised 1–99/Unlimited range is not verified."
+      "notes": "Match Play is currently verified for 3/5/7/11-point targets with Crawford/Post-Crawford lifecycle; the advertised 1–99/Unlimited range is not verified."
     },
     {
       "id": "A3",

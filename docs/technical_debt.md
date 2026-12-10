@@ -14,15 +14,15 @@
    - Marked **Provisional** and **NOT equivalent to XG2 PR** until calibrated against an XG2 reference match corpus in Phase 5.
 
 4. **Match Equity Table (Kazaross-XG2) Source & License Status:**
-   - Source: Published Kazaross-XG2 table compiled by Neil Kazaross (documented in the eXtreme Gammon 2 manual `extremegammon.com/extremegammon2.pdf` and `bkgm.com`).
-   - Redistribution License Note: Although widely published as a standard reference table, its formal redistribution license for commercial/bundled distribution has not been independently verified yet and must be confirmed before public release.
+   - Numeric data source is pinned to GNU Backgammon's `Kazaross-XG2.xml` at commit `356a3e3c0694daad2ec2cbbddbe7995c0c8b51ec`.
+   - That XML explicitly permits copying and distribution, with or without modification, without royalty, provided its copyright and notice are preserved. The required Neil Kazaross / Michael Petch attribution is recorded in `THIRD_PARTY_NOTICES.md`. This verifies the table-data notice, not any eXtreme Gammon source code.
    - Exact tabulated data covers `1..=11` away (pre-Crawford) and `1..=10` away (Post-Crawford).
-   - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate` (never labeled as Kazaross-XG2 data); `>25` away returns `MetLookupStatus::Unavailable` and `mwc()` / `unit_mwc()` propagate `Err` without ever substituting `0.5`.
+   - Scores `12..=25` away use a Woolsey-style logistic approximation and are explicitly returned with `MetLookupStatus::Approximate`; `>25` away returns `MetLookupStatus::Unavailable`.
 
-5. **Windows Build Verification:**
-   - CI runs `npx tauri build --no-bundle` and verifies `backgammon-studio.exe` is produced (**Build Verification**). Interactive GUI launch smoke-testing on a Windows desktop session remains a manual/future verification step.
+5. **Windows Build / Installer Verification:**
+   - Ordinary push and pull-request CI does not build the NSIS installer or run install/launch/uninstall smoke tests. Those steps are opt-in through `workflow_dispatch` with `build_installer=true`. PR #116 runs skipped those steps; do not treat a green regression run as installer-release evidence.
 
-5. **Rollout Engine (Phase 3.1):**
+6. **Rollout Engine (Phase 3.1):**
    - Uses `Heuristic Playout Policy (No NN, Cubeless Only)` — Doubling Cube & Cubeful Rollout are not supported yet.
    - Stratified first-roll sampling + optional adaptive CI stopping -> CI is explicitly labeled `Approximate 95% CI (Stratified / Adaptive Stopping)`.
    - Unfinished games exceeding `max_steps_per_game` (2000) are excluded and counted in `unfinished_games` (never recorded as `0.0`).
@@ -30,7 +30,6 @@
 7. **GNU Backgammon Distribution (GPLv3):**
    - Integrated strictly via External Process (`gnubg -t -q`) with zero static/dynamic linking.
    - Installer/distribution packaging of optional GnuBG binary must comply with GPLv3 separate-program & source-offer requirements before release.
-
 
 8. **Retired Phase 4 neural prototype (2026-12-04):** The unused `src-tauri/src/neural` module, `pub mod neural` export, and `tests/phase4a_neural.rs` were removed from the release branch. The Phase 4 design document is retained as an archived historical record only. This prototype was not an active production engine and must not be represented as a shipped capability.
 
@@ -50,7 +49,7 @@
 - **Post-Crawford cubeful comparison:** on the same 7-point Post-Crawford opening OGID at 2-ply, GNUbg (Kazaross-XG2 MET, six-digit output) reports no-double EMG `0.380317` / MWC `0.336818`; HedgeHog reports EMG `0.392024` / native MWC `0.339429`. On a common Kazaross-XG2 pass anchor `0.488030`, HedgeHog converts to MWC `0.339675`, leaving a `0.002857` MWC gap. Probability-derived cubeless MWC differs by only `0.000214` on that common anchor; the remaining difference is predominantly the cubeful future-cube uplift (`0.003071` MWC). Both recommend Optional Double / Take. This is a measured engine difference, not yet proof that either engine is wrong.
 - **Reproducible dependency resolution:** neither `package-lock.json` nor `src-tauri/Cargo.lock` is tracked. CI uses `npm install` and unlocked Cargo commands. Generate and commit both lockfiles, then move CI to `npm ci` and `cargo --locked` before release.
 - **WebView hardening:** `src-tauri/tauri.conf.json` sets `app.security.csp = null`. A strict, tested Content Security Policy is not yet configured.
-- **Dependency audit policy:** the current Windows CI audit reported zero npm vulnerabilities (0 low/moderate/high/critical), but the workflow currently logs advisories rather than failing on high/critical findings.
+- **Dependency audit policy:** the current Windows CI audit reported zero npm vulnerabilities (0 low/moderate/high/critical). The latest workflow change now fails the Windows job if high or critical npm advisories are reported; moderate/low advisories remain visible in logs.
 - **Architecture / maintainability:** `src/App.tsx` is about 3,273 lines with 57 React hook calls; `game_commands.rs` is about 5,804 lines/225 functions; `match_state.rs` is about 2,687 lines/117 functions. These are maintainability risks, not confirmed functional defects; split only along complete feature boundaries with regression coverage.
 - **Documentation drift:** `feature_registry.json`, `WINDOWS_MVP_GUIDE.md`, the Phase 4B design, and the pre-implementation engine specification were stale relative to current code. This audit updates the registry and archive/status notes, but the full feature parity matrix still requires a row-by-row source/test review.
 
