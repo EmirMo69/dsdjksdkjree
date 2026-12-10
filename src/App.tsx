@@ -1664,17 +1664,38 @@ export function App() {
     const queued = pendingHint;
     setPendingHint(null);
 
-    // Tutor feedback is post-move. When its analysis was deferred because the
-    // computer owned the engine, the live position has already advanced, so
-    // evaluate the immutable pre-move snapshot without requiring it to remain
-    // the current board. Hints still needs the pre-commit position check below.
+    // Tutor's deferred pre-commit analysis must still hold the pending move
+    // when it is a Mistake/Blunder; do not silently downgrade it to post-move
+    // feedback after the shared engine becomes available.
     if (tutorMode === "tutor") {
-      void evaluateTutorDecision(
+      const evaluationEntry = startTutorEvaluation(
         queued.positionBefore,
         queued.steps,
         queued.positionOgid,
-        false,
       );
+      void evaluationEntry.promise.then((evaluation) => {
+        if (tutorRunIdRef.current !== evaluationEntry.runId || tutorMode !== "tutor") return;
+        const stillBeforeCommit = isTutorPositionCurrent(
+          snapshotRef.current?.ogid ?? null,
+          snapshotRef.current?.state ?? null,
+          queued.positionOgid,
+          queued.positionBefore,
+        );
+        if (!stillBeforeCommit) return;
+        if (getTutorPolicyAction("tutor", evaluation?.error_class) === "block_with_warning" && evaluation) {
+          const label = evaluation.error_class === "Blunder"
+            ? "اشتباه فاحش (Blunder)"
+            : "اشتباه (Mistake)";
+          setTutorWarning({
+            messageFa: `${label}. افت ارزش: ${formatTutorScoreLoss(evaluation.score_label, evaluation.equity_loss)}. ${evaluation.explanation_fa} بهترین حرکت: ${evaluation.best_move}`,
+            pendingSteps: queued.steps,
+            committed: false,
+            bestSteps: evaluation.best_steps ?? null,
+            showHint: false,
+            evaluation,
+          });
+        }
+      });
       return;
     }
 
