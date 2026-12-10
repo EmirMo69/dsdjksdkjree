@@ -88,8 +88,11 @@ fn validate_historical_cube_action(
     context: &CubeDecisionContext,
 ) -> Result<(), String> {
     let cube = &context.cube;
+    // A legal cube is a non-zero power of two below the maximum. Imported
+    // history must enforce the same invariant as live MatchState transitions.
+    let valid_cube_value = (1..64).contains(&cube.value) && cube.value.is_power_of_two();
     let valid_pre_double = || {
-        cube.value < 64
+        valid_cube_value
             && !context.is_crawford
             && cube.owner.map_or(true, |owner| owner == player)
             && (context.mode != GameMode::MatchPlay
@@ -107,7 +110,7 @@ fn validate_historical_cube_action(
                 "OGXM cube response has no matching historical double offer."
             )?;
             if player != offerer.opponent()
-                || cube.value >= 64
+                || !valid_cube_value
                 || context.is_crawford
                 || cube.owner.is_some_and(|owner| owner != offerer)
                 || (context.mode == GameMode::MatchPlay
@@ -733,6 +736,37 @@ mod ogxm_history_validation_tests {
         let record = state.move_history.last_mut().unwrap();
         record.action_type = "beaver_offer".into();
         assert!(validate_ogxm_history(&state).unwrap_err().contains("illegal historical beaver offer"));
+    }
+
+    #[test]
+    fn rejects_zero_and_non_power_of_two_cube_values_in_historical_decisions() {
+        let mut zero_pre_double = valid_history();
+        zero_pre_double.move_history[0]
+            .cube_context_before
+            .as_mut()
+            .unwrap()
+            .cube
+            .value = 0;
+        assert!(validate_ogxm_history(&zero_pre_double)
+            .unwrap_err()
+            .contains("pre-double decision"));
+
+        let mut invalid_double_response = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        invalid_double_response.phase = TurnPhase::NeedRollOrDouble;
+        invalid_double_response.offer_double().unwrap();
+        invalid_double_response.respond_double(true, false).unwrap();
+        invalid_double_response
+            .move_history
+            .last_mut()
+            .unwrap()
+            .cube_context_before
+            .as_mut()
+            .unwrap()
+            .cube
+            .value = 3;
+        assert!(validate_ogxm_history(&invalid_double_response)
+            .unwrap_err()
+            .contains("invalid historical offerer, responder, or cube state"));
     }
 
     #[test]
