@@ -8,8 +8,9 @@ export function getAvailableResignationLevels(
 ): ResignationLevel[] {
   const loserIndex = offerer === "White" ? 0 : 1;
   const winnerIndex = 1 - loserIndex;
-  // A gammon resignation is unavailable once either player has borne off.
-  const canGammon = board.off[loserIndex] === 0 && board.off[winnerIndex] === 0;
+  // A gammon requires only that the loser has borne off no checkers.
+  // The winner's borne-off count matters only for a backgammon.
+  const canGammon = board.off[loserIndex] === 0;
   const loserInWinnerHome = offerer === "White"
     ? board.points.slice(18, 24).some((count) => count > 0)
     : board.points.slice(0, 6).some((count) => count < 0);
