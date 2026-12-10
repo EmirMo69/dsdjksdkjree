@@ -242,7 +242,7 @@ impl MatchState {
                     || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
                         && self.board.off[offer.offered_by.index()] != 0)
                     || (offer.level == ResignationLevel::Backgammon
-                        && (self.board.off[offer.offered_by.opponent().index()] == 0
+                        && (self.board.off[offer.offered_by.opponent().index()] != 0
                             || (self.board.bar[offer.offered_by.index()] == 0
                                 && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))))
                 {
@@ -1774,6 +1774,24 @@ mod resignation_tests {
         backgammon.board.bar[Player::White.index()] = 1;
         backgammon.board.points[23] -= 1;
         assert!(backgammon.offer_resignation(ResignationLevel::Backgammon).is_ok());
+    }
+
+    #[test]
+    fn pending_backgammon_resignation_requires_opponent_to_have_borne_off_none() {
+        let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        valid.board = Board::empty();
+        valid.board.bar[Player::White.index()] = 1;
+        valid.board.off[Player::White.index()] = 14;
+        valid.board.set_relative_at(Player::Black, 1, 15);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_resignation(ResignationLevel::Backgammon).unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut invalid = valid;
+        invalid.board.off[Player::Black.index()] = 1;
+        invalid.board.set_relative_at(Player::Black, 1, 14);
+        assert!(invalid.board.is_valid());
+        assert!(invalid.validate_for_play().is_err());
     }
 }
 
