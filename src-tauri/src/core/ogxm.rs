@@ -193,8 +193,17 @@ fn validate_ogxm_history(state: &MatchState) -> Result<(), String> {
             return Err("OGXM non-resignation history record contains a resignation level.".into());
         }
         if let Some(level) = record.resignation_level {
-            let is_match_action = record.action_type.starts_with("match_resignation_");
-            if is_match_action != (level == ResignationLevel::Match) {
+            let is_match_response = matches!(
+                record.action_type.as_str(),
+                "match_resignation_accept" | "match_resignation_reject"
+            );
+            let is_single_game_response = matches!(
+                record.action_type.as_str(),
+                "resignation_accept" | "resignation_reject"
+            );
+            if (is_match_response && level != ResignationLevel::Match)
+                || (is_single_game_response && level == ResignationLevel::Match)
+            {
                 return Err("OGXM resignation level does not match its recorded action type.".into());
             }
             if level == ResignationLevel::Match
@@ -504,6 +513,18 @@ mod pre_action_board_ogxm_tests {
         let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
         assert_eq!(decoded.move_history[0].resignation_level, Some(ResignationLevel::Gammon));
         assert_eq!(decoded.move_history[1].resignation_level, Some(ResignationLevel::Gammon));
+    }
+
+    #[test]
+    fn ogxm_round_trip_preserves_whole_match_resignation_level() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Match).unwrap();
+        state.respond_resignation(false).unwrap();
+
+        let decoded = decode_ogxm(&encode_ogxm(&state).unwrap()).unwrap();
+        assert_eq!(decoded.move_history[0].resignation_level, Some(ResignationLevel::Match));
+        assert_eq!(decoded.move_history[1].resignation_level, Some(ResignationLevel::Match));
     }
 
     #[test]
