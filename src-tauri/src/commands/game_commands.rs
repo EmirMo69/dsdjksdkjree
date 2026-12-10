@@ -3124,6 +3124,57 @@ pub fn cancel_ai_turn(app: State<AppState>) -> Result<MatchSnapshot, String> {
     Ok(snapshot)
 }
 
+fn is_ai_controlled_decision(state: &MatchState, vs_computer: bool, auto_play: bool) -> bool {
+    let decision_player = if state.phase == TurnPhase::ResignationOffered {
+        match state.resignation_offer {
+            Some(offer) => offer.offered_by.opponent(),
+            None => return false,
+        }
+    } else {
+        state.turn
+    };
+    auto_play || (vs_computer && decision_player == Player::Black)
+}
+
+#[cfg(test)]
+mod ai_decision_control_tests {
+    use super::*;
+
+    #[test]
+    fn resignation_decision_belongs_to_the_responder_not_the_offerer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::ResignationOffered;
+        state.turn = Player::White;
+        state.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        assert!(is_ai_controlled_decision(&state, true, false));
+
+        state.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::Black,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        assert!(!is_ai_controlled_decision(&state, true, false));
+        assert!(is_ai_controlled_decision(&state, false, true));
+    }
+
+    #[test]
+    fn cube_and_checker_decisions_follow_the_active_turn_owner() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::CubeOffered;
+        state.turn = Player::Black;
+        assert!(is_ai_controlled_decision(&state, true, false));
+        state.turn = Player::White;
+        assert!(!is_ai_controlled_decision(&state, true, false));
+        state.phase = TurnPhase::NeedMove;
+        state.turn = Player::Black;
+        assert!(is_ai_controlled_decision(&state, true, false));
+    }
+}
+
 /// Executes a full AI turn for the active player (responds to cube if offered, rolls dice if needed,
 /// chooses the best move via GNUbg if ready or native heuristic otherwise, and applies it).
 #[tauri::command]
@@ -3131,6 +3182,7 @@ pub async fn play_ai_turn(
     app: State<'_, AppState>,
     expected_state: MatchState,
     expected_generation: u64,
+    auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     let ai_turn_generation = expected_generation;
     // Bind this IPC request to the exact position that caused the frontend to
@@ -3138,8 +3190,10 @@ pub async fn play_ai_turn(
     // request is queued while the board changes through another command.
     {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         if app.ai_turn_generation.load(Ordering::SeqCst) != expected_generation
             || !same_match_decision_position(&guard, &expected_state, expected_state.phase)
+            || !is_ai_controlled_decision(&guard, vs_computer, auto_play)
         {
             return Ok(build_snapshot(&guard));
         }

@@ -707,7 +707,7 @@ export function App() {
         if (phase === "ResignationOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration });
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration, autoPlay });
           if (!cancelled) {
             if (
               (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") &&
@@ -729,7 +729,7 @@ export function App() {
         if (phase === "CubeOffered" || phase === "BeaverOffered") {
           await sleep(pace.decision);
           if (cancelled) return;
-          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration });
+          const nextSnap = await invoke<MatchSnapshot>("play_ai_turn", { expectedState: snapshot.state, expectedGeneration, autoPlay });
           if (!cancelled) {
             if (nextSnap.state.phase === "GameOver" || nextSnap.state.phase === "MatchOver") {
               playCubeDropSound();
