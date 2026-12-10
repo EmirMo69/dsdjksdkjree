@@ -715,6 +715,10 @@ mod ogxm_history_validation_tests {
         context.cube.offered_by = Some(Player::White);
         context.cube.owner = Some(Player::Black);
         assert!(validate_ogxm_history(&offer).unwrap_err().contains("pending historical cube offer"));
+        let context = offer.move_history[0].cube_context_before.as_ref().unwrap();
+        assert!(validate_historical_cube_action("double_take", Player::Black, context)
+            .unwrap_err()
+            .contains("invalid historical offerer"));
     }
 
     #[test]
