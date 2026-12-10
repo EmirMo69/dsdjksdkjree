@@ -12,7 +12,7 @@ import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
 import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
-import { getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
+import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
 import { getReplayCube } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
@@ -1682,8 +1682,15 @@ export function App() {
           queued.positionOgid,
           queued.positionBefore,
         );
-        if (!stillBeforeCommit) return;
-        if (getTutorPolicyAction("tutor", evaluation?.error_class) === "block_with_warning" && evaluation) {
+        const outcome = getDeferredTutorOutcome(stillBeforeCommit, evaluation?.error_class);
+        if (outcome === "discard") return;
+        if (outcome === "confirm_again") {
+          setStatusMsg(evaluation
+            ? "تحلیل Tutor کامل شد و به آستانهٔ توقف نرسید؛ حرکت هنوز ثبت نشده است. برای ثبت دوباره تأیید کنید."
+            : "تحلیل Tutor در دسترس نبود یا نتیجه نامشخص بود؛ حرکت هنوز ثبت نشده است. برای ثبت دوباره تأیید کنید.");
+          return;
+        }
+        if (outcome === "warn" && evaluation) {
           const label = evaluation.error_class === "Blunder"
             ? "اشتباه فاحش (Blunder)"
             : "اشتباه (Mistake)";
