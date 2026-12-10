@@ -1177,7 +1177,66 @@ Proper cube action: No double, take (24.2%)";
             .analyze_cube_hint(&match_state, 0)
             .expect("GNUbg should evaluate match-play cube decisions with the recorded score");
         assert!(match_cube.no_double_equity.is_finite());
+        assert!(match_cube.double_pass_equity.is_finite());
+        assert!(match_cube.double_take_equity.is_finite());
         assert!(match_cube.raw_output.contains("Double, pass"));
+        println!(
+            "GNUbg Match Play pre-Crawford score 3-5: action={:?}, no-double={:.6}, pass={:.6}, take={:.6}",
+            match_cube.proper_cube_action,
+            match_cube.no_double_equity,
+            match_cube.double_pass_equity,
+            match_cube.double_take_equity
+        );
+
+        // Compare a genuine Post-Crawford trailer cube decision against the
+        // real GNUbg CLI. White is one-away; Black (on roll) is three-away.
+        let mut post_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        post_crawford.phase = TurnPhase::NeedRollOrDouble;
+        post_crawford.score = [6, 4];
+        post_crawford.crawford_used = true;
+        post_crawford.turn = Player::Black;
+        assert!(post_crawford.can_double());
+        let post_crawford_cube = adapter
+            .analyze_cube_hint(&post_crawford, 0)
+            .expect("GNUbg should evaluate the trailing player's Post-Crawford cube");
+        assert!(post_crawford_cube.no_double_equity.is_finite());
+        assert!(post_crawford_cube.double_pass_equity.is_finite());
+        assert!(post_crawford_cube.double_take_equity.is_finite());
+        println!(
+            "GNUbg Post-Crawford trailer (6-4): action={:?}, no-double={:.6}, pass={:.6}, take={:.6}",
+            post_crawford_cube.proper_cube_action,
+            post_crawford_cube.no_double_equity,
+            post_crawford_cube.double_pass_equity,
+            post_crawford_cube.double_take_equity
+        );
+
+        // A centered two-cube at a live 2-2 score is a separate cube-value
+        // boundary; GNUbg must preserve the cube stake in its XGID analysis.
+        let mut centered_two_cube = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        centered_two_cube.phase = TurnPhase::NeedRollOrDouble;
+        centered_two_cube.score = [2, 2];
+        centered_two_cube.cube.value = 2;
+        let centered_cube = adapter
+            .analyze_cube_hint(&centered_two_cube, 0)
+            .expect("GNUbg should evaluate a centered two-point cube in Match Play");
+        assert!(centered_cube.no_double_equity.is_finite());
+        assert!(centered_cube.double_pass_equity.is_finite());
+        assert!(centered_cube.double_take_equity.is_finite());
+        println!(
+            "GNUbg Match Play centered 2-cube (2-2): action={:?}, no-double={:.6}, pass={:.6}, take={:.6}",
+            centered_cube.proper_cube_action,
+            centered_cube.no_double_equity,
+            centered_cube.double_pass_equity,
+            centered_cube.double_take_equity
+        );
+
+        // During the actual Crawford game, cube decisions are forbidden by
+        // the rules; the next game is Post-Crawford instead.
+        let mut crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        crawford.phase = TurnPhase::NeedRollOrDouble;
+        crawford.score = [6, 3];
+        crawford.is_crawford = true;
+        assert!(!crawford.can_double());
 
         // Beaver response: the original doubler is on roll, but the
         // beaverer owns the four-times cube. GNUbg must still return the
