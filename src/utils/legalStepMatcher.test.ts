@@ -60,14 +60,14 @@ describe("computePlayableNextSteps", () => {
     const roll: DiceRoll = { d1: 3, d2: 6 };
     const forcedStep: CheckerStep = { from: 3, to: 0, hit: false };
     const forcedBoard: Board = {
-      points: Array.from({ length: 24 }, (_, index) => index === 2 ? 1 : 0),
+      points: Array.from({ length: 24 }, (_, index) => index === 2 ? 1 : index === 23 ? -1 : 0),
       bar: [0, 0],
-      off: [14, 15],
+      off: [14, 14],
     };
     const finalBoard: Board = {
-      points: Array.from({ length: 24 }, () => 0),
+      points: Array.from({ length: 24 }, (_, index) => index === 23 ? -1 : 0),
       bar: [0, 0],
-      off: [15, 15],
+      off: [15, 14],
     };
     const legal: MoveSequence[] = [
       { steps: [forcedStep], resulting_board: finalBoard },
@@ -81,9 +81,9 @@ describe("computePlayableNextSteps", () => {
 
   it("marks the actual low die for a lower-point bear-off when a higher checker blocks overshoot", () => {
     const start: Board = {
-      points: Array.from({ length: 24 }, (_, index) => index === 3 || index === 0 ? 1 : 0),
+      points: Array.from({ length: 24 }, (_, index) => index === 3 || index === 0 ? 1 : index === 23 ? -1 : 0),
       bar: [0, 0],
-      off: [13, 15],
+      off: [13, 14],
     };
     const first: CheckerStep = { from: 1, to: 0, hit: false };
     const second: CheckerStep = { from: 4, to: 0, hit: false };
@@ -121,6 +121,11 @@ describe("tryApplyStep input parity with Rust", () => {
     for (const from of [0, 26, 1.5, Number.NaN]) {
       expect(tryApplyStep(validBoard, "White", from, 1)).toBeNull();
     }
+  });
+
+  it("rejects impossible positions where both players have borne off all checkers", () => {
+    const invalid = { ...validBoard, off: [15, 15] as [number, number] };
+    expect(tryApplyStep(invalid, "White", 8, 1)).toBeNull();
   });
 
   it("rejects malformed boards just like the Rust move generator", () => {

@@ -32,6 +32,7 @@ function isValidBoard(board: Board): boolean {
     (count) => Number.isInteger(count) && count >= -15 && count <= 15
   )) return false;
   if (board.bar.some((count) => count < 0) || board.off.some((count) => count < 0)) return false;
+  if (board.off[0] === 15 && board.off[1] === 15) return false;
 
   const white = board.bar[0] + board.off[0] +
     board.points.reduce((total, count) => total + Math.max(0, count), 0);
