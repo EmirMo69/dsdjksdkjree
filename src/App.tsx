@@ -14,7 +14,7 @@ import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPosition
 import { formatTutorErrorClass, formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
-import { getReplayCube } from "./engine/replayState";
+import { getReplayCube, getReplayResignationOffer, getReplayResignationPhase } from "./engine/replayState";
 import { getAnalysisPositionKey, isAnalysisPositionCurrent } from "./engine/analysisFreshness";
 import { getDeferredHintsOutcome, isCompleteLegalMove, shouldDeferHintsUntilAiIdle } from "./engine/hintsScheduling";
 import { DEFAULT_AI_STEP_DELAY_MS, INSTANT_AI_STEP_DELAY_MS, createCancellableSleep, getAutoPlayStepWaitMs, getAutoPlayTiming, shouldAutoPlayStartAnotherGame, shouldCancelComputerTurnOnAutoPlayStop, shouldCancelComputerTurnBeforeModeSwitch, shouldRunComputerTurn } from "./engine/autoPlay";
@@ -2439,9 +2439,10 @@ export function App() {
             turn={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].player : state.turn}
             phase={
               replayIndex !== null
-                ? (replayBefore
-                    ? (state.move_history[replayIndex]?.dice ? "NeedMove" : "NeedRollOrDouble")
-                    : "NeedMove")
+                ? (getReplayResignationPhase(state.move_history[replayIndex], replayBefore) ??
+                    (replayBefore
+                      ? (state.move_history[replayIndex]?.dice ? "NeedMove" : "NeedRollOrDouble")
+                      : "NeedMove"))
                 : state.phase
             }
             dice={replayIndex !== null && state.move_history[replayIndex] ? state.move_history[replayIndex].dice : state.dice}
@@ -2553,7 +2554,11 @@ export function App() {
               runAction("respond_double", { take, isBeaver })
             }
             onRespondBeaver={(take) => runAction("respond_beaver", { take })}
-            resignationOffer={state.resignation_offer}
+            resignationOffer={
+              replayIndex !== null
+                ? getReplayResignationOffer(state.move_history[replayIndex], replayBefore)
+                : state.resignation_offer
+            }
             onRespondResignation={(accept) =>
               runAction("respond_resignation", { accept }, accept ? "انصراف پذیرفته شد." : "انصراف رد شد؛ بازی ادامه دارد.")
             }

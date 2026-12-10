@@ -1,4 +1,4 @@
-import type { CubeState, TurnRecord } from "../types/game";
+import type { CubeState, ResignationOffer, TurnPhase, TurnRecord } from "../types/game";
 
 /**
  * Reconstructs the cube after a recorded action for board replay.
@@ -35,4 +35,56 @@ export function getReplayCube(record: TurnRecord | null | undefined, fallback: C
       break;
   }
   return cube;
+}
+
+
+const RESIGNATION_RESPONSE_ACTIONS = new Set([
+  "resignation_accept",
+  "resignation_reject",
+  "match_resignation_accept",
+  "match_resignation_reject",
+]);
+
+function resignationResumePhase(record: TurnRecord): TurnPhase {
+  return record.dice ? "NeedMove" : "NeedRollOrDouble";
+}
+
+/** Rebuild the offer shown at a historical point without consulting live MatchState. */
+export function getReplayResignationOffer(
+  record: TurnRecord | null | undefined,
+  before: boolean,
+): ResignationOffer | null {
+  if (!record?.resignation_level) return null;
+  if (record.action_type === "resignation_offer") {
+    return before
+      ? null
+      : {
+          offered_by: record.player,
+          level: record.resignation_level,
+          resume_phase: resignationResumePhase(record),
+        };
+  }
+  if (RESIGNATION_RESPONSE_ACTIONS.has(record.action_type) && before) {
+    return {
+      offered_by: record.player === "White" ? "Black" : "White",
+      level: record.resignation_level,
+      resume_phase: resignationResumePhase(record),
+    };
+  }
+  return null;
+}
+
+/** Historical resignation events have phases that cannot be inferred from dice alone. */
+export function getReplayResignationPhase(
+  record: TurnRecord | null | undefined,
+  before: boolean,
+): TurnPhase | null {
+  if (!record) return null;
+  if (record.action_type === "resignation_offer") {
+    return before ? resignationResumePhase(record) : "ResignationOffered";
+  }
+  if (!RESIGNATION_RESPONSE_ACTIONS.has(record.action_type)) return null;
+  if (before) return "ResignationOffered";
+  if (record.action_type.endsWith("_reject")) return resignationResumePhase(record);
+  return record.resignation_level === "Match" ? "MatchOver" : "GameOver";
 }
