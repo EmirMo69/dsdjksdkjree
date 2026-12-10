@@ -605,11 +605,11 @@ export const Board: React.FC<BoardProps> = ({
     if (dice?.d1 === dice?.d2) return candidates[0];
     const [leftDie, rightDie] = diceOrder;
     if (!usedFlags[0]) {
-      const left = candidates.find((step) => stepMatchesDie(step, leftDie));
+      const left = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, leftDie));
       if (left) return left;
     }
     if (!usedFlags[1]) {
-      const right = candidates.find((step) => stepMatchesDie(step, rightDie));
+      const right = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, rightDie));
       if (right) return right;
     }
     return candidates[0];
