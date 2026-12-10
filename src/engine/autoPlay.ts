@@ -91,13 +91,15 @@ export function shouldRunComputerTurn(
   aiAlreadyRunning: boolean,
   resumePromptOpen: boolean,
   replayActive: boolean,
+  autoPlayStopping = false,
 ): boolean {
   return (vsComputer || autoPlay) &&
     hasSnapshot &&
     !homeScreenOpen &&
     !aiAlreadyRunning &&
     !resumePromptOpen &&
-    !replayActive;
+    !replayActive &&
+    !autoPlayStopping;
 }
 
 
