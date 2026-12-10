@@ -238,7 +238,7 @@ export function App() {
     catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
   const [autoPlay, setAutoPlay] = useState(false);
-  const autoPlayStoppingRef = useRef(false);
+  const aiCycleStoppingRef = useRef(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
     try {
       return window.localStorage?.getItem("bg_auto_play_scope") === "whole_match" ? "whole_match" : "one_game";
@@ -638,7 +638,7 @@ export function App() {
 
   useEffect(() => {
     if (!snapshot) return;
-    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null, autoPlayStoppingRef.current)) return;
+    if (!shouldRunComputerTurn(vsComputer, autoPlay, true, homeScreen, aiRunningRef.current, resumePrompt !== null, replayIndex !== null, aiCycleStoppingRef.current)) return;
     const { turn, phase, cube, dice, resignation_offer } = snapshot.state;
     // Manual play uses the visible Re-roll Opening action; Auto-play re-rolls
     // through this loop. Never run both paths for the same tie.
@@ -1918,9 +1918,17 @@ export function App() {
               // Do not hand the board to a human until the backend has invalidated
               // the in-flight computer decision and returned its authoritative state.
               if (shouldCancelComputerTurnBeforeModeSwitch(next, autoPlay, currentDecisionPlayer)) {
+                if (aiCycleStoppingRef.current) return;
+                aiCycleStoppingRef.current = true;
                 void cancelAiTurn()
-                  .then(applyModeChange)
-                  .catch((error) => setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`));
+                  .then(() => {
+                    applyModeChange();
+                    aiCycleStoppingRef.current = false;
+                  })
+                  .catch((error) => {
+                    aiCycleStoppingRef.current = false;
+                    setErrorMsg(`توقف نوبت رایانه ناموفق بود: ${String(error)}`);
+                  });
                 return;
               }
               applyModeChange();
@@ -1935,18 +1943,19 @@ export function App() {
             aria-pressed={autoPlay}
             onClick={() => {
               if (autoPlay && shouldCancelComputerTurnOnAutoPlayStop(vsComputer, currentDecisionPlayer)) {
+                if (aiCycleStoppingRef.current) return;
                 // Keep the board non-interactive until Rust confirms cancellation;
                 // otherwise a human move can race the stale Auto-play snapshot.
                 // Block replacement effects synchronously while Rust invalidates
                 // the active generation and returns its authoritative snapshot.
-                autoPlayStoppingRef.current = true;
+                aiCycleStoppingRef.current = true;
                 void cancelAiTurn()
                   .then(() => {
-                    autoPlayStoppingRef.current = false;
+                    aiCycleStoppingRef.current = false;
                     setAutoPlay(false);
                   })
                   .catch((error) => {
-                    autoPlayStoppingRef.current = false;
+                    aiCycleStoppingRef.current = false;
                     setErrorMsg(`توقف اجرای خودکار ناموفق بود: ${String(error)}`);
                   });
                 return;
