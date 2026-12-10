@@ -70,7 +70,7 @@ function AnimationFixture() {
         canDouble={false}
         beaverAllowed={false}
         pipWhite={14}
-        pipBlack={0}
+        pipBlack={1}
         legalMoves={legalMoves}
         externalPendingSteps={aiPendingSteps}
         interactiveTurn={false}
