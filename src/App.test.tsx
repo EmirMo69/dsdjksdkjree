@@ -5,6 +5,7 @@ import type { Board as BoardType, CubeDecisionContext, EngineInfo, MatchSnapshot
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   getMoves: vi.fn(),
+  getCubeDecision: vi.fn(),
   interrupt: vi.fn(),
   interruptSingle: vi.fn(),
   dispose: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("./engine/hedgehog", () => ({
     dispose: mocks.dispose,
     preloadModel: mocks.preloadModel,
     getMoves: mocks.getMoves,
-    getCubeDecision: vi.fn(),
+    getCubeDecision: mocks.getCubeDecision,
   },
   hedgeHogSharded: {
     interrupt: mocks.interrupt,
@@ -191,6 +192,7 @@ beforeEach(() => {
   generation = 0;
   mocks.invoke.mockReset();
   mocks.getMoves.mockReset().mockResolvedValue([]);
+  mocks.getCubeDecision.mockReset();
   mocks.interrupt.mockReset();
   mocks.interruptSingle.mockReset();
   mocks.dispose.mockReset();
@@ -379,6 +381,21 @@ describe("Play integration", () => {
       expect(board.getAttribute("data-turn")).toBe("White");
       expect(board.getAttribute("data-cube-value")).toBe("4");
       expect(board.getAttribute("data-beaver-allowed")).toBe("true");
+    });
+  });
+
+  it("binds the GNUbg cube fallback to the exact HedgeHog decision position", async () => {
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({ turn: "Black", phase: "NeedRollOrDouble" });
+    currentSnapshot.can_double = true;
+    mocks.getCubeDecision.mockRejectedValueOnce(new Error("cube worker unavailable"));
+
+    render(<App />);
+    await waitFor(() => {
+      const fallbackCall = mocks.invoke.mock.calls.find(([command]) => command === "check_ai_turn_decision");
+      expect(fallbackCall).toBeDefined();
+      expect(fallbackCall?.[1]?.expectedState).toEqual(currentSnapshot.state);
+      expect(fallbackCall?.[1]?.expectedGeneration).toBeGreaterThan(0);
     });
   });
 
