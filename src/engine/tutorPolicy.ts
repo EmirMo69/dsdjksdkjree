@@ -49,3 +49,17 @@ export function isTutorPositionCurrent(
     currentOgid === expectedOgid &&
     JSON.stringify(currentState) === JSON.stringify(expectedState);
 }
+
+export type DeferredTutorOutcome = "discard" | "warn" | "confirm_again";
+
+/** Deferred Tutor analysis must never silently register a staged move. */
+export function getDeferredTutorOutcome(
+  stillBeforeCommit: boolean,
+  classification: TutorClassification | null | undefined,
+  holdFrom: TutorHoldFrom = "errors",
+): DeferredTutorOutcome {
+  if (!stillBeforeCommit) return "discard";
+  return getTutorPolicyAction("tutor", classification, holdFrom) === "block_with_warning"
+    ? "warn"
+    : "confirm_again";
+}
