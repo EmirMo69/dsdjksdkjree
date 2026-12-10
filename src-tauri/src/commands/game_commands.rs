@@ -863,6 +863,40 @@ mod ai_move_freshness_tests {
     }
 
     #[test]
+    fn pre_roll_cube_fallback_rejects_a_replaced_decision_position() {
+        let mut expected = expected_ai_position();
+        expected.phase = TurnPhase::NeedRollOrDouble;
+        expected.dice = None;
+
+        let mut changed = expected.clone();
+        changed.score[0] += 1;
+        assert!(!same_match_decision_position(
+            &changed,
+            &expected,
+            TurnPhase::NeedRollOrDouble,
+        ));
+
+        let mut changed_history = expected.clone();
+        changed_history.move_history.push(crate::core::TurnRecord {
+            game_number: expected.game_number,
+            turn_index: expected.turn_index,
+            player: expected.turn,
+            action_type: "no_double".into(),
+            resignation_level: None,
+            dice: None,
+            steps: vec![],
+            board_before: Some(expected.board.clone()),
+            cube_context_before: Some(expected.cube_decision_context()),
+            board_after: expected.board.clone(),
+        });
+        assert!(!same_match_decision_position(
+            &changed_history,
+            &expected,
+            TurnPhase::NeedRollOrDouble,
+        ));
+    }
+
+    #[test]
     fn ai_move_result_is_rejected_when_the_board_changes_during_analysis() {
         let expected = expected_ai_position();
         let mut changed = expected.clone();
