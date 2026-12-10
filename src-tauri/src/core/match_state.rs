@@ -844,28 +844,6 @@ impl MatchState {
         }
     }
 
-    #[test]
-    fn awarding_a_game_saturates_cumulative_money_game_score_instead_of_wrapping() {
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        state.score[Player::White.index()] = u32::MAX - 1;
-
-        state.award_game(Player::White, GameOutcomeType::Normal, 3);
-
-        assert_eq!(state.score[Player::White.index()], u32::MAX);
-        assert_eq!(state.phase, TurnPhase::GameOver);
-    }
-
-    #[test]
-    fn reaching_the_maximum_match_target_does_not_overflow_the_score() {
-        let mut state = MatchState::new(GameMode::MatchPlay, u32::MAX, false, false);
-        state.score[Player::White.index()] = u32::MAX - 1;
-
-        state.award_game(Player::White, GameOutcomeType::Normal, 3);
-
-        assert_eq!(state.score[Player::White.index()], u32::MAX);
-        assert_eq!(state.phase, TurnPhase::MatchOver);
-    }
-
     pub fn start_next_game(&mut self) -> Result<(), String> {
         if self.phase != TurnPhase::GameOver {
             return Err("Current game is not over.".into());
@@ -900,6 +878,33 @@ impl MatchState {
     }
 }
 
+
+#[cfg(test)]
+mod score_saturation_tests {
+    use super::*;
+
+    #[test]
+    fn awarding_a_game_saturates_cumulative_money_game_score_instead_of_wrapping() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.score[Player::White.index()] = u32::MAX - 1;
+
+        state.award_game(Player::White, GameOutcomeType::Normal, 3);
+
+        assert_eq!(state.score[Player::White.index()], u32::MAX);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn reaching_the_maximum_match_target_does_not_overflow_the_score() {
+        let mut state = MatchState::new(GameMode::MatchPlay, u32::MAX, false, false);
+        state.score[Player::White.index()] = u32::MAX - 1;
+
+        state.award_game(Player::White, GameOutcomeType::Normal, 3);
+
+        assert_eq!(state.score[Player::White.index()], u32::MAX);
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+    }
+}
 
 #[cfg(test)]
 mod play_transition_atomicity_tests {
