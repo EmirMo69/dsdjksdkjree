@@ -875,6 +875,9 @@ export const Board: React.FC<BoardProps> = ({
     if (clearPendingTrigger > 0 && pendingSteps.length > 0) {
       dragSessionRef.current = null;
       cancelPendingAutoCommit();
+      for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
+      pendingTimersRef.current.clear();
+      autoCommitTimerRef.current = null;
       playUndoSound();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
