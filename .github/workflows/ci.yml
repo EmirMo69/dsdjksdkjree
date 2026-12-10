@@ -2,9 +2,6 @@ name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 run-name: Backgammon validation (${{ github.event_name }})
 # Feature branches run regression and Windows runtime checks; installer build/sign/install remains opt-in via workflow_dispatch.
 
-permissions:
-  contents: write
-
 concurrency:
   group: backgammon-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -23,45 +20,6 @@ on:
         default: false
 
 jobs:
-  dependency-lockfile-snapshot:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.12"
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-      - name: Generate npm lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Generate Cargo lockfile
-        working-directory: src-tauri
-        run: cargo generate-lockfile
-      - name: Commit generated lockfiles to the feature branch
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json src-tauri/Cargo.lock
-          if git diff --cached --quiet; then
-            echo "Dependency lockfiles are already current."
-          else
-            git commit -m "build: pin npm and Rust dependencies"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-      - name: Upload generated lockfiles for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-lockfiles-bootstrap
-          path: |
-            package-lock.json
-            src-tauri/Cargo.lock
-          if-no-files-found: error
-          retention-days: 1
-
   frontend-unit-regression:
     runs-on: ubuntu-24.04
     steps:
@@ -72,7 +30,7 @@ jobs:
         with:
           node-version: "22.12"
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
       - name: Validate restrictive Tauri WebView CSP
         run: npm run test:csp
       - name: Run complete frontend regression suite
@@ -88,7 +46,7 @@ jobs:
         with:
           node-version: "22.12"
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
       - name: Test board input, dice presentation, hints and Tutor feedback
         run: npx vitest run src/components/__tests__/Board.dragAndDrop.test.tsx src/components/__tests__/BoardDice.colors.test.tsx src/components/__tests__/HintPanel.test.tsx src/components/__tests__/TutorFeedbackDetails.test.tsx src/App.test.tsx
 
@@ -102,7 +60,7 @@ jobs:
         with:
           node-version: "22.12"
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
       - name: TypeScript and production bundle
         run: npm run build
 
@@ -131,7 +89,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Run complete Rust Play core regression suite
         working-directory: src-tauri
-        run: cargo test --lib --verbose
+        run: cargo test --locked --lib --verbose
 
   windows-build-and-regression:
     runs-on: windows-latest
@@ -160,8 +118,8 @@ jobs:
       - name: Install frontend dependencies, TypeScript check, Vitest & Vite build
         shell: powershell
         run: |
-          npm install
-          if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
           npm run test:csp
           if ($LASTEXITCODE -ne 0) { throw "Tauri WebView CSP validation failed." }
           npm test
@@ -190,7 +148,7 @@ jobs:
       - name: Run real HedgeHog WASM worker smoke test in Chromium
         shell: powershell
         run: |
-          npm install --no-save playwright
+          npm install --no-save --package-lock=false playwright
           npx playwright install chromium
           $server = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npx vite --host 127.0.0.1 --port 4173 --strictPort" -PassThru -RedirectStandardOutput vite-smoke.log -RedirectStandardError vite-smoke-error.log
           try {
@@ -251,7 +209,7 @@ jobs:
         run: |
           $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
           if (!$env:GNUBG_TEST_EXECUTABLE -or !(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "CI-only GNUbg CLI is missing." }
-          cargo test --verbose -- --nocapture
+          cargo test --locked --verbose -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
           python ../scripts/verify_movegen.py
           if ($LASTEXITCODE -ne 0) { throw "Independent 18-position hit-risk move-generation oracle failed." }
@@ -435,5 +393,5 @@ jobs:
 
       - name: Run GNU Backgammon integration tests against real CLI
         working-directory: src-tauri
-        run: cargo test --test gnubg_integration -- --ignored --nocapture
+        run: cargo test --locked --test gnubg_integration -- --ignored --nocapture
 
