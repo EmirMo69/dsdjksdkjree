@@ -1975,8 +1975,7 @@ export function App() {
               <select value={activeEngine} onChange={async (e) => {
                 const next = e.target.value as EngineKind;
                 try {
-                  const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
-                  setSnapshot(cancelled);
+                  await cancelAiTurn();
                   if (next !== "hedgehog") {
                     await invoke("set_active_engine_kind", { kind: next });
                   }
@@ -2015,9 +2014,8 @@ export function App() {
                 <select value={hedgehogModel} onChange={async (e) => {
                   const next = e.target.value as HedgeHogModelId;
                   try {
-                    const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
-                    setSnapshot(cancelled);
-                    setHedgehogModel(next);
+                    await cancelAiTurn();
+                      setHedgehogModel(next);
                     try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
                     clearHintResult();
                   } catch (error) {
@@ -2769,7 +2767,7 @@ export function App() {
             hedgehogModel={hedgehogModel}
             onHedgehogModelChange={async (model) => {
               try {
-                const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                await cancelAiTurn();
                 setSnapshot(cancelled);
                 setHedgehogModel(model);
                 try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
@@ -2781,7 +2779,7 @@ export function App() {
             }}
             onEngineChange={async (next) => {
               try {
-                const cancelled = await invoke<MatchSnapshot>("cancel_ai_turn");
+                await cancelAiTurn();
                 setSnapshot(cancelled);
                 if (next !== "hedgehog") {
                   await invoke("set_active_engine_kind", { kind: next });
