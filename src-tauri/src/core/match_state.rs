@@ -707,6 +707,9 @@ impl MatchState {
             return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
         }
         if level == ResignationLevel::Backgammon {
+            if self.board.off[loser.opponent().index()] != 0 {
+                return Err("Backgammon resignation is unavailable after the opponent has borne off a checker.".into());
+            }
             let loser_in_winner_home = self.board.bar[loser.index()] > 0
                 || (19..=24u8).any(|point| self.board.relative_at(loser, point) > 0);
             if !loser_in_winner_home {
@@ -750,6 +753,7 @@ impl MatchState {
             ResignationLevel::Single => true,
             ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0,
             ResignationLevel::Backgammon => self.board.off[offer.offered_by.index()] == 0
+                && self.board.off[offer.offered_by.opponent().index()] == 0
                 && (self.board.bar[offer.offered_by.index()] > 0 || (19..=24u8).any(|p| self.board.relative_at(offer.offered_by, p) > 0)),
         };
         if offer.offered_by != self.turn || !valid_resume || !valid_level {
@@ -1340,6 +1344,35 @@ mod beaver_tests {
 #[cfg(test)]
 mod resignation_tests {
     use super::*;
+
+    #[test]
+    fn backgammon_resignation_requires_the_winner_to_have_borne_off_no_checkers() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 1, 14);
+        board.set_relative_at(Player::Black, 1, 14);
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::Black.index()] = 1;
+        assert!(board.is_valid());
+
+        let mut offered = MatchState::new(GameMode::FreePlay, 0, false, false);
+        offered.board = board.clone();
+        offered.phase = TurnPhase::NeedRollOrDouble;
+        let before_offer = serde_json::to_value(&offered).unwrap();
+        assert!(offered.offer_resignation(ResignationLevel::Backgammon).is_err());
+        assert_eq!(serde_json::to_value(&offered).unwrap(), before_offer);
+
+        let mut imported = MatchState::new(GameMode::FreePlay, 0, false, false);
+        imported.board = board;
+        imported.phase = TurnPhase::ResignationOffered;
+        imported.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Backgammon,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        let before_response = serde_json::to_value(&imported).unwrap();
+        assert!(imported.respond_resignation(true).is_err());
+        assert_eq!(serde_json::to_value(&imported).unwrap(), before_response);
+    }
 
     #[test]
     fn current_pending_resignation_with_metadata_survives_normalization() {
