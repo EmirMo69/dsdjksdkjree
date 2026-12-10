@@ -986,6 +986,7 @@ mod play_transition_atomicity_tests {
 #[cfg(test)]
 mod match_state_validation_tests {
     use super::*;
+    use crate::core::encode_ogid;
 
     #[test]
     fn validates_a_new_match_and_allows_a_tied_opening_roll() {
