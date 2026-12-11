@@ -260,6 +260,10 @@ mod tests {
         config = ClockConfig::wbgf();
         config.reset_each_game = true;
         assert!(config.validate().is_err());
+        let mut bronstein = ClockConfig::default();
+        bronstein.mode = ClockMode::Bronstein;
+        bronstein.increment_seconds = 1;
+        assert!(bronstein.validate().is_err());
     }
 
     #[test] fn wbgf_clock_uses_two_minutes_per_point_and_twelve_second_delay() {

@@ -93,6 +93,7 @@ fn resume_clock_for_active_match(state: &mut MatchState, vs_computer: bool, now:
     state.clock.running = false;
     state.clock.paused = false;
     state.clock.last_tick_ms = now;
+    state.clock.mark_persisted(now);
     if !matches!(state.phase, TurnPhase::OpeningRoll | TurnPhase::GameOver | TurnPhase::MatchOver) {
         let clock_owner = state.clock.active_player;
         state.clock.resume(now, clock_owner);
