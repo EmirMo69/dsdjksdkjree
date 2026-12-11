@@ -51,15 +51,7 @@ vi.mock("./components/Board", async () => {
 vi.mock("./components/HintPanel", async () => {
   const React = await import("react");
   return {
-    HintPanel: (props: any) => React.createElement(
-      "button",
-      {
-        type: "button",
-        "data-testid": "switch-engine",
-        onClick: () => props.onEngineChange?.("auto"),
-      },
-      "Switch engine",
-    ),
+    HintPanel: () => React.createElement("div", { "data-testid": "hint-panel-mock" }),
   };
 });
 
@@ -589,6 +581,27 @@ describe("Play integration", () => {
     });
   });
 
+  it("keeps gameplay settings in their dedicated reference-style sections", async () => {
+    render(<App />);
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByRole("button", { name: "تنظیمات" }));
+
+    expect(screen.getByRole("tab", { name: "Play" })).toBeTruthy();
+    expect(screen.getByLabelText("سطح مربی")).toBeTruthy();
+    expect(screen.getByLabelText("کمک برای")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+    expect(screen.getByLabelText("دقت نمایش Equity")).toBeTruthy();
+    expect(screen.getByLabelText("نمایش فهرست حرکات")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+    expect(screen.getByLabelText("تم تخته")).toBeTruthy();
+    expect(screen.getByLabelText("Pip count")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Engine" }));
+    expect(screen.getByLabelText("موتور تحلیل")).toBeTruthy();
+  });
+
   it("invalidates a pending HedgeHog move before switching engines", async () => {
     window.localStorage.setItem("bg_vs_computer", "true");
     currentSnapshot = makeSnapshot({
@@ -609,7 +622,9 @@ describe("Play integration", () => {
     mocks.interrupt.mockClear();
     mocks.interruptSingle.mockClear();
 
-    fireEvent.click(screen.getByTestId("switch-engine"));
+    fireEvent.click(screen.getByRole("button", { name: "تنظیمات" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Engine" }));
+    fireEvent.change(screen.getByLabelText("موتور تحلیل"), { target: { value: "gnubg" } });
 
     await waitFor(() => {
       const calls = mocks.invoke.mock.calls.map(([command]) => command);
@@ -617,6 +632,7 @@ describe("Play integration", () => {
       const engineIndex = calls.findIndex((command, index) => index > cancelIndex && command === "set_active_engine_kind");
       expect(cancelIndex).toBeGreaterThanOrEqual(0);
       expect(engineIndex).toBeGreaterThan(cancelIndex);
+      expect(mocks.invoke.mock.calls.some(([command, args]) => command === "set_active_engine_kind" && args?.kind === "gnubg")).toBe(true);
       expect(mocks.interrupt).toHaveBeenCalled();
       expect(mocks.interruptSingle).toHaveBeenCalled();
     });
