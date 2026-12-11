@@ -174,6 +174,10 @@ export function App() {
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const analysisRunIdRef = useRef(0);
+  const [reviewEachGame, setReviewEachGame] = useState(() => {
+    try { return window.localStorage?.getItem("bg_review_each_game") === "true"; } catch { return false; }
+  });
+  const reviewedGameRef = useRef<string | null>(null);
   const [playDepth, setPlayDepth] = useState<1 | 2 | 3>(() => {
     try {
       const value = Number(window.localStorage?.getItem("bg_play_depth") ?? "2");
@@ -1862,6 +1866,29 @@ export function App() {
     }
   };
 
+  useEffect(() => {
+    const completed = snapshot?.state;
+    if (!reviewEachGame || !completed || completed.phase !== "GameOver") return;
+    const reviewKey = `${completed.id}:${completed.game_number}`;
+    if (reviewedGameRef.current === reviewKey) return;
+    reviewedGameRef.current = reviewKey;
+    let active = true;
+    setIsSummarizing(true);
+    invoke<GameSummary>("analyze_game_summary", { gameNumber: completed.game_number })
+      .then((summary) => {
+        if (!active) return;
+        setGameSummary(summary);
+        setGameSummaryGame(completed.game_number);
+      })
+      .catch((error) => {
+        if (active) setStatusMsg(`تحلیل خودکار دست انجام نشد: ${String(error)}`);
+      })
+      .finally(() => {
+        if (active) setIsSummarizing(false);
+      });
+    return () => { active = false; };
+  }, [reviewEachGame, snapshot?.state.id, snapshot?.state.phase, snapshot?.state.game_number]);
+
   if (!snapshot) {
     return <div className="loading">Loading Backgammon Studio...</div>;
   }
@@ -2064,6 +2091,15 @@ export function App() {
             </nav>
             {activeSettingsTab === "play" && (
               <div className="settings-tab-content" role="tabpanel">
+            <label className="settings-toggle">
+              <span>تحلیل خودکار پس از پایان هر دست</span>
+              <input type="checkbox" checked={reviewEachGame} onChange={(e) => {
+                const next = e.target.checked;
+                setReviewEachGame(next);
+                try { window.localStorage?.setItem("bg_review_each_game", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
+
             <label className="settings-field">
               <span>عمق بازی کامپیوتر</span>
               <select value={playDepth} onChange={(e) => {
