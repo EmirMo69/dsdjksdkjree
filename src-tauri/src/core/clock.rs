@@ -116,9 +116,12 @@ impl ClockState {
         next_player: Player, next_phase: super::match_state::TurnPhase, now: u64) {
         use super::match_state::TurnPhase;
         if self.config.mode == ClockMode::Disabled { return; }
-        if previous_player != next_player
-            && !matches!(previous_phase, TurnPhase::OpeningRoll | TurnPhase::GameOver | TurnPhase::MatchOver)
-            && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
+        let completed_turn = (previous_phase == TurnPhase::NeedMove
+            && matches!(next_phase, TurnPhase::NeedRollOrDouble | TurnPhase::GameOver | TurnPhase::MatchOver))
+            || (previous_phase == TurnPhase::NeedRollOrDouble
+                && next_phase == TurnPhase::NeedRollOrDouble
+                && previous_player != next_player);
+        if completed_turn && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
             self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
                 .saturating_add(self.config.increment_seconds as u64 * 1000);
         }
@@ -143,7 +146,7 @@ impl ClockState {
             self.running = !self.paused;
             return;
         }
-        if self.active_player != clock_owner {
+        if self.active_player != clock_owner || completed_turn {
             self.active_player = clock_owner;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
             self.last_tick_ms = now; self.running = !self.paused;
@@ -313,6 +316,38 @@ mod tests {
         c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
             Player::Black, super::super::match_state::TurnPhase::NeedRollOrDouble, 5_000);
         assert_eq!(c.remaining_ms[0], 103_000);
+    }
+
+
+    #[test] fn completed_turn_gets_increment_even_when_forced_pass_keeps_same_player() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.increment_seconds = 3;
+        config.delay_seconds = 12;
+        let mut c = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        c.remaining_ms[0] = 40_000;
+        c.delay_remaining_ms = 0;
+        c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
+            Player::White, super::super::match_state::TurnPhase::NeedRollOrDouble, 5_000);
+        assert_eq!(c.remaining_ms[0], 43_000);
+        assert_eq!(c.delay_remaining_ms, 12_000);
+        assert!(c.running);
+    }
+
+    #[test] fn offering_a_double_does_not_grant_a_move_increment() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.increment_seconds = 3;
+        let mut c = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        c.remaining_ms[0] = 40_000;
+        c.transition(Player::White, super::super::match_state::TurnPhase::NeedRollOrDouble,
+            Player::Black, super::super::match_state::TurnPhase::CubeResponse, 5_000);
+        assert_eq!(c.remaining_ms[0], 40_000);
+        assert_eq!(c.active_player, Player::Black);
     }
 
     #[test] fn fischer_increment_is_applied_when_turn_changes() {
