@@ -396,9 +396,6 @@ mod tests {
         clock.settle(6_000); // 5 seconds elapsed: charge now, refund on completion.
         assert_eq!(clock.remaining_ms[0], 55_000);
         assert_eq!(clock.delay_remaining_ms, 7_000);
-        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
-        state.phase = TurnPhase::NeedMove;
-        state.turn = Player::White;
         clock.transition(Player::White, TurnPhase::NeedMove, Player::Black, TurnPhase::NeedRollOrDouble, 6_000);
         assert_eq!(clock.remaining_ms[0], 60_000);
         assert_eq!(clock.turn_elapsed_ms, 0);
