@@ -5924,3 +5924,50 @@ mod beaver_cube_limit_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod clock_resume_tests {
+    use super::*;
+    use crate::core::clock::{ClockConfig, ClockMode, ClockState};
+
+    fn timed_match(player: Player, phase: TurnPhase) -> MatchState {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = phase;
+        state.turn = player;
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.delay_seconds = 0;
+        state.clock = ClockState::new(config, 5, player, 1_000).unwrap();
+        state.clock.remaining_ms[player.index()] = 42_000;
+        state
+    }
+
+    #[test]
+    fn restoring_a_human_match_restarts_without_charging_closed_time() {
+        let mut state = timed_match(Player::White, TurnPhase::NeedRollOrDouble);
+        resume_clock_for_active_match(&mut state, false, 90_000);
+        assert!(state.clock.running);
+        assert!(!state.clock.paused);
+        assert_eq!(state.clock.remaining_ms[Player::White.index()], 42_000);
+        assert_eq!(state.clock.last_tick_ms, 90_000);
+    }
+
+    #[test]
+    fn restoring_a_computer_turn_keeps_the_computer_clock_suspended() {
+        let mut state = timed_match(Player::Black, TurnPhase::NeedMove);
+        resume_clock_for_active_match(&mut state, true, 90_000);
+        assert!(!state.clock.running);
+        assert_eq!(state.clock.active_player, Player::Black);
+        assert_eq!(state.clock.remaining_ms[Player::Black.index()], 42_000);
+    }
+
+    #[test]
+    fn restoring_an_opening_roll_does_not_start_either_clock() {
+        let mut state = timed_match(Player::White, TurnPhase::OpeningRoll);
+        resume_clock_for_active_match(&mut state, false, 90_000);
+        assert!(!state.clock.running);
+    }
+}
