@@ -3254,8 +3254,6 @@ export function App() {
                 </button>
               </div>
             )}
->
-
 
             {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
               <section className="tutor-cube-decision" data-testid="cube-offer-advice" aria-label="راهنمای تصمیم دابل">
