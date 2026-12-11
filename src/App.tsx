@@ -2306,15 +2306,7 @@ export function App() {
                   try { window.localStorage?.setItem("bg_sound_volume", String(next)); } catch { /* session choice still applies */ }
                 }} aria-label="شدت صدا" />
             </label>
-            <label className="settings-toggle">
-              <span>جلوه‌های صوتی</span>
-              <input type="checkbox" checked={soundOn} onChange={(e) => {
-                const next = e.target.checked;
-                setSoundOn(next);
-                setSoundEnabled(next);
-                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
-              }} />
-            </label>
+            
             <div className="settings-field">
               <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
               <input
