@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HedgeHog browser smoke test</title></head>
+<body>
+  <pre id="result">running</pre>
+  <script type="module">
+    import { hedgeHog, HedgeHogShardedClient } from "/src/engine/hedgehog.ts";
+    import { formatTutorScoreLoss, topTutorCandidates } from "/src/engine/tutorMoves.ts";
+
+    const output = document.getElementById("result");
+    const diagnostics = { whiteSuccessorSamples: [], blackSuccessorSamples: [] };
+    const shardClient = new HedgeHogShardedClient(() => true);
+    const validateSuccessorOgids = (moves, label) => {
+      const metadata = [];
+      for (const move of moves) {
+        const fields = String(move.resulting_ogid ?? "").split(":");
+        if (fields.length < 10 ||
+            !/^[0-9a-p]*$/.test(fields[0]) ||
+            !/^[0-9a-p]*$/.test(fields[1]) ||
+            !["W", "B"].includes(fields[4]) ||
+            !["IW", "IB", "R", "C", "A", "D", "P", "PR", "G", "M", "F", "RG", "RM", "FF"].includes(fields[5])) {
+          throw new Error(`${label} successor returned malformed OGID metadata: ${move.resulting_ogid}`);
+        }
+        if (fields[3] !== "") {
+          throw new Error(`${label} successor unexpectedly retained the previous dice roll.`);
+        }
+        metadata.push(`${fields[4]}:${fields[5]}`);
+      }
+      return [...new Set(metadata)];
+    };
+    const ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:R:0:0:0:1";
+
+    try {
+      const evaluation = await hedgeHog.evaluate(ogid);
+      if (!Number.isFinite(evaluation.equity)) {
+        throw new Error("HedgeHog returned a non-finite equity value.");
+      }
+
+      // Exercise the documented public model/position/feature API against the
+      // actual bundled WASM, not only the TypeScript mock-worker contract.
+      // Exercise the real bundled OGXM codec with a licensed HedgeHog-exported match fixture.
+      const fixtureBytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), (ch) => ch.charCodeAt(0));
+      if (fixtureBytes.length < 8 || String.fromCharCode(...fixtureBytes.subarray(0, 4)) !== "OGXM") {
+        throw new Error("The bundled OGXM interoperability fixture has an invalid magic header.");
+      }
+      const ogxmDocument = await hedgeHog.parseOgxm(fixtureBytes.buffer);
+      const ogxmBinaryRoundTrip = await hedgeHog.serializeOgxm(ogxmDocument);
+      const ogxmReparsed = await hedgeHog.parseOgxm(ogxmBinaryRoundTrip);
+      const stableJson = (value) => Array.isArray(value)
+        ? value.map(stableJson)
+        : value && typeof value === "object"
+          ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
+          : value;
+      const summarizeJsonShape = (value, depth = 0) => {
+        if (Array.isArray(value)) {
+          return {
+            type: "array",
+            length: value.length,
+            sample: depth < 4 ? value.slice(0, 2).map((item) => summarizeJsonShape(item, depth + 1)) : undefined
+          };
+        }
+        if (value && typeof value === "object") {
+          const keys = Object.keys(value).sort();
+          return {
+            type: "object",
+            keys,
+            fields: depth < 4
+              ? Object.fromEntries(keys.map((key) => [key, summarizeJsonShape(value[key], depth + 1)]))
+              : undefined
+          };
+        }
+        return {
+          type: value === null ? "null" : typeof value,
+          sample: typeof value === "string" ? value.slice(0, 100) : value
+        };
+      };
+      if (!ogxmDocument || typeof ogxmDocument !== "object" || Array.isArray(ogxmDocument) ||
+          JSON.stringify(stableJson(ogxmDocument)) !== JSON.stringify(stableJson(ogxmReparsed))) {
+        throw new Error("HedgeHog OGXM binary → JSON → binary → JSON round-trip changed the match document.");
+      }
+
+      // Capture bounded real record values from the fixture so the native
+      // MatchState importer can be mapped to the published JSON projection,
+      // rather than guessing action ids or step coordinate conventions.
+      const ogxmActionCounts = {};
+      const ogxmGameSamples = (Array.isArray(ogxmDocument.games) ? ogxmDocument.games : []).map((game) => {
+        const plies = Array.isArray(game.plies) ? game.plies : [];
+        for (const ply of plies) {
+          const key = String(ply.action_id);
+          ogxmActionCounts[key] = (ogxmActionCounts[key] || 0) + 1;
+        }
+        return {
+          game_index: game.game_index,
+          first_to_move: game.first_to_move,
+          is_crawford: game.is_crawford,
+          is_default_board: game.is_default_board,
+          is_lastgame: game.is_lastgame,
+          winner: game.winner,
+          points_won: game.points_won,
+          ply_count: plies.length,
+          plies: plies.slice(0, 8).map((ply) => ({
+            action_id: ply.action_id,
+            color: ply.color,
+            d1: ply.d1,
+            d2: ply.d2,
+            moves: Array.isArray(ply.moves) ? ply.moves.slice(0, 4) : ply.moves,
+            ogid_before: ply.ogid_before,
+            ogid_after: ply.ogid_after,
+            analysis_keys: ply.analysis && typeof ply.analysis === "object" ? Object.keys(ply.analysis).sort() : []
+          }))
+        };
+      });
+      const ogxmMetadataSample = Object.fromEntries(
+        ["ogxm", "variant", "match_length", "white_score", "black_score", "player_white", "player_black",
+          "jacoby", "crawford", "cube_limit", "result", "source", "started_at", "timestamp",
+          "replay_complete", "analysis_info", "match_signatures"]
+          .filter((key) => Object.prototype.hasOwnProperty.call(ogxmDocument, key))
+          .map((key) => {
+            const value = ogxmDocument[key];
+            return [key, Array.isArray(value) ? { length: value.length, first: value[0] } :
+              value && typeof value === "object" ? { keys: Object.keys(value).sort() } : value];
+          })
+      );
+       const modelLoaded = await hedgeHog.isModelLoaded();
+      const ensemble = await hedgeHog.isEnsemble();
+      const networkConfig = await hedgeHog.getNetworkConfig();
+      const modelMetadata = await hedgeHog.getModelMetadata();
+      const loadError = await hedgeHog.getLastLoadError();
+      const startingPosition = await hedgeHog.getStartingPosition();
+      const openingRoll = await hedgeHog.getOpeningRoll();
+      const startingPositionValid = await hedgeHog.isValidOgid(startingPosition);
+      const directMoves = await hedgeHog.getMoves(ogid, 3, 1);
+      const legalMoveCount = await hedgeHog.countMoves(ogid, 3, 1);
+      const expertFeatures = await hedgeHog.getExpertFeatures(ogid);
+      const activations = await hedgeHog.getActivations(ogid);
+      if (!modelLoaded || typeof ensemble !== "boolean" ||
+          !(typeof networkConfig === "string" || (networkConfig && typeof networkConfig === "object")) ||
+          !modelMetadata || typeof modelMetadata !== "object" || typeof loadError !== "string" ||
+          !startingPositionValid || ![0, 1].includes(openingRoll.startingColor) || !Array.isArray(openingRoll.dice) || openingRoll.dice.length !== 2 ||
+          !openingRoll.dice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6) ||
+          directMoves.length !== legalMoveCount || !directMoves.length ||
+          !expertFeatures || typeof expertFeatures !== "object" ||
+          !activations.arch || !activations.input || !activations.output) {
+        throw new Error("One or more documented HedgeHog model/position/feature APIs returned an invalid result.");
+      }
+
+       // Compare Rust's generated legal boards with the actual HedgeHog Fox WASM.
+       const movegenBytes = Uint8Array.from(
+        atob(window.__movegenFixtureBase64),
+        (character) => character.charCodeAt(0)
+       );
+       const movegenFixture = JSON.parse(new TextDecoder().decode(movegenBytes));
+       // Check every distinct unordered dice pair (21 combinations) across
+       // all curated positions, including doubles, bar entry, hits and bear-off.
+       const parityResults = movegenFixture.results.filter((fixture) =>
+        fixture.dice[0] <= fixture.dice[1]
+       );
+       const movegenMismatches = [];
+       let movegenComparisons = 0;
+       for (const fixture of parityResults) {
+        const expectedBoardKeys = [...fixture.expected_board_keys].sort();
+        const inputFields = fixture.input_ogid.split(":");
+        if (inputFields.length < 2) throw new Error("Rust fixture contains an invalid input OGID.");
+        const inputBoardKey = inputFields.slice(0, 2).join(":");
+        // A forced pass is the only legal result that leaves the checker
+        // position unchanged. HedgeHog exposes no checker-move candidate for
+        // this case, whereas Rust represents it as an empty move sequence.
+        const forcedPass = expectedBoardKeys.length === 1 && expectedBoardKeys[0] === inputBoardKey;
+        const candidates = forcedPass
+          ? [{ resulting_ogid: fixture.input_ogid }]
+          : await hedgeHog.getMoves(
+              fixture.input_ogid, fixture.dice[0], fixture.dice[1], 1
+            );
+        const actualBoardKeys = [...new Set(candidates.map((candidate) => {
+          const fields = String(candidate.resulting_ogid ?? "").split(":");
+          if (fields.length < 2) throw new Error("HedgeHog candidate has no valid resulting OGID.");
+          return fields.slice(0, 2).join(":");
+        }))].sort();
+        movegenComparisons += 1;
+        if (JSON.stringify(actualBoardKeys) !== JSON.stringify(expectedBoardKeys)) {
+          movegenMismatches.push({
+            position: fixture.position, player: fixture.player, dice: fixture.dice,
+            expected: expectedBoardKeys, actual: actualBoardKeys
+          });
+        }
+       }
+       diagnostics.movegenParity = {
+        oracle: "HedgeHog Fox v1.0 bundled WASM getMoves",
+        positions: new Set(parityResults.map((fixture) => fixture.position)).size,
+        diceCases: movegenComparisons,
+        mismatches: movegenMismatches
+       };
+       if (movegenMismatches.length) {
+        throw new Error("Rust/HedgeHog move-generation parity failed: " +
+          JSON.stringify(movegenMismatches.slice(0, 5)));
+       }
+       
+
+
+      // Published OGX cube API: benchmark static and 2-ply decisions, and
+      // verify that a Crawford position disables the cube.
+      const cubeOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:0:0:0:1";
+      const simplifiedDouble = await hedgeHog.shouldDouble({
+        ogid: cubeOgid, cubeValue: 1, cubeOwner: "center",
+        matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false
+      });
+      const simplifiedTake = await hedgeHog.shouldTake({
+        ogid: cubeOgid, cubeValue: 1, cubeOwner: "center",
+        matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false
+      });
+      if (typeof simplifiedDouble.shouldDouble !== "boolean" ||
+          typeof simplifiedDouble.action !== "string" ||
+          typeof simplifiedTake.shouldTake !== "boolean" ||
+          typeof simplifiedTake.cubeDisabled !== "boolean") {
+        throw new Error("HedgeHog simplified cube wrappers returned incomplete results.");
+      }
+      const cubeStaticStart = performance.now();
+      const cubeStatic = await hedgeHog.getCubeDecision(cubeOgid, 1, "center", 0, 0, 0, 0, false);
+      const cubeStaticMs = performance.now() - cubeStaticStart;
+      const cubeDeepStart = performance.now();
+      const cubeDeep = await hedgeHog.getCubeDecision(cubeOgid, 1, "center", 0, 0, 0, 2, false);
+      const cubeDeepMs = performance.now() - cubeDeepStart;
+      for (const [label, decision] of [["static", cubeStatic], ["2-ply", cubeDeep]]) {
+        if (typeof decision.action !== "string" ||
+            typeof decision.shouldDouble !== "boolean" ||
+            ![decision.noDoubleEquity, decision.doubleTakeEquity, decision.doublePassEquity].every(Number.isFinite)) {
+          throw new Error(`HedgeHog ${label} cube decision returned incomplete equities.`);
+        }
+      }
+      const crawfordOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N::W:C:0:1:5C:2";
+      const crawfordCube = await hedgeHog.getCubeDecision(crawfordOgid, 1, "center", 5, 1, 0, 0, true);
+      if (!crawfordCube.cubeDisabled || crawfordCube.shouldDouble) {
+        throw new Error("HedgeHog did not disable the cube during Crawford.");
+      }
+      const validProbabilityVector = (evaluation) =>
+        evaluation &&
+        ["win", "gammon_win", "bg_win", "gammon_loss", "bg_loss"].every((key) =>
+          Number.isFinite(evaluation[key]) && evaluation[key] >= 0 && evaluation[key] <= 1
+        );
+      if (!validProbabilityVector(cubeStatic.eval) || !validProbabilityVector(cubeDeep.eval)) {
+        throw new Error("HedgeHog cube API did not return a valid probability vector.");
+      }
+      const beaverProbe = await hedgeHog.getCubeDecision(cubeOgid, 4, "opponent", 0, 0, 0, 2, false);
+      if (!Number.isFinite(beaverProbe.noDoubleEquity) || !validProbabilityVector(beaverProbe.eval)) {
+        throw new Error("HedgeHog cube API failed the 4x opponent-owned Beaver probe.");
+      }
+      const cubeBenchmark = {
+        staticMs: Math.round(cubeStaticMs),
+        twoPlyMs: Math.round(cubeDeepMs),
+        staticAction: cubeStatic.action,
+        twoPlyAction: cubeDeep.action,
+        staticEquities: [cubeStatic.noDoubleEquity, cubeStatic.doubleTakeEquity, cubeStatic.doublePassEquity],
+        twoPlyEquities: [cubeDeep.noDoubleEquity, cubeDeep.doubleTakeEquity, cubeDeep.doublePassEquity],
+        crawfordDisabled: crawfordCube.cubeDisabled,
+      };
+
+      const moves = await hedgeHog.getMoves(ogid, 3, 1, 2);
+      diagnostics.whiteSuccessorSamples = moves.slice(0, 10).map((move) => move.resulting_ogid);
+      if (!moves.length) throw new Error("HedgeHog returned an empty move list.");
+      // The WASM currently leaves successor color/state metadata at its
+      // defaults. Validate the OGID shape and cleared dice; Rust normalizes
+      // player-to-move from the input position before matching the board.
+      const whiteSuccessorMetadata = validateSuccessorOgids(moves, "White");
+
+      // Also exercise Black-to-move: OGID B means White moved last, so Black acts now.
+      const blackOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:W:R:0:0:0:1";
+      const blackMoves = await hedgeHog.getMoves(blackOgid, 3, 1, 2);
+      diagnostics.blackSuccessorSamples = blackMoves.slice(0, 10).map((move) => move.resulting_ogid);
+      if (!blackMoves.length) throw new Error("HedgeHog returned an empty Black move list.");
+      const blackSuccessorMetadata = validateSuccessorOgids(blackMoves, "Black");
+
+      // A 5-point match position must expose direct MWC values, not an EMG approximation.
+      const matchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:R:0:0:5:1";
+      // MWC smoke uses 1-ply to exercise match scoring without turning
+      // the browser check into a long-running deep-analysis benchmark.
+      const matchMoves = await hedgeHog.getMoves(matchOgid, 3, 1, 1);
+      const matchMwcValues = matchMoves.map((move) => move.mwc);
+      if (!matchMwcValues.length || matchMwcValues.some((value) =>
+        !Number.isFinite(value) || value < 0 || value > 1
+      )) {
+        throw new Error("HedgeHog did not return valid 0–1 direct MWC values for a match-play position.");
+      }
+
+      // A one-point Match Play is still Match Play. Verify that the engine
+      // supplies direct MWC instead of silently falling back to money-game Equity.
+      const onePointMatchOgid = "11jjjjjhhhccccc:ooddddd88866666:N0N:31:B:R:0:0:1:1";
+      const onePointMatchMoves = await hedgeHog.getMoves(onePointMatchOgid, 3, 1, 1);
+      const onePointMwcValues = onePointMatchMoves.map((move) => move.mwc);
+      if (!onePointMwcValues.length || onePointMwcValues.some((value) =>
+        !Number.isFinite(value) || value < 0 || value > 1
+      )) {
+        throw new Error("HedgeHog did not return direct MWC values for a one-point Match Play position.");
+      }
+      for (const move of moves) {
+        if (!move.resulting_ogid || !Number.isFinite(move.equity_nply)) {
+          throw new Error("HedgeHog returned a malformed move candidate.");
+        }
+      }
+
+      // User-provided Study reference: standard opening, 6-2, 0-0 one-point match, Fox v1.0 at 2-ply.
+      // In a one-point match MWC is match-winning probability; score differences are percentage points.
+      const opening62Ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:0:0:1:1";
+      const opening62Start = performance.now();
+      const opening62Moves = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2);
+      const opening62SingleWorkerMs = performance.now() - opening62Start;
+
+      // Measure steady-state 2-ply latency for both bundled models. This
+      // isolates warm-search cost from the one-time Aureus model load.
+      const sampleWarmSearch = async (modelId, count = 3) => {
+        const samples = [];
+        for (let index = 0; index < count; index += 1) {
+          const started = performance.now();
+          const candidates = await hedgeHog.getMoves(opening62Ogid, 6, 2, 2, undefined, modelId);
+          const elapsed = performance.now() - started;
+          if (!candidates.length) throw new Error(`Latency benchmark returned no candidates for ${modelId}.`);
+          samples.push(elapsed);
+        }
+        const sorted = [...samples].sort((a, b) => a - b);
+        return {
+          samplesMs: samples.map((value) => Math.round(value * 100) / 100),
+          minMs: Math.round(sorted[0] * 100) / 100,
+          medianMs: Math.round(sorted[Math.floor(sorted.length / 2)] * 100) / 100,
+          maxMs: Math.round(sorted[sorted.length - 1] * 100) / 100,
+        };
+      };
+      const foxWarmLatency = await sampleWarmSearch("fox");
+      const aureusLoadStart = performance.now();
+      await hedgeHog.loadModel("aureus");
+      const aureusModelLoadMs = performance.now() - aureusLoadStart;
+      const aureusWarmLatency = await sampleWarmSearch("aureus");
+      const engineLatencyBenchmark = {
+        position: "standard opening 6-2",
+        ply: 2,
+        warmSamplesPerModel: 3,
+        hardwareConcurrency: navigator.hardwareConcurrency || null,
+        fox: foxWarmLatency,
+        aureus: aureusWarmLatency,
+        aureusModelLoadMs: Math.round(aureusModelLoadMs * 100) / 100,
+      };
+
+      // Exercise the same two-worker wrapper used by live AI and verify
+      // exact candidate parity with the regular single-worker path.
+      let shardBenchmark = { supported: false, reason: "not tested" };
+      try {
+        const preloadStart = performance.now();
+        await shardClient.preloadModel("fox");
+        const preloadMs = performance.now() - preloadStart;
+        const shardStart = performance.now();
+        const shardedMoves = await shardClient.getMoves(opening62Ogid, 6, 2, 2, undefined, "fox", "high");
+        const shardMs = performance.now() - shardStart;
+        const moveKey = (move) => `${move.move_notation}|${move.resulting_ogid}`;
+        const expected = opening62Moves.map(moveKey).sort();
+        const actual = shardedMoves.map(moveKey).sort();
+        const shardIndexes = shardedMoves.map((move) => move.shard_index);
+        if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
+          throw new Error("HedgeHog sharded client did not reproduce the complete move list.");
+        }
+        if (shardIndexes.some((index) => !Number.isInteger(index)) || new Set(shardIndexes).size !== shardIndexes.length) {
+          throw new Error("HedgeHog sharded client returned missing or duplicate shard indexes.");
+        }
+        shardBenchmark = {
+          supported: true,
+          preloadMs: Math.round(preloadMs),
+          singleWorkerMs: Math.round(opening62SingleWorkerMs),
+          twoShardMs: Math.round(shardMs),
+          singleWorkerMoveCount: opening62Moves.length,
+          shardedMoveCount: shardedMoves.length,
+          shardIndexes,
+          faster: shardMs < opening62SingleWorkerMs,
+        };
+      } catch (error) {
+        const message = String(error?.message || error);
+        if (!message.includes("getMovesShard")) throw error;
+        shardBenchmark = { supported: false, reason: message };
+      }
+      const rankedOpening62 = topTutorCandidates(opening62Moves, opening62Moves.length, "mwc");
+      diagnostics.opening62Candidates = opening62Moves.map((move) => ({ move: move.move_notation, mwc: move.mwc, equity_nply: move.equity_nply }));
+      const referenceBest = rankedOpening62[0];
+      // The engine serializes the same checker path as two die-steps: 24/18 18/16 (Study shorthand: 24/16).
+      const referenceSecond = rankedOpening62.find((move) => ["24/16", "24/18 18/16"].includes(move.move_notation));
+      if (referenceBest?.move_notation !== "24/18 13/11") throw new Error("6-2 best move mismatch: " + (referenceBest?.move_notation ?? "none"));
+      if (!Number.isFinite(referenceBest.mwc) || Math.abs(referenceBest.mwc - 0.5042) > 0.002) throw new Error("6-2 best MWC outside tolerance: " + referenceBest.mwc);
+      if (!referenceSecond || !Number.isFinite(referenceSecond.mwc)) throw new Error("6-2 second move 24/16 missing or invalid.");
+      const referenceSecondLoss = referenceBest.mwc - referenceSecond.mwc;
+      if (Math.abs(referenceSecondLoss - 0.0053) > 0.002) throw new Error("6-2 second-move MWC loss outside tolerance: " + referenceSecondLoss);
+      const formattedReferenceLoss = formatTutorScoreLoss("افت MWC", referenceSecondLoss);
+      if (formattedReferenceLoss !== "0.53 واحد درصد") throw new Error("Tutor MWC display mismatch: " + formattedReferenceLoss);
+
+      // Independent second position: 5-3 opening in the same one-point match.
+      // Compare best and worst legal engine candidates to verify a clearly inferior play has a real loss.
+      const opening53Ogid = "11jjjjjhhhccccc:ooddddd88866666:N0N:53:B:R:0:0:1:1";
+      const opening53Moves = await hedgeHog.getMoves(opening53Ogid, 5, 3, 2);
+      const rankedOpening53 = topTutorCandidates(opening53Moves, opening53Moves.length, "mwc");
+      if (rankedOpening53.length < 2) throw new Error("5-3 returned fewer than two legal candidates.");
+      const opening53Best = rankedOpening53[0];
+      const opening53Worst = rankedOpening53[rankedOpening53.length - 1];
+      const opening53WorstLoss = opening53Best.mwc - opening53Worst.mwc;
+      if (!Number.isFinite(opening53WorstLoss) || opening53WorstLoss <= 0.001) throw new Error("5-3 inferior candidate has no meaningful MWC loss: " + opening53WorstLoss);
+      const formattedOpening53Loss = formatTutorScoreLoss("افت MWC", opening53WorstLoss);
+      if (formattedOpening53Loss === "—" || formattedOpening53Loss === "0.00 واحد درصد") throw new Error("5-3 MWC loss was hidden by formatting.");
+
+      // Five score/cube reference contexts. Keep the standard board and 6-2 roll fixed so
+      // the raw engine outputs isolate match-score, Crawford and cube-value handling.
+      const referencePositionSpecs = [
+        { id: "opening_one_point_match", ogid: opening62Ogid },
+        { id: "three_away_three_away", ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:4:4:7:1" },
+        { id: "post_crawford_one_away_vs_three_away", ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:6:4:7:1" },
+        { id: "crawford_6_3_seven_point_match", ogid: "11jjjjjhhhccccc:ooddddd88866666:N0N:62:B:R:6:3:7C:1" },
+        { id: "centered_cube_two_score_2_2", ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N:62:B:R:2:2:7:1" }
+      ];
+      const referencePositions = [];
+      for (const spec of referencePositionSpecs) {
+        const candidates = await hedgeHog.getMoves(spec.ogid, 6, 2, 2);
+        if (candidates.length !== 14) {
+          throw new Error(`${spec.id}: expected 14 legal candidates, received ${candidates.length}`);
+        }
+        const scoreContext = {
+          opening_one_point_match: { matchLength: 1, myScore: 0, oppScore: 0, cubeValue: 1, isCrawford: false },
+          three_away_three_away: { matchLength: 7, myScore: 4, oppScore: 4, cubeValue: 1, isCrawford: false },
+          post_crawford_one_away_vs_three_away: { matchLength: 7, myScore: 4, oppScore: 6, cubeValue: 1, isCrawford: false },
+          crawford_6_3_seven_point_match: { matchLength: 7, myScore: 6, oppScore: 3, cubeValue: 1, isCrawford: true },
+          centered_cube_two_score_2_2: { matchLength: 7, myScore: 2, oppScore: 2, cubeValue: 2, isCrawford: false }
+        }[spec.id];
+        if (!scoreContext) throw new Error(`Missing cube score context for ${spec.id}`);
+        // The post-Crawford trailer must be the player on roll. OGID's color
+        // field is the last mover, so W means Black is now on roll.
+        const cubeOgid = spec.id === "post_crawford_one_away_vs_three_away"
+          ? spec.ogid.replace(":B:R:", ":W:R:")
+          : spec.ogid;
+        const cubeDecision = await hedgeHog.getCubeDecision(
+          cubeOgid,
+          scoreContext.cubeValue,
+          "center",
+          scoreContext.matchLength,
+          scoreContext.myScore,
+          scoreContext.oppScore,
+          2,
+          scoreContext.isCrawford
+        );
+        if (typeof cubeDecision.action !== "string" ||
+            typeof cubeDecision.shouldDouble !== "boolean" ||
+            typeof cubeDecision.shouldTake !== "boolean" ||
+            typeof cubeDecision.cubeDisabled !== "boolean") {
+          throw new Error(`${spec.id}: HedgeHog returned an incomplete real cube decision: ${JSON.stringify(cubeDecision)}`);
+        }
+        if (scoreContext.isCrawford && (!cubeDecision.cubeDisabled || cubeDecision.shouldDouble)) {
+          throw new Error(`${spec.id}: HedgeHog failed to disable doubling during Crawford.`);
+        }
+        if (spec.id === "post_crawford_one_away_vs_three_away" && cubeDecision.cubeDisabled) {
+          throw new Error("HedgeHog incorrectly disabled the trailing player's cube in Post-Crawford.");
+        }
+        referencePositions.push({
+          id: spec.id,
+          ogid: cubeOgid,
+          dice: [6, 2],
+          cube_context: scoreContext,
+          // Preserve the full engine payload. Some score contexts legitimately
+          // omit optional equity fields; do not reject a real decision because
+          // those diagnostic values are absent.
+          cube_decision: {
+            ...cubeDecision,
+            action: cubeDecision.action,
+            should_double: cubeDecision.shouldDouble,
+            should_take: cubeDecision.shouldTake,
+            cube_disabled: cubeDecision.cubeDisabled,
+            no_double_mwc_or_equity: cubeDecision.noDoubleEquity ?? null,
+            double_take_mwc_or_equity: cubeDecision.doubleTakeEquity ?? null,
+            double_pass_mwc_or_equity: cubeDecision.doublePassEquity ?? null,
+            no_double_normalized_emg: cubeDecision.noDoubleNormEq ?? null,
+            double_take_normalized_emg: cubeDecision.doubleTakeNormEq ?? null,
+            double_pass_normalized_emg: cubeDecision.doublePassNormEq ?? null
+          },
+          candidate_count: candidates.length,
+          candidates: candidates.map((move) => ({
+            move_notation: move.move_notation,
+            mwc: move.mwc ?? null,
+            equity_nply: move.equity_nply ?? null,
+            emg_anchors: move.emg_anchors ?? null
+          }))
+        });
+        // Keep partial real-engine output available even if a later context fails.
+        diagnostics.referencePositionRaw = referencePositions;
+      }
+
+      const rankedMoves = topTutorCandidates(moves, moves.length);
+      const rankedMatchMoves = topTutorCandidates(matchMoves, matchMoves.length, "mwc");
+      if (rankedMoves[0]?.equity_nply !== Math.max(...moves.map((move) => move.equity_nply))) {
+        throw new Error("Tutor ranking did not place the highest-equity money-game move first.");
+      }
+      const rankedMwcValues = rankedMatchMoves.map((move) => move.mwc);
+      if (rankedMwcValues.some((value, index) =>
+        index > 0 && value > rankedMwcValues[index - 1] + 1e-6
+      )) {
+        throw new Error("Tutor ranking did not preserve descending match-winning chance.");
+      }
+
+      window.__hedgehogSmokeResult = {
+        success: true,
+        evaluation,
+        ogxmInterop: {
+          inputBytes: fixtureBytes.byteLength,
+          outputBytes: ogxmBinaryRoundTrip.byteLength,
+          rootKeys: Object.keys(ogxmDocument).sort(),
+          documentShape: summarizeJsonShape(ogxmDocument),
+          metadataSample: ogxmMetadataSample,
+          actionCounts: ogxmActionCounts,
+          gameSamples: ogxmGameSamples
+        },
+        publicApi: {
+          modelLoaded, ensemble, networkConfig, modelMetadata, loadError,
+          startingPosition, openingRoll, legalMoveCount,
+          expertFeatureCount: Object.keys(expertFeatures).length,
+          activationLayers: Object.keys(activations),
+          simplifiedDouble, simplifiedTake
+        },
+        moveCount: moves.length,
+        blackMoveCount: blackMoves.length,
+        movegenParity: diagnostics.movegenParity,
+        whiteSuccessorMetadata,
+        blackSuccessorMetadata,
+        whiteSuccessorSamples: moves.slice(0, 3).map((move) => move.resulting_ogid),
+        blackSuccessorSamples: blackMoves.slice(0, 3).map((move) => move.resulting_ogid),
+        visibleMoveCount: Math.min(5, rankedMoves.length),
+        bestMove: rankedMoves[0].move_notation,
+        bestEquity: rankedMoves[0].equity_nply,
+        moneyCurrencies: [...new Set(moves.map((move) => move.currency ?? null))],
+        moneyTopFive: rankedMoves.slice(0, 5).map((move) => ({
+          move: move.move_notation,
+          equity_nply: move.equity_nply,
+          currency: move.currency ?? null
+        })),
+        matchMwcSample: rankedMwcValues.slice(0, 5),
+        matchMwcMin: Math.min(...matchMwcValues),
+        matchMwcMax: Math.max(...matchMwcValues),
+        onePointMatchMwcSample: onePointMwcValues.slice(0, 5),
+        matchTopFive: rankedMatchMoves.slice(0, 5).map((move) => ({
+          move: move.move_notation,
+          equity_nply: move.equity_nply,
+          cubeless_equity: move.cubeless_equity,
+          checkers_off: move.checkers_off,
+          mwc: move.mwc
+        })),
+        shardBenchmark,
+        engineLatencyBenchmark,
+        cubeBenchmark,
+        opening62Reference: {
+          best: { move: referenceBest.move_notation, mwc: referenceBest.mwc },
+          second: { move: referenceSecond.move_notation, mwc: referenceSecond.mwc },
+          secondMoveLoss: referenceSecondLoss,
+          formattedLoss: formattedReferenceLoss
+        },
+        opening53Reference: {
+          best: { move: opening53Best.move_notation, mwc: opening53Best.mwc },
+          worst: { move: opening53Worst.move_notation, mwc: opening53Worst.mwc },
+          worstMoveLoss: opening53WorstLoss,
+          formattedLoss: formattedOpening53Loss
+        },
+        engineFixture: {
+          referencePositions,
+          opening62: {
+            d1: 6, d2: 2, played_move: referenceSecond.move_notation,
+            candidates: opening62Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
+          },
+          opening53: {
+            d1: 5, d2: 3, played_move: opening53Worst.move_notation,
+            candidates: opening53Moves.map((move) => ({ resulting_ogid: move.resulting_ogid, move_notation: move.move_notation, equity: move.equity_nply, mwc: move.mwc ?? null }))
+          }
+        }
+      };
+      output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
+    } catch (error) {
+      window.__hedgehogSmokeResult = { success: false, error: String(error?.stack || error), diagnostics };
+      output.textContent = JSON.stringify(window.__hedgehogSmokeResult);
+      throw error;
+    } finally {
+      hedgeHog.dispose();
+      shardClient.dispose();
+    }
+  </script>
+</body>
+</html>

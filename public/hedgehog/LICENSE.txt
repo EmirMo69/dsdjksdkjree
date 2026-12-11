@@ -1,0 +1,26 @@
+HedgeHog WebAssembly Engine and Open-Weight Networks
+Copyright © 2026 OpenGammon
+
+Official terms: https://hedgehog-bg.com/community
+
+LICENSE & TERMS
+
+The WebAssembly engine and the open-weight networks on this page are free to use in non-commercial work: personal projects, research, teaching, and open-source software built on HedgeHog. You do not need an account or a key. All we ask is that you credit HedgeHog and keep this license alongside any copies you pass on.
+
+What you can do
+- Embed the engine and the networks in your own non-commercial applications.
+- Redistribute the engine files unmodified, with this license and the HedgeHog credit kept intact.
+- Fine-tune the open-weight networks, train new ones from them, and share what you build.
+
+What needs a word with HedgeHog first
+- Commercial use of the engine or the networks. Get in touch and arrange terms.
+- Reverse-engineering or decompiling the engine binary to reconstruct its source. The networks are open by design; the engine is not.
+
+Separate format terms
+The match format is not under these terms. The OGXM codec (libogxm, its standalone WebAssembly build, the ogxm Python package and the stream tools) is MIT-licensed, free for any use, commercial included. The OGID and OGXM specifications are CC BY 4.0.
+
+Bundled third-party models
+- FOX v1.0: fox_v1.0_2026-11-02_2.ogxf
+- Aureus v0.12: aureus_v0.12_2026-09-26.ogxf
+
+HedgeHog is credited as the provider of the engine and model assets. This file reproduces the community license terms published at the official URL above; consult that page for any later changes.
