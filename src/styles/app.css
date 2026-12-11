@@ -138,8 +138,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .board-bar {
   background: #171310; border-left: 2px solid #352c25; border-right: 2px solid #352c25;
-  display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch; justify-items: center; gap: 6px;
+  /* Explicit rows prevent the cube from sharing an implicit grid row with a bar checker. */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) 38px minmax(0, 1fr) auto;
+  align-items: center; justify-items: center; gap: 4px;
   padding: 8px 0; cursor: pointer; z-index: 5;
 }
 .bar-side { width: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
@@ -1033,10 +1035,15 @@ body, button, select, input, textarea {
   justify-content: center;
   pointer-events: auto;
 }
+.board-bar > .bar-pip:first-child { grid-row: 1; }
+.board-bar > .bar-checkers-top { grid-row: 2; align-self: center; }
+.board-bar > .cube-badge { grid-row: 3; z-index: 4; }
+.board-bar > .bar-checkers-bottom { grid-row: 4; align-self: center; }
+.board-bar > .bar-pip:last-child { grid-row: 5; }
 .bar-side > .bar-checkers-top,
 .bar-side > .bar-checkers-bottom { align-self: center; flex: 0 0 auto; }
 .board-bar > .cube-badge {
-  grid-row: 2;
+  grid-row: 3;
   position: relative;
   z-index: 4;
   margin: 0;
