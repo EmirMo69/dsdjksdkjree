@@ -100,7 +100,7 @@ impl ClockState {
     pub fn settle(&mut self, now: u64) -> bool {
         if !self.running || self.config.mode == ClockMode::Disabled || now <= self.last_tick_ms {
             self.last_tick_ms = now.max(self.last_tick_ms);
-            return self.timed_out_by.is_some();
+            return false;
         }
         let elapsed = now - self.last_tick_ms;
         self.last_tick_ms = now;
@@ -232,6 +232,19 @@ mod tests {
         assert!(!c.settle(8_000)); assert_eq!(c.delay_remaining_ms, 5_000); assert_eq!(c.remaining_ms[0], 360_000);
         assert!(!c.settle(15_000)); assert_eq!(c.remaining_ms[0], 358_000);
     }
+
+    #[test] fn timeout_is_reported_only_once_after_the_clock_stops() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 1;
+        config.reserve_per_point_seconds = 0;
+        config.delay_seconds = 0;
+        let mut c = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        assert!(c.settle(2_500));
+        assert!(!c.settle(3_000));
+        assert_eq!(c.timed_out_by, Some(Player::White));
+    }
+
     #[test] fn elapsed_time_never_underflows_and_records_timeout() {
         let mut config = ClockConfig::default(); config.mode = ClockMode::Fischer;
         config.base_time_seconds = 2; config.reserve_per_point_seconds = 0; config.delay_seconds = 0;

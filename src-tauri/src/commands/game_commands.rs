@@ -749,10 +749,23 @@ pub fn prepare_new_match_and_persist(
         // The opening roll is simultaneous; the active player's clock begins only after it resolves.
         next_state.clock.running = false;
     }
+    // Settle the outgoing match clock before archiving; starting a new match must
+    // not lose elapsed time or hide a timeout that occurred just before the click.
+    let mut outgoing = current.clone();
+    let now = crate::core::clock::now_ms();
+    let outgoing_timed_out = outgoing.clock.settle(now);
+    if outgoing_timed_out {
+        outgoing.resolve_clock_timeout()?;
+    }
+    // Archived matches are frozen; they can be resumed explicitly when loaded.
+    outgoing.clock.running = false;
+    outgoing.clock.paused = false;
+    outgoing.clock.last_tick_ms = now;
     // Reject invalid state before archiving the current game or replacing its
     // autosave. Validation must precede every persistent side effect.
     next_state.validate_for_play()?;
-    db.archive_and_save_new_match(current, pending, &next_state, vs_computer)?;
+    let archived_pending = if outgoing_timed_out { &[][..] } else { pending };
+    db.archive_and_save_new_match(&outgoing, archived_pending, &next_state, vs_computer)?;
     Ok(next_state)
 }
 
