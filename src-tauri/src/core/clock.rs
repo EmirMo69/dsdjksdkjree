@@ -345,7 +345,7 @@ mod tests {
         let mut c = ClockState::new(config, 0, Player::White, 1_000).unwrap();
         c.remaining_ms[0] = 40_000;
         c.transition(Player::White, super::super::match_state::TurnPhase::NeedRollOrDouble,
-            Player::Black, super::super::match_state::TurnPhase::CubeResponse, 5_000);
+            Player::Black, super::super::match_state::TurnPhase::CubeOffered, 5_000);
         assert_eq!(c.remaining_ms[0], 40_000);
         assert_eq!(c.active_player, Player::Black);
     }
