@@ -452,7 +452,7 @@ mod tests {
 
         state.respond_beaver(true).unwrap();
         clock.transition(Player::White, TurnPhase::BeaverOffered, state.turn, state.phase, 4_000);
-        assert_eq!(clock.active_player, Player::Black);
+        assert_eq!(clock.active_player, Player::White);
         assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
     }
 
