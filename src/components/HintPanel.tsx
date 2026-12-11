@@ -53,7 +53,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   engineBusy = false,
   lookaheadRolls,
   onLookaheadChange,
-  equityPrecision = 3,
+  equityPrecision = 2,
   moveListDensity = "detailed",
   onAnalyze,
   onCancel,
