@@ -38,13 +38,8 @@ interface HintPanelProps {
 export const HintPanel: React.FC<HintPanelProps> = ({
   activeEngine,
   hedgehogModel,
-  onHedgehogModelChange,
-  onEngineChange,
   uiMode,
   engineInfo,
-  enginePathInput,
-  onEnginePathInputChange,
-  onSaveEnginePath,
   hintResult,
   selectedMoveIdx = 0,
   onSelectMoveIdx,
@@ -52,7 +47,6 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   canAnalyze,
   engineBusy = false,
   lookaheadRolls,
-  onLookaheadChange,
   equityPrecision,
   moveListDensity = "detailed",
   onAnalyze,
@@ -79,54 +73,6 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
-      <details className="hint-advanced-settings">
-        <summary>موتور و مدل تحلیل</summary>
-      <label className="analysis-engine-select">
-        موتور تحلیل
-        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
-          <option value="auto">خودکار (GNUbg / ابتکاری)</option>
-          <option value="gnubg">GNU Backgammon</option>
-          <option value="heuristic">موتور ابتکاری داخلی</option>
-          <option value="hedgehog">HedgeHog محلی (FOX / Aureus · ۲-ply)</option>
-        </select>
-      </label>
-
-      {isHedgeHog && (
-        <label className="analysis-engine-select">
-          مدل عصبی محلی
-          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing || engineBusy}>
-            <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
-            <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
-          </select>
-        </label>
-      )}
-
-      {uiMode === "expert" && (
-        <>
-          <div className="engine-meta">
-            <div>
-              <strong>موتور:</strong>{" "}
-              {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
-            </div>
-            <div>
-              <strong>نسخه:</strong>{" "}
-              {isHedgeHog ? (hedgehogModel === "aureus" ? "Aureus v0.12 · ۲-ply max" : "Fox v1.0 · ۲-ply max") : engineInfo?.capabilities.version ?? "Unavailable"}
-            </div>
-          </div>
-
-          {!isHedgeHog && <div className="engine-path-row">
-            <input
-              type="text"
-              placeholder="مسیر gnubg-cli.exe (در صورت خالی‌بودن، تشخیص خودکار)"
-              value={enginePathInput}
-              onChange={(e) => onEnginePathInputChange(e.target.value)}
-            />
-            <button onClick={onSaveEnginePath}>ثبت مسیر</button>
-          </div>}
-        </>
-      )}
-
-      </details>
 
       {!isReady && (
         <p className="muted">
@@ -137,20 +83,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
 
       <div className="analyze-controls">
-        {isHedgeHog ? (
-          <span className="muted">عمق ثابت: HedgeHog {hedgehogModel === "aureus" ? "Aureus" : "Fox"} · ۲-ply</span>
-        ) : (
-          <label title="GNUbg: صفر-ply = شبکهٔ عصبی ثابت؛ ۱ و ۲-ply با نگاه به حرکت‌های بعدی همراه‌اند">
-            عمق:
-            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing || engineBusy}>
-              <option value={0}>۰-ply (شبکهٔ عصبی ثابت)</option>
-              <option value={1}>۱-ply</option>
-              <option value={2}>۲-ply</option>
-              <option value={3}>۳-ply</option>
-            </select>
-          </label>
-        )}
-
+        <span className="muted">عمق: {isHedgeHog ? "۲-ply ثابت" : lookaheadRolls + "-ply"}</span>
         {!isAnalyzing ? (
           <button
             className="btn-primary"
