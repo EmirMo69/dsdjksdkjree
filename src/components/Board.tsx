@@ -107,6 +107,9 @@ interface BoardProps {
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
   checkerAnimationDurationMs?: number;
+  boardTheme?: "slate" | "burrow" | "warren" | "bristle" | "hedgerow";
+  showPipCounts?: boolean;
+  showPointNumbers?: boolean;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
   score?: [number, number];
@@ -219,6 +222,9 @@ export const Board: React.FC<BoardProps> = ({
   initialPendingSteps,
   initialDiceSwapped = false,
   checkerAnimationDurationMs = 145,
+  boardTheme = "burrow",
+  showPipCounts = true,
+  showPointNumbers = true,
   interactiveTurn = true,
   lastGameWinner,
   score,
@@ -1038,8 +1044,8 @@ export const Board: React.FC<BoardProps> = ({
   const cubeDisplay = cube.value === 1 ? 64 : cube.value;
 
   return (
-    <div className="board-wrapper" dir="ltr" style={{ direction: "ltr" }}>
-      <div className="point-numbers-strip">
+    <div className={`board-wrapper board-theme-${boardTheme}`} dir="ltr" style={{ direction: "ltr" }}>
+      {showPointNumbers && <div className="point-numbers-strip">
         <div className="point-numbers-half">
           {topLeft.map((i) => (
             <span key={i}>{i + 1}</span>
@@ -1052,7 +1058,7 @@ export const Board: React.FC<BoardProps> = ({
           ))}
         </div>
         <div className="point-numbers-tray" />
-      </div>
+      </div>}
 
       <div
         className="board-frame"
@@ -1094,7 +1100,7 @@ export const Board: React.FC<BoardProps> = ({
           onClick={handleBarClick}
           title="Bar"
         >
-          <div className="bar-pip">{pipBlack}</div>
+          {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
           <div className="bar-checkers-top">
             {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
               <div className="checker checker-black">
@@ -1117,7 +1123,7 @@ export const Board: React.FC<BoardProps> = ({
               </div>
             )}
           </div>
-          <div className="bar-pip">{pipWhite}</div>
+          {showPipCounts && <div className="bar-pip">{pipWhite}</div>}
         </div>
 
         <div className="board-half">
