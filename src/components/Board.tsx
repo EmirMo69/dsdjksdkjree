@@ -953,11 +953,14 @@ export const Board: React.FC<BoardProps> = ({
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
       const isTop = cIdx >= 12;
-      const stepY = checkerRadius * 1.85;
+      // Real stacks use gap: 0, so the distance between neighbouring checker
+      // centres is exactly one rendered checker height. A smaller step made the
+      // ghost overlap the checker below it.
+      const stepY = checkerRect?.height && checkerRect.height > 0 ? checkerRect.height : checkerRadius * 2;
       const x = r.left - fRect.left + r.width / 2;
       const y = isTop
-        ? r.top - fRect.top + checkerRadius + 4 + clampedSlot * stepY
-        : r.bottom - fRect.top - checkerRadius - 4 - clampedSlot * stepY;
+        ? r.top - fRect.top + checkerRadius + clampedSlot * stepY
+        : r.bottom - fRect.top - checkerRadius - clampedSlot * stepY;
       return { x, y };
     };
 
@@ -1175,7 +1178,7 @@ export const Board: React.FC<BoardProps> = ({
                   >
                     <div
                       className={`checker ${turn === "White" ? "checker-white" : "checker-black"}`}
-                      style={{ width: "100%", height: "100%", opacity: 0.36 }}
+                      style={{ width: "100%", height: "100%", opacity: 0.5 }}
                     />
                   </foreignObject>
                   <path
