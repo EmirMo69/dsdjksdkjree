@@ -115,6 +115,7 @@ where
             transition(&mut next)?;
         }
         next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
+        next.clock.suspend_computer_turn(vs_computer, now);
         // Never persist or publish a state that violates Play invariants.
         next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
@@ -190,6 +191,7 @@ where
             transition(&mut next)?;
         }
         next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
+        next.clock.suspend_computer_turn(vs_computer, now);
         // Never persist or publish a state that violates Play invariants.
         next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
@@ -348,6 +350,8 @@ pub fn tick_match_clock(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let mut next = current.clone();
     let now = crate::core::clock::now_ms();
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+    next.clock.suspend_computer_turn(vs_computer, now);
     if next.clock.settle(now) {
         next.resolve_clock_timeout()?;
         let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
@@ -365,16 +369,18 @@ pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<Matc
     let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let mut next = current.clone();
     let now = crate::core::clock::now_ms();
+    let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+    let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     if paused {
         if next.clock.settle(now) { next.resolve_clock_timeout()?; }
         else { next.clock.pause(now); }
+    } else if vs_computer && next.clock.active_player == Player::Black {
+        next.clock.suspend_computer_turn(true, now);
     } else {
         next.clock.resume(now, next.clock.active_player);
     }
     next.validate_for_play()?;
-    let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
-    let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
-    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
     db.save_autosave(&next, &pending, *swapped, vs_computer)?;
     *current = next;
@@ -386,6 +392,8 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let mut next = guard.clone();
     let now = crate::core::clock::now_ms();
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+    next.clock.suspend_computer_turn(vs_computer, now);
     if next.clock.settle(now) {
         next.resolve_clock_timeout()?;
         let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;

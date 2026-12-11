@@ -149,6 +149,14 @@ impl ClockState {
             self.last_tick_ms = now; self.running = !self.paused;
         }
     }
+
+    pub fn suspend_computer_turn(&mut self, vs_computer: bool, now: u64) {
+        if vs_computer && self.active_player == Player::Black {
+            self.running = false;
+            self.last_tick_ms = now;
+        }
+    }
+
     pub fn pause(&mut self, now: u64) { self.settle(now); self.running = false; self.paused = true; self.last_tick_ms = now; }
     pub fn resume(&mut self, now: u64, player: Player) {
         if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
@@ -264,6 +272,20 @@ mod tests {
             Player::White, super::super::match_state::TurnPhase::NeedMove, 8_000);
         assert_eq!(c.active_player, Player::White);
         assert!(c.running);
+    }
+
+
+    #[test] fn computer_clock_is_suspended_and_human_clock_restarts_after_ai_turn() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 5, Player::Black, 1_000).unwrap();
+        c.remaining_ms[1] = 300_000;
+        c.suspend_computer_turn(true, 5_000);
+        assert!(!c.running);
+        assert!(!c.paused);
+        assert_eq!(c.remaining_ms[1], 300_000);
+        c.transition(Player::Black, super::super::match_state::TurnPhase::NeedMove,
+            Player::White, super::super::match_state::TurnPhase::NeedRollOrDouble, 8_000);
+        assert!(c.running);
+        assert_eq!(c.active_player, Player::White);
     }
 
     #[test] fn pause_and_resume_preserve_the_remaining_delay() {

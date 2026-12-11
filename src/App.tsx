@@ -2012,10 +2012,10 @@ export function App() {
                 ? Math.max(0, Date.now() - clock.last_tick_ms - clock.delay_remaining_ms) : 0;
               const remaining = Math.max(0, clock.remaining_ms[index] - elapsed);
               return <div key={player} className={clock.active_player === player && clock.running ? "clock-player clock-active" : "clock-player"} data-testid={"clock-" + player.toLowerCase()}>
-                <span>{player === "White" ? "سفید" : "سیاه"}</span><strong>{formatClockTime(remaining)}</strong>
+                <span>{player === "White" ? "سفید" : vsComputer ? "رایانه" : "سیاه"}</span><strong>{formatClockTime(remaining)}</strong>
               </div>;
             })}
-            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "OpeningRoll" && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && <button type="button" className="clock-pause" onClick={async () => {
+            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "OpeningRoll" && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && !(vsComputer && snapshot.state.clock.active_player === "Black") && <button type="button" className="clock-pause" onClick={async () => {
               try {
                 const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: snapshot.state.clock?.running ?? false });
                 setSnapshot(next);
