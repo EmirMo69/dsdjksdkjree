@@ -90,6 +90,18 @@ export function App() {
     try { return window.localStorage?.getItem("bg_sound_enabled") !== "false"; }
     catch { return true; }
   });
+  const [boardTheme, setBoardTheme] = useState<"slate" | "burrow" | "warren" | "bristle" | "hedgerow">(() => {
+    try {
+      const value = window.localStorage?.getItem("bg_board_theme");
+      return value === "slate" || value === "warren" || value === "bristle" || value === "hedgerow" ? value : "burrow";
+    } catch { return "burrow"; }
+  });
+  const [showPipCounts, setShowPipCounts] = useState(() => {
+    try { return window.localStorage?.getItem("bg_show_pip_counts") !== "false"; } catch { return true; }
+  });
+  const [showPointNumbers, setShowPointNumbers] = useState(() => {
+    try { return window.localStorage?.getItem("bg_show_point_numbers") !== "false"; } catch { return true; }
+  });
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState<ResumePromptInfo | null>(null);
   const [homeScreen, setHomeScreen] = useState(false);
@@ -2156,6 +2168,35 @@ export function App() {
             )}
             {activeSettingsTab === "board" && (
               <div className="settings-tab-content" role="tabpanel">
+            <label className="settings-field">
+              <span>تم تخته</span>
+              <select value={boardTheme} onChange={(e) => {
+                const next = e.target.value as typeof boardTheme;
+                setBoardTheme(next);
+                try { window.localStorage?.setItem("bg_board_theme", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="slate">Slate</option>
+                <option value="burrow">Burrow</option>
+                <option value="warren">Warren</option>
+                <option value="bristle">Bristle</option>
+                <option value="hedgerow">Hedgerow</option>
+              </select>
+            </label>
+            <label className="settings-toggle">
+              <span>نمایش Pip count</span>
+              <input type="checkbox" checked={showPipCounts} onChange={(e) => {
+                const next = e.target.checked; setShowPipCounts(next);
+                try { window.localStorage?.setItem("bg_show_pip_counts", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
+            <label className="settings-toggle">
+              <span>نمایش شمارهٔ خانه‌ها</span>
+              <input type="checkbox" checked={showPointNumbers} onChange={(e) => {
+                const next = e.target.checked; setShowPointNumbers(next);
+                try { window.localStorage?.setItem("bg_show_point_numbers", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
+
             <label className="settings-toggle">
               <span>جلوه‌های صوتی</span>
               <input type="checkbox" checked={soundOn} onChange={(e) => {
@@ -2663,6 +2704,9 @@ export function App() {
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             checkerAnimationDurationMs={checkerAnimationDurationMs}
+            boardTheme={boardTheme}
+            showPipCounts={showPipCounts}
+            showPointNumbers={showPointNumbers}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
             interactiveTurn={
