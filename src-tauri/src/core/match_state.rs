@@ -1002,6 +1002,28 @@ mod clock_timeout_tests {
         assert!(!state.clock.running);
     }
 
+
+    #[test]
+    fn xg2_penalty_points_award_score_and_return_half_the_base_time() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::PenaltyPoints;
+        config.timeout_penalty_points = 2;
+        state.clock = ClockState::new(config, 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 2);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.clock.remaining_ms[Player::White.index()], 150_000);
+        assert!(state.clock.running);
+        assert_eq!(state.clock.timed_out_by, None);
+    }
+
     #[test]
     fn clock_state_is_backward_compatible_with_legacy_match_json() {
         let state = MatchState::new(GameMode::FreePlay, 0, false, false);

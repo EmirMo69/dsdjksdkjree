@@ -162,6 +162,26 @@ mod tests {
     }
 
 
+
+    #[test] fn reset_each_game_controls_whether_the_bank_is_refilled() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        let mut clock = ClockState::new(config.clone(), 0, Player::White, 1_000).unwrap();
+        clock.remaining_ms[0] = 100_000;
+        clock.reset_for_game(0, Player::White, 2_000);
+        assert_eq!(clock.remaining_ms, [100_000, 300_000]);
+        assert!(!clock.running);
+
+        config.reset_each_game = true;
+        let mut reset = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        reset.remaining_ms[0] = 100_000;
+        reset.reset_for_game(0, Player::White, 2_000);
+        assert_eq!(reset.remaining_ms, [300_000, 300_000]);
+        assert!(!reset.running);
+    }
+
     #[test] fn next_game_waits_for_opening_roll_before_restarting_clock() {
         let mut c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
         c.reset_for_game(5, Player::White, 5_000);

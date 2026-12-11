@@ -65,6 +65,16 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 let state = window.state::<AppState>();
+                if let Ok(mut current) = state.current_match.lock() {
+                    let now = crate::core::clock::now_ms();
+                    if current.clock.settle(now) {
+                        let _ = current.resolve_clock_timeout();
+                    }
+                    // A closed offline application must not consume clock time while it is not running.
+                    current.clock.running = false;
+                    current.clock.paused = false;
+                    current.clock.last_tick_ms = now;
+                }
                 let _ = persist_autosave_state(&state, false);
             }
         })
