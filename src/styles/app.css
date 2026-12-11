@@ -1,6 +1,4 @@
 :root {
-  scrollbar-gutter: stable;
-}
   --bg: #141210;
   --panel: #1d1916;
   --border: #2f2823;
@@ -10,6 +8,7 @@
   --board-bg: #231d19;
   --pt-dark: #4c382a;
   --pt-light: #9c7b63;
+  scrollbar-gutter: stable;
 }
 
 * { box-sizing: border-box; }
@@ -1187,3 +1186,30 @@ body, button, select, input, textarea {
 .nm-clock-fields input[type="number"], .nm-clock-fields select { width: 100%; min-width: 0; padding: 7px 9px; border-radius: 7px; }
 .nm-clock-fields .nm-clock-check { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 760px) { .clock-strip { width: 100%; justify-content: center; order: 3; } .clock-player { flex: 1; justify-content: center; } }
+
+
+/* Restore the HedgeHog reference proportions after the legacy compact overrides. */
+.app-shell { width: 100%; max-width: 1880px; margin-inline: auto; }
+.main-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 388px);
+  gap: clamp(14px, 1.25vw, 22px);
+  align-items: start;
+}
+.board-section, .board-play-area, .sidebar { min-width: 0; }
+.sidebar { gap: 12px; }
+.sidebar > .panel, .sidebar > .sidebar-card { padding: 11px 12px; }
+.tutor-feedback.sidebar-card { gap: 7px; }
+.tutor-mode-description { font-size: 11px; line-height: 1.65; }
+.hint-panel.sidebar-card { gap: 9px; }
+.hint-panel .hint-table-wrap { max-height: min(250px, 34vh); }
+.history-panel .scroll-list { max-height: min(270px, 36vh); }
+.resume-modal-card { color: var(--text); }
+.resume-modal-card h2, .resume-modal-card h3, .resume-modal-card strong { color: var(--text); }
+.resume-modal-card .alert { color: var(--text); background: #211c18; border: 1px solid var(--border); }
+@media (max-width: 1100px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); }
+}
+@media (max-width: 900px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
