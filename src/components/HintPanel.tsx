@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
 import type { HedgeHogModelId } from "../engine/hedgehog";
 
@@ -66,6 +66,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   hideMoveList = false,
   embedded = false,
 }) => {
+  const [displayHintResult, setDisplayHintResult] = useState(hintResult);
+  useEffect(() => {
+    if (hintResult) setDisplayHintResult(hintResult);
+  }, [hintResult]);
+
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
   const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
@@ -108,10 +113,12 @@ export const HintPanel: React.FC<HintPanelProps> = ({
 
       {!embedded && analysisError && <div className="alert alert-error">{analysisError}</div>}
 
-      {hintResult && (
-        <div className="hint-results">
-          {(hintResult.engine_id === "heuristic-internal" ||
-            hintResult.moves[0]?.equity_kind === "Heuristic") && (
+      {(displayHintResult || isAnalyzing) && (
+        <div className={`hint-results${isAnalyzing ? " hint-results-refreshing" : ""}`} aria-busy={isAnalyzing}>
+          {isAnalyzing && <div className="hint-refresh-indicator" role="status">در حال به‌روزرسانی داده‌های تحلیل…</div>}
+          {!displayHintResult && isAnalyzing && <div className="hint-refresh-placeholder" /> }
+          {(displayHintResult.engine_id === "heuristic-internal" ||
+            displayHintResult.moves[0]?.equity_kind === "Heuristic") && (
             <p className="muted" role="status">
               Heuristic fallback: move ordering only. Win probabilities and equity are unavailable
               without a neural-network engine, so no numerical equity is displayed.
@@ -119,17 +126,17 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           )}
           {!embedded && <div className="hint-stats-bar">
             <span>
-              <strong>عمق:</strong> {hintResult.native_ply_label}
+              <strong>عمق:</strong> {displayHintResult.native_ply_label}
             </span>
             <span>
-              <strong>زمان:</strong> {hintResult.elapsed_ms} ms
+              <strong>زمان:</strong> {displayHintResult.elapsed_ms} ms
             </span>
           </div>}
 
-          {hintResult.engine_id !== "heuristic-internal" &&
-            hintResult.moves[0]?.equity_kind !== "Heuristic" &&
+          {displayHintResult.engine_id !== "heuristic-internal" &&
+            displayHintResult.moves[0]?.equity_kind !== "Heuristic" &&
             (() => {
-              const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
+              const active = displayHintResult.moves[selectedMoveIdx] ?? displayHintResult.moves[0];
               if (!active) return null;
               return (
               <div className="hh-prob-grid">
@@ -149,18 +156,18 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                   <th>#</th>
                   <th>حرکت</th>
                   <th>
-                    {hintResult.moves[0]?.equity_kind === "Heuristic"
+                    {displayHintResult.moves[0]?.equity_kind === "Heuristic"
                       ? "رتبهٔ حرکت"
-                      : hintResult.moves[0]?.equity_kind === "MWC"
+                      : displayHintResult.moves[0]?.equity_kind === "MWC"
                         ? "MWC / اختلاف"
-                        : hintResult.moves[0]?.equity_kind === "Cubeless"
+                        : displayHintResult.moves[0]?.equity_kind === "Cubeless"
                           ? "بدون کیوب / اختلاف"
                           : "Equity / اختلاف"}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {hintResult.moves.map((m, idx) => (
+                {displayHintResult.moves.map((m, idx) => (
                   <tr
                     key={m.rank}
                     className={`hint-row-click ${idx === selectedMoveIdx ? "hint-row-active" : ""}`}
