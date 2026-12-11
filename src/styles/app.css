@@ -210,6 +210,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .center-left { left: calc((100% - 120px) * 0.25); }
 .center-right { left: calc((100% - 120px) * 0.75 + 56px); }
+.opening-roll-action { left: 50%; top: 66%; }
 .cube-response-group { display: flex; gap: 6px; }
 .btn-board-action {
   background: #c89b7b; color: #141210; border: none;
@@ -247,7 +248,7 @@ button.btn-board-danger:hover:not(:disabled) { background: #dc2626; }
 .die-btn-black { background: #262b33; border-color: #525b68; }
 .die-btn-black .die-pip { background: #f4efe9; }
 .opening-tie-banner {
-  position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%);
+  position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%);
   z-index: 19; pointer-events: none;
 }
 .die-btn-confirm {
@@ -1319,3 +1320,10 @@ body, button, select, input, textarea {
 .hint-panel-embedded .hint-table td:last-child,
 .hint-panel-embedded .hint-table th:last-child { direction:ltr; unicode-bidi:isolate; text-align:left; white-space:nowrap; }
 .hint-panel-embedded .hint-table td:last-child bdi { direction:ltr; unicode-bidi:isolate; }
+
+/* Keep the existing Hint table mounted while fresh analysis data arrives. */
+.hint-results-refreshing { position: relative; }
+.hint-refresh-indicator { display: flex; align-items: center; gap: 7px; min-height: 24px; margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+.hint-refresh-indicator::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: hint-refresh-pulse 1s ease-in-out infinite; }
+.hint-refresh-placeholder { min-height: 40px; }
+@keyframes hint-refresh-pulse { 50% { opacity: .35; } }
