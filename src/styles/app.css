@@ -1046,3 +1046,30 @@ body, button, select, input, textarea {
 .board-bar > .checker {
   flex: none;
 }
+
+
+/* Keep secondary study tools out of the primary game toolbar. */
+.tools-menu { position: relative; display: inline-flex; }
+.tools-menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+.tools-menu > summary::-webkit-details-marker { display: none; }
+.tools-menu[open] > summary { border-color: var(--accent); color: var(--accent); }
+.tools-menu-panel {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 7px);
+  inset-inline-end: 0;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.45);
+}
+.tools-menu-panel .tutor-pill { width: 100%; text-align: right; justify-content: flex-start; }
+.mode-controls { gap: 5px; }
+@media (max-width: 700px) {
+  .tools-menu-panel { inset-inline-end: auto; inset-inline-start: 0; }
+}
