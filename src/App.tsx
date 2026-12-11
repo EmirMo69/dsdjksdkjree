@@ -2693,11 +2693,12 @@ export function App() {
                           delay_seconds: selectedClockMode === "fischer" ? 0 : newMatchClockDelay,
                           increment_seconds: selectedClockMode === "bronstein" ? 0 : newMatchClockIncrement,
                           reset_each_game: newMatchClockReset, timeout_rule: newMatchTimeoutRule, timeout_penalty_points: 1 };
+                  const clockArgs = selectedClockMode === "disabled" ? {} : { clockConfig };
                   const args = mode === "MatchPlay"
-                    ? { mode, targetScore: matchLength, jacoby: false, beaver: false, clockConfig }
+                    ? { mode, targetScore: matchLength, jacoby: false, beaver: false, ...clockArgs }
                     : mode === "MoneyGame"
-                      ? { mode, targetScore: 0, jacoby: newMatchJacoby, beaver: newMatchBeaver, clockConfig }
-                      : { mode, targetScore: 0, jacoby: false, beaver: false, clockConfig };
+                      ? { mode, targetScore: 0, jacoby: newMatchJacoby, beaver: newMatchBeaver, ...clockArgs }
+                      : { mode, targetScore: 0, jacoby: false, beaver: false, ...clockArgs };
                   const label = mode === "MatchPlay" ? `Started ${matchLength}-pt Match` : mode === "MoneyGame" ? "Started Money Game" : "Started Free Play";
                   const ok = await runAction("new_match", args, label);
                   if (ok) {

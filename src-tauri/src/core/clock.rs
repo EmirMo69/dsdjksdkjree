@@ -149,7 +149,7 @@ mod tests {
     #[test] fn simple_delay_is_consumed_before_main_reserve() {
         let mut c = ClockState::new(ClockConfig::wbgf(), 3, Player::White, 1_000).unwrap();
         assert!(!c.settle(8_000)); assert_eq!(c.delay_remaining_ms, 5_000); assert_eq!(c.remaining_ms[0], 360_000);
-        assert!(!c.settle(15_000)); assert_eq!(c.remaining_ms[0], 357_000);
+        assert!(!c.settle(15_000)); assert_eq!(c.remaining_ms[0], 358_000);
     }
     #[test] fn elapsed_time_never_underflows_and_records_timeout() {
         let mut config = ClockConfig::default(); config.mode = ClockMode::Fischer;
