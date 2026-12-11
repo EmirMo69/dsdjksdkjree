@@ -1034,6 +1034,21 @@ pub fn resolve_gnubg_notation_steps(
         .map(|m| m.steps)
 }
 
+impl GnuBgAdapter {
+    pub fn pick_best_move_with_depth(
+        &self,
+        state: &MatchState,
+        lookahead_rolls: u8,
+    ) -> Option<Vec<CheckerStep>> {
+        if !self.info().capabilities.is_ready {
+            return None;
+        }
+        self.analyze_hint(state, lookahead_rolls.min(3), 1)
+            .ok()
+            .and_then(|hint| hint.moves.into_iter().next().and_then(|m| m.steps))
+    }
+}
+
 impl BackgammonEngine for GnuBgAdapter {
     fn id(&self) -> &'static str {
         "gnubg-cli"
@@ -1056,18 +1071,6 @@ impl BackgammonEngine for GnuBgAdapter {
         self.pick_best_move_with_depth(state, 0)
     }
 
-    pub fn pick_best_move_with_depth(
-        &self,
-        state: &MatchState,
-        lookahead_rolls: u8,
-    ) -> Option<Vec<CheckerStep>> {
-        if !self.info().capabilities.is_ready {
-            return None;
-        }
-        self.analyze_hint(state, lookahead_rolls.min(3), 1)
-            .ok()
-            .and_then(|hint| hint.moves.into_iter().next().and_then(|m| m.steps))
-    }
 }
 
 #[cfg(test)]
