@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Board } from "./components/Board";
 import { HintPanel } from "./components/HintPanel";
-import { TutorFeedbackDetails } from "./components/TutorFeedbackDetails";
 import { GameSummaryDecisionList } from "./components/GameSummaryDecisionList";
 import { findGameSummaryDecisionIndex } from "./engine/gameReview";
 import { PracticePanel } from "./components/PracticePanel";
@@ -3387,10 +3386,10 @@ export function App() {
             embedded
           />
           ) : null}
-          <div className="tutor-match-score" aria-label="امتیاز مسابقه">
-            <div className="tutor-match-player"><i className="tutor-score-dot dark" /> <span>Computer</span> <strong>{state.score[1]}</strong></div>
-            <div className="tutor-match-length">{state.target_score > 0 ? `Match · ${state.target_score} pt` : "Money Game"}</div>
+          <div className="tutor-match-score" aria-label="امتیاز مسابقه" dir="ltr">
             <div className="tutor-match-player"><i className="tutor-score-dot" /> <span>شما</span> <strong>{state.score[0]}</strong></div>
+            <div className="tutor-match-length">{state.target_score > 0 ? `Match · ${state.target_score} pt` : "Money Game"}</div>
+            <div className="tutor-match-player"><i className="tutor-score-dot dark" /> <span>Computer</span> <strong>{state.score[1]}</strong></div>
           </div>
           </section>
 
