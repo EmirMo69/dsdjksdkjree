@@ -2431,7 +2431,7 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
                 loaded.clock.running = false;
                 loaded.clock.paused = false;
                 loaded.clock.last_tick_ms = crate::core::clock::now_ms();
-                loaded.validate_for_play()?
+                loaded.validate_for_play()?;
                 loaded.resolve_forced_pass_if_needed()?;
                 db.archive_and_activate_saved_match(
                     &current,
@@ -3879,7 +3879,7 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
         restored_state.clock.running = false;
         restored_state.clock.paused = false;
         restored_state.clock.last_tick_ms = resume_now;
-        restored_state.validate_for_play()?
+        restored_state.validate_for_play()?;
         // Older autosaves and imported positions may contain a NeedMove roll
         // with no legal checker move. Resolve that pass before restoring the UI.
         let forced_pass_resolved = restored_state.resolve_forced_pass_if_needed()?;
