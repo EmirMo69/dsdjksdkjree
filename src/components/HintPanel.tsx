@@ -79,6 +79,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
         </span>
       </div>
+      <details className="hint-advanced-settings">
+        <summary>موتور و مدل تحلیل</summary>
       <label className="analysis-engine-select">
         موتور تحلیل
         <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
@@ -123,6 +125,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
           </div>}
         </>
       )}
+
+      </details>
 
       {!isReady && (
         <p className="muted">
@@ -252,7 +256,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
       )}
 
       {uiMode === "expert" && (
-        <div className="rollout-box">
+        <details className="hint-advanced-settings">
+          <summary>شبیه‌سازی و تحلیل پیشرفته</summary>
+          <div className="rollout-box">
           <div className="rollout-actions">
             <strong title="شبیه‌سازی مونت‌کارلو با heuristic-playout-v1 (نه شبکهٔ عصبی آموزش‌دیده)">
               شبیه‌سازی (موتور ابتکاری):
@@ -317,7 +323,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </details>
       )}
     </div>
   );
