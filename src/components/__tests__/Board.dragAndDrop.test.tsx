@@ -166,6 +166,27 @@ describe("HedgeHog board layout preferences", () => {
     expect(container.querySelector(".board-theme-burrow")).toBeTruthy();
   });
 
+  it.each(["White", "Black"] as const)("keeps an owned cube on the %s half without covering that player's bar checker", (owner) => {
+    const board = emptyBoard();
+    board.bar = [1, 1];
+    const { container } = renderBoard({
+      board,
+      phase: "NeedRollOrDouble",
+      cube: { value: 2, owner, offered_by: null },
+    });
+    const bar = screen.getByTestId("bar");
+    const cube = bar.querySelector(".cube-owned");
+    const side = bar.querySelector(owner === "White" ? ".bar-side-bottom" : ".bar-side-top");
+    const checker = bar.querySelector(owner === "White" ? ".bar-checkers-bottom .checker" : ".bar-checkers-top .checker");
+
+    expect(cube).toBeTruthy();
+    expect(cube?.parentElement).toBe(side);
+    expect(checker?.parentElement?.parentElement).toBe(side);
+    expect(cube?.contains(checker)).toBe(false);
+    expect(bar.querySelector(".cube-centered")).toBeNull();
+    expect(container.querySelector(".board-theme-burrow")).toBeTruthy();
+  });
+
   it("honors hidden pip counts and point numbers without removing the board", () => {
     const { container } = renderBoard({ showPipCounts: false, showPointNumbers: false });
     expect(container.querySelector(".point-numbers-strip")).toBeNull();
