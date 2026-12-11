@@ -109,6 +109,7 @@ interface BoardProps {
   checkerAnimationDurationMs?: number;
   boardTheme?: "slate" | "burrow" | "warren" | "bristle" | "hedgerow";
   showPipCounts?: boolean;
+  pipCountMode?: "show" | "hover" | "hide";
   showPointNumbers?: boolean;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
@@ -224,6 +225,7 @@ export const Board: React.FC<BoardProps> = ({
   checkerAnimationDurationMs = 145,
   boardTheme = "burrow",
   showPipCounts = true,
+  pipCountMode = "show",
   showPointNumbers = true,
   interactiveTurn = true,
   lastGameWinner,
@@ -1044,7 +1046,7 @@ export const Board: React.FC<BoardProps> = ({
   const cubeDisplay = cube.value === 1 ? 64 : cube.value;
 
   return (
-    <div className={`board-wrapper board-theme-${boardTheme}`} dir="ltr" style={{ direction: "ltr" }}>
+    <div className={`board-wrapper board-theme-${boardTheme} ${pipCountMode === "hover" ? "pip-count-hover" : ""}`} dir="ltr" style={{ direction: "ltr" }}>
       {showPointNumbers && <div className="point-numbers-strip">
         <div className="point-numbers-half">
           {topLeft.map((i) => (
