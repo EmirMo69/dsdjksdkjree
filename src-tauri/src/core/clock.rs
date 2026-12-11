@@ -1,0 +1,170 @@
+use serde::{Deserialize, Serialize};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::board::Player;
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis().min(u64::MAX as u128) as u64
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockMode { #[default] Disabled, Wbgf, Bronstein, Fischer }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeoutRule { #[default] ForfeitMatch, LoseGame, PenaltyPoints }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockConfig {
+    pub mode: ClockMode,
+    pub base_time_seconds: u32,
+    pub reserve_per_point_seconds: u32,
+    pub delay_seconds: u32,
+    pub increment_seconds: u32,
+    pub reset_each_game: bool,
+    pub timeout_rule: TimeoutRule,
+    pub timeout_penalty_points: u32,
+}
+impl Default for ClockConfig {
+    fn default() -> Self {
+        Self { mode: ClockMode::Disabled, base_time_seconds: 600, reserve_per_point_seconds: 120,
+            delay_seconds: 12, increment_seconds: 0, reset_each_game: false,
+            timeout_rule: TimeoutRule::ForfeitMatch, timeout_penalty_points: 1 }
+    }
+}
+impl ClockConfig {
+    pub fn wbgf() -> Self { Self { mode: ClockMode::Wbgf, ..Self::default() } }
+    pub fn validate(&self) -> Result<(), String> {
+        if self.base_time_seconds > 86_400 || self.reserve_per_point_seconds > 86_400
+            || self.delay_seconds > 3_600 || self.increment_seconds > 3_600 || self.timeout_penalty_points > 25 {
+            return Err("Clock settings exceed the supported limits.".into());
+        }
+        match self.mode {
+            ClockMode::Disabled => {},
+            ClockMode::Wbgf if self.reserve_per_point_seconds != 120 || self.delay_seconds != 12 || self.increment_seconds != 0 =>
+                return Err("WBGF standard requires 120 seconds per match point, 12-second simple delay, and no increment.".into()),
+            ClockMode::Bronstein | ClockMode::Fischer if self.base_time_seconds == 0 && self.reserve_per_point_seconds == 0 =>
+                return Err("A custom clock requires a positive base time.".into()),
+            _ => {}
+        }
+        Ok(())
+    }
+    pub fn initial_time_ms(&self, target_score: u32) -> u64 {
+        let seconds = if self.mode == ClockMode::Wbgf || (target_score > 0 && self.reserve_per_point_seconds > 0) {
+            self.reserve_per_point_seconds as u64 * target_score.max(1) as u64
+        } else { self.base_time_seconds as u64 };
+        seconds.saturating_mul(1000)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockState {
+    pub config: ClockConfig,
+    pub remaining_ms: [u64; 2],
+    pub initial_time_ms: u64,
+    pub delay_remaining_ms: u64,
+    pub active_player: Player,
+    pub running: bool,
+    pub last_tick_ms: u64,
+    pub timed_out_by: Option<Player>,
+}
+impl Default for ClockState {
+    fn default() -> Self {
+        Self { config: ClockConfig::default(), remaining_ms: [0, 0], initial_time_ms: 0,
+            delay_remaining_ms: 0, active_player: Player::White, running: false, last_tick_ms: 0, timed_out_by: None }
+    }
+}
+impl ClockState {
+    pub fn new(config: ClockConfig, target_score: u32, active_player: Player, now: u64) -> Result<Self, String> {
+        config.validate()?;
+        if config.mode == ClockMode::Wbgf && target_score == 0 {
+            return Err("WBGF match clock requires a Match Play target score.".into());
+        }
+        let initial = config.initial_time_ms(target_score);
+        let enabled = config.mode != ClockMode::Disabled;
+        Ok(Self { delay_remaining_ms: if enabled { config.delay_seconds as u64 * 1000 } else { 0 },
+            config, remaining_ms: [initial, initial], initial_time_ms: initial, active_player,
+            running: enabled, last_tick_ms: now, timed_out_by: None })
+    }
+    pub fn settle(&mut self, now: u64) -> bool {
+        if !self.running || self.config.mode == ClockMode::Disabled || now <= self.last_tick_ms {
+            self.last_tick_ms = now.max(self.last_tick_ms);
+            return self.timed_out_by.is_some();
+        }
+        let elapsed = now - self.last_tick_ms;
+        self.last_tick_ms = now;
+        let delay_used = elapsed.min(self.delay_remaining_ms);
+        self.delay_remaining_ms -= delay_used;
+        let charged = elapsed - delay_used;
+        let bank = &mut self.remaining_ms[self.active_player.index()];
+        *bank = bank.saturating_sub(charged);
+        if *bank == 0 { self.timed_out_by = Some(self.active_player); self.running = false; }
+        self.timed_out_by.is_some()
+    }
+    pub fn transition(&mut self, previous_player: Player, previous_phase: super::match_state::TurnPhase,
+        next_player: Player, next_phase: super::match_state::TurnPhase, now: u64) {
+        use super::match_state::TurnPhase;
+        if self.config.mode == ClockMode::Disabled { return; }
+        if previous_player != next_player && !matches!(previous_phase, TurnPhase::OpeningRoll)
+            && self.config.mode == ClockMode::Fischer {
+            self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
+                .saturating_add(self.config.increment_seconds as u64 * 1000);
+        }
+        if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
+            self.running = false; self.last_tick_ms = now; return;
+        }
+        if previous_player != next_player {
+            self.active_player = next_player;
+            self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+            self.last_tick_ms = now; self.running = true;
+        } else if !self.running && self.timed_out_by.is_none() {
+            self.active_player = next_player; self.last_tick_ms = now; self.running = true;
+        }
+    }
+    pub fn pause(&mut self, now: u64) { self.settle(now); self.running = false; self.last_tick_ms = now; }
+    pub fn resume(&mut self, now: u64, player: Player) {
+        if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
+        self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+        self.last_tick_ms = now; self.running = true;
+    }
+    pub fn reset_for_game(&mut self, target_score: u32, player: Player, now: u64) {
+        if self.config.reset_each_game {
+            let initial = self.config.initial_time_ms(target_score);
+            self.initial_time_ms = initial; self.remaining_ms = [initial, initial];
+        }
+        self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+        self.last_tick_ms = now; self.timed_out_by = None; self.running = self.config.mode != ClockMode::Disabled;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn wbgf_clock_uses_two_minutes_per_point_and_twelve_second_delay() {
+        let c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        assert_eq!(c.remaining_ms, [600_000, 600_000]); assert_eq!(c.delay_remaining_ms, 12_000);
+    }
+    #[test] fn simple_delay_is_consumed_before_main_reserve() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 3, Player::White, 1_000).unwrap();
+        assert!(!c.settle(8_000)); assert_eq!(c.delay_remaining_ms, 5_000); assert_eq!(c.remaining_ms[0], 360_000);
+        assert!(!c.settle(15_000)); assert_eq!(c.remaining_ms[0], 357_000);
+    }
+    #[test] fn elapsed_time_never_underflows_and_records_timeout() {
+        let mut config = ClockConfig::default(); config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 2; config.reserve_per_point_seconds = 0; config.delay_seconds = 0;
+        let mut c = ClockState::new(config, 0, Player::Black, 1_000).unwrap();
+        assert!(c.settle(4_000)); assert_eq!(c.remaining_ms[1], 0);
+        assert_eq!(c.timed_out_by, Some(Player::Black)); assert!(!c.running);
+    }
+    #[test] fn fischer_increment_is_applied_when_turn_changes() {
+        let mut config = ClockConfig::default(); config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 60; config.reserve_per_point_seconds = 0; config.increment_seconds = 3;
+        let mut c = ClockState::new(config, 0, Player::White, 1_000).unwrap(); c.remaining_ms[0] = 40_000;
+        c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
+            Player::Black, super::super::match_state::TurnPhase::NeedRollOrDouble, 5_000);
+        assert_eq!(c.remaining_ms[0], 43_000); assert_eq!(c.active_player, Player::Black);
+    }
+}

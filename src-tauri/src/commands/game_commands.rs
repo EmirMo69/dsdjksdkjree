@@ -292,7 +292,7 @@ mod saved_match_switch_tests {
         ];
         for (mode, target_score, jacoby, beaver) in invalid_settings {
             let result = prepare_new_match_and_persist(
-                &mut db, &active, &[], true, mode, target_score, jacoby, beaver,
+                &mut db, &active, &[], true, mode, target_score, jacoby, beaver, None,
             );
             assert!(result.is_err(), "invalid settings must be rejected: {mode:?}");
             let autosave = db.load_autosave().expect("load autosave")
@@ -721,6 +721,7 @@ pub fn new_match(
             target_score,
             jacoby,
             beaver,
+            clock_config,
         )?;
 
         // The replacement is now durable; only now invalidate work tied to

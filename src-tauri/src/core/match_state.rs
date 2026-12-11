@@ -154,6 +154,7 @@ impl MatchState {
                 return Err("Money Game and Free Play must not have a match target.".into()),
             _ => {}
         }
+        self.clock.config.validate()?;
         if self.mode != GameMode::MoneyGame && (self.jacoby || self.beaver) {
             return Err("Jacoby and Beaver rules are available only in Money Game.".into());
         }
