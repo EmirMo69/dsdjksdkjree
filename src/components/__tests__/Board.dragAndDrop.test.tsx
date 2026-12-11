@@ -143,6 +143,40 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
 
+describe("HedgeHog board layout preferences", () => {
+  it("keeps the doubling cube in its own bar cell when a checker is on the bar", () => {
+    const board = emptyBoard();
+    board.bar = [1, 1];
+    const { container } = renderBoard({ board, phase: "NeedRollOrDouble" });
+    const bar = screen.getByTestId("bar");
+    const cube = bar.querySelector(".cube-badge");
+    const whiteBarChecker = bar.querySelector(".bar-checkers-bottom .checker");
+    const blackBarChecker = bar.querySelector(".bar-checkers-top .checker");
+
+    expect(cube).toBeTruthy();
+    expect(whiteBarChecker).toBeTruthy();
+    expect(blackBarChecker).toBeTruthy();
+    expect(cube?.parentElement).toBe(bar);
+    expect(cube?.contains(whiteBarChecker)).toBe(false);
+    expect(cube?.contains(blackBarChecker)).toBe(false);
+    expect(bar.className).toContain("board-bar");
+    expect(container.querySelector(".board-theme-burrow")).toBeTruthy();
+  });
+
+  it("honors hidden pip counts and point numbers without removing the board", () => {
+    const { container } = renderBoard({ showPipCounts: false, showPointNumbers: false });
+    expect(container.querySelector(".point-numbers-strip")).toBeNull();
+    expect(container.querySelectorAll(".bar-pip")).toHaveLength(0);
+    expect(screen.getByTestId("bar")).toBeTruthy();
+    expect(screen.getByTestId("point-0")).toBeTruthy();
+  });
+
+  it("applies the selected board theme", () => {
+    const { container } = renderBoard({ boardTheme: "slate" });
+    expect(container.querySelector(".board-theme-slate")).toBeTruthy();
+  });
+});
+
 describe("Play pointer drag and destination click", () => {
   it("moves a checker by dragging to a legal point and suppresses the follow-up click", () => {
     const first: CheckerStep = { from: 8, to: 5, hit: false };
