@@ -41,10 +41,14 @@ impl ClockConfig {
             || self.delay_seconds > 3_600 || self.increment_seconds > 3_600 || self.timeout_penalty_points > 25 {
             return Err("Clock settings exceed the supported limits.".into());
         }
+        if self.timeout_rule == TimeoutRule::PenaltyPoints && self.timeout_penalty_points == 0 {
+            return Err("Penalty-points timeout mode requires a positive penalty.".into());
+        }
         match self.mode {
             ClockMode::Disabled => {},
-            ClockMode::Wbgf if self.reserve_per_point_seconds != 120 || self.delay_seconds != 12 || self.increment_seconds != 0 =>
-                return Err("WBGF standard requires 120 seconds per match point, 12-second simple delay, and no increment.".into()),
+            ClockMode::Wbgf if self.reserve_per_point_seconds != 120 || self.delay_seconds != 12
+                || self.increment_seconds != 0 || self.reset_each_game || self.timeout_rule != TimeoutRule::ForfeitMatch =>
+                return Err("WBGF standard requires 120 seconds per match point, 12-second simple delay, no increment, no per-game reset, and match forfeiture on timeout.".into()),
             ClockMode::Bronstein | ClockMode::Fischer | ClockMode::Custom if self.base_time_seconds == 0 && self.reserve_per_point_seconds == 0 =>
                 return Err("A custom clock requires a positive base time.".into()),
             _ => {}
@@ -83,6 +87,9 @@ impl ClockState {
         config.validate()?;
         if config.mode == ClockMode::Wbgf && target_score == 0 {
             return Err("WBGF match clock requires a Match Play target score.".into());
+        }
+        if config.mode != ClockMode::Disabled && target_score == 0 && config.base_time_seconds == 0 {
+            return Err("A non-match clock requires a positive base time.".into());
         }
         let initial = config.initial_time_ms(target_score);
         let enabled = config.mode != ClockMode::Disabled;
@@ -156,6 +163,16 @@ impl ClockState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn wbgf_profile_rejects_nonstandard_timeout_and_reset_rules() {
+        let mut config = ClockConfig::wbgf();
+        config.timeout_rule = TimeoutRule::LoseGame;
+        assert!(config.validate().is_err());
+        config = ClockConfig::wbgf();
+        config.reset_each_game = true;
+        assert!(config.validate().is_err());
+    }
+
     #[test] fn wbgf_clock_uses_two_minutes_per_point_and_twelve_second_delay() {
         let c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
         assert_eq!(c.remaining_ms, [600_000, 600_000]); assert_eq!(c.delay_remaining_ms, 12_000);
