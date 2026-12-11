@@ -998,3 +998,51 @@ body, button, select, input, textarea {
   max-height: min(82vh, 760px);
   overflow-y: auto;
 }
+
+
+/* HedgeHog-inspired board palettes. Each theme changes only the board surface. */
+.board-theme-slate { --board-bg: #26313b; --pt-dark: #435d70; --pt-light: #a9bdc8; }
+.board-theme-burrow { --board-bg: #231d19; --pt-dark: #4c382a; --pt-light: #9c7b63; }
+.board-theme-warren { --board-bg: #25231e; --pt-dark: #59604b; --pt-light: #b6a47b; }
+.board-theme-bristle { --board-bg: #282020; --pt-dark: #67434a; --pt-light: #b88778; }
+.board-theme-hedgerow { --board-bg: #1d2922; --pt-dark: #365747; --pt-light: #9aab79; }
+
+/* Keep the cube in its own bar cell: it must never cover a checker on the bar. */
+.board-bar {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) 42px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 3px;
+  padding: 7px 0;
+  position: relative;
+  isolation: isolate;
+}
+.board-bar > .bar-checkers-top,
+.board-bar > .bar-checkers-bottom {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.board-bar > .bar-checkers-top { align-self: start; }
+.board-bar > .bar-checkers-bottom { align-self: end; }
+.board-bar > .cube-badge {
+  grid-row: 3;
+  position: relative;
+  z-index: 4;
+  margin: 0;
+  flex: none;
+}
+.board-bar > .bar-pip {
+  position: relative;
+  z-index: 3;
+  line-height: 1;
+}
+.board-bar > .checker {
+  flex: none;
+}
