@@ -3522,6 +3522,8 @@ pub async fn play_ai_turn(
     auto_play: bool,
 ) -> Result<MatchSnapshot, String> {
     let ai_turn_generation = expected_generation;
+    // Auto-play uses the established one-ply default when no explicit depth is requested.
+    let lookahead_rolls = 1;
     // Bind this IPC request to the exact position that caused the frontend to
     // schedule it. A valid generation alone is insufficient if an older
     // request is queued while the board changes through another command.

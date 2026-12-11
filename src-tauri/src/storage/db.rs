@@ -1015,6 +1015,7 @@ mod tests {
             5,
             false,
             false,
+            None,
         )
         .is_err());
         assert_eq!(db.list_matches().unwrap().len(), 1);
