@@ -36,7 +36,7 @@ function makeHintResult(): HintAnalysisResult {
 
 describe("HedgeHog HintPanel", () => {
 
-  it("disables optional analysis and engine changes while the live engine is busy", () => {
+  it("disables analysis while the live engine is busy and keeps engine configuration in Settings", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
@@ -65,8 +65,9 @@ describe("HedgeHog HintPanel", () => {
     );
 
     expect((screen.getByRole("button", { name: "تحلیل حرکت" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("موتور تحلیل") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByLabelText("مدل عصبی محلی") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("موتور تحلیل")).toBeNull();
+    expect(screen.queryByLabelText("مدل عصبی محلی")).toBeNull();
+    expect(screen.getByText(/عمق: ۲-ply ثابت/)).toBeTruthy();
   });
 
   it("renders percentage chances and negative relative values for ranked moves", () => {
