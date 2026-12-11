@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn bronstein_refunds_only_the_unused_delay_when_turn_completes() {
-        use super::super::match_state::{MatchState, GameMode, TurnPhase};
+        use super::super::match_state::TurnPhase;
         let mut config = ClockConfig::default();
         config.mode = ClockMode::Bronstein;
         config.base_time_seconds = 60;
