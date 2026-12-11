@@ -42,6 +42,7 @@ import {
   playDiceSound,
   playGameEndSound,
   setSoundEnabled,
+  setSoundVolume,
 } from "./utils/sound";
 import {
   Board as BoardType,
@@ -89,6 +90,12 @@ export function App() {
   const [soundOn, setSoundOn] = useState(() => {
     try { return window.localStorage?.getItem("bg_sound_enabled") !== "false"; }
     catch { return true; }
+  });
+  const [soundVolume, setSoundVolumeState] = useState(() => {
+    try {
+      const value = Number(window.localStorage?.getItem("bg_sound_volume") ?? "100");
+      return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 100;
+    } catch { return 100; }
   });
   const [boardTheme, setBoardTheme] = useState<"slate" | "burrow" | "warren" | "bristle" | "hedgerow">(() => {
     try {
@@ -288,6 +295,7 @@ export function App() {
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
   useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationDurationMs; }, [checkerAnimationDurationMs]);
+  useEffect(() => { setSoundVolume(soundVolume); }, [soundVolume]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
   const [undoTrigger, setUndoTrigger] = useState(0);
@@ -2278,6 +2286,26 @@ export function App() {
               }} />
             </label>
 
+            <label className="settings-field">
+              <span>صدای تخته</span>
+              <select value={soundOn ? "wood" : "mute"} onChange={(e) => {
+                const next = e.target.value === "wood";
+                setSoundOn(next); setSoundEnabled(next);
+                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
+              }}>
+                <option value="wood">Wooden — صدای چوبی</option>
+                <option value="mute">Mute — بی‌صدا</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>شدت صدا: {soundVolume}%</span>
+              <input type="range" min={0} max={100} step={5} value={soundVolume}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setSoundVolumeState(next);
+                  try { window.localStorage?.setItem("bg_sound_volume", String(next)); } catch { /* session choice still applies */ }
+                }} aria-label="شدت صدا" />
+            </label>
             <label className="settings-toggle">
               <span>جلوه‌های صوتی</span>
               <input type="checkbox" checked={soundOn} onChange={(e) => {
