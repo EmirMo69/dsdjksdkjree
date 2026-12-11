@@ -302,6 +302,7 @@ export function App() {
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
   useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationEnabled ? checkerAnimationDurationMs : 0; }, [checkerAnimationDurationMs, checkerAnimationEnabled]);
+  useEffect(() => { setSoundEnabled(soundOn); }, [soundOn]);
   useEffect(() => { setSoundVolume(soundVolume); }, [soundVolume]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
