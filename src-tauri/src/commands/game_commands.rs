@@ -2789,12 +2789,13 @@ fn pick_move_with_engine(
     kind: EngineKind,
     gnubg: &GnuBgAdapter,
     state: &MatchState,
+    lookahead_rolls: u8,
 ) -> Option<Vec<CheckerStep>> {
     let heuristic = HeuristicEngine::new();
     match kind {
         EngineKind::Heuristic => heuristic.pick_best_move(state),
         EngineKind::Auto | EngineKind::Gnubg => gnubg
-            .pick_best_move(state)
+            .pick_best_move_with_depth(state, lookahead_rolls)
             .or_else(|| heuristic.pick_best_move(state)),
     }
 }
@@ -2834,6 +2835,7 @@ pub async fn get_ai_best_move(
     app: State<'_, AppState>,
     expected_state: MatchState,
     expected_generation: u64,
+    lookahead_rolls: u8,
 ) -> Result<Option<Vec<CheckerStep>>, String> {
     let (state_for_ai, engine_kind) = {
         let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
@@ -2856,7 +2858,7 @@ pub async fn get_ai_best_move(
     let gnubg = Arc::clone(&app.gnubg);
     let analysis_state = state_for_ai.clone();
     let steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        pick_move_with_engine(engine_kind, &gnubg, &analysis_state)
+        pick_move_with_engine(engine_kind, &gnubg, &analysis_state, lookahead_rolls)
     })
     .await
     .map_err(|e| format!("AI move calculation failed: {}", e))?;
@@ -3646,7 +3648,7 @@ pub async fn play_ai_turn(
     // to a different saved match or a newer turn that happens to be NeedMove.
     let expected_state_for_commit = state_for_ai.clone();
     let chosen_steps = tauri::async_runtime::spawn_blocking(move || -> Option<Vec<CheckerStep>> {
-        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai)
+        pick_move_with_engine(engine_kind, &gnubg, &state_for_ai, lookahead_rolls)
     })
     .await
     .map_err(|e| format!("AI turn worker failed: {}", e))?;
