@@ -369,14 +369,19 @@ pub fn tick_match_clock(app: State<AppState>) -> Result<MatchSnapshot, String> {
     let now = crate::core::clock::now_ms();
     let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     next.clock.suspend_computer_turn(vs_computer, now);
-    if next.clock.settle(now) {
-        next.resolve_clock_timeout()?;
+    let timed_out = next.clock.settle(now);
+    let checkpoint_due = next.clock.config.mode != crate::core::clock::ClockMode::Disabled
+        && now.saturating_sub(next.clock.last_persist_ms) >= 1_000;
+    if timed_out || checkpoint_due {
+        if timed_out { next.resolve_clock_timeout()?; }
         let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
         let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.save_autosave(&next, &[], false, vs_computer)?;
-        pending.clear();
-        *swapped = false;
+        next.clock.last_persist_ms = now;
+        let next_pending = if timed_out { Vec::new() } else { pending.clone() };
+        let next_swapped = if timed_out { false } else { *swapped };
+        db.save_autosave(&next, &next_pending, next_swapped, vs_computer)?;
+        if timed_out { pending.clear(); *swapped = false; }
     }
     *current = next;
     Ok(build_snapshot(&current))

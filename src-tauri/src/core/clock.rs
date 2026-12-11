@@ -70,6 +70,10 @@ pub struct ClockState {
     pub remaining_ms: [u64; 2],
     pub initial_time_ms: u64,
     pub delay_remaining_ms: u64,
+    /// Elapsed time in the current turn, used by Bronstein's end-of-turn refund.
+    pub turn_elapsed_ms: u64,
+    /// Last clock checkpoint persisted to SQLite.
+    pub last_persist_ms: u64,
     pub active_player: Player,
     pub running: bool,
     pub paused: bool,
@@ -79,7 +83,7 @@ pub struct ClockState {
 impl Default for ClockState {
     fn default() -> Self {
         Self { config: ClockConfig::default(), remaining_ms: [0, 0], initial_time_ms: 0,
-            delay_remaining_ms: 0, active_player: Player::White, running: false, paused: false, last_tick_ms: 0, timed_out_by: None }
+            delay_remaining_ms: 0, turn_elapsed_ms: 0, last_persist_ms: 0, active_player: Player::White, running: false, paused: false, last_tick_ms: 0, timed_out_by: None }
     }
 }
 impl ClockState {
@@ -94,8 +98,8 @@ impl ClockState {
         let initial = config.initial_time_ms(target_score);
         let enabled = config.mode != ClockMode::Disabled;
         Ok(Self { delay_remaining_ms: if enabled { config.delay_seconds as u64 * 1000 } else { 0 },
-            config, remaining_ms: [initial, initial], initial_time_ms: initial, active_player,
-            running: enabled, paused: false, last_tick_ms: now, timed_out_by: None })
+            config, remaining_ms: [initial, initial], initial_time_ms: initial, turn_elapsed_ms: 0,
+            last_persist_ms: now, active_player, running: enabled, paused: false, last_tick_ms: now, timed_out_by: None })
     }
     pub fn settle(&mut self, now: u64) -> bool {
         if !self.running || self.config.mode == ClockMode::Disabled || now <= self.last_tick_ms {
@@ -104,11 +108,21 @@ impl ClockState {
         }
         let elapsed = now - self.last_tick_ms;
         self.last_tick_ms = now;
-        let delay_used = elapsed.min(self.delay_remaining_ms);
-        self.delay_remaining_ms -= delay_used;
-        let charged = elapsed - delay_used;
+        self.turn_elapsed_ms = self.turn_elapsed_ms.saturating_add(elapsed);
         let bank = &mut self.remaining_ms[self.active_player.index()];
-        *bank = bank.saturating_sub(charged);
+        if self.config.mode == ClockMode::Bronstein {
+            // Bronstein charges elapsed time immediately, then refunds the
+            // unused part of the per-turn delay only when the move completes.
+            *bank = bank.saturating_sub(elapsed);
+            self.delay_remaining_ms = (self.config.delay_seconds as u64 * 1000)
+                .saturating_sub(self.turn_elapsed_ms);
+        } else {
+            // WBGF Simple Delay and Fischer/custom delay consume delay first.
+            let delay_used = elapsed.min(self.delay_remaining_ms);
+            self.delay_remaining_ms -= delay_used;
+            let charged = elapsed - delay_used;
+            *bank = bank.saturating_sub(charged);
+        }
         if *bank == 0 { self.timed_out_by = Some(self.active_player); self.running = false; }
         self.timed_out_by.is_some()
     }
@@ -121,9 +135,17 @@ impl ClockState {
             || (previous_phase == TurnPhase::NeedRollOrDouble
                 && next_phase == TurnPhase::NeedRollOrDouble
                 && previous_player != next_player);
-        if completed_turn && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
-            self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
-                .saturating_add(self.config.increment_seconds as u64 * 1000);
+        if completed_turn {
+            if self.config.mode == ClockMode::Bronstein {
+                let refund = self.turn_elapsed_ms.min(self.config.delay_seconds as u64 * 1000);
+                self.remaining_ms[previous_player.index()] =
+                    self.remaining_ms[previous_player.index()].saturating_add(refund);
+            }
+            if matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
+                self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
+                    .saturating_add(self.config.increment_seconds as u64 * 1000);
+            }
+            self.turn_elapsed_ms = 0;
         }
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
             self.running = false; self.paused = false; self.last_tick_ms = now; return;
@@ -142,6 +164,7 @@ impl ClockState {
         if previous_phase == TurnPhase::OpeningRoll && next_phase != TurnPhase::OpeningRoll {
             self.active_player = clock_owner;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+            self.turn_elapsed_ms = 0;
             self.last_tick_ms = now;
             self.running = !self.paused;
             return;
@@ -149,6 +172,7 @@ impl ClockState {
         if self.active_player != clock_owner || completed_turn {
             self.active_player = clock_owner;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+            self.turn_elapsed_ms = 0;
             self.last_tick_ms = now; self.running = !self.paused;
         }
     }
@@ -164,7 +188,7 @@ impl ClockState {
     pub fn resume(&mut self, now: u64, player: Player) {
         if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
         if self.active_player != player { self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000; }
-        self.active_player = player; self.last_tick_ms = now; self.paused = false; self.running = true;
+        self.active_player = player; self.turn_elapsed_ms = 0; self.last_tick_ms = now; self.paused = false; self.running = true;
     }
     pub fn reset_for_game(&mut self, target_score: u32, player: Player, now: u64) {
         if self.config.reset_each_game {
@@ -172,7 +196,7 @@ impl ClockState {
             self.initial_time_ms = initial; self.remaining_ms = [initial, initial];
         }
         self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
-        self.last_tick_ms = now; self.timed_out_by = None; self.paused = false; self.running = false;
+        self.last_tick_ms = now; self.last_persist_ms = now; self.turn_elapsed_ms = 0; self.timed_out_by = None; self.paused = false; self.running = false;
     }
 }
 

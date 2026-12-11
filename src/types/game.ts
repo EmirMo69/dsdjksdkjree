@@ -85,8 +85,8 @@ export interface ClockConfig {
 }
 export interface ClockState {
   config: ClockConfig; remaining_ms: [number, number]; initial_time_ms: number;
-  delay_remaining_ms: number; active_player: Player; running: boolean;
-  last_tick_ms: number; paused: boolean; timed_out_by: Player | null;
+  delay_remaining_ms: number; turn_elapsed_ms: number; last_persist_ms: number;
+  active_player: Player; running: boolean; last_tick_ms: number; paused: boolean; timed_out_by: Player | null;
 }
 
 export interface MatchState {
