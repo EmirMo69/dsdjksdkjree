@@ -2420,7 +2420,10 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             let loaded = {
                 let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
                 let mut loaded = db.load_match(&id)?;
-                loaded.validate_for_play()?;
+                loaded.clock.running = false;
+                loaded.clock.paused = false;
+                loaded.clock.last_tick_ms = crate::core::clock::now_ms();
+                loaded.validate_for_play()?
                 loaded.resolve_forced_pass_if_needed()?;
                 db.archive_and_activate_saved_match(
                     &current,
@@ -3861,7 +3864,14 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
             .load_autosave()?
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
         let mut restored_state = record.state.clone();
-        restored_state.validate_for_play()?;
+        let resume_now = crate::core::clock::now_ms();
+        if restored_state.clock.settle(resume_now) {
+            restored_state.resolve_clock_timeout()?;
+        }
+        restored_state.clock.running = false;
+        restored_state.clock.paused = false;
+        restored_state.clock.last_tick_ms = resume_now;
+        restored_state.validate_for_play()?
         // Older autosaves and imported positions may contain a NeedMove roll
         // with no legal checker move. Resolve that pass before restoring the UI.
         let forced_pass_resolved = restored_state.resolve_forced_pass_if_needed()?;

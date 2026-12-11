@@ -6,7 +6,7 @@ use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationL
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
-use super::clock::ClockState;
+use super::clock::{now_ms, ClockState};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OgxmTurn {
@@ -50,6 +50,10 @@ pub struct OgxmMatch {
 
 /// Exports a complete `MatchState` (metadata, current OGID, and full move history) into OGXM JSON.
 pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
+    let mut exported_clock = state.clock.clone();
+    exported_clock.running = false;
+    exported_clock.paused = false;
+    exported_clock.last_tick_ms = now_ms();
     let doc = OgxmMatch {
         format: "OGXM/1.0".to_string(),
         id: state.id.clone(),
@@ -65,7 +69,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         current_ogid: encode_ogid(state),
         current_phase: Some(state.phase),
         resignation_offer: state.resignation_offer,
-        clock: Some(state.clock.clone()),
+        clock: Some(exported_clock),
         moves: state
             .move_history
             .iter()
@@ -454,7 +458,12 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
     state.resignation_offer = doc.resignation_offer;
-    if let Some(clock) = doc.clock { state.clock = clock; }
+    if let Some(mut clock) = doc.clock {
+        clock.running = false;
+        clock.paused = false;
+        clock.last_tick_ms = now_ms();
+        state.clock = clock;
+    }
     state.move_history = doc
         .moves
         .into_iter()
@@ -906,5 +915,25 @@ mod resignation_history_chain_tests {
     fn valid_resignation_offer_and_response_pass_history_validation() {
         let state = accepted_resignation();
         validate_ogxm_history(&state).unwrap();
+    }
+}
+
+
+#[cfg(test)]
+mod clock_ogxm_tests {
+    use super::*;
+    use crate::core::clock::{ClockConfig, ClockMode};
+
+    #[test]
+    fn ogxm_preserves_clock_bank_but_imports_paused() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        state.clock.remaining_ms = [480_000, 510_000];
+        let encoded = encode_ogxm(&state).unwrap();
+        let decoded = decode_ogxm(&encoded).unwrap();
+        assert_eq!(decoded.clock.remaining_ms, [480_000, 510_000]);
+        assert_eq!(decoded.clock.config.mode, ClockMode::Wbgf);
+        assert!(!decoded.clock.running);
+        assert!(!decoded.clock.paused);
     }
 }
