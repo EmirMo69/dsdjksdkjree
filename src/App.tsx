@@ -103,8 +103,12 @@ export function App() {
       return value === "slate" || value === "warren" || value === "bristle" || value === "hedgerow" ? value : "burrow";
     } catch { return "burrow"; }
   });
-  const [showPipCounts, setShowPipCounts] = useState(() => {
-    try { return window.localStorage?.getItem("bg_show_pip_counts") !== "false"; } catch { return true; }
+  const [pipCountMode, setPipCountMode] = useState<"show" | "hover" | "hide">(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_pip_count_mode");
+      if (saved === "show" || saved === "hover" || saved === "hide") return saved;
+      return window.localStorage?.getItem("bg_show_pip_counts") === "false" ? "hide" : "show";
+    } catch { return "show"; }
   });
   const [showPointNumbers, setShowPointNumbers] = useState(() => {
     try { return window.localStorage?.getItem("bg_show_point_numbers") !== "false"; } catch { return true; }
@@ -2276,12 +2280,20 @@ export function App() {
                 <option value="hedgerow">Hedgerow</option>
               </select>
             </label>
-            <label className="settings-toggle">
-              <span>نمایش Pip count</span>
-              <input type="checkbox" checked={showPipCounts} onChange={(e) => {
-                const next = e.target.checked; setShowPipCounts(next);
-                try { window.localStorage?.setItem("bg_show_pip_counts", String(next)); } catch { /* session choice still applies */ }
-              }} />
+            <label className="settings-field">
+              <span>Pip count</span>
+              <select value={pipCountMode} onChange={(e) => {
+                const next = e.target.value as "show" | "hover" | "hide";
+                setPipCountMode(next);
+                try {
+                  window.localStorage?.setItem("bg_pip_count_mode", next);
+                  window.localStorage?.setItem("bg_show_pip_counts", String(next !== "hide"));
+                } catch { /* session choice still applies */ }
+              }}>
+                <option value="show">Always — همیشه</option>
+                <option value="hover">On hover — با بردن نشانگر</option>
+                <option value="hide">Hide — مخفی</option>
+              </select>
             </label>
             <label className="settings-toggle">
               <span>نمایش شمارهٔ خانه‌ها</span>
@@ -2818,7 +2830,8 @@ export function App() {
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
             checkerAnimationDurationMs={checkerAnimationDurationMs}
             boardTheme={boardTheme}
-            showPipCounts={showPipCounts}
+            showPipCounts={pipCountMode !== "hide"}
+            pipCountMode={pipCountMode}
             showPointNumbers={showPointNumbers}
             initialPendingSteps={replayIndex !== null ? [] : restoredPendingSteps}
             initialDiceSwapped={replayIndex !== null ? false : restoredDiceSwapped}
