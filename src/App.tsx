@@ -2239,6 +2239,12 @@ export function App() {
                 <option value="detailed">Detailed — کامل</option>
               </select>
             </label>
+
+            <div className="settings-field">
+              <span>Analysis threads</span>
+              <strong>Automatic</strong>
+              <small>تحلیل دستی با یک Worker اجرا می‌شود؛ جست‌وجوی نوبت کامپیوتر در سخت‌افزار سازگار از دو بخش موازی استفاده می‌کند. موتورهای فعلی تنظیم دستی تعداد Thread را ارائه نمی‌کنند.</small>
+            </div>
               </div>
             )}
             {activeSettingsTab === "board" && (
@@ -2359,6 +2365,13 @@ export function App() {
                 </select>
               </label>
             )}
+
+            <div className="settings-field">
+              <span>نسخهٔ موتور فعال</span>
+              <strong>{activeEngine === "hedgehog"
+                ? (hedgehogModel === "aureus" ? "Aureus v0.12" : "FOX v1.0")
+                : engineInfo?.capabilities.version ?? "در دسترس نیست"}</strong>
+            </div>
               </div>
             )}
             {activeSettingsTab === "general" && (
