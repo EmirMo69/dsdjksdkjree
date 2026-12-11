@@ -135,13 +135,23 @@ impl ClockState {
             || (previous_phase == TurnPhase::NeedRollOrDouble
                 && next_phase == TurnPhase::NeedRollOrDouble
                 && previous_player != next_player);
-        if completed_turn {
+        let clock_owner = if next_phase == TurnPhase::ResignationOffered {
+            next_player.opponent()
+        } else {
+            next_player
+        };
+        let owner_changed = self.active_player != clock_owner;
+        // Bronstein refunds unused delay whenever the clock passes to another
+        // decision-maker (checker move, cube response, or resignation response).
+        if completed_turn || owner_changed {
             if self.config.mode == ClockMode::Bronstein {
                 let refund = self.turn_elapsed_ms.min(self.config.delay_seconds as u64 * 1000);
-                self.remaining_ms[previous_player.index()] =
-                    self.remaining_ms[previous_player.index()].saturating_add(refund);
+                self.remaining_ms[self.active_player.index()] =
+                    self.remaining_ms[self.active_player.index()].saturating_add(refund);
             }
-            if matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
+            // Fischer increment is a move increment, not a reward for merely
+            // offering/taking a cube or answering a resignation.
+            if completed_turn && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
                 self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
                     .saturating_add(self.config.increment_seconds as u64 * 1000);
             }
@@ -150,11 +160,6 @@ impl ClockState {
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
             self.running = false; self.paused = false; self.last_tick_ms = now; return;
         }
-        let clock_owner = if next_phase == TurnPhase::ResignationOffered {
-            next_player.opponent()
-        } else {
-            next_player
-        };
         if next_phase == TurnPhase::OpeningRoll {
             self.active_player = clock_owner;
             self.running = false;
