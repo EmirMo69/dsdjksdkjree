@@ -247,20 +247,6 @@ export function App() {
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  useEffect(() => {
-    if (!snapshot?.state.clock?.running) return;
-    let cancelled = false;
-    const timer = window.setInterval(async () => {
-      try {
-        const next = await invoke<MatchSnapshot>("tick_match_clock");
-        if (!cancelled) setSnapshot(next);
-      } catch (error) {
-        if (!cancelled) setErrorMsg("خطا در به‌روزرسانی ساعت: " + String(error));
-      }
-    }, 500);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [snapshot?.state.clock?.running, snapshot?.state.clock?.active_player]);
-
   const [matchLength, setMatchLength] = useState(5);
   const [newMatchClockMode, setNewMatchClockMode] = useState<ClockMode>("disabled");
   const [newMatchClockMinutes, setNewMatchClockMinutes] = useState(10);
@@ -495,6 +481,20 @@ export function App() {
   // Replay is read-only. Cancel once on entry, not on every history scrub.
   // Ignore a late response if the user leaves Replay or a newer action starts.
   const isReplaying = replayIndex !== null;
+  useEffect(() => {
+    if (isReplaying || !snapshot?.state.clock?.running) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await invoke<MatchSnapshot>("tick_match_clock");
+        if (!cancelled) setSnapshot(next);
+      } catch (error) {
+        if (!cancelled) setErrorMsg("خطا در به‌روزرسانی ساعت: " + String(error));
+      }
+    }, 500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isReplaying, snapshot?.state.clock?.running, snapshot?.state.clock?.active_player]);
+
   useEffect(() => {
     if (!isReplaying) return;
     let active = true;
