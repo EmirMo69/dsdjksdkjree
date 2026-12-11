@@ -23,6 +23,26 @@ pub struct RolloutConfig {
     pub seed: u64,
 }
 
+pub fn build_rollout_config(
+    profile: RolloutProfile,
+    min_trials: Option<usize>,
+    max_trials: Option<usize>,
+) -> Result<RolloutConfig, String> {
+    let mut config = RolloutConfig::from_profile(profile);
+    if profile == RolloutProfile::Custom {
+        let min = min_trials.unwrap_or(100);
+        let max = max_trials.unwrap_or(1000);
+        if min < 2 || max < min || max > 10_000 {
+            return Err("Custom rollout trials must satisfy 2 <= minimum <= maximum <= 10000.".into());
+        }
+        config.min_trials = min;
+        config.max_trials = max;
+    } else if min_trials.is_some() || max_trials.is_some() {
+        return Err("Custom trial bounds are only valid for the Custom rollout profile.".into());
+    }
+    Ok(config)
+}
+
 impl RolloutConfig {
     pub fn from_profile(profile: RolloutProfile) -> Self {
         match profile {
@@ -356,5 +376,21 @@ pub fn run_rollout_with_hook<F: FnMut(usize)>(
         stratified_sampling_applied: checkpoint.config.stratified_first_roll,
         stopped_reason,
         checkpoint,
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_profile_respects_bounds_and_rejects_invalid_limits() {
+        let config = build_rollout_config(RolloutProfile::Custom, Some(250), Some(2500)).unwrap();
+        assert_eq!(config.min_trials, 250);
+        assert_eq!(config.max_trials, 2500);
+        assert!(build_rollout_config(RolloutProfile::Custom, Some(2500), Some(250)).is_err());
+        assert!(build_rollout_config(RolloutProfile::Custom, Some(100), Some(10_001)).is_err());
+        assert!(build_rollout_config(RolloutProfile::NativeFast, Some(100), None).is_err());
     }
 }
