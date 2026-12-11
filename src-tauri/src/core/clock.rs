@@ -187,7 +187,10 @@ impl ClockState {
     pub fn pause(&mut self, now: u64) { self.settle(now); self.running = false; self.paused = true; self.last_tick_ms = now; }
     pub fn resume(&mut self, now: u64, player: Player) {
         if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
-        if self.active_player != player { self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000; }
+        if self.active_player != player {
+            self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+            self.turn_elapsed_ms = 0;
+        }
         self.active_player = player; self.last_tick_ms = now; self.paused = false; self.running = true;
     }
     pub fn reset_for_game(&mut self, target_score: u32, player: Player, now: u64) {
