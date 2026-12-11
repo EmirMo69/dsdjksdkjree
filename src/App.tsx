@@ -2409,8 +2409,18 @@ export function App() {
           </div>
 
           {tutorWarning && (
-            <div className="alert alert-warn" dir="rtl" role="status" aria-live="polite">
-              <strong>
+            <div
+              className={tutorWarning.committed ? "tutor-warning-committed" : "tutor-warning-backdrop"}
+              dir="rtl"
+            >
+              <section
+                className={tutorWarning.committed ? "alert alert-warn" : "panel tutor-warning-dialog"}
+                role={tutorWarning.committed ? "status" : "alertdialog"}
+                aria-modal={tutorWarning.committed ? undefined : true}
+                aria-labelledby="tutor-warning-title"
+                aria-live="polite"
+              >
+              <strong id="tutor-warning-title">
                 {tutorWarning.committed
                   ? "هشدار حرکت (ثبت شده):"
                   : tutorMode === "hints"
@@ -2423,7 +2433,7 @@ export function App() {
                   حرکت هنوز ثبت نشده و فقط پیش‌نمایش است. می‌توانید اصلاحش کنید، Hint را ببینید یا آگاهانه همین حرکت را ثبت کنید.
                 </p>
               )}
-              <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="tutor-warning-actions">
                 {tutorWarning.committed ? (
                   <button type="button" className="btn-small" onClick={() => setTutorWarning(null)}>
                     متوجه شدم
@@ -2481,6 +2491,7 @@ export function App() {
                   </>
                 )}
               </div>
+              </section>
             </div>
           )}
 
