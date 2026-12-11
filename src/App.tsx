@@ -180,6 +180,16 @@ export function App() {
       return Number.isInteger(saved) && saved >= 0 && saved <= 2 ? saved : 0;
     } catch { return 0; }
   });
+  const [equityPrecision, setEquityPrecision] = useState<1 | 2 | 3 | 4>(() => {
+    try {
+      const value = Number(window.localStorage?.getItem("bg_equity_precision") ?? "3");
+      return value === 1 || value === 2 || value === 4 ? value : 3;
+    } catch { return 3; }
+  });
+  const [moveListDensity, setMoveListDensity] = useState<"compact" | "detailed">(() => {
+    try { return window.localStorage?.getItem("bg_move_list_density") === "compact" ? "compact" : "detailed"; }
+    catch { return "detailed"; }
+  });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const visibleHintResult = hintResult && isAnalysisPositionCurrent(hintResultPositionKey, snapshot) ? hintResult : null;
   const clearHintResult = () => {
@@ -2145,6 +2155,31 @@ export function App() {
                 </select>
               </label>
             )}
+
+            <label className="settings-field">
+              <span>دقت نمایش Equity</span>
+              <select value={equityPrecision} onChange={(e) => {
+                const next = Number(e.target.value) as 1 | 2 | 3 | 4;
+                setEquityPrecision(next);
+                try { window.localStorage?.setItem("bg_equity_precision", String(next)); } catch { /* session choice still applies */ }
+              }}>
+                <option value={1}>0.0</option>
+                <option value={2}>0.00</option>
+                <option value={3}>0.000</option>
+                <option value={4}>0.0000</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>نمایش فهرست حرکات</span>
+              <select value={moveListDensity} onChange={(e) => {
+                const next = e.target.value as "compact" | "detailed";
+                setMoveListDensity(next);
+                try { window.localStorage?.setItem("bg_move_list_density", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="compact">Compact — فشرده</option>
+                <option value="detailed">Detailed — کامل</option>
+              </select>
+            </label>
               </div>
             )}
             {activeSettingsTab === "board" && (
@@ -3018,6 +3053,8 @@ export function App() {
               setLookaheadRolls(next);
               try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
             }}
+            equityPrecision={equityPrecision}
+            moveListDensity={moveListDensity}
             onAnalyze={handleAnalyze}
             onCancel={handleCancelAnalysis}
             analysisError={analysisError}
