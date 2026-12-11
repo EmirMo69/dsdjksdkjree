@@ -102,7 +102,7 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getByText("48.3%")).toBeTruthy();
     expect(screen.getByText("12.0%")).toBeTruthy();
     expect(screen.getByText("+0.500")).toBeTruthy();
-    expect(screen.getByText("(-0.020)")).toBeTruthy();
+    expect(screen.getByText("−0.020")).toBeTruthy();
     expect(screen.getByText("بدون کیوب / اختلاف")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
@@ -179,7 +179,7 @@ describe("HedgeHog HintPanel", () => {
 
     expect(screen.getByText("MWC / اختلاف")).toBeTruthy();
     expect(screen.getByText("48.27%")).toBeTruthy();
-    expect(screen.getByText("(-0.18%)")).toBeTruthy();
+    expect(screen.getByText("−0.18%")).toBeTruthy();
   });
   it("exposes deep and custom rollout controls and lets a paused run resume or reset", () => {
     const onRunRollout = vi.fn();
