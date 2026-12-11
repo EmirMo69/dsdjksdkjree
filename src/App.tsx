@@ -2110,10 +2110,15 @@ export function App() {
 
             <label className="settings-field">
               <span>عمق بازی کامپیوتر</span>
-              <select value={playDepth} onChange={(e) => {
+              <select value={playDepth} onChange={async (e) => {
                 const next = Number(e.target.value) as 1 | 2 | 3;
-                setPlayDepth(next);
-                try { window.localStorage?.setItem("bg_play_depth", String(next)); } catch { /* session choice still applies */ }
+                try {
+                  await cancelAiTurn();
+                  setPlayDepth(next);
+                  try { window.localStorage?.setItem("bg_play_depth", String(next)); } catch { /* session choice still applies */ }
+                } catch (error) {
+                  setErrorMsg(`تغییر عمق بازی ناموفق بود: ${String(error)}`);
+                }
               }}>
                 <option value={1}>۱-ply · سریع</option>
                 <option value={2}>۲-ply · متعادل</option>
