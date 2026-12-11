@@ -75,7 +75,7 @@ pub struct ClockState {
 impl Default for ClockState {
     fn default() -> Self {
         Self { config: ClockConfig::default(), remaining_ms: [0, 0], initial_time_ms: 0,
-            delay_remaining_ms: 0, active_player: Player::White, running: false, last_tick_ms: 0, timed_out_by: None }
+            delay_remaining_ms: 0, active_player: Player::White, running: false, paused: false, last_tick_ms: 0, timed_out_by: None }
     }
 }
 impl ClockState {
