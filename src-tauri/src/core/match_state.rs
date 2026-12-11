@@ -924,6 +924,7 @@ impl MatchState {
                     }
                     self.clock.remaining_ms[loser.index()] = self.clock.initial_time_ms / 2;
                     self.clock.timed_out_by = None;
+                    self.clock.turn_elapsed_ms = 0;
                     self.clock.delay_remaining_ms = self.clock.config.delay_seconds as u64 * 1000;
                     self.clock.resume(now_ms(), loser);
                 }

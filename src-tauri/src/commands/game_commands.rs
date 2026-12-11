@@ -127,8 +127,8 @@ where
             next.resolve_clock_timeout()?;
         } else {
             transition(&mut next)?;
+            next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
         }
-        next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
         next.clock.suspend_computer_turn(vs_computer, now);
         // A flag ends the current staged turn; never resurrect its uncommitted
         // checker prefix or die orientation after the timeout is resolved.
@@ -137,6 +137,7 @@ where
         next.validate_for_play()?;
         let next_pending = if clear_transient_turn { Vec::new() } else { pending.clone() };
         let next_dice_swapped = if clear_transient_turn { false } else { *dice_swapped };
+        next.clock.last_persist_ms = now;
 
         // A failed SQLite write leaves the live state and transient UI data intact.
         db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
@@ -395,17 +396,26 @@ pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<Matc
     let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
     let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
     let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
-    if paused {
-        if next.clock.settle(now) { next.resolve_clock_timeout()?; }
-        else { next.clock.pause(now); }
-    } else if vs_computer && next.clock.active_player == Player::Black {
-        next.clock.suspend_computer_turn(true, now);
+    let timed_out = if paused && next.clock.settle(now) {
+        next.resolve_clock_timeout()?;
+        true
     } else {
+        if paused { next.clock.pause(now); }
+        false
+    };
+    if !paused && vs_computer && next.clock.active_player == Player::Black {
+        next.clock.suspend_computer_turn(true, now);
+    } else if !paused {
         next.clock.resume(now, next.clock.active_player);
     }
     next.validate_for_play()?;
     let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-    db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+    next.clock.last_persist_ms = now;
+    db.save_autosave(&next, if timed_out { &[] } else { &pending }, if timed_out { false } else { *swapped }, vs_computer)?;
+    if timed_out {
+        pending.clear();
+        *swapped = false;
+    }
     *current = next;
     Ok(build_snapshot(&current))
 }
