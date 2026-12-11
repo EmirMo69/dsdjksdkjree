@@ -264,6 +264,7 @@ export function App() {
   const [matchLength, setMatchLength] = useState(5);
   const [newMatchClockMode, setNewMatchClockMode] = useState<ClockMode>("disabled");
   const [newMatchClockMinutes, setNewMatchClockMinutes] = useState(10);
+  const [newMatchClockReservePerPoint, setNewMatchClockReservePerPoint] = useState(120);
   const [newMatchClockDelay, setNewMatchClockDelay] = useState(12);
   const [newMatchClockIncrement, setNewMatchClockIncrement] = useState(3);
   const [newMatchClockReset, setNewMatchClockReset] = useState(false);
@@ -2014,12 +2015,12 @@ export function App() {
                 <span>{player}</span><strong>{formatClockTime(remaining)}</strong>
               </div>;
             })}
-            <button type="button" className="clock-pause" onClick={async () => {
+            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && <button type="button" className="clock-pause" onClick={async () => {
               try {
                 const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: snapshot.state.clock?.running ?? false });
                 setSnapshot(next);
               } catch (error) { setErrorMsg("تغییر وضعیت ساعت ناموفق بود: " + String(error)); }
-            }}>{snapshot.state.clock.running ? "توقف" : "ادامه"}</button>
+            }}>{snapshot.state.clock.running ? "توقف" : "ادامه"}</button>}
           </div>
         )}
 
@@ -2622,28 +2623,33 @@ export function App() {
               <div className="nm-options nm-options-3">
                 {([
                   ["disabled", "بدون ساعت"], ["wbgf", "استاندارد WBGF"],
-                  ["bronstein", "Bronstein"], ["fischer", "Fischer"]
+                  ["bronstein", "Bronstein"], ["fischer", "Fischer"], ["custom", "HedgeHog Custom"]
                 ] as const).map(([mode, label]) => (
                   <button key={mode} type="button" className={newMatchClockMode === mode ? "nm-option nm-option-active" : "nm-option"}
                     aria-pressed={newMatchClockMode === mode} disabled={mode === "wbgf" && newMatchType !== "match"}
-                    onClick={() => setNewMatchClockMode(mode)}>{label}</button>
+                    onClick={() => {
+                      setNewMatchClockMode(mode);
+                      if (mode === "bronstein") { setNewMatchClockDelay(12); setNewMatchClockIncrement(0); }
+                      if (mode === "fischer") { setNewMatchClockDelay(0); setNewMatchClockIncrement(3); }
+                      if (mode === "custom") { setNewMatchClockDelay(12); setNewMatchClockIncrement(3); }
+                    }}>{label}</button>
                 ))}
               </div>
               {newMatchClockMode === "wbgf" && <p className="muted">۲ دقیقه به‌ازای هر امتیاز برای هر بازیکن · تأخیر سادهٔ ۱۲ ثانیه · بدون Increment</p>}
-              {(newMatchClockMode === "bronstein" || newMatchClockMode === "fischer") && (
+              {(newMatchClockMode === "bronstein" || newMatchClockMode === "fischer" || newMatchClockMode === "custom") && (
                 <div className="nm-clock-fields">
                   <label>زمان پایه (دقیقه)
                     <input type="number" min="1" max="1440" value={newMatchClockMinutes} onChange={(e) => setNewMatchClockMinutes(Math.max(1, Math.min(1440, Number(e.target.value) || 1)))} />
                   </label>
-                  {newMatchClockMode === "bronstein" ? (
-                    <label>حداکثر زمان هر نوبت (ثانیه)
-                      <input type="number" min="0" max="3600" value={newMatchClockDelay} onChange={(e) => setNewMatchClockDelay(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
-                    </label>
-                  ) : (
-                    <label>افزایش بعد از حرکت (ثانیه)
-                      <input type="number" min="0" max="3600" value={newMatchClockIncrement} onChange={(e) => setNewMatchClockIncrement(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
-                    </label>
-                  )}
+                  <label>ذخیره به‌ازای هر امتیاز (ثانیه؛ صفر = زمان پایه)
+                    <input type="number" min="0" max="86400" value={newMatchClockReservePerPoint} onChange={(e) => setNewMatchClockReservePerPoint(Math.max(0, Math.min(86400, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>تأخیر هر نوبت (ثانیه)
+                    <input type="number" min="0" max="3600" value={newMatchClockDelay} onChange={(e) => setNewMatchClockDelay(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>افزایش پس از حرکت (ثانیه)
+                    <input type="number" min="0" max="3600" value={newMatchClockIncrement} onChange={(e) => setNewMatchClockIncrement(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
+                  </label>
                   <label className="nm-clock-check"><input type="checkbox" checked={newMatchClockReset} onChange={(e) => setNewMatchClockReset(e.target.checked)} /> بازنشانی ساعت در شروع هر دست</label>
                   <label>قانون اتمام زمان
                     <select value={newMatchTimeoutRule} onChange={(e) => setNewMatchTimeoutRule(e.target.value as typeof newMatchTimeoutRule)}>
@@ -2683,9 +2689,9 @@ export function App() {
                     ? { mode: "disabled", base_time_seconds: 600, reserve_per_point_seconds: 0, delay_seconds: 0, increment_seconds: 0, reset_each_game: false, timeout_rule: "lose_game", timeout_penalty_points: 1 }
                     : selectedClockMode === "wbgf"
                       ? { mode: "wbgf", base_time_seconds: 600, reserve_per_point_seconds: 120, delay_seconds: 12, increment_seconds: 0, reset_each_game: false, timeout_rule: "forfeit_match", timeout_penalty_points: 1 }
-                      : { mode: selectedClockMode, base_time_seconds: newMatchClockMinutes * 60, reserve_per_point_seconds: 0,
-                          delay_seconds: selectedClockMode === "bronstein" ? newMatchClockDelay : 0,
-                          increment_seconds: selectedClockMode === "fischer" ? newMatchClockIncrement : 0,
+                      : { mode: selectedClockMode, base_time_seconds: newMatchClockMinutes * 60, reserve_per_point_seconds: newMatchClockReservePerPoint,
+                          delay_seconds: selectedClockMode === "fischer" ? 0 : newMatchClockDelay,
+                          increment_seconds: selectedClockMode === "bronstein" ? 0 : newMatchClockIncrement,
                           reset_each_game: newMatchClockReset, timeout_rule: newMatchTimeoutRule, timeout_penalty_points: 1 };
                   const args = mode === "MatchPlay"
                     ? { mode, targetScore: matchLength, jacoby: false, beaver: false, clockConfig }

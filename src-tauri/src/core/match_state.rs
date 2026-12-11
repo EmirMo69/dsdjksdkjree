@@ -873,6 +873,7 @@ impl MatchState {
 
     pub fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
         self.clock.running = false;
+        self.clock.paused = false;
         // Keep cube.offered_by as the terminal pass marker: OGID encodes a
         // completed double/Beaver pass with cube action "P". The full offer
         // and response context is also retained in move_history.
@@ -904,6 +905,7 @@ impl MatchState {
                 self.dice = None;
                 self.resignation_offer = None;
                 self.clock.running = false;
+                self.clock.paused = false;
             }
             TimeoutRule::PenaltyPoints if self.mode == GameMode::MatchPlay => {
                 let penalty = self.clock.config.timeout_penalty_points.max(1);
@@ -912,9 +914,11 @@ impl MatchState {
                     self.score[winner.index()] = self.target_score;
                     self.phase = TurnPhase::MatchOver;
                     self.clock.running = false;
+                    self.clock.paused = false;
                 } else {
                     self.clock.remaining_ms[loser.index()] = self.clock.initial_time_ms / 2;
                     self.clock.timed_out_by = None;
+                    self.clock.delay_remaining_ms = self.clock.config.delay_seconds as u64 * 1000;
                     self.clock.resume(now_ms(), loser);
                 }
             }

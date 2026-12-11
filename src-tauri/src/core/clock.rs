@@ -9,7 +9,7 @@ pub fn now_ms() -> u64 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
-pub enum ClockMode { #[default] Disabled, Wbgf, Bronstein, Fischer }
+pub enum ClockMode { #[default] Disabled, Wbgf, Bronstein, Fischer, Custom }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -45,7 +45,7 @@ impl ClockConfig {
             ClockMode::Disabled => {},
             ClockMode::Wbgf if self.reserve_per_point_seconds != 120 || self.delay_seconds != 12 || self.increment_seconds != 0 =>
                 return Err("WBGF standard requires 120 seconds per match point, 12-second simple delay, and no increment.".into()),
-            ClockMode::Bronstein | ClockMode::Fischer if self.base_time_seconds == 0 && self.reserve_per_point_seconds == 0 =>
+            ClockMode::Bronstein | ClockMode::Fischer | ClockMode::Custom if self.base_time_seconds == 0 && self.reserve_per_point_seconds == 0 =>
                 return Err("A custom clock requires a positive base time.".into()),
             _ => {}
         }
@@ -68,6 +68,7 @@ pub struct ClockState {
     pub delay_remaining_ms: u64,
     pub active_player: Player,
     pub running: bool,
+    pub paused: bool,
     pub last_tick_ms: u64,
     pub timed_out_by: Option<Player>,
 }
@@ -87,7 +88,7 @@ impl ClockState {
         let enabled = config.mode != ClockMode::Disabled;
         Ok(Self { delay_remaining_ms: if enabled { config.delay_seconds as u64 * 1000 } else { 0 },
             config, remaining_ms: [initial, initial], initial_time_ms: initial, active_player,
-            running: enabled, last_tick_ms: now, timed_out_by: None })
+            running: enabled, paused: false, last_tick_ms: now, timed_out_by: None })
     }
     pub fn settle(&mut self, now: u64) -> bool {
         if !self.running || self.config.mode == ClockMode::Disabled || now <= self.last_tick_ms {
@@ -109,26 +110,24 @@ impl ClockState {
         use super::match_state::TurnPhase;
         if self.config.mode == ClockMode::Disabled { return; }
         if previous_player != next_player && !matches!(previous_phase, TurnPhase::OpeningRoll)
-            && self.config.mode == ClockMode::Fischer {
+            && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
             self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
                 .saturating_add(self.config.increment_seconds as u64 * 1000);
         }
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
-            self.running = false; self.last_tick_ms = now; return;
+            self.running = false; self.paused = false; self.last_tick_ms = now; return;
         }
         if previous_player != next_player {
             self.active_player = next_player;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
-            self.last_tick_ms = now; self.running = true;
-        } else if !self.running && self.timed_out_by.is_none() {
-            self.active_player = next_player; self.last_tick_ms = now; self.running = true;
+            self.last_tick_ms = now; self.running = !self.paused;
         }
     }
-    pub fn pause(&mut self, now: u64) { self.settle(now); self.running = false; self.last_tick_ms = now; }
+    pub fn pause(&mut self, now: u64) { self.settle(now); self.running = false; self.paused = true; self.last_tick_ms = now; }
     pub fn resume(&mut self, now: u64, player: Player) {
         if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
-        self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
-        self.last_tick_ms = now; self.running = true;
+        if self.active_player != player { self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000; }
+        self.active_player = player; self.last_tick_ms = now; self.paused = false; self.running = true;
     }
     pub fn reset_for_game(&mut self, target_score: u32, player: Player, now: u64) {
         if self.config.reset_each_game {
@@ -136,7 +135,7 @@ impl ClockState {
             self.initial_time_ms = initial; self.remaining_ms = [initial, initial];
         }
         self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
-        self.last_tick_ms = now; self.timed_out_by = None; self.running = self.config.mode != ClockMode::Disabled;
+        self.last_tick_ms = now; self.timed_out_by = None; self.paused = false; self.running = self.config.mode != ClockMode::Disabled;
     }
 }
 
@@ -159,6 +158,34 @@ mod tests {
         assert!(c.settle(4_000)); assert_eq!(c.remaining_ms[1], 0);
         assert_eq!(c.timed_out_by, Some(Player::Black)); assert!(!c.running);
     }
+
+    #[test] fn pause_and_resume_preserve_the_remaining_delay() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 3, Player::White, 1_000).unwrap();
+        c.settle(5_000);
+        c.pause(5_000);
+        assert!(c.paused);
+        assert_eq!(c.delay_remaining_ms, 8_000);
+        c.resume(25_000, Player::White);
+        assert!(!c.paused);
+        assert_eq!(c.delay_remaining_ms, 8_000);
+        assert!(c.running);
+    }
+
+
+    #[test] fn hedge_hog_custom_clock_supports_reserve_delay_and_increment_together() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.reserve_per_point_seconds = 120;
+        config.delay_seconds = 12;
+        config.increment_seconds = 3;
+        let mut c = ClockState::new(config, 5, Player::White, 1_000).unwrap();
+        assert_eq!(c.remaining_ms, [600_000, 600_000]);
+        c.remaining_ms[0] = 100_000;
+        c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
+            Player::Black, super::super::match_state::TurnPhase::NeedRollOrDouble, 5_000);
+        assert_eq!(c.remaining_ms[0], 103_000);
+    }
+
     #[test] fn fischer_increment_is_applied_when_turn_changes() {
         let mut config = ClockConfig::default(); config.mode = ClockMode::Fischer;
         config.base_time_seconds = 60; config.reserve_per_point_seconds = 0; config.increment_seconds = 3;
