@@ -956,3 +956,45 @@ body, button, select, input, textarea {
 .nm-more { display: flex; gap: 16px; flex-wrap: wrap; padding-top: 4px; font-size: 13px; }
 .nm-footer { display: flex; justify-content: flex-start; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
 .nm-footer button { padding: 10px 22px; font-size: 14px; }
+
+
+/* Compact HedgeHog-style settings navigation. */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 0 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-tab {
+  flex: 1 1 auto;
+  min-width: 76px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #171310;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.settings-tab-active,
+.settings-tab[aria-selected="true"] {
+  color: var(--accent);
+  background: #382e27;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.settings-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 150px;
+}
+.settings-tab-content > .settings-field,
+.settings-tab-content > .settings-toggle {
+  margin-top: 0;
+}
+.settings-modal {
+  max-height: min(82vh, 760px);
+  overflow-y: auto;
+}
