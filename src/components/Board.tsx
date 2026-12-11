@@ -1102,13 +1102,15 @@ export const Board: React.FC<BoardProps> = ({
           onClick={handleBarClick}
           title="Bar"
         >
-          {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
-          <div className="bar-checkers-top">
-            {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
-              <div className="checker checker-black">
-                {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
-              </div>
-            )}
+          <div className="bar-side bar-side-top">
+            {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
+            <div className="bar-checkers-top">
+              {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
+                <div className="checker checker-black">
+                  {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
+                </div>
+              )}
+            </div>
           </div>
           <div
             className={`cube-badge ${
@@ -1118,14 +1120,16 @@ export const Board: React.FC<BoardProps> = ({
           >
             {cubeDisplay}
           </div>
-          <div className="bar-checkers-bottom">
-            {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
-              <div className="checker checker-white">
-                {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
-              </div>
-            )}
+          <div className="bar-side bar-side-bottom">
+            <div className="bar-checkers-bottom">
+              {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
+                <div className="checker checker-white">
+                  {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
+                </div>
+              )}
+            </div>
+            {showPipCounts && <div className="bar-pip">{pipWhite}</div>}
           </div>
-          {showPipCounts && <div className="bar-pip">{pipWhite}</div>}
         </div>
 
         <div className="board-half">
