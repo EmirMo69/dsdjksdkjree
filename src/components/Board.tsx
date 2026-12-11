@@ -1104,6 +1104,11 @@ export const Board: React.FC<BoardProps> = ({
         >
           <div className="bar-side bar-side-top">
             {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
+            {cube.owner === "Black" && (
+              <div className="cube-badge cube-owned" title={`Doubling Cube: ${cube.value} (Black)`}>
+                {cubeDisplay}
+              </div>
+            )}
             <div className="bar-checkers-top">
               {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
                 <div className="checker checker-black">
@@ -1112,14 +1117,11 @@ export const Board: React.FC<BoardProps> = ({
               )}
             </div>
           </div>
-          <div
-            className={`cube-badge ${
-              cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
-            }`}
-            title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
-          >
-            {cubeDisplay}
-          </div>
+          {!cube.owner && (
+            <div className="cube-badge cube-centered" title={`Doubling Cube: ${cube.value} (Centered)`}>
+              {cubeDisplay}
+            </div>
+          )}
           <div className="bar-side bar-side-bottom">
             <div className="bar-checkers-bottom">
               {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
@@ -1128,6 +1130,11 @@ export const Board: React.FC<BoardProps> = ({
                 </div>
               )}
             </div>
+            {cube.owner === "White" && (
+              <div className="cube-badge cube-owned" title={`Doubling Cube: ${cube.value} (White)`}>
+                {cubeDisplay}
+              </div>
+            )}
             {showPipCounts && <div className="bar-pip">{pipWhite}</div>}
           </div>
         </div>
