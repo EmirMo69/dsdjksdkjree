@@ -798,3 +798,146 @@ body, button, select, input, textarea {
   .tutor-warning-actions { flex-direction: column; }
   .tutor-warning-actions button { width: 100%; }
 }
+
+
+/* HedgeHog-inspired Play sidebar, score rails, dice and doubling cube */
+.main-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 330px);
+  gap: clamp(10px, 1.2vw, 16px);
+}
+.sidebar { gap: 9px; }
+.sidebar-card,
+.history-panel {
+  background: linear-gradient(180deg, #211c18 0%, #1b1714 100%);
+  border: 1px solid #393027;
+  border-radius: 9px;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.22);
+}
+.tutor-feedback.sidebar-card { padding: 10px 11px; }
+.hint-panel.sidebar-card { padding: 11px; }
+.history-panel { padding: 9px; }
+.hint-header {
+  min-height: 28px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #393027;
+}
+.hint-header h3 { font-size: 13px; letter-spacing: 0.01em; }
+.hh-prob-grid {
+  background: #171310;
+  border-color: #393027;
+  padding: 8px 5px;
+}
+.hh-prob-grid strong { font-variant-numeric: tabular-nums; }
+.hint-table-wrap {
+  max-height: min(250px, 34vh);
+  border: 1px solid #393027;
+  border-radius: 6px;
+  background: #171310;
+}
+.hint-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #211b17;
+}
+.hint-table th, .hint-table td { padding: 6px 7px; }
+.hint-row-active { box-shadow: inset 3px 0 0 var(--accent); }
+.player-strip {
+  min-height: 46px;
+  padding: 6px 10px;
+  border: 1px solid #393027;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(38, 31, 25, 0.88), rgba(29, 25, 22, 0.88));
+}
+.player-strip .player-id { gap: 9px; min-width: 0; }
+.player-strip .player-score-big {
+  min-width: 34px;
+  font-size: 23px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.player-strip .player-score-big small { font-size: 11px; }
+.player-strip .player-id > strong { font-size: 13px; }
+.player-strip .player-meta { gap: 7px; }
+.player-strip-opponent { border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; }
+.player-strip-human { border-top-left-radius: 3px; border-top-right-radius: 3px; }
+.board-dice-overlay { top: 50%; }
+.dice-side-left { left: 25%; }
+.dice-side-right { left: 75%; }
+.board-dice-group { gap: clamp(5px, 0.9cqw, 9px); }
+.die-btn {
+  width: clamp(20px, 4.25cqw, 38px);
+  height: clamp(20px, 4.25cqw, 38px);
+  padding: clamp(2px, 0.55cqw, 5px);
+  border-radius: clamp(4px, 0.8cqw, 7px);
+}
+.die-pip, .die-pip-empty {
+  width: clamp(3px, 0.68cqw, 6px);
+  height: clamp(3px, 0.68cqw, 6px);
+}
+.cube-badge {
+  width: clamp(22px, 4.1cqw, 36px);
+  height: clamp(22px, 4.1cqw, 36px);
+  border-radius: clamp(4px, 0.75cqw, 7px);
+  font-size: clamp(11px, 1.8cqw, 16px);
+  border-width: 2px;
+  box-shadow: 0 3px 9px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.bar-pip {
+  font-size: clamp(9px, 1.45cqw, 13px);
+  font-variant-numeric: tabular-nums;
+}
+.history-panel .tab-row {
+  gap: 5px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #393027;
+}
+.history-panel .tab-btn {
+  min-height: 31px;
+  border-radius: 5px;
+  background: #171310;
+}
+.history-panel .tab-active {
+  background: #382e27;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.history-panel .replay-bar {
+  border-radius: 5px;
+  background: #171310;
+  border-color: #393027;
+}
+.history-panel .scroll-list {
+  max-height: min(290px, 38vh);
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #393027;
+  border-radius: 6px;
+  background: #171310;
+}
+.history-panel .move-log-btn {
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-bottom-color: #2b241e;
+  font-variant-numeric: tabular-nums;
+}
+.history-panel .move-log-btn .mono:last-child { flex: 1; }
+.history-panel .move-log-active {
+  background: #382e27;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+@media (max-width: 1050px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr) minmax(270px, 310px); }
+}
+@media (max-width: 760px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .history-panel .scroll-list { max-height: 240px; }
+  .hint-table-wrap { max-height: 220px; }
+}
+@media (max-width: 420px) {
+  .player-strip { padding: 5px 7px; }
+  .player-strip .player-id > strong { font-size: 11px; }
+  .player-strip .muted-inline { font-size: 10px; }
+}

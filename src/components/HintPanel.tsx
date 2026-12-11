@@ -68,7 +68,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
 
   return (
-    <div className="panel hint-panel">
+    <div className="panel hint-panel sidebar-card">
       <div className="hint-header">
         <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>

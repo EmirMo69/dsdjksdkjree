@@ -2384,7 +2384,7 @@ export function App() {
 
       <main className="main-grid">
         <section className="board-section">
-          <div className="player-strip">
+          <div className="player-strip player-strip-opponent">
             <div className="player-id">
               <span className="player-score-big">
                 {state.score[1]}
@@ -2646,7 +2646,7 @@ export function App() {
           />
           </div>
 
-          <div className="player-strip">
+          <div className="player-strip player-strip-human">
             <div className="player-id">
               <span className="player-score-big">
                 {state.score[0]}
@@ -2673,8 +2673,8 @@ export function App() {
           </div>
         </section>
 
-        <aside className="sidebar">
-          <section className="panel tutor-feedback" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
+        <aside className="sidebar" aria-label="Game controls and analysis">
+          <section className="panel tutor-feedback sidebar-card" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
             <div className="tutor-feedback-header">
               <strong>مربی حرکت</strong>
               <span className="muted-inline" role="status">
@@ -2892,8 +2892,8 @@ export function App() {
             rolloutLastProfile={rolloutLastProfile}
           />
 
-          <div className="panel">
-            <div className="tab-row">
+          <div className="panel history-panel">
+            <div className="tab-row" role="tablist" aria-label="Match information">
               <button
                 type="button"
                 className={`tab-btn ${sidebarTab === "moves" ? "tab-active" : ""}`}
