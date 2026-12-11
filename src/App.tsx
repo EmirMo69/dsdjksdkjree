@@ -177,7 +177,7 @@ export function App() {
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
-      return Number.isInteger(saved) && saved >= 0 && saved <= 2 ? saved : 0;
+      return Number.isInteger(saved) && saved >= 0 && saved <= 3 ? saved : 0;
     } catch { return 0; }
   });
   const [equityPrecision, setEquityPrecision] = useState<1 | 2 | 3 | 4>(() => {
@@ -2152,6 +2152,7 @@ export function App() {
                   <option value={0}>۰-ply · سریع</option>
                   <option value={1}>۱-ply · متعادل</option>
                   <option value={2}>۲-ply · عمیق‌تر</option>
+                  <option value={3}>۳-ply · بسیار عمیق</option>
                 </select>
               </label>
             )}
