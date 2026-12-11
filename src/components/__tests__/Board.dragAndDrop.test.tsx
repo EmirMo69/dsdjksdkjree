@@ -139,7 +139,7 @@ function renderBoard(overrides: Partial<React.ComponentProps<typeof Board>> = {}
     ...overrides,
   };
 
-  const utils = render(<Board {...props} />);
+  const utils = render(<Board {...props} showPipCounts={overrides.showPipCounts ?? true} showPointNumbers={overrides.showPointNumbers ?? true} />);
   return { ...utils, onPlayMove, onPendingStateChange, onRollDice, onOfferDouble, onRespondBeaver, onRespondResignation };
 }
 
