@@ -920,7 +920,10 @@ export const Board: React.FC<BoardProps> = ({
 
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
-      simCount.set(rel, Math.max(0, relativeAt(arrowPreviewBoard, turn, rel)));
+      // Count opponent checkers too: when a recommended step hits a blot, the
+      // ghost sits on the slot above the blot (as in the reference UI) instead
+      // of overlapping it.
+      simCount.set(rel, Math.abs(relativeAt(arrowPreviewBoard, turn, rel)));
     }
     const pIdx = turn === "White" ? 0 : 1;
     simCount.set(25, arrowPreviewBoard.bar[pIdx]);
