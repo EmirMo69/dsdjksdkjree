@@ -184,10 +184,19 @@ export function App() {
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const analysisRunIdRef = useRef(0);
-  const [reviewEachGame, setReviewEachGame] = useState(() => {
-    try { return window.localStorage?.getItem("bg_review_each_game") === "true"; } catch { return false; }
+  const [reviewEachGameMode, setReviewEachGameMode] = useState<"unlimited" | "always" | "never">(() => {
+    try {
+      const saved = window.localStorage?.getItem("bg_review_each_game_mode");
+      if (saved === "unlimited" || saved === "always" || saved === "never") return saved;
+      return window.localStorage?.getItem("bg_review_each_game") === "true" ? "always" : "never";
+    } catch { return "never"; }
+  });
+  const [afterGameBehavior, setAfterGameBehavior] = useState<"wait" | "auto">(() => {
+    try { return window.localStorage?.getItem("bg_after_game_behavior") === "auto" ? "auto" : "wait"; }
+    catch { return "wait"; }
   });
   const reviewedGameRef = useRef<string | null>(null);
+  const autoStartedGameRef = useRef<string | null>(null);
   const [playDepth, setPlayDepth] = useState<1 | 2 | 3>(() => {
     try {
       const value = Number(window.localStorage?.getItem("bg_play_depth") ?? "2");
@@ -1883,7 +1892,9 @@ export function App() {
 
   useEffect(() => {
     const completed = snapshot?.state;
-    if (!reviewEachGame || !completed || completed.phase !== "GameOver" && completed.phase !== "MatchOver") return;
+    const shouldReview = reviewEachGameMode === "always" ||
+      (reviewEachGameMode === "unlimited" && completed?.mode === "MoneyGame" && completed.target_score === 0);
+    if (!shouldReview || !completed || (completed.phase !== "GameOver" && completed.phase !== "MatchOver")) return;
     const reviewKey = `${completed.id}:${completed.game_number}`;
     if (reviewedGameRef.current === reviewKey) return;
     reviewedGameRef.current = reviewKey;
@@ -1902,7 +1913,18 @@ export function App() {
         if (active) setIsSummarizing(false);
       });
     return () => { active = false; };
-  }, [reviewEachGame, snapshot?.state.id, snapshot?.state.phase, snapshot?.state.game_number]);
+  }, [reviewEachGameMode, snapshot?.state.id, snapshot?.state.mode, snapshot?.state.target_score, snapshot?.state.phase, snapshot?.state.game_number]);
+
+  useEffect(() => {
+    const completed = snapshot?.state;
+    if (afterGameBehavior !== "auto" || replayIndex !== null || !completed || completed.phase !== "GameOver") return;
+    const gameKey = completed.id + ":" + completed.game_number;
+    if (autoStartedGameRef.current === gameKey) return;
+    autoStartedGameRef.current = gameKey;
+    void runAction("start_next_game").then((started) => {
+      if (!started) autoStartedGameRef.current = null;
+    });
+  }, [afterGameBehavior, replayIndex, snapshot?.state.id, snapshot?.state.phase, snapshot?.state.game_number]);
 
   if (!snapshot) {
     return <div className="loading">Loading Backgammon Studio...</div>;
@@ -2106,13 +2128,31 @@ export function App() {
             </nav>
             {activeSettingsTab === "play" && (
               <div className="settings-tab-content" role="tabpanel">
-            <label className="settings-toggle">
-              <span>تحلیل خودکار پس از پایان هر دست</span>
-              <input type="checkbox" checked={reviewEachGame} onChange={(e) => {
-                const next = e.target.checked;
-                setReviewEachGame(next);
-                try { window.localStorage?.setItem("bg_review_each_game", String(next)); } catch { /* session choice still applies */ }
-              }} />
+            <label className="settings-field">
+              <span>پس از پایان دست</span>
+              <select value={afterGameBehavior} onChange={(event) => {
+                const next = event.target.value as "wait" | "auto";
+                setAfterGameBehavior(next);
+                try { window.localStorage?.setItem("bg_after_game_behavior", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="wait">انتظار برای تأیید شما</option>
+                <option value="auto">شروع خودکار دست بعدی</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>بازبینی هر دست</span>
+              <select value={reviewEachGameMode} onChange={(event) => {
+                const next = event.target.value as "unlimited" | "always" | "never";
+                setReviewEachGameMode(next);
+                try {
+                  window.localStorage?.setItem("bg_review_each_game_mode", next);
+                  window.localStorage?.setItem("bg_review_each_game", String(next !== "never"));
+                } catch { /* session choice still applies */ }
+              }}>
+                <option value="unlimited">فقط بازی نامحدود</option>
+                <option value="always">همیشه</option>
+                <option value="never">هرگز</option>
+              </select>
             </label>
 
             <label className="settings-field">
