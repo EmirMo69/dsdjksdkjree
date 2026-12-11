@@ -174,6 +174,12 @@ export function App() {
   const [selectedHintIdx, setSelectedHintIdx] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const analysisRunIdRef = useRef(0);
+  const [playDepth, setPlayDepth] = useState<1 | 2 | 3>(() => {
+    try {
+      const value = Number(window.localStorage?.getItem("bg_play_depth") ?? "2");
+      return value === 1 || value === 3 ? value : 2;
+    } catch { return 2; }
+  });
   const [lookaheadRolls, setLookaheadRolls] = useState(() => {
     try {
       const saved = Number(window.localStorage?.getItem("bg_analysis_depth") ?? "0");
@@ -897,7 +903,7 @@ export function App() {
                     snapshot.ogid,
                     snapshot.state.dice.d1,
                     snapshot.state.dice.d2,
-                    2,
+                    Math.min(playDepth, 2),
                     undefined,
                     hedgehogModel,
                     "high"
@@ -926,6 +932,7 @@ export function App() {
                   const fallbackSteps = await invoke<CheckerStep[] | null>("get_ai_best_move", {
                     expectedState: snapshot.state,
                     expectedGeneration,
+                    lookaheadRolls: playDepth,
                   });
                   if (!fallbackSteps?.length) {
                     throw new Error(
@@ -939,6 +946,7 @@ export function App() {
             : await invoke<CheckerStep[] | null>("get_ai_best_move", {
                 expectedState: snapshot.state,
                 expectedGeneration,
+                lookaheadRolls: playDepth,
               });
           if (cancelled) return;
           // Live dice rolls resolve forced passes before entering NeedMove.
@@ -2056,6 +2064,20 @@ export function App() {
             </nav>
             {activeSettingsTab === "play" && (
               <div className="settings-tab-content" role="tabpanel">
+            <label className="settings-field">
+              <span>عمق بازی کامپیوتر</span>
+              <select value={playDepth} onChange={(e) => {
+                const next = Number(e.target.value) as 1 | 2 | 3;
+                setPlayDepth(next);
+                try { window.localStorage?.setItem("bg_play_depth", String(next)); } catch { /* session choice still applies */ }
+              }}>
+                <option value={1}>۱-ply · سریع</option>
+                <option value={2}>۲-ply · متعادل</option>
+                <option value={3}>۳-ply · عمیق</option>
+              </select>
+              <small>در موتور HedgeHog عمق تا سقف ۲-ply محدود است.</small>
+            </label>
+
             <label className="settings-field">
               <span>سطح مربی</span>
               <select value={tutorMode} onChange={(e) => changeTutorMode(e.target.value as "hands_off" | "hints" | "tutor")}>
