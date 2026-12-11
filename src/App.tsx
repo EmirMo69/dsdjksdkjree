@@ -200,6 +200,7 @@ export function App() {
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [activeSettingsTab, setActiveSettingsTab] = useState<"play" | "analysis" | "board" | "engine" | "general">("play");
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
@@ -2032,11 +2033,26 @@ export function App() {
 
       {showSettings && (
         <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="تنظیمات" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
-          <section className="settings-modal panel">
+          <section className="settings-modal panel" dir="rtl">
             <div className="settings-modal-header">
               <h2>تنظیمات</h2>
               <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>بستن</button>
             </div>
+            <nav className="settings-tabs" role="tablist" aria-label="دسته‌بندی تنظیمات">
+              {([
+                ["play", "Play"],
+                ["analysis", "Analysis"],
+                ["board", "Board"],
+                ["engine", "Engine"],
+                ["general", "عمومی"],
+              ] as const).map(([tab, label]) => (
+                <button key={tab} type="button" role="tab" aria-selected={activeSettingsTab === tab}
+                  className={activeSettingsTab === tab ? "settings-tab settings-tab-active" : "settings-tab"}
+                  onClick={() => setActiveSettingsTab(tab)}>{label}</button>
+              ))}
+            </nav>
+            {activeSettingsTab === "play" && (
+              <div className="settings-tab-content" role="tabpanel">
             <label className="settings-field">
               <span>سطح مربی</span>
               <select value={tutorMode} onChange={(e) => changeTutorMode(e.target.value as "hands_off" | "hints" | "tutor")}>
@@ -2044,101 +2060,6 @@ export function App() {
                 <option value="hints">Hints — راهنما با دکمهٔ Tutor</option>
                 <option value="tutor">Tutor — فلش خودکار و هشدار اشتباه</option>
               </select>
-            </label>
-            <label className="settings-field">
-              <span>حالت رابط</span>
-              <select value={uiMode} onChange={(e) => {
-                const next = e.target.value as "simple" | "expert";
-                setUiMode(next);
-                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
-              }}>
-                <option value="simple">ساده — بازی و راهنمای ضروری</option>
-                <option value="expert">حرفه‌ای — تحلیل و ابزارهای پیشرفته</option>
-              </select>
-            </label>
-            <label className="settings-field">
-              <span>موتور تحلیل</span>
-              <select value={activeEngine} onChange={async (e) => {
-                const next = e.target.value as EngineKind;
-                try {
-                  await cancelAiTurn();
-                  // HedgeHog runs in the frontend worker; Rust Auto is its fallback route.
-                  await invoke("set_active_engine_kind", { kind: next === "hedgehog" ? "auto" : next });
-                  setActiveEngine(next);
-                  try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
-                  clearHintResult();
-                  if (next === "hedgehog") {
-                    setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
-                  }
-                  setHintResult(null);
-                } catch (error) {
-                  setAnalysisError(String(error));
-                }
-              }}>
-                <option value="auto">خودکار</option>
-                <option value="gnubg">GNU Backgammon</option>
-                <option value="heuristic">موتور ابتکاری داخلی</option>
-                <option value="hedgehog">HedgeHog محلی</option>
-              </select>
-            </label>
-            {activeEngine !== "hedgehog" && (
-              <div className="engine-path-row">
-                <input
-                  type="text"
-                  aria-label="مسیر فایل اجرایی GNU Backgammon"
-                  placeholder="مسیر gnubg-cli.exe (خالی = تشخیص خودکار)"
-                  value={enginePathInput}
-                  onChange={(e) => setEnginePathInput(e.target.value)}
-                />
-                <button type="button" className="btn-small" onClick={handleSaveEnginePath}>ذخیره مسیر</button>
-              </div>
-            )}
-            {activeEngine === "hedgehog" && (
-              <label className="settings-field">
-                <span>مدل HedgeHog</span>
-                <select value={hedgehogModel} onChange={async (e) => {
-                  const next = e.target.value as HedgeHogModelId;
-                  try {
-                    await cancelAiTurn();
-                    setHedgehogModel(next);
-                    try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
-                    clearHintResult();
-                  } catch (error) {
-                    setAnalysisError(String(error));
-                  }
-                }}>
-                  <option value="fox">FOX v1.0 · سریع‌تر</option>
-                  <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
-                </select>
-              </label>
-            )}
-            {activeEngine === "hedgehog" ? (
-              <div className="settings-field">
-                <span>عمق تحلیل</span>
-                <strong>2-ply · ثابت در نسخهٔ آفلاین</strong>
-              </div>
-            ) : (
-              <label className="settings-field">
-                <span>عمق پیش‌فرض تحلیل</span>
-                <select value={lookaheadRolls} onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setLookaheadRolls(next);
-                  try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
-                }}>
-                  <option value={0}>۰-ply · سریع</option>
-                  <option value={1}>۱-ply · متعادل</option>
-                  <option value={2}>۲-ply · عمیق‌تر</option>
-                </select>
-              </label>
-            )}
-            <label className="settings-toggle">
-              <span>جلوه‌های صوتی</span>
-              <input type="checkbox" checked={soundOn} onChange={(e) => {
-                const next = e.target.checked;
-                setSoundOn(next);
-                setSoundEnabled(next);
-                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
-              }} />
             </label>
             <label className="settings-toggle">
               <span>بازی در برابر کامپیوتر</span>
@@ -2197,6 +2118,53 @@ export function App() {
               </div>
               <small>کندتر = فرصت بیشتر برای دیدن و دنبال‌کردن هر حرکت؛ فوری = کمترین تأخیر</small>
             </div>
+            <label className="settings-field">
+              <span>محدودهٔ اجرای خودکار</span>
+              <select value={autoPlayScope} onChange={(e) => {
+                const next = e.target.value as "one_game" | "whole_match";
+                setAutoPlayScope(next);
+                try { window.localStorage?.setItem("bg_auto_play_scope", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="one_game">فقط یک دست</option>
+                <option value="whole_match">تمام مسابقه</option>
+              </select>
+            </label>
+              </div>
+            )}
+            {activeSettingsTab === "analysis" && (
+              <div className="settings-tab-content" role="tabpanel">
+            {activeEngine === "hedgehog" ? (
+              <div className="settings-field">
+                <span>عمق تحلیل</span>
+                <strong>2-ply · ثابت در نسخهٔ آفلاین</strong>
+              </div>
+            ) : (
+              <label className="settings-field">
+                <span>عمق پیش‌فرض تحلیل</span>
+                <select value={lookaheadRolls} onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setLookaheadRolls(next);
+                  try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+                }}>
+                  <option value={0}>۰-ply · سریع</option>
+                  <option value={1}>۱-ply · متعادل</option>
+                  <option value={2}>۲-ply · عمیق‌تر</option>
+                </select>
+              </label>
+            )}
+              </div>
+            )}
+            {activeSettingsTab === "board" && (
+              <div className="settings-tab-content" role="tabpanel">
+            <label className="settings-toggle">
+              <span>جلوه‌های صوتی</span>
+              <input type="checkbox" checked={soundOn} onChange={(e) => {
+                const next = e.target.checked;
+                setSoundOn(next);
+                setSoundEnabled(next);
+                try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
             <div className="settings-field">
               <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
               <input
@@ -2215,21 +2183,86 @@ export function App() {
               />
               <small>کمتر = سریع‌تر؛ بیشتر = آهسته‌تر</small>
             </div>
+              </div>
+            )}
+            {activeSettingsTab === "engine" && (
+              <div className="settings-tab-content" role="tabpanel">
             <label className="settings-field">
-              <span>محدودهٔ اجرای خودکار</span>
-              <select value={autoPlayScope} onChange={(e) => {
-                const next = e.target.value as "one_game" | "whole_match";
-                setAutoPlayScope(next);
-                try { window.localStorage?.setItem("bg_auto_play_scope", next); } catch { /* session choice still applies */ }
+              <span>موتور تحلیل</span>
+              <select value={activeEngine} onChange={async (e) => {
+                const next = e.target.value as EngineKind;
+                try {
+                  await cancelAiTurn();
+                  // HedgeHog runs in the frontend worker; Rust Auto is its fallback route.
+                  await invoke("set_active_engine_kind", { kind: next === "hedgehog" ? "auto" : next });
+                  setActiveEngine(next);
+                  try { window.localStorage?.setItem("bg_active_engine", next); } catch { /* session choice still applies */ }
+                  clearHintResult();
+                  if (next === "hedgehog") {
+                    setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                  }
+                  setHintResult(null);
+                } catch (error) {
+                  setAnalysisError(String(error));
+                }
               }}>
-                <option value="one_game">فقط یک دست</option>
-                <option value="whole_match">تمام مسابقه</option>
+                <option value="auto">خودکار</option>
+                <option value="gnubg">GNU Backgammon</option>
+                <option value="heuristic">موتور ابتکاری داخلی</option>
+                <option value="hedgehog">HedgeHog محلی</option>
               </select>
             </label>
+            {activeEngine !== "hedgehog" && (
+              <div className="engine-path-row">
+                <input
+                  type="text"
+                  aria-label="مسیر فایل اجرایی GNU Backgammon"
+                  placeholder="مسیر gnubg-cli.exe (خالی = تشخیص خودکار)"
+                  value={enginePathInput}
+                  onChange={(e) => setEnginePathInput(e.target.value)}
+                />
+                <button type="button" className="btn-small" onClick={handleSaveEnginePath}>ذخیره مسیر</button>
+              </div>
+            )}
+            {activeEngine === "hedgehog" && (
+              <label className="settings-field">
+                <span>مدل HedgeHog</span>
+                <select value={hedgehogModel} onChange={async (e) => {
+                  const next = e.target.value as HedgeHogModelId;
+                  try {
+                    await cancelAiTurn();
+                    setHedgehogModel(next);
+                    try { window.localStorage?.setItem("bg_hedgehog_model", next); } catch { /* session choice still applies */ }
+                    clearHintResult();
+                  } catch (error) {
+                    setAnalysisError(String(error));
+                  }
+                }}>
+                  <option value="fox">FOX v1.0 · سریع‌تر</option>
+                  <option value="aureus">Aureus v0.12 · دقیق‌تر، کندتر</option>
+                </select>
+              </label>
+            )}
+              </div>
+            )}
+            {activeSettingsTab === "general" && (
+              <div className="settings-tab-content" role="tabpanel">
+            <label className="settings-field">
+              <span>حالت رابط</span>
+              <select value={uiMode} onChange={(e) => {
+                const next = e.target.value as "simple" | "expert";
+                setUiMode(next);
+                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="simple">ساده — بازی و راهنمای ضروری</option>
+                <option value="expert">حرفه‌ای — تحلیل و ابزارهای پیشرفته</option>
+              </select>
+            </label>
+              </div>
+            )}
           </section>
         </div>
       )}
-
       {showResignationMenu && (
         <div className="resume-modal-backdrop" role="dialog" aria-modal="true" aria-label="انصراف از بازی" dir="rtl">
           <div className="resume-modal-card">
