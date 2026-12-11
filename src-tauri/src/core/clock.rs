@@ -109,13 +109,20 @@ impl ClockState {
         next_player: Player, next_phase: super::match_state::TurnPhase, now: u64) {
         use super::match_state::TurnPhase;
         if self.config.mode == ClockMode::Disabled { return; }
-        if previous_player != next_player && !matches!(previous_phase, TurnPhase::OpeningRoll)
+        if previous_player != next_player
+            && !matches!(previous_phase, TurnPhase::OpeningRoll | TurnPhase::GameOver | TurnPhase::MatchOver)
             && matches!(self.config.mode, ClockMode::Fischer | ClockMode::Custom) {
             self.remaining_ms[previous_player.index()] = self.remaining_ms[previous_player.index()]
                 .saturating_add(self.config.increment_seconds as u64 * 1000);
         }
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
             self.running = false; self.paused = false; self.last_tick_ms = now; return;
+        }
+        if next_phase == TurnPhase::OpeningRoll {
+            self.active_player = next_player;
+            self.running = false;
+            self.last_tick_ms = now;
+            return;
         }
         if previous_phase == TurnPhase::OpeningRoll && next_phase != TurnPhase::OpeningRoll {
             self.active_player = next_player;
@@ -152,6 +159,19 @@ mod tests {
     #[test] fn wbgf_clock_uses_two_minutes_per_point_and_twelve_second_delay() {
         let c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
         assert_eq!(c.remaining_ms, [600_000, 600_000]); assert_eq!(c.delay_remaining_ms, 12_000);
+    }
+
+
+    #[test] fn next_game_waits_for_opening_roll_before_restarting_clock() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        c.reset_for_game(5, Player::White, 5_000);
+        c.transition(Player::Black, super::super::match_state::TurnPhase::GameOver,
+            Player::White, super::super::match_state::TurnPhase::OpeningRoll, 5_000);
+        assert!(!c.running);
+        c.transition(Player::White, super::super::match_state::TurnPhase::OpeningRoll,
+            Player::Black, super::super::match_state::TurnPhase::NeedMove, 25_000);
+        assert!(c.running);
+        assert_eq!(c.active_player, Player::Black);
     }
 
     #[test] fn opening_roll_starts_the_clock_for_the_winner_without_charging_the_roll() {

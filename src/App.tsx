@@ -2644,18 +2644,18 @@ export function App() {
                   <label>ذخیره به‌ازای هر امتیاز (ثانیه؛ صفر = زمان پایه)
                     <input type="number" min="0" max="86400" value={newMatchClockReservePerPoint} onChange={(e) => setNewMatchClockReservePerPoint(Math.max(0, Math.min(86400, Number(e.target.value) || 0)))} />
                   </label>
-                  <label>تأخیر هر نوبت (ثانیه)
+                  {newMatchClockMode !== "fischer" && <label>تأخیر هر نوبت (ثانیه)
                     <input type="number" min="0" max="3600" value={newMatchClockDelay} onChange={(e) => setNewMatchClockDelay(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
-                  </label>
-                  <label>افزایش پس از حرکت (ثانیه)
+                  </label>}
+                  {newMatchClockMode !== "bronstein" && <label>افزایش پس از حرکت (ثانیه)
                     <input type="number" min="0" max="3600" value={newMatchClockIncrement} onChange={(e) => setNewMatchClockIncrement(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
-                  </label>
+                  </label>}
                   <label className="nm-clock-check"><input type="checkbox" checked={newMatchClockReset} onChange={(e) => setNewMatchClockReset(e.target.checked)} /> بازنشانی ساعت در شروع هر دست</label>
                   <label>قانون اتمام زمان
                     <select value={newMatchTimeoutRule} onChange={(e) => setNewMatchTimeoutRule(e.target.value as typeof newMatchTimeoutRule)}>
                       <option value="lose_game">باخت دست (XG2 ABT)</option>
-                      <option value="forfeit_match">باخت مسابقه</option>
-                      <option value="penalty_points">جریمهٔ امتیازی</option>
+                      <option value="forfeit_match" disabled={newMatchType !== "match"}>باخت مسابقه</option>
+                      <option value="penalty_points" disabled={newMatchType !== "match"}>جریمهٔ امتیازی</option>
                     </select>
                   </label>
                 </div>
