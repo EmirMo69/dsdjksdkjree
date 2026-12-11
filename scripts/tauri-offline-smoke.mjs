@@ -172,21 +172,22 @@ try {
       }
 
       // Exercise the actual installed Rust command path with networking blocked.
-      await tauriInvoke("new_match", {
-        mode: "FreePlay",
-        targetScore: 0,
-        jacoby: false,
-        beaver: false,
+      // Load a deterministic, valid standard opening position through the
+      // same public Tauri command used by the app's position-import flow.
+      // XGID carries the 6-2 dice, so this test does not depend on a random
+      // opening roll or on a non-existent/manual-only IPC command.
+      const openingPosition = await tauriInvoke("load_xgid_position", {
+        xgid: "XGID=-b----E-C---eE---c-e----B-:0:0:1:62:0:0:0:0:8",
       });
-      let openingSnapshot = null;
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        openingSnapshot = await tauriInvoke("roll_opening_dice");
-        if (openingSnapshot?.state?.phase !== "OpeningRoll") break;
+      if (
+        openingPosition?.state?.phase !== "NeedMove" ||
+        openingPosition?.state?.dice?.d1 !== 6 ||
+        openingPosition?.state?.dice?.d2 !== 2
+      ) {
+        throw new Error(
+          `Installed app did not load the deterministic 6-2 XGID position: ${JSON.stringify(openingPosition?.state)}`
+        );
       }
-      if (openingSnapshot?.state?.phase === "OpeningRoll") {
-        throw new Error("Could not resolve the opening roll for installed GNUbg analysis.");
-      }
-      await tauriInvoke("set_manual_dice", { d1: 6, d2: 2 });
       await tauriInvoke("set_active_engine_kind", { kind: "gnubg" });
       const gnubgAnalysis = await tauriInvoke("analyze_current_hint", { lookaheadRolls: 0 });
       if (
