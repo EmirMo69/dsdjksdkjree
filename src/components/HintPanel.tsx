@@ -182,11 +182,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         ? "—"
                         : m.equity_kind === "MWC"
                           ? idx === 0 || m.equity_diff == null
-                            ? `${m.engine_equity.toFixed(equityPrecision ?? 2)}%`
-                            : `(-${m.equity_diff.toFixed(equityPrecision ?? 2)}%)`
+                            ? <bdi dir="ltr">{`${m.engine_equity.toFixed(equityPrecision ?? 2)}%`}</bdi>
+                            : <bdi dir="ltr">{`−${m.equity_diff.toFixed(equityPrecision ?? 2)}%`}</bdi>
                           : idx === 0 || m.equity_diff == null
-                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(equityPrecision ?? 3)}`
-                            : `(-${m.equity_diff.toFixed(equityPrecision ?? 3)})`}
+                            ? <bdi dir="ltr">{`${m.engine_equity >= 0 ? "+" : ""}${m.engine_equity.toFixed(equityPrecision ?? 3)}`}</bdi>
+                            : <bdi dir="ltr">{`−${m.equity_diff.toFixed(equityPrecision ?? 3)}`}</bdi>}
                     </td>
                   </tr>
                 ))}

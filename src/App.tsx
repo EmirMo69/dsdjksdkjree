@@ -3254,35 +3254,22 @@ export function App() {
                 </button>
               </div>
             )}
-            <p className="tutor-mode-description">
-              {tutorMode === "hands_off"
-                ? "Hands-off: بدون هشدار و بدون راهنما."
-                : tutorMode === "hints"
-                  ? "Hints: با دکمهٔ Tutor باکس Hint و فلش‌ها را می‌بینید؛ بازی هرگز متوقف نمی‌شود."
-                  : tutorHelpFor === "cube"
-                    ? "Tutor: فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب بررسی می‌شوند."
-                    : "Tutor: بهترین حرکت هر نوبت خودکار با فلش و باکس Hint می‌آید و اشتباه‌ها هشدار می‌گیرند."}
-            </p>
-            {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
-              <p className="muted" role="status" data-testid="match-play-tutor-engine">
-                ارزیابی مربی در Match Play به‌صورت خودکار با HedgeHog و معیار MWC انجام می‌شود؛ انتخاب GNUbg فقط برای تحلیل مقایسه‌ای جداگانه است.
-              </p>
-            )}
+>
 
 
             {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
-              <div className="tutor-feedback-line" data-testid="cube-offer-advice" role="status">
-                <strong>راهنمای تصمیم Double / No Double</strong>
-                <strong>پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</strong>
-                <span>No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</b></span>
-                <span>Double / Take: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</b></span>
-                <span>Double / Pass: <b className="mono">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</b></span>
-                {cubeOfferAdvice.beaver_take_equity !== null && <span>Double / Beaver: <b className="mono">{formatCubeEquity(cubeOfferAdvice.beaver_take_equity, "EMG")}</b></span>}
-                {cubeOfferAdvice.equity_loss_if_double !== null && <span>افت در صورت Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_double, cubeOfferAdvice.grade_unit)}</b></span>}
-                {cubeOfferAdvice.equity_loss_if_no_double !== null && <span>افت در صورت No Double: <b className="mono">{formatCubeEquity(cubeOfferAdvice.equity_loss_if_no_double, cubeOfferAdvice.grade_unit)}</b></span>}
-                <span>{cubeOfferAdvice.explanation_fa}</span>
-                <span className="muted-inline">{cubeOfferAdvice.engine_version ?? "HedgeHog"} · {cubeOfferAdvice.lookahead_rolls}-ply</span>
-              </div>
+              <section className="tutor-cube-decision" data-testid="cube-offer-advice" aria-label="راهنمای تصمیم دابل">
+                <div className="tutor-cube-decision-head">
+                  <strong>تصمیم دابل</strong>
+                  <span className="tutor-cube-recommendation">پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</span>
+                </div>
+                <div className="tutor-cube-values">
+                  <div><span>No Double</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
+                  <div><span>Double / Take</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
+                  <div><span>Double / Pass</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
+                  <div><span>اختلاف تصمیم</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.recommended_action === "Double" ? cubeOfferAdvice.equity_loss_if_no_double : cubeOfferAdvice.equity_loss_if_double, cubeOfferAdvice.grade_unit)}</bdi></div>
+                </div>
+              </section>
             )}
             {cubeOfferAdviceLoading && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
               <div className="tutor-feedback-line muted-inline" data-testid="cube-offer-advice-loading">در حال تحلیل Double / No Double…</div>
@@ -3330,29 +3317,6 @@ export function App() {
                 ) : cubeAdviceError ? (
                   <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
                 ) : null}
-              </div>
-            )}
-            {tutorFeedback && tutorMode === "tutor" ? (
-              <>
-                <div className="tutor-feedback-line">
-                  {tutorFeedback.error_class !== "NotClassified" && (
-                    <strong>{tutorFeedback.player === "White" ? "سفید" : "سیاه"}: {formatTutorErrorClass(tutorFeedback.error_class)}</strong>
-                  )}
-                  <span>{tutorFeedback.score_label}: <b className="mono">{formatTutorScoreLoss(tutorFeedback.score_label, tutorFeedback.equity_loss)}</b></span>
-                  <span>حرکت: <code>{tutorFeedback.played_move}</code></span>
-                  <span>بهترین: <code>{tutorFeedback.best_move}</code></span>
-                </div>
-                <TutorFeedbackDetails feedback={tutorFeedback} uiMode={uiMode} />
-              </>
-            ) : (
-              <div className="tutor-feedback-line muted-inline">
-                {isTutorAnalyzing
-                  ? "در حال بررسی حرکت کامل‌شده…"
-                  : tutorMode === "hands_off"
-                    ? "برای تحلیل، از پنل راهنمای حرکت استفاده کنید."
-                    : tutorMode === "hints"
-                      ? "Hints پیش از تأیید نهایی حرکت بررسی می‌کند و مانع ثبت نمی‌شود."
-                      : "Tutor پس از ثبت حرکت، ارزیابی و بهترین گزینه را نمایش می‌دهد؛ نوبت بازی ادامه دارد."}
               </div>
             )}
           {tutorMode === "tutor" ? (
@@ -3422,10 +3386,14 @@ export function App() {
             }}
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
-            hideMoveList
             embedded
           />
           ) : null}
+          <div className="tutor-match-score" aria-label="امتیاز مسابقه">
+            <div className="tutor-match-player"><i className="tutor-score-dot dark" /> <span>Computer</span> <strong>{state.score[1]}</strong></div>
+            <div className="tutor-match-length">{state.target_score > 0 ? `Match · ${state.target_score} pt` : "Money Game"}</div>
+            <div className="tutor-match-player"><i className="tutor-score-dot" /> <span>شما</span> <strong>{state.score[0]}</strong></div>
+          </div>
           </section>
 
           <div className="panel history-panel">
