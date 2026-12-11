@@ -157,6 +157,9 @@ describe("HedgeHog board layout preferences", () => {
     expect(whiteBarChecker).toBeTruthy();
     expect(blackBarChecker).toBeTruthy();
     expect(cube?.parentElement).toBe(bar);
+    expect(whiteBarChecker?.closest(".bar-side-bottom")).toBeTruthy();
+    expect(blackBarChecker?.closest(".bar-side-top")).toBeTruthy();
+    expect(cube?.closest(".bar-side")).toBeNull();
     expect(cube?.contains(whiteBarChecker)).toBe(false);
     expect(cube?.contains(blackBarChecker)).toBe(false);
     expect(bar.className).toContain("board-bar");
