@@ -313,13 +313,14 @@ describe("Play integration", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /مسابقهٔ جدید/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "نامحدود (Unlimited)" }));
+    fireEvent.click(screen.getByRole("button", { name: "No cube" }));
+    fireEvent.click(screen.getByTestId("new-match-start"));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Start Match" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Money Game (Jacoby + Beaver)" })).toBeTruthy();
+      expect(mocks.invoke.mock.calls.some(([command]) => command === "new_match")).toBe(true);
     });
-    expect(mocks.invoke.mock.calls.some(([command]) => command === "new_match")).toBe(true);
+    expect(screen.getByTestId("new-match-modal")).toBeTruthy();
   });
 
   it("does not interrupt the active computer worker when new-match persistence fails", async () => {
@@ -342,9 +343,12 @@ describe("Play integration", () => {
       return previousImplementation?.(command, args);
     });
     fireEvent.click(screen.getByRole("button", { name: /مسابقهٔ جدید/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+    fireEvent.click(screen.getByRole("button", { name: "نامحدود (Unlimited)" }));
+    fireEvent.click(screen.getByRole("button", { name: "No cube" }));
+    fireEvent.click(screen.getByTestId("new-match-start"));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start Match" })).toBeTruthy());
+    await waitFor(() => expect(mocks.invoke.mock.calls.some(([command]) => command === "new_match")).toBe(true));
+    expect(screen.getByTestId("new-match-modal")).toBeTruthy();
     expect(mocks.interrupt).not.toHaveBeenCalled();
     expect(mocks.interruptSingle).not.toHaveBeenCalled();
   });
@@ -425,21 +429,31 @@ describe("Play integration", () => {
     expect(screen.getByText("67.0٪")).toBeTruthy();
   });
 
-  it("has a single Tutor on/off button and migrates the old Hints level to Tutor", async () => {
+  it("shows the Tutor button only above Hands-off and keeps the three coaching levels", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "hands_off");
+    render(<App />);
+    await screen.findByTestId("board");
+    expect(screen.queryByTestId("tutor-toggle")).toBeNull();
+    cleanup();
+
     window.localStorage.setItem("bg_tutor_mode", "hints");
     render(<App />);
+    expect(await screen.findByTestId("tutor-toggle")).toBeTruthy();
+  });
 
-    const toggle = await screen.findByTestId("tutor-toggle");
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByText("Hints")).toBeNull();
+  it("starts a Match from the New Match dialog and applies the chosen coaching level", async () => {
+    render(<App />);
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByRole("button", { name: /مسابقهٔ جدید/ }));
+    expect(screen.getByTestId("new-match-points").textContent).toBe("5");
+    fireEvent.click(screen.getByRole("button", { name: "بیشتر" }));
+    expect(screen.getByTestId("new-match-points").textContent).toBe("7");
+    fireEvent.click(screen.getByRole("button", { name: "Hints" }));
+    fireEvent.click(screen.getByTestId("new-match-start"));
 
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("false"));
-    expect(window.localStorage.getItem("bg_tutor_mode")).toBe("hands_off");
-
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
-    expect(window.localStorage.getItem("bg_tutor_mode")).toBe("tutor");
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("new_match", { mode: "MatchPlay", targetScore: 7, jacoby: false, beaver: false }));
+    await waitFor(() => expect(window.localStorage.getItem("bg_tutor_mode")).toBe("hints"));
+    await waitFor(() => expect(screen.queryByTestId("new-match-modal")).toBeNull());
   });
 
   it("analyses the position by itself when Tutor is on, and not when it is off", async () => {
@@ -448,7 +462,7 @@ describe("Play integration", () => {
     window.localStorage.setItem("bg_tutor_mode", "hands_off");
     currentSnapshot = withDice();
     render(<App />);
-    await screen.findByTestId("tutor-toggle");
+    await screen.findByTestId("board");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(mocks.getMoves).not.toHaveBeenCalled();
     cleanup();

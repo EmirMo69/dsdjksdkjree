@@ -941,3 +941,18 @@ body, button, select, input, textarea {
   .player-strip .player-id > strong { font-size: 11px; }
   .player-strip .muted-inline { font-size: 10px; }
 }
+
+/* New Match dialog (reference-style: one compact modal instead of a toolbar drawer) */
+.new-match-modal { width: min(520px, 100%); gap: 16px; }
+.nm-group { display: flex; flex-direction: column; gap: 8px; }
+.nm-label { font-size: 13px; color: var(--muted, #b8a99a); }
+.nm-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.nm-options-3 { grid-template-columns: repeat(3, 1fr); }
+.nm-option { padding: 12px 10px; font-size: 14px; border-radius: 8px; }
+.nm-option-active { background: #b87b57; border-color: #b87b57; color: #fff; }
+.nm-option:disabled { opacity: .4; cursor: not-allowed; }
+.nm-stepper { display: flex; align-items: center; gap: 16px; }
+.nm-stepper strong { min-width: 32px; text-align: center; font-size: 22px; }
+.nm-more { display: flex; gap: 16px; flex-wrap: wrap; padding-top: 4px; font-size: 13px; }
+.nm-footer { display: flex; justify-content: flex-start; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
+.nm-footer button { padding: 10px 22px; font-size: 14px; }

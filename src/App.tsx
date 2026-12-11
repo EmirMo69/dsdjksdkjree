@@ -103,9 +103,7 @@ export function App() {
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
-      // The separate "Hints" level was merged into Tutor (one on/off button).
-      if (saved === "hints" || saved === "tutor") return "tutor";
-      if (saved === "hands_off") return "hands_off";
+      if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
     } catch { /* use safe default */ }
     return "hands_off";
   });
@@ -193,6 +191,12 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [matchLength, setMatchLength] = useState(5);
+  const [newMatchType, setNewMatchType] = useState<"match" | "unlimited">("match");
+  const [newMatchCoaching, setNewMatchCoaching] = useState<"hands_off" | "hints" | "tutor">("tutor");
+  const [newMatchCube, setNewMatchCube] = useState<"cube" | "no_cube">("cube");
+  const [newMatchMore, setNewMatchMore] = useState(false);
+  const [newMatchJacoby, setNewMatchJacoby] = useState(true);
+  const [newMatchBeaver, setNewMatchBeaver] = useState(true);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -2034,6 +2038,14 @@ export function App() {
               <button type="button" className="btn-small" onClick={() => setShowSettings(false)}>بستن</button>
             </div>
             <label className="settings-field">
+              <span>سطح مربی</span>
+              <select value={tutorMode} onChange={(e) => changeTutorMode(e.target.value as "hands_off" | "hints" | "tutor")}>
+                <option value="hands_off">Hands-off — بدون کمک</option>
+                <option value="hints">Hints — راهنما با دکمهٔ Tutor</option>
+                <option value="tutor">Tutor — فلش خودکار و هشدار اشتباه</option>
+              </select>
+            </label>
+            <label className="settings-field">
               <span>حالت رابط</span>
               <select value={uiMode} onChange={(e) => {
                 const next = e.target.value as "simple" | "expert";
@@ -2256,42 +2268,77 @@ export function App() {
       )}
 
       {showMatchMenu && (
-        <div className="match-drawer">
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await runAction("new_match", { mode: "FreePlay" as GameMode, targetScore: 0, jacoby: false, beaver: false }, "Started Free Play");
-              if (ok) setShowMatchMenu(false);
-            }}
-          >
-            Free Play
-          </button>
-          <div className="match-group">
-            <select value={matchLength} onChange={(e) => setMatchLength(Number(e.target.value))}>
-              <option value={3}>3 pt</option>
-              <option value={5}>5 pt</option>
-              <option value={7}>7 pt</option>
-              <option value={11}>11 pt</option>
-            </select>
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await runAction("new_match", { mode: "MatchPlay" as GameMode, targetScore: matchLength, jacoby: false, beaver: false }, `Started ${matchLength}-pt Match`);
-                if (ok) setShowMatchMenu(false);
-              }}
-            >
-              Start Match
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await runAction("new_match", { mode: "MoneyGame" as GameMode, targetScore: 0, jacoby: true, beaver: true }, "Started Money Game (Jacoby + Beaver)");
-              if (ok) setShowMatchMenu(false);
-            }}
-          >
-            Money Game (Jacoby + Beaver)
-          </button>
+        <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="مسابقهٔ جدید" dir="rtl" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowMatchMenu(false); }}>
+          <section className="settings-modal panel new-match-modal" data-testid="new-match-modal">
+            <div className="settings-modal-header">
+              <h2>مسابقهٔ جدید</h2>
+              <button type="button" className="btn-small" aria-label="بستن" onClick={() => setShowMatchMenu(false)}>×</button>
+            </div>
+            <div className="nm-group">
+              <span className="nm-label">نوع</span>
+              <div className="nm-options">
+                <button type="button" className={newMatchType === "match" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchType === "match"} onClick={() => setNewMatchType("match")}>مسابقه (Match)</button>
+                <button type="button" className={newMatchType === "unlimited" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchType === "unlimited"} onClick={() => { setNewMatchType("unlimited"); }}>نامحدود (Unlimited)</button>
+              </div>
+            </div>
+            <div className="nm-group">
+              <span className="nm-label">مربی (Coaching)</span>
+              <div className="nm-options nm-options-3">
+                <button type="button" className={newMatchCoaching === "hands_off" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchCoaching === "hands_off"} onClick={() => setNewMatchCoaching("hands_off")}>Hands-off</button>
+                <button type="button" className={newMatchCoaching === "hints" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchCoaching === "hints"} onClick={() => setNewMatchCoaching("hints")}>Hints</button>
+                <button type="button" className={newMatchCoaching === "tutor" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchCoaching === "tutor"} onClick={() => setNewMatchCoaching("tutor")}>Tutor</button>
+              </div>
+            </div>
+            {newMatchType === "match" && (
+              <div className="nm-group">
+                <span className="nm-label">امتیاز (Points)</span>
+                <div className="nm-stepper">
+                  <button type="button" className="nm-option" aria-label="کمتر" disabled={matchLength <= 3} onClick={() => setMatchLength((v) => Math.max(3, v - 2))}>-</button>
+                  <strong data-testid="new-match-points">{matchLength}</strong>
+                  <button type="button" className="nm-option" aria-label="بیشتر" disabled={matchLength >= 25} onClick={() => setMatchLength((v) => Math.min(25, v + 2))}>+</button>
+                </div>
+              </div>
+            )}
+            <div className="nm-group">
+              <span className="nm-label">کیوب (Cube)</span>
+              <div className="nm-options nm-options-3">
+                <button type="button" className={newMatchCube === "cube" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchCube === "cube"} onClick={() => setNewMatchCube("cube")}>Cube</button>
+                <button type="button" className={newMatchCube === "no_cube" ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchCube === "no_cube"} disabled={newMatchType === "match"} title={newMatchType === "match" ? "در Match همیشه کیوب دارد" : undefined} onClick={() => setNewMatchCube("no_cube")}>No cube</button>
+                <button type="button" className={newMatchMore ? "nm-option nm-option-active" : "nm-option"} aria-pressed={newMatchMore} disabled={newMatchType === "match" || newMatchCube === "no_cube"} onClick={() => setNewMatchMore((v) => !v)}>بیشتر (More)</button>
+              </div>
+              {newMatchMore && newMatchType === "unlimited" && newMatchCube === "cube" && (
+                <div className="nm-more">
+                  <label><input type="checkbox" checked={newMatchJacoby} onChange={(e) => setNewMatchJacoby(e.target.checked)} /> قانون Jacoby</label>
+                  <label><input type="checkbox" checked={newMatchBeaver} onChange={(e) => setNewMatchBeaver(e.target.checked)} /> Beaver</label>
+                </div>
+              )}
+            </div>
+            <div className="nm-footer">
+              <button type="button" onClick={() => setShowMatchMenu(false)}>انصراف</button>
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="new-match-start"
+                onClick={async () => {
+                  const noCube = newMatchType === "unlimited" && newMatchCube === "no_cube";
+                  const mode = (newMatchType === "match" ? "MatchPlay" : noCube ? "FreePlay" : "MoneyGame") as GameMode;
+                  const args = mode === "MatchPlay"
+                    ? { mode, targetScore: matchLength, jacoby: false, beaver: false }
+                    : mode === "MoneyGame"
+                      ? { mode, targetScore: 0, jacoby: newMatchJacoby, beaver: newMatchBeaver }
+                      : { mode, targetScore: 0, jacoby: false, beaver: false };
+                  const label = mode === "MatchPlay" ? `Started ${matchLength}-pt Match` : mode === "MoneyGame" ? "Started Money Game" : "Started Free Play";
+                  const ok = await runAction("new_match", args, label);
+                  if (ok) {
+                    if (newMatchCoaching !== tutorMode) changeTutorMode(newMatchCoaching);
+                    setShowMatchMenu(false);
+                  }
+                }}
+              >
+                شروع
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
@@ -2737,25 +2784,36 @@ export function App() {
               </label>
               </>
             )}
-            <div className="tutor-mode-picker" role="group" aria-label="مربی">
-              <button
-                type="button"
-                className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"}
-                aria-pressed={tutorMode === "tutor"}
-                data-testid="tutor-toggle"
-                onClick={() => changeTutorMode(tutorMode === "tutor" ? "hands_off" : "tutor")}
-              >
-                Tutor
-              </button>
-            </div>
+            {tutorMode !== "hands_off" && (
+              <div className="tutor-mode-picker" role="group" aria-label="مربی">
+                <button
+                  type="button"
+                  className={visibleHintResult ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"}
+                  aria-pressed={Boolean(visibleHintResult)}
+                  data-testid="tutor-toggle"
+                  disabled={!visibleHintResult && (state.phase !== "NeedMove" || state.dice === null || (vsComputer && state.turn !== "White") || isAnalyzing || isTutorAnalyzing || isAiThinking)}
+                  onClick={() => {
+                    if (visibleHintResult) {
+                      // Dismiss for this position; the automatic Tutor run must not bring it back.
+                      autoHintKeyRef.current = autoHintPositionKey;
+                      clearHintResult();
+                    } else {
+                      void handleAnalyze();
+                    }
+                  }}
+                >
+                  Tutor
+                </button>
+              </div>
+            )}
             <p className="tutor-mode-description">
               {tutorMode === "hands_off"
-                ? "خاموش: بدون هشدار و بدون راهنما."
-                : tutorHelpFor === "cube"
-                  ? "روشن: فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب بررسی می‌شوند."
-                  : tutorHelpFor === "checker"
-                    ? "روشن: بهترین حرکت هر نوبت با فلش نشان داده می‌شود و اشتباه‌ها هشدار می‌گیرند."
-                    : "روشن: بهترین حرکت هر نوبت با فلش و باکس Hint نشان داده می‌شود و اشتباه‌ها هشدار می‌گیرند."}
+                ? "Hands-off: بدون هشدار و بدون راهنما."
+                : tutorMode === "hints"
+                  ? "Hints: با دکمهٔ Tutor باکس Hint و فلش‌ها را می‌بینید؛ بازی هرگز متوقف نمی‌شود."
+                  : tutorHelpFor === "cube"
+                    ? "Tutor: فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب بررسی می‌شوند."
+                    : "Tutor: بهترین حرکت هر نوبت خودکار با فلش و باکس Hint می‌آید و اشتباه‌ها هشدار می‌گیرند."}
             </p>
             {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
               <p className="muted" role="status" data-testid="match-play-tutor-engine">
