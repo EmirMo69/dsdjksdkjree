@@ -245,7 +245,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                             ? `${m.engine_equity.toFixed(equityPrecision ?? 2)}%`
                             : `(-${m.equity_diff.toFixed(equityPrecision ?? 2)}%)`
                           : idx === 0 || m.equity_diff == null
-                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(equityPrecision)}`
+                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(equityPrecision ?? 3)}`
                             : `(-${m.equity_diff.toFixed(equityPrecision ?? 3)})`}
                     </td>
                   </tr>
