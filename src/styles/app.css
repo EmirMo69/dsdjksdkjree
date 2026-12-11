@@ -1073,3 +1073,9 @@ body, button, select, input, textarea {
 @media (max-width: 700px) {
   .tools-menu-panel { inset-inline-end: auto; inset-inline-start: 0; }
 }
+
+
+.hint-table-compact th,
+.hint-table-compact td { padding: 4px 6px; line-height: 1.25; }
+.hint-table-detailed th,
+.hint-table-detailed td { padding: 8px 9px; line-height: 1.45; }
