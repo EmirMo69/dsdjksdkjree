@@ -1226,3 +1226,69 @@ body, button, select, input, textarea {
   box-shadow: none;
 }
 .hint-panel-embedded .hint-header { border-bottom-color: #393027; }
+
+
+/* Unified visual system for every primary toolbar control. */
+.mode-controls > button,
+.mode-controls > details > summary {
+  box-sizing: border-box;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #4a3b30;
+  border-radius: 7px;
+  font-family: "Vazirmatn Variable", Tahoma, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-decoration: none;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.mode-controls > button.btn-small,
+.mode-controls > button.btn-primary,
+.mode-controls > button.btn-warn,
+.mode-controls > button.btn-danger,
+.mode-controls > button.tutor-pill {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.mode-controls > details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.mode-controls > details > summary::-webkit-details-marker { display: none; }
+.mode-controls > details > summary::marker { content: ""; }
+.mode-controls > details.tools-menu { position: relative; }
+.mode-controls .tools-menu-panel button {
+  min-height: 36px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Persian labels stay RTL; signed numeric values are isolated LTR. */
+.tutor-feedback .mono,
+.tutor-feedback-line b,
+.tutor-feedback-metric dd.mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.tutor-feedback-line code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+  text-align: left;
+}
