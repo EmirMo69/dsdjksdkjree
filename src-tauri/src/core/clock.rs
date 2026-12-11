@@ -188,7 +188,7 @@ impl ClockState {
     pub fn resume(&mut self, now: u64, player: Player) {
         if self.config.mode == ClockMode::Disabled || self.timed_out_by.is_some() { return; }
         if self.active_player != player { self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000; }
-        self.active_player = player; self.turn_elapsed_ms = 0; self.last_tick_ms = now; self.paused = false; self.running = true;
+        self.active_player = player; self.last_tick_ms = now; self.paused = false; self.running = true;
     }
     pub fn reset_for_game(&mut self, target_score: u32, player: Player, now: u64) {
         if self.config.reset_each_game {
@@ -381,5 +381,95 @@ mod tests {
         c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
             Player::Black, super::super::match_state::TurnPhase::NeedRollOrDouble, 5_000);
         assert_eq!(c.remaining_ms[0], 43_000); assert_eq!(c.active_player, Player::Black);
+    }
+
+
+    #[test]
+    fn bronstein_refunds_only_the_unused_delay_when_turn_completes() {
+        use super::super::match_state::{MatchState, GameMode, TurnPhase};
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Bronstein;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.delay_seconds = 12;
+        let mut clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        clock.settle(6_000); // 5 seconds elapsed: charge now, refund on completion.
+        assert_eq!(clock.remaining_ms[0], 55_000);
+        assert_eq!(clock.delay_remaining_ms, 7_000);
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.turn = Player::White;
+        clock.transition(Player::White, TurnPhase::NeedMove, Player::Black, TurnPhase::NeedRollOrDouble, 6_000);
+        assert_eq!(clock.remaining_ms[0], 60_000);
+        assert_eq!(clock.turn_elapsed_ms, 0);
+        assert_eq!(clock.active_player, Player::Black);
+    }
+
+    #[test]
+    fn bronstein_pause_and_resume_preserve_elapsed_delay_for_current_turn() {
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Bronstein;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.delay_seconds = 12;
+        let mut clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        clock.settle(5_000);
+        clock.pause(5_000);
+        clock.resume(25_000, Player::White);
+        assert_eq!(clock.turn_elapsed_ms, 4_000);
+        assert_eq!(clock.delay_remaining_ms, 8_000);
+        clock.settle(29_000);
+        clock.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
+            Player::Black, super::super::match_state::TurnPhase::NeedRollOrDouble, 29_000);
+        assert_eq!(clock.remaining_ms[0], 60_000);
+    }
+
+    #[test]
+    fn cube_take_and_beaver_response_transfer_clock_to_the_decision_maker() {
+        use super::super::match_state::{MatchState, GameMode, TurnPhase};
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Fischer;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.increment_seconds = 2;
+        let mut clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+
+        state.offer_double().unwrap();
+        clock.transition(Player::White, TurnPhase::NeedRollOrDouble, state.turn, state.phase, 2_000);
+        assert_eq!(clock.active_player, Player::Black);
+
+        state.respond_double(true, true).unwrap();
+        clock.transition(Player::Black, TurnPhase::CubeOffered, state.turn, state.phase, 3_000);
+        assert_eq!(clock.active_player, Player::White);
+        assert_eq!(clock.remaining_ms[Player::Black.index()], 60_000); // No move increment for taking/beavering.
+
+        state.respond_beaver(true).unwrap();
+        clock.transition(Player::White, TurnPhase::BeaverOffered, state.turn, state.phase, 4_000);
+        assert_eq!(clock.active_player, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+    }
+
+    #[test]
+    fn resignation_offer_decline_and_accept_route_clock_correctly() {
+        use super::super::match_state::{MatchState, GameMode, TurnPhase, ResignationLevel};
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let mut clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        clock.transition(Player::White, TurnPhase::NeedRollOrDouble, state.turn, state.phase, 2_000);
+        assert_eq!(clock.active_player, Player::Black);
+        state.respond_resignation(false).unwrap();
+        clock.transition(Player::White, TurnPhase::ResignationOffered, state.turn, state.phase, 3_000);
+        assert_eq!(clock.active_player, Player::White);
+
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        clock.transition(Player::White, TurnPhase::NeedRollOrDouble, state.turn, state.phase, 4_000);
+        state.respond_resignation(true).unwrap();
+        clock.transition(Player::White, TurnPhase::ResignationOffered, state.turn, state.phase, 5_000);
+        assert!(!clock.running);
+        assert!(matches!(state.phase, TurnPhase::GameOver | TurnPhase::MatchOver));
     }
 }
