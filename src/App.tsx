@@ -2942,6 +2942,7 @@ export function App() {
           )}
 
           <div className="board-play-area">
+          {replayIndex === null && state.cube_disabled_for_game && <p className="muted">کیوب به‌دلیل جریمهٔ اتمام زمان تا پایان این دست غیرفعال است.</p>}
           <Board
             matchId={state.id}
             board={

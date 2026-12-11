@@ -45,6 +45,8 @@ pub struct OgxmMatch {
     pub resignation_offer: Option<ResignationOffer>,
     #[serde(default)]
     pub clock: Option<ClockState>,
+    #[serde(default)]
+    pub cube_disabled_for_game: bool,
     pub moves: Vec<OgxmTurn>,
 }
 
@@ -70,6 +72,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         current_phase: Some(state.phase),
         resignation_offer: state.resignation_offer,
         clock: Some(exported_clock),
+        cube_disabled_for_game: state.cube_disabled_for_game,
         moves: state
             .move_history
             .iter()
@@ -458,6 +461,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
     state.resignation_offer = doc.resignation_offer;
+    state.cube_disabled_for_game = doc.cube_disabled_for_game;
     if let Some(mut clock) = doc.clock {
         clock.running = false;
         clock.paused = false;
@@ -929,11 +933,13 @@ mod clock_ogxm_tests {
         let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
         state.clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
         state.clock.remaining_ms = [480_000, 510_000];
+        state.cube_disabled_for_game = true;
         let encoded = encode_ogxm(&state).unwrap();
         let decoded = decode_ogxm(&encoded).unwrap();
         assert_eq!(decoded.clock.remaining_ms, [480_000, 510_000]);
         assert_eq!(decoded.clock.config.mode, ClockMode::Wbgf);
         assert!(!decoded.clock.running);
         assert!(!decoded.clock.paused);
+        assert!(decoded.cube_disabled_for_game);
     }
 }

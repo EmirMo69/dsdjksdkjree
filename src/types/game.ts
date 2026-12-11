@@ -109,6 +109,7 @@ export interface MatchState {
   last_game_winner: [Player, string, number] | null;
   resignation_offer: ResignationOffer | null;
   clock?: ClockState;
+  cube_disabled_for_game?: boolean;
 }
 
 export interface MatchSnapshot {

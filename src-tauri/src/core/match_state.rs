@@ -116,6 +116,8 @@ pub struct MatchState {
     pub dice: Option<DiceRoll>,
     pub board: Board,
     pub cube: CubeState,
+    #[serde(default)]
+    pub cube_disabled_for_game: bool,
     pub game_number: u32,
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
@@ -329,6 +331,7 @@ impl MatchState {
             dice: None,
             board: Board::standard(),
             cube: CubeState::default(),
+            cube_disabled_for_game: false,
             game_number: 1,
             turn_index: 0,
             move_history: Vec::new(),
@@ -351,7 +354,7 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
+        if self.cube_disabled_for_game || self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
             || self.cube.offered_by.is_some() || self.is_crawford || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
@@ -916,6 +919,9 @@ impl MatchState {
                     self.clock.running = false;
                     self.clock.paused = false;
                 } else {
+                    if self.score[winner.index()] == self.target_score.saturating_sub(1) {
+                        self.cube_disabled_for_game = true;
+                    }
                     self.clock.remaining_ms[loser.index()] = self.clock.initial_time_ms / 2;
                     self.clock.timed_out_by = None;
                     self.clock.delay_remaining_ms = self.clock.config.delay_seconds as u64 * 1000;
@@ -957,6 +963,7 @@ impl MatchState {
         self.turn_index = 0;
         self.board = Board::standard();
         self.cube = CubeState::default();
+        self.cube_disabled_for_game = false;
         self.dice = None;
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
@@ -1025,10 +1032,31 @@ mod clock_timeout_tests {
     }
 
     #[test]
+    fn penalty_points_disable_the_cube_when_the_opponent_reaches_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [0, 2];
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::PenaltyPoints;
+        config.timeout_penalty_points = 2;
+        state.clock = ClockState::new(config, 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 4);
+        assert!(state.cube_disabled_for_game);
+        assert!(!state.can_double());
+    }
+
+    #[test]
     fn clock_state_is_backward_compatible_with_legacy_match_json() {
         let state = MatchState::new(GameMode::FreePlay, 0, false, false);
         let mut value = serde_json::to_value(state).unwrap();
         value.as_object_mut().unwrap().remove("clock");
+        value.as_object_mut().unwrap().remove("cube_disabled_for_game");
         let restored: MatchState = serde_json::from_value(value).unwrap();
         assert_eq!(restored.clock.config.mode, ClockMode::Disabled);
     }
