@@ -1079,3 +1079,24 @@ body, button, select, input, textarea {
 .hint-table-compact td { padding: 4px 6px; line-height: 1.25; }
 .hint-table-detailed th,
 .hint-table-detailed td { padding: 8px 9px; line-height: 1.45; }
+
+
+.hint-advanced-settings {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(0,0,0,.12);
+}
+.hint-advanced-settings > summary {
+  cursor: pointer;
+  padding: 7px 9px;
+  color: var(--muted);
+  font-size: 11px;
+  user-select: none;
+}
+.hint-advanced-settings[open] > summary {
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+.hint-advanced-settings > :not(summary) { margin-inline: 8px; }
+.hint-advanced-settings .rollout-box { margin: 8px; }
