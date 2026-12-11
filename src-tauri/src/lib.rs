@@ -67,6 +67,8 @@ pub fn run() {
                 let state = window.state::<AppState>();
                 if let Ok(mut current) = state.current_match.lock() {
                     let now = crate::core::clock::now_ms();
+                    let vs_computer = state.vs_computer.lock().map(|value| *value).unwrap_or(false);
+                    current.clock.suspend_computer_turn(vs_computer, now);
                     if current.clock.settle(now) {
                         let _ = current.resolve_clock_timeout();
                     }

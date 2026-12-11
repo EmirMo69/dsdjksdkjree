@@ -761,6 +761,7 @@ pub fn prepare_new_match_and_persist(
     // not lose elapsed time or hide a timeout that occurred just before the click.
     let mut outgoing = current.clone();
     let now = crate::core::clock::now_ms();
+    outgoing.clock.suspend_computer_turn(vs_computer, now);
     let outgoing_timed_out = outgoing.clock.settle(now);
     if outgoing_timed_out {
         outgoing.resolve_clock_timeout()?;
@@ -3873,6 +3874,7 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
         let mut restored_state = record.state.clone();
         let resume_now = crate::core::clock::now_ms();
+        restored_state.clock.suspend_computer_turn(record.vs_computer, resume_now);
         if restored_state.clock.settle(resume_now) {
             restored_state.resolve_clock_timeout()?;
         }
