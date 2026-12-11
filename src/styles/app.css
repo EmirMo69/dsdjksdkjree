@@ -1,4 +1,6 @@
 :root {
+  scrollbar-gutter: stable;
+}
   --bg: #141210;
   --panel: #1d1916;
   --border: #2f2823;
@@ -11,6 +13,8 @@
 }
 
 * { box-sizing: border-box; }
+html { overflow-y: scroll; scrollbar-gutter: stable; }
+body { min-width: 0; }
 body {
   margin: 0;
   font-family: "Vazirmatn Variable", Tahoma, sans-serif;

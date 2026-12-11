@@ -3356,6 +3356,7 @@ export function App() {
             }}
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
+            hideMoveList
           />
           ) : (
             <details className="panel advanced-analysis" data-testid="advanced-analysis">

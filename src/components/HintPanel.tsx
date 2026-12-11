@@ -32,6 +32,8 @@ interface HintPanelProps {
   onRolloutTrialsChange?: (trials: number) => void;
   onResetRollout?: () => void;
   rolloutLastProfile?: RolloutProfile | null;
+  /** Tutor mode already previews the selected move on the board; avoid duplicating its move list. */
+  hideMoveList?: boolean;
   onCancelRollout: () => void;
 }
 
@@ -59,6 +61,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onRolloutTrialsChange = () => {},
   onResetRollout = () => {},
   rolloutLastProfile = null,
+  hideMoveList = false,
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
@@ -134,7 +137,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               );
             })()}
 
-          <div className="hint-table-wrap">
+          {!hideMoveList && <div className="hint-table-wrap">
             <table className={`hint-table hint-table-${moveListDensity}`}>
               <thead>
                 <tr>
@@ -184,7 +187,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </div>
       )}
 
