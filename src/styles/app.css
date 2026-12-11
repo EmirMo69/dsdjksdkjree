@@ -1142,14 +1142,31 @@ body, button, select, input, textarea {
 }
 
 
-/* Final Bar layout: the cube occupies a dedicated center row between both checker groups. */
+/* The owned cube sits on its owner's half of the bar, after the hit checkers
+   in that half's reading order. A centered cube alone occupies the middle row. */
 .board-bar {
   grid-template-rows: minmax(0, 1fr) 38px minmax(0, 1fr);
   align-items: stretch;
 }
 .board-bar > .bar-side-top { grid-row: 1; }
-.board-bar > .cube-badge { grid-row: 2; align-self: center; }
+.board-bar > .cube-centered { grid-row: 2; align-self: center; }
 .board-bar > .bar-side-bottom { grid-row: 3; }
-.bar-side { min-height: 0; height: 100%; }
-.bar-side-top { justify-content: space-between; }
-.bar-side-bottom { justify-content: space-between; }
+.bar-side {
+  min-height: 0;
+  height: 100%;
+  justify-content: space-between;
+}
+.bar-side-top { flex-direction: column; }
+.bar-side-bottom { flex-direction: column; }
+.bar-side > .cube-owned {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 auto;
+  margin: 0;
+}
+.bar-side > .bar-checkers-top,
+.bar-side > .bar-checkers-bottom {
+  position: relative;
+  z-index: 5;
+  flex: 0 0 auto;
+}
