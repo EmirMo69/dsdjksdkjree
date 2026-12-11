@@ -188,8 +188,8 @@ export function App() {
   });
   const [equityPrecision, setEquityPrecision] = useState<1 | 2 | 3 | 4>(() => {
     try {
-      const value = Number(window.localStorage?.getItem("bg_equity_precision") ?? "3");
-      return value === 1 || value === 2 || value === 4 ? value : 3;
+      const value = Number(window.localStorage?.getItem("bg_equity_precision") ?? "2");
+      return value === 1 || value === 3 || value === 4 ? value : 2;
     } catch { return 3; }
   });
   const [moveListDensity, setMoveListDensity] = useState<"compact" | "detailed">(() => {
