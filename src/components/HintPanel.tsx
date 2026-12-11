@@ -20,6 +20,8 @@ interface HintPanelProps {
   engineBusy?: boolean;
   lookaheadRolls: number;
   onLookaheadChange: (val: number) => void;
+  equityPrecision?: 1 | 2 | 3 | 4;
+  moveListDensity?: "compact" | "detailed";
   onAnalyze: () => void;
   onCancel: () => void;
   analysisError: string | null;
@@ -51,6 +53,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   engineBusy = false,
   lookaheadRolls,
   onLookaheadChange,
+  equityPrecision = 3,
+  moveListDensity = "detailed",
   onAnalyze,
   onCancel,
   analysisError,
@@ -194,7 +198,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             })()}
 
           <div className="hint-table-wrap">
-            <table className="hint-table">
+            <table className={`hint-table hint-table-${moveListDensity}`}>
               <thead>
                 <tr>
                   <th>#</th>
@@ -233,11 +237,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         ? "—"
                         : m.equity_kind === "MWC"
                           ? idx === 0 || m.equity_diff == null
-                            ? `${m.engine_equity.toFixed(2)}%`
-                            : `(-${m.equity_diff.toFixed(2)}%)`
+                            ? `${m.engine_equity.toFixed(equityPrecision)}%`
+                            : `(-${m.equity_diff.toFixed(equityPrecision)}%)`
                           : idx === 0 || m.equity_diff == null
                             ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                            : `(-${m.equity_diff.toFixed(3)})`}
+                            : `(-${m.equity_diff.toFixed(equityPrecision)})`}
                     </td>
                   </tr>
                 ))}
