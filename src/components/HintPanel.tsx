@@ -34,6 +34,8 @@ interface HintPanelProps {
   rolloutLastProfile?: RolloutProfile | null;
   /** Tutor mode already previews the selected move on the board; avoid duplicating its move list. */
   hideMoveList?: boolean;
+  /** Render as an unboxed subsection of the Tutor card. */
+  embedded?: boolean;
   onCancelRollout: () => void;
 }
 
@@ -62,13 +64,14 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onResetRollout = () => {},
   rolloutLastProfile = null,
   hideMoveList = false,
+  embedded = false,
 }) => {
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
   const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
 
   return (
-    <div className="panel hint-panel sidebar-card">
+    <div className={embedded ? "hint-panel hint-panel-embedded" : "panel hint-panel sidebar-card"}>
       <div className="hint-header">
         <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
         <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>

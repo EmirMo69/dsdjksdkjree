@@ -2400,6 +2400,74 @@ export function App() {
               <strong>Automatic</strong>
               <small>تحلیل دستی با یک Worker اجرا می‌شود؛ جست‌وجوی نوبت کامپیوتر در سخت‌افزار سازگار از دو بخش موازی استفاده می‌کند. موتورهای فعلی تنظیم دستی تعداد Thread را ارائه نمی‌کنند.</small>
             </div>
+            <details className="panel advanced-analysis" data-testid="advanced-analysis">
+              <summary dir="rtl">تحلیل دستی و تنظیمات موتور</summary>
+          <HintPanel
+            activeEngine={activeEngine}
+            hedgehogModel={hedgehogModel}
+            onHedgehogModelChange={async (model) => {
+              try {
+                await cancelAiTurn();
+                setHedgehogModel(model);
+                try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
+                clearHintResult();
+                setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+              } catch (error) {
+                setAnalysisError(String(error));
+              }
+            }}
+            onEngineChange={async (next) => {
+              try {
+                await cancelAiTurn();
+                // Keep Rust Auto ready as the fallback behind the HedgeHog worker.
+                await invoke("set_active_engine_kind", { kind: next === "hedgehog" ? "auto" : next });
+                setActiveEngine(next);
+                clearHintResult();
+                try {
+                  window.localStorage?.setItem("bg_active_engine", next);
+                } catch {
+                  // Engine selection still applies for this session if storage is unavailable.
+                }
+                if (next === "hedgehog") {
+                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                }
+                setHintResult(null);
+              } catch (error) {
+                setAnalysisError(String(error));
+              }
+            }}
+            uiMode={uiMode}
+            engineInfo={engineInfo}
+            enginePathInput={enginePathInput}
+            onEnginePathInputChange={setEnginePathInput}
+            onSaveEnginePath={handleSaveEnginePath}
+            hintResult={visibleHintResult}
+            selectedMoveIdx={selectedHintIdx}
+            onSelectMoveIdx={setSelectedHintIdx}
+            isAnalyzing={isAnalyzing}
+            canAnalyze={state.phase === "NeedMove" && state.dice !== null && (!vsComputer || state.turn === "White")}
+            engineBusy={isAiThinking || isTutorAnalyzing || pendingHint !== null}
+            lookaheadRolls={lookaheadRolls}
+            onLookaheadChange={(next) => {
+              setLookaheadRolls(next);
+              try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+            }}
+            onAnalyze={handleAnalyze}
+            onCancel={handleCancelAnalysis}
+            analysisError={analysisError}
+            rolloutResult={rolloutResult}
+            isRollingOut={isRollingOut}
+            onRunRollout={handleRunRollout}
+            onCancelRollout={handleCancelRollout}
+            rolloutTrials={rolloutTrials}
+            onRolloutTrialsChange={(trials) => {
+              setRolloutTrials(trials);
+              try { window.localStorage?.setItem("bg_rollout_trials", String(trials)); } catch { /* session choice still applies */ }
+            }}
+            onResetRollout={handleResetRollout}
+            rolloutLastProfile={rolloutLastProfile}
+          />
+            </details>
               </div>
             )}
             {activeSettingsTab === "board" && (
@@ -3287,8 +3355,6 @@ export function App() {
                       : "Tutor پس از ثبت حرکت، ارزیابی و بهترین گزینه را نمایش می‌دهد؛ نوبت بازی ادامه دارد."}
               </div>
             )}
-          </section>
-
           {tutorMode === "tutor" ? (
           <HintPanel
             activeEngine={activeEngine}
@@ -3357,77 +3423,10 @@ export function App() {
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
             hideMoveList
+            embedded
           />
-          ) : (
-            <details className="panel advanced-analysis" data-testid="advanced-analysis">
-              <summary dir="rtl">تحلیل دستی و تنظیمات موتور</summary>
-          <HintPanel
-            activeEngine={activeEngine}
-            hedgehogModel={hedgehogModel}
-            onHedgehogModelChange={async (model) => {
-              try {
-                await cancelAiTurn();
-                setHedgehogModel(model);
-                try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
-                clearHintResult();
-                setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
-              } catch (error) {
-                setAnalysisError(String(error));
-              }
-            }}
-            onEngineChange={async (next) => {
-              try {
-                await cancelAiTurn();
-                // Keep Rust Auto ready as the fallback behind the HedgeHog worker.
-                await invoke("set_active_engine_kind", { kind: next === "hedgehog" ? "auto" : next });
-                setActiveEngine(next);
-                clearHintResult();
-                try {
-                  window.localStorage?.setItem("bg_active_engine", next);
-                } catch {
-                  // Engine selection still applies for this session if storage is unavailable.
-                }
-                if (next === "hedgehog") {
-                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
-                }
-                setHintResult(null);
-              } catch (error) {
-                setAnalysisError(String(error));
-              }
-            }}
-            uiMode={uiMode}
-            engineInfo={engineInfo}
-            enginePathInput={enginePathInput}
-            onEnginePathInputChange={setEnginePathInput}
-            onSaveEnginePath={handleSaveEnginePath}
-            hintResult={visibleHintResult}
-            selectedMoveIdx={selectedHintIdx}
-            onSelectMoveIdx={setSelectedHintIdx}
-            isAnalyzing={isAnalyzing}
-            canAnalyze={state.phase === "NeedMove" && state.dice !== null && (!vsComputer || state.turn === "White")}
-            engineBusy={isAiThinking || isTutorAnalyzing || pendingHint !== null}
-            lookaheadRolls={lookaheadRolls}
-            onLookaheadChange={(next) => {
-              setLookaheadRolls(next);
-              try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
-            }}
-            onAnalyze={handleAnalyze}
-            onCancel={handleCancelAnalysis}
-            analysisError={analysisError}
-            rolloutResult={rolloutResult}
-            isRollingOut={isRollingOut}
-            onRunRollout={handleRunRollout}
-            onCancelRollout={handleCancelRollout}
-            rolloutTrials={rolloutTrials}
-            onRolloutTrialsChange={(trials) => {
-              setRolloutTrials(trials);
-              try { window.localStorage?.setItem("bg_rollout_trials", String(trials)); } catch { /* session choice still applies */ }
-            }}
-            onResetRollout={handleResetRollout}
-            rolloutLastProfile={rolloutLastProfile}
-          />
-            </details>
-          )}
+          </section>
+          ) : null}
 
           <div className="panel history-panel">
             <div className="tab-row" role="tablist" aria-label="Match information">

@@ -1213,3 +1213,16 @@ body, button, select, input, textarea {
   .main-grid { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Hint is a nested Tutor subsection, not a second standalone card. */
+.hint-panel-embedded {
+  margin-top: 10px;
+  padding: 11px 0 0;
+  border: 0;
+  border-top: 1px solid #393027;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.hint-panel-embedded .hint-header { border-bottom-color: #393027; }
