@@ -146,6 +146,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               <option value={0}>۰-ply (شبکهٔ عصبی ثابت)</option>
               <option value={1}>۱-ply</option>
               <option value={2}>۲-ply</option>
+              <option value={3}>۳-ply</option>
             </select>
           </label>
         )}
