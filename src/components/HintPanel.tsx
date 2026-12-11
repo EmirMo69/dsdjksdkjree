@@ -117,6 +117,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         <div className={`hint-results${isAnalyzing ? " hint-results-refreshing" : ""}`} aria-busy={isAnalyzing}>
           {isAnalyzing && <div className="hint-refresh-indicator" role="status">در حال به‌روزرسانی داده‌های تحلیل…</div>}
           {!displayHintResult && isAnalyzing && <div className="hint-refresh-placeholder" /> }
+          {displayHintResult && <>
           {(displayHintResult.engine_id === "heuristic-internal" ||
             displayHintResult.moves[0]?.equity_kind === "Heuristic") && (
             <p className="muted" role="status">
@@ -200,6 +201,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               </tbody>
             </table>
           </div>}
+          </>}
         </div>
       )}
 
