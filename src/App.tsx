@@ -3425,8 +3425,8 @@ export function App() {
             hideMoveList
             embedded
           />
-          </section>
           ) : null}
+          </section>
 
           <div className="panel history-panel">
             <div className="tab-row" role="tablist" aria-label="Match information">
