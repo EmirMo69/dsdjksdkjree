@@ -1100,3 +1100,13 @@ body, button, select, input, textarea {
 }
 .hint-advanced-settings > :not(summary) { margin-inline: 8px; }
 .hint-advanced-settings .rollout-box { margin: 8px; }
+
+
+.pip-count-hover .board-bar .bar-pip {
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.pip-count-hover .board-frame:hover .board-bar .bar-pip,
+.pip-count-hover .board-frame:focus-within .board-bar .bar-pip {
+  opacity: 1;
+}
