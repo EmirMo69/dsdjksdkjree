@@ -73,21 +73,23 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   return (
     <div className={embedded ? "hint-panel hint-panel-embedded" : "panel hint-panel sidebar-card"}>
       <div className="hint-header">
-        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
-        <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
-        </span>
+        <h3>{embedded ? "Hint" : uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
+        {!embedded && (
+          <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
+            {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
+          </span>
+        )}
       </div>
 
-      {!isReady && (
+      {!embedded && !isReady && (
         <p className="muted">
           GNU Backgammon شناسایی نشد؛ تحلیل حرکت و شبیه‌سازی با موتور ابتکاری داخلی انجام می‌شود. برای محاسبهٔ Equity با شبکهٔ عصبی، gnubg-cli.exe را نصب کنید.
         </p>
       )}
 
-      {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
+      {!embedded && isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
 
-      <div className="analyze-controls">
+      {!embedded && <div className="analyze-controls">
         <span className="muted">عمق: {isHedgeHog ? "۲-ply ثابت" : lookaheadRolls + "-ply"}</span>
         {!isAnalyzing ? (
           <button
@@ -102,9 +104,9 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             لغو
           </button>
         )}
-      </div>
+      </div>}
 
-      {analysisError && <div className="alert alert-error">{analysisError}</div>}
+      {!embedded && analysisError && <div className="alert alert-error">{analysisError}</div>}
 
       {hintResult && (
         <div className="hint-results">
@@ -115,14 +117,14 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               without a neural-network engine, so no numerical equity is displayed.
             </p>
           )}
-          <div className="hint-stats-bar">
+          {!embedded && <div className="hint-stats-bar">
             <span>
               <strong>عمق:</strong> {hintResult.native_ply_label}
             </span>
             <span>
               <strong>زمان:</strong> {hintResult.elapsed_ms} ms
             </span>
-          </div>
+          </div>}
 
           {hintResult.engine_id !== "heuristic-internal" &&
             hintResult.moves[0]?.equity_kind !== "Heuristic" &&
@@ -194,7 +196,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
         </div>
       )}
 
-      {uiMode === "expert" && (
+      {!embedded && uiMode === "expert" && (
         <details className="hint-advanced-settings">
           <summary>شبیه‌سازی و تحلیل پیشرفته</summary>
           <div className="rollout-box">
