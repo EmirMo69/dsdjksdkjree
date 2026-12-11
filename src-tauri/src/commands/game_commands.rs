@@ -393,8 +393,8 @@ pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<Matc
     let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
     let mut next = current.clone();
     let now = crate::core::clock::now_ms();
-    let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
-    let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+    let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+    let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
     let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
     let timed_out = if paused && next.clock.settle(now) {
         next.resolve_clock_timeout()?;
@@ -429,11 +429,14 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
     next.clock.suspend_computer_turn(vs_computer, now);
     if next.clock.settle(now) {
         next.resolve_clock_timeout()?;
-        let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
-        let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+        next.clock.last_persist_ms = now;
+        db.save_autosave(&next, &[], false, vs_computer)?;
+        pending.clear();
+        *swapped = false;
     }
     *guard = next;
     Ok(build_snapshot(&guard))
