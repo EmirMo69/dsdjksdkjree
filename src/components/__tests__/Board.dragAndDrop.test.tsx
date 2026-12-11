@@ -187,9 +187,9 @@ describe("HedgeHog board layout preferences", () => {
     // In the owner's half, the hit checker must be nearest the center of the
     // board and the owned cube must sit behind it, never in front of it.
     if (owner === "White") {
-      expect(checker?.compareDocumentPosition(cube as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(Boolean(checker && cube && (checker.compareDocumentPosition(cube) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     } else {
-      expect(cube?.compareDocumentPosition(checker as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(Boolean(checker && cube && (cube.compareDocumentPosition(checker) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     }
     expect(container.querySelector(".board-theme-burrow")).toBeTruthy();
   });
