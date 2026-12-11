@@ -87,6 +87,19 @@ fn persist_autosave_snapshot(
     Ok(())
 }
 
+fn resume_clock_for_active_match(state: &mut MatchState, vs_computer: bool, now: u64) {
+    // Autosaves are snapshots, not wall-clock leases. Never charge time spent
+    // while the application was closed (including an unclean shutdown).
+    state.clock.running = false;
+    state.clock.paused = false;
+    state.clock.last_tick_ms = now;
+    if !matches!(state.phase, TurnPhase::OpeningRoll | TurnPhase::GameOver | TurnPhase::MatchOver) {
+        let clock_owner = state.clock.active_player;
+        state.clock.resume(now, clock_owner);
+        state.clock.suspend_computer_turn(vs_computer, now);
+    }
+}
+
 /// Apply a live-game transition to a private copy, persist the complete
 /// resulting state, and only then publish it to the in-memory match/UI.
 fn transition_match_and_persist<F>(
@@ -109,23 +122,27 @@ where
         let now = crate::core::clock::now_ms();
         let previous_player = next.turn;
         let previous_phase = next.phase;
-        if next.clock.settle(now) {
+        let timed_out = next.clock.settle(now);
+        if timed_out {
             next.resolve_clock_timeout()?;
         } else {
             transition(&mut next)?;
         }
         next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
         next.clock.suspend_computer_turn(vs_computer, now);
+        // A flag ends the current staged turn; never resurrect its uncommitted
+        // checker prefix or die orientation after the timeout is resolved.
+        let clear_transient_turn = reset_pending || timed_out;
         // Never persist or publish a state that violates Play invariants.
         next.validate_for_play()?;
-        let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
-        let next_dice_swapped = if reset_pending { false } else { *dice_swapped };
+        let next_pending = if clear_transient_turn { Vec::new() } else { pending.clone() };
+        let next_dice_swapped = if clear_transient_turn { false } else { *dice_swapped };
 
         // A failed SQLite write leaves the live state and transient UI data intact.
         db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
 
         *current = next;
-        if reset_pending {
+        if clear_transient_turn {
             pending.clear();
             *dice_swapped = false;
         }
@@ -354,11 +371,12 @@ pub fn tick_match_clock(app: State<AppState>) -> Result<MatchSnapshot, String> {
     next.clock.suspend_computer_turn(vs_computer, now);
     if next.clock.settle(now) {
         next.resolve_clock_timeout()?;
-        let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
-        let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
-        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+        db.save_autosave(&next, &[], false, vs_computer)?;
+        pending.clear();
+        *swapped = false;
     }
     *current = next;
     Ok(build_snapshot(&current))
@@ -2429,9 +2447,8 @@ pub fn load_saved_match(app: State<AppState>, id: String) -> Result<MatchSnapsho
             let loaded = {
                 let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
                 let mut loaded = db.load_match(&id)?;
-                loaded.clock.running = false;
-                loaded.clock.paused = false;
-                loaded.clock.last_tick_ms = crate::core::clock::now_ms();
+                let now = crate::core::clock::now_ms();
+                resume_clock_for_active_match(&mut loaded, *vs_computer, now);
                 loaded.validate_for_play()?;
                 loaded.resolve_forced_pass_if_needed()?;
                 db.archive_and_activate_saved_match(
@@ -3874,13 +3891,9 @@ pub fn resume_previous_game(app: State<AppState>) -> Result<ResumeGamePayload, S
             .ok_or_else(|| "No autosaved game found to resume.".to_string())?;
         let mut restored_state = record.state.clone();
         let resume_now = crate::core::clock::now_ms();
-        restored_state.clock.suspend_computer_turn(record.vs_computer, resume_now);
-        if restored_state.clock.settle(resume_now) {
-            restored_state.resolve_clock_timeout()?;
-        }
-        restored_state.clock.running = false;
-        restored_state.clock.paused = false;
-        restored_state.clock.last_tick_ms = resume_now;
+        // Restore the saved bank, not elapsed wall time since the last
+        // autosave. Re-start only the active human's clock; AI time is free.
+        resume_clock_for_active_match(&mut restored_state, record.vs_computer, resume_now);
         restored_state.validate_for_play()?;
         // Older autosaves and imported positions may contain a NeedMove roll
         // with no legal checker move. Resolve that pass before restoring the UI.
