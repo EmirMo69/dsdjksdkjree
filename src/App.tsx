@@ -2145,9 +2145,7 @@ export function App() {
             <label className="settings-field">
               <span>کمک برای</span>
               <select value={tutorHelpFor} onChange={(event) => {
-                const next = event.target.value as TutorHelpFor;
-                setTutorHelpFor(next);
-                try { window.localStorage?.setItem("bg_tutor_help_for", next); } catch { /* session choice still applies */ }
+                changeTutorHelpFor(event.target.value as TutorHelpFor);
               }}>
                 <option value="all">همهٔ تصمیم‌ها</option>
                 <option value="checker">فقط حرکت مهره‌ها</option>
