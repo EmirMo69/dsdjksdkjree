@@ -638,6 +638,7 @@ fn test_new_match_during_unfinished_game_resets_state_preserves_history_and_bloc
         0,
         true,
         true,
+        None,
     )
     .unwrap();
 
@@ -688,7 +689,7 @@ fn test_new_match_archives_distinct_autosave_and_current_unfinished_match() {
     assert!(is_unfinished_resumable(&current, &[]));
 
     let next = prepare_new_match_and_persist(
-        &mut db, &current, &[], true, GameMode::MoneyGame, 0, true, true,
+        &mut db, &current, &[], true, GameMode::MoneyGame, 0, true, true, None,
     ).unwrap();
 
     let saved = db.list_matches().unwrap();
