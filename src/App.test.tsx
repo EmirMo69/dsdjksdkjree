@@ -77,6 +77,7 @@ vi.mock("./utils/sound", () => ({
   playDiceSound: vi.fn(),
   playGameEndSound: vi.fn(),
   setSoundEnabled: vi.fn(),
+  setSoundVolume: vi.fn(),
 }));
 
 import App from "./App";
