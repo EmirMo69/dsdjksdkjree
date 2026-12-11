@@ -53,7 +53,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   engineBusy = false,
   lookaheadRolls,
   onLookaheadChange,
-  equityPrecision = 2,
+  equityPrecision,
   moveListDensity = "detailed",
   onAnalyze,
   onCancel,
@@ -242,11 +242,11 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         ? "—"
                         : m.equity_kind === "MWC"
                           ? idx === 0 || m.equity_diff == null
-                            ? `${m.engine_equity.toFixed(equityPrecision)}%`
-                            : `(-${m.equity_diff.toFixed(equityPrecision)}%)`
+                            ? `${m.engine_equity.toFixed(equityPrecision ?? 2)}%`
+                            : `(-${m.equity_diff.toFixed(equityPrecision ?? 2)}%)`
                           : idx === 0 || m.equity_diff == null
                             ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(equityPrecision)}`
-                            : `(-${m.equity_diff.toFixed(equityPrecision)})`}
+                            : `(-${m.equity_diff.toFixed(equityPrecision ?? 3)})`}
                     </td>
                   </tr>
                 ))}
