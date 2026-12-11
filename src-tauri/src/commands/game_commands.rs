@@ -369,7 +369,7 @@ pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<Matc
         if next.clock.settle(now) { next.resolve_clock_timeout()?; }
         else { next.clock.pause(now); }
     } else {
-        next.clock.resume(now, next.turn);
+        next.clock.resume(now, next.clock.active_player);
     }
     next.validate_for_play()?;
     let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;

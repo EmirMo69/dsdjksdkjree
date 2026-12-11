@@ -125,21 +125,26 @@ impl ClockState {
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
             self.running = false; self.paused = false; self.last_tick_ms = now; return;
         }
+        let clock_owner = if next_phase == TurnPhase::ResignationOffered {
+            next_player.opponent()
+        } else {
+            next_player
+        };
         if next_phase == TurnPhase::OpeningRoll {
-            self.active_player = next_player;
+            self.active_player = clock_owner;
             self.running = false;
             self.last_tick_ms = now;
             return;
         }
         if previous_phase == TurnPhase::OpeningRoll && next_phase != TurnPhase::OpeningRoll {
-            self.active_player = next_player;
+            self.active_player = clock_owner;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
             self.last_tick_ms = now;
             self.running = !self.paused;
             return;
         }
-        if previous_player != next_player {
-            self.active_player = next_player;
+        if self.active_player != clock_owner {
+            self.active_player = clock_owner;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
             self.last_tick_ms = now; self.running = !self.paused;
         }
@@ -233,6 +238,19 @@ mod tests {
         let mut c = ClockState::new(config, 0, Player::Black, 1_000).unwrap();
         assert!(c.settle(4_000)); assert_eq!(c.remaining_ms[1], 0);
         assert_eq!(c.timed_out_by, Some(Player::Black)); assert!(!c.running);
+    }
+
+
+    #[test] fn resignation_offer_uses_responder_clock_then_returns_to_offerer_on_decline() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        c.transition(Player::White, super::super::match_state::TurnPhase::NeedMove,
+            Player::White, super::super::match_state::TurnPhase::ResignationOffered, 5_000);
+        assert_eq!(c.active_player, Player::Black);
+        assert!(c.running);
+        c.transition(Player::White, super::super::match_state::TurnPhase::ResignationOffered,
+            Player::White, super::super::match_state::TurnPhase::NeedMove, 8_000);
+        assert_eq!(c.active_player, Player::White);
+        assert!(c.running);
     }
 
     #[test] fn pause_and_resume_preserve_the_remaining_delay() {
