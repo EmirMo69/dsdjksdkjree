@@ -48,6 +48,7 @@ import {
   Board as BoardType,
   CheckerStep,
   ClockMode,
+  ClockState,
   CubeResponseAdvice,
   CubeOfferAdvice,
   EngineInfo,
@@ -177,6 +178,7 @@ export function App() {
   } | null>(null);
   const lastBlockedSoundKeyRef = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
+  const [clockState, setClockState] = useState<ClockState | null>(null);
   const snapshotRef = useRef<MatchSnapshot | null>(null);
   snapshotRef.current = snapshot;
   const cubeDecisionPositionKey = snapshot?.state && snapshot.state.phase === "NeedRollOrDouble" && snapshot.can_double
@@ -482,18 +484,38 @@ export function App() {
   // Ignore a late response if the user leaves Replay or a newer action starts.
   const isReplaying = replayIndex !== null;
   useEffect(() => {
-    if (isReplaying || !snapshot?.state.clock?.running) return;
+    setClockState(snapshot?.state.clock ?? null);
+  }, [snapshot?.state.clock]);
+
+  useEffect(() => {
+    if (isReplaying || !clockState?.running) return;
     let cancelled = false;
+    let inFlight = false;
     const timer = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const next = await invoke<MatchSnapshot>("tick_match_clock");
-        if (!cancelled) setSnapshot(next);
+        if (cancelled) return;
+        setClockState(next.state.clock ?? null);
+        const current = snapshotRef.current;
+        const stateChanged = !current
+          || next.state.phase !== current.state.phase
+          || next.state.score[0] !== current.state.score[0]
+          || next.state.score[1] !== current.state.score[1]
+          || next.state.clock?.running !== current.state.clock?.running
+          || next.state.clock?.active_player !== current.state.clock?.active_player
+          || next.state.clock?.timed_out_by !== current.state.clock?.timed_out_by
+          || next.state.cube_disabled_for_game !== current.state.cube_disabled_for_game;
+        if (stateChanged) setSnapshot(next);
       } catch (error) {
         if (!cancelled) setErrorMsg("خطا در به‌روزرسانی ساعت: " + String(error));
+      } finally {
+        inFlight = false;
       }
     }, 500);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [isReplaying, snapshot?.state.clock?.running, snapshot?.state.clock?.active_player]);
+  }, [isReplaying, clockState?.running, clockState?.active_player]);
 
   useEffect(() => {
     if (!isReplaying) return;
@@ -2004,10 +2026,10 @@ export function App() {
           <h1>Backgammon Studio</h1>
           <span className="badge">MVP v0.1.0</span>
         </div>
-        {snapshot?.state.clock && snapshot.state.clock.config.mode !== "disabled" && (
+        {clockState && clockState.config.mode !== "disabled" && (
           <div className="clock-strip" dir="ltr" aria-label="Match clock">
             {(["White", "Black"] as const).map((player, index) => {
-              const clock = snapshot.state.clock!;
+              const clock = clockState;
               const elapsed = clock.running && clock.active_player === player
                 ? Math.max(0, Date.now() - clock.last_tick_ms - clock.delay_remaining_ms) : 0;
               const remaining = Math.max(0, clock.remaining_ms[index] - elapsed);
@@ -2015,12 +2037,12 @@ export function App() {
                 <span>{player === "White" ? "سفید" : vsComputer ? "رایانه" : "سیاه"}</span><strong>{formatClockTime(remaining)}</strong>
               </div>;
             })}
-            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "OpeningRoll" && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && !(vsComputer && snapshot.state.clock.active_player === "Black") && <button type="button" className="clock-pause" onClick={async () => {
+            {clockState.timed_out_by === null && snapshot?.state.phase !== "OpeningRoll" && snapshot?.state.phase !== "GameOver" && snapshot?.state.phase !== "MatchOver" && !(vsComputer && clockState.active_player === "Black") && <button type="button" className="clock-pause" onClick={async () => {
               try {
-                const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: snapshot.state.clock?.running ?? false });
+                const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: clockState.running });
                 setSnapshot(next);
               } catch (error) { setErrorMsg("تغییر وضعیت ساعت ناموفق بود: " + String(error)); }
-            }}>{snapshot.state.clock.running ? "توقف" : "ادامه"}</button>}
+            }}>{clockState.running ? "توقف" : "ادامه"}</button>}
           </div>
         )}
 
