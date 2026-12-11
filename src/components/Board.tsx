@@ -940,6 +940,19 @@ export const Board: React.FC<BoardProps> = ({
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
+        // Start/end exactly on the rendered bar checker: its vertical position
+        // depends on the cube badge and pip rows, so a fixed fraction of the bar
+        // height missed the checker.
+        const sideClass = turn === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top";
+        const barChecker =
+          getCachedRect(`[data-testid="bar"] ${sideClass} .checker`) ??
+          getCachedRect(`[data-testid="bar"] ${sideClass}`);
+        if (barChecker && barChecker.width > 0 && barChecker.height > 0) {
+          return {
+            x: barChecker.left - fRect.left + barChecker.width / 2,
+            y: barChecker.top - fRect.top + barChecker.height / 2,
+          };
+        }
         const r = getCachedRect('[data-testid="bar"]');
         if (r) {
           return {
