@@ -241,6 +241,20 @@ export function App() {
   const [xgidInput, setXgidInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!snapshot?.state.clock?.running) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await invoke<MatchSnapshot>("tick_match_clock");
+        if (!cancelled) setSnapshot(next);
+      } catch (error) {
+        if (!cancelled) setErrorMsg("خطا در به‌روزرسانی ساعت: " + String(error));
+      }
+    }, 500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [snapshot?.state.clock?.running, snapshot?.state.clock?.active_player]);
+
   const [matchLength, setMatchLength] = useState(5);
   const [newMatchType, setNewMatchType] = useState<"match" | "unlimited">("match");
   const [newMatchCoaching, setNewMatchCoaching] = useState<"hands_off" | "hints" | "tutor">("tutor");
@@ -2572,6 +2586,44 @@ export function App() {
                 </div>
               </div>
             )}
+            <div className="nm-group nm-clock-settings">
+              <span className="nm-label">ساعت مسابقه (Match Clock)</span>
+              <div className="nm-options nm-options-3">
+                {([
+                  ["disabled", "بدون ساعت"], ["wbgf", "استاندارد WBGF"],
+                  ["bronstein", "Bronstein"], ["fischer", "Fischer"]
+                ] as const).map(([mode, label]) => (
+                  <button key={mode} type="button" className={newMatchClockMode === mode ? "nm-option nm-option-active" : "nm-option"}
+                    aria-pressed={newMatchClockMode === mode} disabled={mode === "wbgf" && newMatchType !== "match"}
+                    onClick={() => setNewMatchClockMode(mode)}>{label}</button>
+                ))}
+              </div>
+              {newMatchClockMode === "wbgf" && <p className="muted">۲ دقیقه به‌ازای هر امتیاز برای هر بازیکن · تأخیر سادهٔ ۱۲ ثانیه · بدون Increment</p>}
+              {(newMatchClockMode === "bronstein" || newMatchClockMode === "fischer") && (
+                <div className="nm-clock-fields">
+                  <label>زمان پایه (دقیقه)
+                    <input type="number" min="1" max="1440" value={newMatchClockMinutes} onChange={(e) => setNewMatchClockMinutes(Math.max(1, Math.min(1440, Number(e.target.value) || 1)))} />
+                  </label>
+                  {newMatchClockMode === "bronstein" ? (
+                    <label>حداکثر زمان هر نوبت (ثانیه)
+                      <input type="number" min="0" max="3600" value={newMatchClockDelay} onChange={(e) => setNewMatchClockDelay(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
+                    </label>
+                  ) : (
+                    <label>افزایش بعد از حرکت (ثانیه)
+                      <input type="number" min="0" max="3600" value={newMatchClockIncrement} onChange={(e) => setNewMatchClockIncrement(Math.max(0, Math.min(3600, Number(e.target.value) || 0)))} />
+                    </label>
+                  )}
+                  <label className="nm-clock-check"><input type="checkbox" checked={newMatchClockReset} onChange={(e) => setNewMatchClockReset(e.target.checked)} /> بازنشانی ساعت در شروع هر دست</label>
+                  <label>قانون اتمام زمان
+                    <select value={newMatchTimeoutRule} onChange={(e) => setNewMatchTimeoutRule(e.target.value as typeof newMatchTimeoutRule)}>
+                      <option value="lose_game">باخت دست (XG2 ABT)</option>
+                      <option value="forfeit_match">باخت مسابقه</option>
+                      <option value="penalty_points">جریمهٔ امتیازی</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+            </div>
             <div className="nm-group">
               <span className="nm-label">کیوب (Cube)</span>
               <div className="nm-options nm-options-3">
@@ -2595,11 +2647,19 @@ export function App() {
                 onClick={async () => {
                   const noCube = newMatchType === "unlimited" && newMatchCube === "no_cube";
                   const mode = (newMatchType === "match" ? "MatchPlay" : noCube ? "FreePlay" : "MoneyGame") as GameMode;
+                  const clockConfig = newMatchClockMode === "disabled"
+                    ? { mode: "disabled", base_time_seconds: 600, reserve_per_point_seconds: 0, delay_seconds: 0, increment_seconds: 0, reset_each_game: false, timeout_rule: "lose_game", timeout_penalty_points: 1 }
+                    : newMatchClockMode === "wbgf"
+                      ? { mode: "wbgf", base_time_seconds: 600, reserve_per_point_seconds: 120, delay_seconds: 12, increment_seconds: 0, reset_each_game: false, timeout_rule: "forfeit_match", timeout_penalty_points: 1 }
+                      : { mode: newMatchClockMode, base_time_seconds: newMatchClockMinutes * 60, reserve_per_point_seconds: 0,
+                          delay_seconds: newMatchClockMode === "bronstein" ? newMatchClockDelay : 0,
+                          increment_seconds: newMatchClockMode === "fischer" ? newMatchClockIncrement : 0,
+                          reset_each_game: newMatchClockReset, timeout_rule: newMatchTimeoutRule, timeout_penalty_points: 1 };
                   const args = mode === "MatchPlay"
-                    ? { mode, targetScore: matchLength, jacoby: false, beaver: false }
+                    ? { mode, targetScore: matchLength, jacoby: false, beaver: false, clockConfig }
                     : mode === "MoneyGame"
-                      ? { mode, targetScore: 0, jacoby: newMatchJacoby, beaver: newMatchBeaver }
-                      : { mode, targetScore: 0, jacoby: false, beaver: false };
+                      ? { mode, targetScore: 0, jacoby: newMatchJacoby, beaver: newMatchBeaver, clockConfig }
+                      : { mode, targetScore: 0, jacoby: false, beaver: false, clockConfig };
                   const label = mode === "MatchPlay" ? `Started ${matchLength}-pt Match` : mode === "MoneyGame" ? "Started Money Game" : "Started Free Play";
                   const ok = await runAction("new_match", args, label);
                   if (ok) {

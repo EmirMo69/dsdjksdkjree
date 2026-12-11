@@ -6,6 +6,7 @@ use super::match_state::{CubeDecisionContext, GameMode, MatchState, ResignationL
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 use super::ogid::{decode_ogid, encode_ogid};
 use super::board::Player;
+use super::clock::ClockState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OgxmTurn {
@@ -42,6 +43,8 @@ pub struct OgxmMatch {
     pub current_phase: Option<TurnPhase>,
     #[serde(default)]
     pub resignation_offer: Option<ResignationOffer>,
+    #[serde(default)]
+    pub clock: Option<ClockState>,
     pub moves: Vec<OgxmTurn>,
 }
 
@@ -62,6 +65,7 @@ pub fn encode_ogxm(state: &MatchState) -> Result<String, String> {
         current_ogid: encode_ogid(state),
         current_phase: Some(state.phase),
         resignation_offer: state.resignation_offer,
+        clock: Some(state.clock.clone()),
         moves: state
             .move_history
             .iter()
@@ -450,6 +454,7 @@ pub fn decode_ogxm(raw: &str) -> Result<MatchState, String> {
     state.turn_index = doc.turn_index;
     state.phase = doc.current_phase.unwrap_or(state.phase);
     state.resignation_offer = doc.resignation_offer;
+    if let Some(clock) = doc.clock { state.clock = clock; }
     state.move_history = doc
         .moves
         .into_iter()

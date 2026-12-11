@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::board::{Board, GameOutcomeType, Player};
 use super::dice::DiceRoll;
+use super::clock::{now_ms, ClockState, TimeoutRule};
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
 
 /// A Crawford game is due exactly once, at the first completed-game boundary
@@ -122,6 +123,8 @@ pub struct MatchState {
     /// Legacy-only field; load paths clear it and restore the original turn phase.
     #[serde(default)]
     pub resignation_offer: Option<ResignationOffer>,
+    #[serde(default)]
+    pub clock: ClockState,
 }
 
 impl MatchState {
@@ -331,6 +334,7 @@ impl MatchState {
             move_history: Vec::new(),
             last_game_winner: None,
             resignation_offer: None,
+            clock: ClockState::default(),
         }
     }
 
@@ -867,7 +871,8 @@ impl MatchState {
         Ok(())
     }
 
-    fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
+    pub fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
+        self.clock.running = false;
         // Keep cube.offered_by as the terminal pass marker: OGID encodes a
         // completed double/Beaver pass with cube action "P". The full offer
         // and response context is also retained in move_history.
@@ -887,6 +892,40 @@ impl MatchState {
         } else {
             self.phase = TurnPhase::GameOver;
         }
+    }
+
+    pub fn resolve_clock_timeout(&mut self) -> Result<(), String> {
+        let loser = self.clock.timed_out_by.ok_or("Clock has not expired.")?;
+        let winner = loser.opponent();
+        match self.clock.config.timeout_rule {
+            TimeoutRule::ForfeitMatch if self.mode == GameMode::MatchPlay => {
+                self.score[winner.index()] = self.target_score;
+                self.phase = TurnPhase::MatchOver;
+                self.dice = None;
+                self.resignation_offer = None;
+                self.clock.running = false;
+            }
+            TimeoutRule::PenaltyPoints if self.mode == GameMode::MatchPlay => {
+                let penalty = self.clock.config.timeout_penalty_points.max(1);
+                self.score[winner.index()] = self.score[winner.index()].saturating_add(penalty);
+                if self.score[winner.index()] >= self.target_score {
+                    self.score[winner.index()] = self.target_score;
+                    self.phase = TurnPhase::MatchOver;
+                    self.clock.running = false;
+                } else {
+                    self.clock.remaining_ms[loser.index()] = self.clock.initial_time_ms / 2;
+                    self.clock.timed_out_by = None;
+                    self.clock.resume(now_ms(), loser);
+                }
+            }
+            _ => {
+                self.dice = None;
+                self.resignation_offer = None;
+                self.award_game(winner, GameOutcomeType::Normal, self.cube.value);
+                self.clock.running = false;
+            }
+        }
+        Ok(())
     }
 
     pub fn start_next_game(&mut self) -> Result<(), String> {
@@ -919,10 +958,55 @@ impl MatchState {
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
         self.resignation_offer = None;
+        self.clock.reset_for_game(self.target_score, self.turn, now_ms());
         Ok(())
     }
 }
 
+
+
+#[cfg(test)]
+mod clock_timeout_tests {
+    use super::*;
+    use crate::core::clock::{ClockConfig, ClockMode, ClockState, TimeoutRule};
+
+    #[test]
+    fn wbgf_timeout_forfeits_the_match_not_only_the_current_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score, [0, 5]);
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+        state.validate_for_play().unwrap();
+    }
+
+    #[test]
+    fn xg2_game_loss_policy_awards_only_the_current_game() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Bronstein;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::LoseGame;
+        state.clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 1);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert!(!state.clock.running);
+    }
+
+    #[test]
+    fn clock_state_is_backward_compatible_with_legacy_match_json() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut value = serde_json::to_value(state).unwrap();
+        value.as_object_mut().unwrap().remove("clock");
+        let restored: MatchState = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.clock.config.mode, ClockMode::Disabled);
+    }
+}
 
 #[cfg(test)]
 mod score_saturation_tests {

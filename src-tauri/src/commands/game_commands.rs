@@ -11,7 +11,7 @@ use crate::analysis::{
 use crate::core::{
     decode_ogid, decode_ogxm, decode_xgid, encode_ogid, encode_ogxm, encode_xgid,
     generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, Board, CheckerStep, CubeDecisionContext, DiceRoll, GameMode,
-    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord,
+    MatchState, MoveSequence, Player, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord, ClockConfig, ClockState,
     should_accept_xg2_resignation,
 };
 use crate::engine::{
@@ -106,7 +106,15 @@ where
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
 
         let mut next = current.clone();
-        transition(&mut next)?;
+        let now = crate::core::clock::now_ms();
+        let previous_player = next.turn;
+        let previous_phase = next.phase;
+        if next.clock.settle(now) {
+            next.resolve_clock_timeout()?;
+        } else {
+            transition(&mut next)?;
+        }
+        next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
         // Never persist or publish a state that violates Play invariants.
         next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
@@ -173,7 +181,15 @@ where
         }
 
         let mut next = current.clone();
-        transition(&mut next)?;
+        let now = crate::core::clock::now_ms();
+        let previous_player = next.turn;
+        let previous_phase = next.phase;
+        if next.clock.settle(now) {
+            next.resolve_clock_timeout()?;
+        } else {
+            transition(&mut next)?;
+        }
+        next.clock.transition(previous_player, previous_phase, next.turn, next.phase, now);
         // Never persist or publish a state that violates Play invariants.
         next.validate_for_play()?;
         let next_pending = if reset_pending { Vec::new() } else { pending.clone() };
@@ -328,8 +344,57 @@ mod saved_match_switch_tests {
     }
 }
 #[tauri::command]
+pub fn tick_match_clock(app: State<AppState>) -> Result<MatchSnapshot, String> {
+    let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut next = current.clone();
+    let now = crate::core::clock::now_ms();
+    if next.clock.settle(now) {
+        next.resolve_clock_timeout()?;
+        let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+    }
+    *current = next;
+    Ok(build_snapshot(&current))
+}
+
+#[tauri::command]
+pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<MatchSnapshot, String> {
+    let mut current = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut next = current.clone();
+    let now = crate::core::clock::now_ms();
+    if paused {
+        if next.clock.settle(now) { next.resolve_clock_timeout()?; }
+        else { next.clock.pause(now); }
+    } else {
+        next.clock.resume(now, next.turn);
+    }
+    next.validate_for_play()?;
+    let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+    let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+    let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+    let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+    db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+    *current = next;
+    Ok(build_snapshot(&current))
+}
+
+#[tauri::command]
 pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String> {
-    let guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut guard = app.current_match.lock().map_err(|_| "Lock poisoned")?;
+    let mut next = guard.clone();
+    let now = crate::core::clock::now_ms();
+    if next.clock.settle(now) {
+        next.resolve_clock_timeout()?;
+        let pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
+        let swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
+        let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
+        let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
+        db.save_autosave(&next, &pending, *swapped, vs_computer)?;
+    }
+    *guard = next;
     Ok(build_snapshot(&guard))
 }
 
@@ -664,6 +729,7 @@ pub fn prepare_new_match_and_persist(
     target_score: u32,
     jacoby: bool,
     beaver: bool,
+    clock_config: Option<ClockConfig>,
 ) -> Result<MatchState, String> {
     // Validate the raw command arguments before MatchState::new applies its
     // compatibility defaults (e.g. clamping a zero match target to one and
@@ -677,7 +743,10 @@ pub fn prepare_new_match_and_persist(
     if mode != GameMode::MoneyGame && (jacoby || beaver) {
         return Err("Jacoby and Beaver rules are available only in Money Game.".into());
     }
-    let next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    let mut next_state = MatchState::new(mode, target_score, jacoby, beaver);
+    if let Some(config) = clock_config {
+        next_state.clock = ClockState::new(config, next_state.target_score, next_state.turn, crate::core::clock::now_ms())?;
+    }
     // Reject invalid state before archiving the current game or replacing its
     // autosave. Validation must precede every persistent side effect.
     next_state.validate_for_play()?;
@@ -692,6 +761,7 @@ pub fn new_match(
     target_score: u32,
     jacoby: bool,
     beaver: bool,
+    clock_config: Option<ClockConfig>,
 ) -> Result<MatchSnapshot, String> {
     let snap = {
         // Keep the same lock order as load_saved_match and archive the exact

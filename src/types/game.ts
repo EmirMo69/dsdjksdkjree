@@ -76,6 +76,19 @@ export interface TurnRecord {
   board_after: Board;
 }
 
+export type ClockMode = "disabled" | "wbgf" | "bronstein" | "fischer";
+export type TimeoutRule = "forfeit_match" | "lose_game" | "penalty_points";
+export interface ClockConfig {
+  mode: ClockMode; base_time_seconds: number; reserve_per_point_seconds: number;
+  delay_seconds: number; increment_seconds: number; reset_each_game: boolean;
+  timeout_rule: TimeoutRule; timeout_penalty_points: number;
+}
+export interface ClockState {
+  config: ClockConfig; remaining_ms: [number, number]; initial_time_ms: number;
+  delay_remaining_ms: number; active_player: Player; running: boolean;
+  last_tick_ms: number; timed_out_by: Player | null;
+}
+
 export interface MatchState {
   id: string;
   mode: GameMode;
@@ -95,6 +108,7 @@ export interface MatchState {
   move_history: TurnRecord[];
   last_game_winner: [Player, string, number] | null;
   resignation_offer: ResignationOffer | null;
+  clock?: ClockState;
 }
 
 export interface MatchSnapshot {
