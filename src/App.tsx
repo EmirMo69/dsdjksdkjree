@@ -103,9 +103,11 @@ export function App() {
   const [tutorMode, setTutorMode] = useState<"hands_off" | "hints" | "tutor">(() => {
     try {
       const saved = window.localStorage?.getItem("bg_tutor_mode");
-      if (saved === "hands_off" || saved === "hints" || saved === "tutor") return saved;
+      // The separate "Hints" level was merged into Tutor (one on/off button).
+      if (saved === "hints" || saved === "tutor") return "tutor";
+      if (saved === "hands_off") return "hands_off";
     } catch { /* use safe default */ }
-    return "hints";
+    return "hands_off";
   });
   const [tutorHelpFor, setTutorHelpFor] = useState<TutorHelpFor>(() => {
     try {
@@ -1332,6 +1334,31 @@ export function App() {
       if (analysisRunIdRef.current === analysisRunId) setIsAnalyzing(false);
     }
   };
+
+  // Tutor on = best-move arrows and the Hint box appear on their own every turn.
+  const handleAnalyzeRef = useRef(handleAnalyze);
+  handleAnalyzeRef.current = handleAnalyze;
+  const autoHintKeyRef = useRef<string | null>(null);
+  const autoHintPositionKey = getAnalysisPositionKey(snapshot);
+  const autoHintReady =
+    tutorMode === "tutor" &&
+    replayIndex === null &&
+    snapshot?.state.phase === "NeedMove" &&
+    snapshot.state.dice !== null &&
+    (!vsComputer || snapshot.state.turn === "White") &&
+    tutorHelpFor !== "cube" &&
+    !visibleHintResult &&
+    !isAnalyzing &&
+    !isTutorAnalyzing &&
+    !isAiThinking &&
+    pendingHint === null &&
+    !tutorWarning;
+  useEffect(() => {
+    if (!autoHintReady || !autoHintPositionKey) return;
+    if (aiRunningRef.current || autoHintKeyRef.current === autoHintPositionKey) return;
+    autoHintKeyRef.current = autoHintPositionKey;
+    void handleAnalyzeRef.current();
+  }, [autoHintReady, autoHintPositionKey]);
 
   const handleAnalyzeStudyPosition = async (position: MatchState): Promise<HintAnalysisResult> => {
     const preview = await invoke<MatchSnapshot>("preview_study_state", { position });
@@ -2710,27 +2737,25 @@ export function App() {
               </label>
               </>
             )}
-            <div className="tutor-mode-picker" role="group" aria-label="انتخاب سطح مربی">
-              <button type="button" className={tutorMode === "hands_off" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hands_off"} onClick={() => changeTutorMode("hands_off")}>
-                Hands-off
-              </button>
-              <button type="button" className={tutorMode === "hints" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "hints"} onClick={() => changeTutorMode("hints")}>
-                Hints
-              </button>
-              <button type="button" className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"} aria-pressed={tutorMode === "tutor"} onClick={() => changeTutorMode("tutor")}>
+            <div className="tutor-mode-picker" role="group" aria-label="مربی">
+              <button
+                type="button"
+                className={tutorMode === "tutor" ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"}
+                aria-pressed={tutorMode === "tutor"}
+                data-testid="tutor-toggle"
+                onClick={() => changeTutorMode(tutorMode === "tutor" ? "hands_off" : "tutor")}
+              >
                 Tutor
               </button>
             </div>
             <p className="tutor-mode-description">
               {tutorMode === "hands_off"
-                ? "بدون هشدار خودکار؛ تحلیل فقط با درخواست شما"
-                : tutorMode === "hints"
-                  ? "پیش از تأیید نهایی حرکت هشدار کوتاه می‌دهد؛ هرگز جلوی ثبت حرکت را نمی‌گیرد."
-                  : tutorHelpFor === "cube"
-                    ? "Tutor فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب را بررسی می‌کند."
-                    : tutorHelpFor === "checker"
-                      ? "Tutor فقط خطاهای حرکت مهره‌ها را بررسی می‌کند."
-                      : "پس از ثبت حرکت، کیفیت تصمیم، میزان افت Equity و بهترین حرکت را نشان می‌دهد؛ بازی متوقف نمی‌شود."}
+                ? "خاموش: بدون هشدار و بدون راهنما."
+                : tutorHelpFor === "cube"
+                  ? "روشن: فقط تصمیم‌های Double / No Double و پاسخ‌های کیوب بررسی می‌شوند."
+                  : tutorHelpFor === "checker"
+                    ? "روشن: بهترین حرکت هر نوبت با فلش نشان داده می‌شود و اشتباه‌ها هشدار می‌گیرند."
+                    : "روشن: بهترین حرکت هر نوبت با فلش و باکس Hint نشان داده می‌شود و اشتباه‌ها هشدار می‌گیرند."}
             </p>
             {tutorMode !== "hands_off" && state.mode === "MatchPlay" && (
               <p className="muted" role="status" data-testid="match-play-tutor-engine">
@@ -2826,6 +2851,7 @@ export function App() {
             )}
           </section>
 
+          {tutorMode === "tutor" ? (
           <HintPanel
             activeEngine={activeEngine}
             hedgehogModel={hedgehogModel}
@@ -2891,6 +2917,76 @@ export function App() {
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
           />
+          ) : (
+            <details className="panel advanced-analysis" data-testid="advanced-analysis">
+              <summary dir="rtl">تحلیل دستی و تنظیمات موتور</summary>
+          <HintPanel
+            activeEngine={activeEngine}
+            hedgehogModel={hedgehogModel}
+            onHedgehogModelChange={async (model) => {
+              try {
+                await cancelAiTurn();
+                setHedgehogModel(model);
+                try { window.localStorage?.setItem("bg_hedgehog_model", model); } catch { /* session choice still applies */ }
+                clearHintResult();
+                setStatusMsg(`مدل محلی HedgeHog: ${model === "aureus" ? "Aureus v0.12" : "FOX v1.0"}`);
+              } catch (error) {
+                setAnalysisError(String(error));
+              }
+            }}
+            onEngineChange={async (next) => {
+              try {
+                await cancelAiTurn();
+                // Keep Rust Auto ready as the fallback behind the HedgeHog worker.
+                await invoke("set_active_engine_kind", { kind: next === "hedgehog" ? "auto" : next });
+                setActiveEngine(next);
+                clearHintResult();
+                try {
+                  window.localStorage?.setItem("bg_active_engine", next);
+                } catch {
+                  // Engine selection still applies for this session if storage is unavailable.
+                }
+                if (next === "hedgehog") {
+                  setStatusMsg("HedgeHog محلی انتخاب شد؛ مدل هنگام تحلیل بارگذاری می‌شود.");
+                }
+                setHintResult(null);
+              } catch (error) {
+                setAnalysisError(String(error));
+              }
+            }}
+            uiMode={uiMode}
+            engineInfo={engineInfo}
+            enginePathInput={enginePathInput}
+            onEnginePathInputChange={setEnginePathInput}
+            onSaveEnginePath={handleSaveEnginePath}
+            hintResult={visibleHintResult}
+            selectedMoveIdx={selectedHintIdx}
+            onSelectMoveIdx={setSelectedHintIdx}
+            isAnalyzing={isAnalyzing}
+            canAnalyze={state.phase === "NeedMove" && state.dice !== null && (!vsComputer || state.turn === "White")}
+            engineBusy={isAiThinking || isTutorAnalyzing || pendingHint !== null}
+            lookaheadRolls={lookaheadRolls}
+            onLookaheadChange={(next) => {
+              setLookaheadRolls(next);
+              try { window.localStorage?.setItem("bg_analysis_depth", String(next)); } catch { /* session choice still applies */ }
+            }}
+            onAnalyze={handleAnalyze}
+            onCancel={handleCancelAnalysis}
+            analysisError={analysisError}
+            rolloutResult={rolloutResult}
+            isRollingOut={isRollingOut}
+            onRunRollout={handleRunRollout}
+            onCancelRollout={handleCancelRollout}
+            rolloutTrials={rolloutTrials}
+            onRolloutTrialsChange={(trials) => {
+              setRolloutTrials(trials);
+              try { window.localStorage?.setItem("bg_rollout_trials", String(trials)); } catch { /* session choice still applies */ }
+            }}
+            onResetRollout={handleResetRollout}
+            rolloutLastProfile={rolloutLastProfile}
+          />
+            </details>
+          )}
 
           <div className="panel history-panel">
             <div className="tab-row" role="tablist" aria-label="Match information">

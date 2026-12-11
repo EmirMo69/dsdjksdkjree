@@ -425,6 +425,40 @@ describe("Play integration", () => {
     expect(screen.getByText("67.0٪")).toBeTruthy();
   });
 
+  it("has a single Tutor on/off button and migrates the old Hints level to Tutor", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "hints");
+    render(<App />);
+
+    const toggle = await screen.findByTestId("tutor-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("Hints")).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("false"));
+    expect(window.localStorage.getItem("bg_tutor_mode")).toBe("hands_off");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+    expect(window.localStorage.getItem("bg_tutor_mode")).toBe("tutor");
+  });
+
+  it("analyses the position by itself when Tutor is on, and not when it is off", async () => {
+    const withDice = () => makeSnapshot({ phase: "NeedMove", dice: { d1: 6, d2: 5 } as any });
+
+    window.localStorage.setItem("bg_tutor_mode", "hands_off");
+    currentSnapshot = withDice();
+    render(<App />);
+    await screen.findByTestId("tutor-toggle");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(mocks.getMoves).not.toHaveBeenCalled();
+    cleanup();
+
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    currentSnapshot = withDice();
+    render(<App />);
+    await waitFor(() => expect(mocks.getMoves).toHaveBeenCalled());
+  });
+
   it("evaluates the human player's Double/No Double decision in Tutor mode", async () => {
     window.localStorage.setItem("bg_tutor_mode", "tutor");
     window.localStorage.setItem("bg_vs_computer", "true");
