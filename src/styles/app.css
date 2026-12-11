@@ -1023,7 +1023,7 @@ body, button, select, input, textarea {
   isolation: isolate;
 }
 .board-bar > .bar-checkers-top,
-.board-bar > .bar-checkers-bottom {
+.bar-checkers-bottom {
   position: relative;
   z-index: 2;
   display: flex;
