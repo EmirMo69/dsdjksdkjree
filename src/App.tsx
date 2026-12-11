@@ -1868,7 +1868,7 @@ export function App() {
 
   useEffect(() => {
     const completed = snapshot?.state;
-    if (!reviewEachGame || !completed || completed.phase !== "GameOver") return;
+    if (!reviewEachGame || !completed || completed.phase !== "GameOver" && completed.phase !== "MatchOver") return;
     const reviewKey = `${completed.id}:${completed.game_number}`;
     if (reviewedGameRef.current === reviewKey) return;
     reviewedGameRef.current = reviewKey;
