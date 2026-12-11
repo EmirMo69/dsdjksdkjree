@@ -1239,7 +1239,7 @@ export const Board: React.FC<BoardProps> = ({
                 </span>
               </div>
             )}
-            <div className="board-center-btn center-right">
+            <div className="board-center-btn opening-roll-action">
               <button
                 type="button"
                 className="btn-board-action btn-board-primary"
