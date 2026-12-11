@@ -287,6 +287,9 @@ export function App() {
     try { return parseCheckerAnimationDuration(window.localStorage?.getItem("bg_checker_animation_ms") ?? null); }
     catch { return DEFAULT_CHECKER_ANIMATION_DURATION_MS; }
   });
+  const [checkerAnimationEnabled, setCheckerAnimationEnabled] = useState(() => {
+    try { return window.localStorage?.getItem("bg_checker_animation_enabled") !== "false"; } catch { return true; }
+  });
   const [autoPlay, setAutoPlay] = useState(false);
   const aiCycleStoppingRef = useRef(false);
   const [autoPlayScope, setAutoPlayScope] = useState<"one_game" | "whole_match">(() => {
@@ -298,7 +301,7 @@ export function App() {
   const checkerAnimationDurationRef = useRef(checkerAnimationDurationMs);
   const autoPlayScopeRef = useRef(autoPlayScope);
   useEffect(() => { aiStepDelayRef.current = aiStepDelayMs; }, [aiStepDelayMs]);
-  useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationDurationMs; }, [checkerAnimationDurationMs]);
+  useEffect(() => { checkerAnimationDurationRef.current = checkerAnimationEnabled ? checkerAnimationDurationMs : 0; }, [checkerAnimationDurationMs, checkerAnimationEnabled]);
   useEffect(() => { setSoundVolume(soundVolume); }, [soundVolume]);
   useEffect(() => { autoPlayScopeRef.current = autoPlayScope; }, [autoPlayScope]);
   const [savedSearch, setSavedSearch] = useState("");
@@ -2324,6 +2327,15 @@ export function App() {
                 }} aria-label="شدت صدا" />
             </label>
             
+            <label className="settings-toggle">
+              <span>انیمیشن حرکت مهره‌ها</span>
+              <input type="checkbox" checked={checkerAnimationEnabled} onChange={(e) => {
+                const next = e.target.checked;
+                setCheckerAnimationEnabled(next);
+                checkerAnimationDurationRef.current = next ? checkerAnimationDurationMs : 0;
+                try { window.localStorage?.setItem("bg_checker_animation_enabled", String(next)); } catch { /* session choice still applies */ }
+              }} />
+            </label>
             <div className="settings-field">
               <span>سرعت انیمیشن حرکت مهره‌ها: {checkerAnimationDurationMs.toLocaleString("fa-IR")} میلی‌ثانیه</span>
               <input
@@ -2333,6 +2345,7 @@ export function App() {
                 max={600}
                 step={5}
                 value={checkerAnimationDurationMs}
+                disabled={!checkerAnimationEnabled}
                 onChange={(e) => {
                   const next = clampCheckerAnimationDuration(Number(e.target.value));
                   checkerAnimationDurationRef.current = next;
@@ -2828,7 +2841,7 @@ export function App() {
                   : (visibleHintResult?.moves[selectedHintIdx]?.steps ?? visibleHintResult?.moves[0]?.steps ?? null)
             }
             externalPendingSteps={replayIndex !== null ? [] : aiPendingSteps}
-            checkerAnimationDurationMs={checkerAnimationDurationMs}
+            checkerAnimationDurationMs={checkerAnimationEnabled ? checkerAnimationDurationMs : 0}
             boardTheme={boardTheme}
             showPipCounts={pipCountMode !== "hide"}
             pipCountMode={pipCountMode}
