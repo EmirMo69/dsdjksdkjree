@@ -1,5 +1,6 @@
 // Real .wav sound player using preloaded HTMLAudioElement pools (100% local in public/sounds)
 let soundEnabled = true;
+let soundVolume = 1;
 
 const audioCache = new Map<string, HTMLAudioElement>();
 
@@ -40,12 +41,16 @@ export function setSoundEnabled(enabled: boolean) {
   soundEnabled = enabled;
 }
 
+export function setSoundVolume(percent: number) {
+  soundVolume = Math.max(0, Math.min(1, percent / 100));
+}
+
 function playFile(file: string, volume = 0.75) {
   if (!soundEnabled || typeof window === "undefined") return;
   try {
     const base = audioCache.get(file);
     const node = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(`/sounds/${file}`);
-    node.volume = volume;
+    node.volume = Math.max(0, Math.min(1, volume * soundVolume));
     node.play().catch(() => {});
   } catch {
     // Ignore autoplay/device errors
