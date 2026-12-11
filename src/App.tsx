@@ -488,7 +488,8 @@ export function App() {
   }, [snapshot?.state.clock]);
 
   useEffect(() => {
-    if (isReplaying || !clockState?.running) return;
+    // Keep backend ticking/checkpointing even while read-only history replay is open.
+    if (!clockState?.running) return;
     let cancelled = false;
     let inFlight = false;
     const timer = window.setInterval(async () => {
@@ -507,7 +508,7 @@ export function App() {
           || next.state.clock?.active_player !== current.state.clock?.active_player
           || next.state.clock?.timed_out_by !== current.state.clock?.timed_out_by
           || next.state.cube_disabled_for_game !== current.state.cube_disabled_for_game;
-        if (stateChanged) setSnapshot(next);
+        if (stateChanged && (!isReplaying || next.state.clock?.timed_out_by != null)) setSnapshot(next);
       } catch (error) {
         if (!cancelled) setErrorMsg("خطا در به‌روزرسانی ساعت: " + String(error));
       } finally {
@@ -2030,9 +2031,14 @@ export function App() {
           <div className="clock-strip" dir="ltr" aria-label="Match clock">
             {(["White", "Black"] as const).map((player, index) => {
               const clock = clockState;
-              const elapsed = clock.running && clock.active_player === player
-                ? Math.max(0, Date.now() - clock.last_tick_ms - clock.delay_remaining_ms) : 0;
-              const remaining = Math.max(0, clock.remaining_ms[index] - elapsed);
+              const elapsedSinceTick = clock.running && clock.active_player === player
+                ? Math.max(0, Date.now() - clock.last_tick_ms) : 0;
+              // Bronstein has already charged elapsed time in remaining_ms;
+              // Simple Delay charges only the part beyond delay_remaining_ms.
+              const chargedElapsed = clock.config.mode === "bronstein"
+                ? elapsedSinceTick
+                : Math.max(0, elapsedSinceTick - clock.delay_remaining_ms);
+              const remaining = Math.max(0, clock.remaining_ms[index] - chargedElapsed);
               return <div key={player} className={clock.active_player === player && clock.running ? "clock-player clock-active" : "clock-player"} data-testid={"clock-" + player.toLowerCase()}>
                 <span>{player === "White" ? "سفید" : vsComputer ? "رایانه" : "سیاه"}</span><strong>{formatClockTime(remaining)}</strong>
               </div>;

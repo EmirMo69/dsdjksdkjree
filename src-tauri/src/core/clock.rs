@@ -49,6 +49,8 @@ impl ClockConfig {
             ClockMode::Wbgf if self.reserve_per_point_seconds != 120 || self.delay_seconds != 12
                 || self.increment_seconds != 0 || self.reset_each_game || self.timeout_rule != TimeoutRule::ForfeitMatch =>
                 return Err("WBGF standard requires 120 seconds per match point, 12-second simple delay, no increment, no per-game reset, and match forfeiture on timeout.".into()),
+            ClockMode::Bronstein if self.increment_seconds != 0 =>
+                return Err("Bronstein uses a per-turn delay refund, not a Fischer increment.".into()),
             ClockMode::Bronstein | ClockMode::Fischer | ClockMode::Custom if self.base_time_seconds == 0 && self.reserve_per_point_seconds == 0 =>
                 return Err("A custom clock requires a positive base time.".into()),
             _ => {}
@@ -126,6 +128,17 @@ impl ClockState {
         if *bank == 0 { self.timed_out_by = Some(self.active_player); self.running = false; }
         self.timed_out_by.is_some()
     }
+
+    /// Checkpoint live clock state at most once per second while enabled.
+    pub fn checkpoint_due(&self, now: u64) -> bool {
+        self.config.mode != ClockMode::Disabled
+            && now.saturating_sub(self.last_persist_ms) >= 1_000
+    }
+
+    pub fn mark_persisted(&mut self, now: u64) {
+        self.last_persist_ms = now;
+    }
+
     pub fn transition(&mut self, previous_player: Player, previous_phase: super::match_state::TurnPhase,
         next_player: Player, next_phase: super::match_state::TurnPhase, now: u64) {
         use super::match_state::TurnPhase;
@@ -211,6 +224,34 @@ impl ClockState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn periodic_clock_checkpoint_is_due_after_one_second_and_resets_after_save() {
+        let clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        assert!(!clock.checkpoint_due(1_999));
+        assert!(clock.checkpoint_due(2_000));
+        let mut saved = clock.clone();
+        saved.mark_persisted(2_000);
+        assert!(!saved.checkpoint_due(2_999));
+        assert!(saved.checkpoint_due(3_000));
+    }
+
+    #[test]
+    fn bronstein_refunds_delay_when_a_cube_decision_changes_clock_owner() {
+        use super::super::match_state::TurnPhase;
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Bronstein;
+        config.base_time_seconds = 60;
+        config.reserve_per_point_seconds = 0;
+        config.delay_seconds = 12;
+        let mut clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        clock.settle(4_000);
+        clock.transition(Player::White, TurnPhase::NeedRollOrDouble,
+            Player::Black, TurnPhase::CubeOffered, 4_000);
+        assert_eq!(clock.remaining_ms[Player::White.index()], 60_000);
+        assert_eq!(clock.active_player, Player::Black);
+        assert_eq!(clock.turn_elapsed_ms, 0);
+    }
 
     #[test] fn wbgf_profile_rejects_nonstandard_timeout_and_reset_rules() {
         let mut config = ClockConfig::wbgf();

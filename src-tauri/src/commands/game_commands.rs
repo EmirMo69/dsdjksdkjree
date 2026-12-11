@@ -137,7 +137,7 @@ where
         next.validate_for_play()?;
         let next_pending = if clear_transient_turn { Vec::new() } else { pending.clone() };
         let next_dice_swapped = if clear_transient_turn { false } else { *dice_swapped };
-        next.clock.last_persist_ms = now;
+        next.clock.mark_persisted(now);
 
         // A failed SQLite write leaves the live state and transient UI data intact.
         db.save_autosave(&next, &next_pending, next_dice_swapped, vs_computer)?;
@@ -372,13 +372,13 @@ pub fn tick_match_clock(app: State<AppState>) -> Result<MatchSnapshot, String> {
     next.clock.suspend_computer_turn(vs_computer, now);
     let timed_out = next.clock.settle(now);
     let checkpoint_due = next.clock.config.mode != crate::core::clock::ClockMode::Disabled
-        && now.saturating_sub(next.clock.last_persist_ms) >= 1_000;
+        && next.clock.checkpoint_due(now);
     if timed_out || checkpoint_due {
         if timed_out { next.resolve_clock_timeout()?; }
         let mut pending = app.pending_steps.lock().map_err(|_| "Pending lock poisoned")?;
         let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        next.clock.last_persist_ms = now;
+        next.clock.mark_persisted(now);
         let next_pending = if timed_out { Vec::new() } else { pending.clone() };
         let next_swapped = if timed_out { false } else { *swapped };
         db.save_autosave(&next, &next_pending, next_swapped, vs_computer)?;
@@ -410,7 +410,7 @@ pub fn set_match_clock_paused(app: State<AppState>, paused: bool) -> Result<Matc
     }
     next.validate_for_play()?;
     let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-    next.clock.last_persist_ms = now;
+    next.clock.mark_persisted(now);
     db.save_autosave(&next, if timed_out { &[] } else { &pending }, if timed_out { false } else { *swapped }, vs_computer)?;
     if timed_out {
         pending.clear();
@@ -433,7 +433,7 @@ pub fn get_match_snapshot(app: State<AppState>) -> Result<MatchSnapshot, String>
         let mut swapped = app.dice_swapped.lock().map_err(|_| "Swapped lock poisoned")?;
         let vs_computer = *app.vs_computer.lock().map_err(|_| "Mode lock poisoned")?;
         let mut db = app.db.lock().map_err(|_| "DB lock poisoned")?;
-        next.clock.last_persist_ms = now;
+        next.clock.mark_persisted(now);
         db.save_autosave(&next, &[], false, vs_computer)?;
         pending.clear();
         *swapped = false;
