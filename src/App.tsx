@@ -1894,17 +1894,6 @@ export function App() {
         <div className="brand">
           <h1>Backgammon Studio</h1>
           <span className="badge">MVP v0.1.0</span>
-          <button
-            type="button"
-            className="btn-small"
-            onClick={() => {
-              const next = uiMode === "expert" ? "simple" : "expert";
-              setUiMode(next);
-              try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
-            }}
-          >
-            {uiMode === "expert" ? "Simple Mode" : "Expert Mode"}
-          </button>
         </div>
 
         <div className="mode-controls">
@@ -1936,19 +1925,6 @@ export function App() {
             setShowSettings(false);
           }}>خانه</button>
           <button type="button" className="tutor-pill" onClick={() => setShowGuide(true)}>راهنما و آموزش</button>
-          <button
-            type="button"
-            className={`tutor-pill ${soundOn ? "tutor-pill-on" : ""}`}
-            onClick={() => {
-              const next = !soundOn;
-              setSoundOn(next);
-              setSoundEnabled(next);
-              try { window.localStorage?.setItem("bg_sound_enabled", String(next)); } catch { /* session choice still applies */ }
-            }}
-            title="Toggle sound effects"
-          >
-            {soundOn ? "Sound ON" : "Sound OFF"}
-          </button>
           <button
             type="button"
             className={`tutor-pill ${vsComputer ? "tutor-pill-on" : ""}`}
@@ -2010,11 +1986,16 @@ export function App() {
           >
             {autoPlay ? "■ توقف اجرای خودکار" : "▶ اجرای خودکار"}
           </button>
-          <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>مطالعه</button>
-          <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>ثبت و بازبینی</button>
-          <button type="button" className="tutor-pill" onClick={startDuePractice}>
-            تمرین ({countDuePracticeCards(practiceCards)})
-          </button>
+          <details className="tools-menu">
+            <summary className="tutor-pill">ابزارها</summary>
+            <div className="tools-menu-panel">
+              <button type="button" className="tutor-pill" onClick={() => setShowStudy(true)}>مطالعه</button>
+              <button type="button" className="tutor-pill" onClick={() => setShowTranscribe(true)}>ثبت و بازبینی</button>
+              <button type="button" className="tutor-pill" onClick={startDuePractice}>
+                تمرین ({countDuePracticeCards(practiceCards)})
+              </button>
+            </div>
+          </details>
           <button
             type="button"
             className="tutor-pill"
