@@ -589,6 +589,8 @@ describe("Play integration", () => {
     expect(screen.getByRole("tab", { name: "Play" })).toBeTruthy();
     expect(screen.getByLabelText("سطح مربی")).toBeTruthy();
     expect(screen.getByLabelText("کمک برای")).toBeTruthy();
+    expect(screen.getByLabelText("پس از پایان دست")).toBeTruthy();
+    expect(screen.getByLabelText("بازبینی هر دست")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
     expect(screen.getByLabelText("دقت نمایش Equity")).toBeTruthy();
