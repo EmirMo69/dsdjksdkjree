@@ -47,6 +47,7 @@ import {
 import {
   Board as BoardType,
   CheckerStep,
+  ClockMode,
   CubeResponseAdvice,
   CubeOfferAdvice,
   EngineInfo,
@@ -68,6 +69,11 @@ import {
 } from "./types/game";
 import "./styles/app.css";
 
+
+function formatClockTime(milliseconds: number): string {
+  const seconds = Math.ceil(Math.max(0, milliseconds) / 1000);
+  return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+}
 
 function toHedgeHogTutorCandidates(candidates: HedgeHogMove[]) {
   return candidates.map((candidate, index) => {
@@ -256,6 +262,12 @@ export function App() {
   }, [snapshot?.state.clock?.running, snapshot?.state.clock?.active_player]);
 
   const [matchLength, setMatchLength] = useState(5);
+  const [newMatchClockMode, setNewMatchClockMode] = useState<ClockMode>("disabled");
+  const [newMatchClockMinutes, setNewMatchClockMinutes] = useState(10);
+  const [newMatchClockDelay, setNewMatchClockDelay] = useState(12);
+  const [newMatchClockIncrement, setNewMatchClockIncrement] = useState(3);
+  const [newMatchClockReset, setNewMatchClockReset] = useState(false);
+  const [newMatchTimeoutRule, setNewMatchTimeoutRule] = useState<"forfeit_match" | "lose_game" | "penalty_points">("lose_game");
   const [newMatchType, setNewMatchType] = useState<"match" | "unlimited">("match");
   const [newMatchCoaching, setNewMatchCoaching] = useState<"hands_off" | "hints" | "tutor">("tutor");
   const [newMatchCube, setNewMatchCube] = useState<"cube" | "no_cube">("cube");
@@ -1991,6 +2003,25 @@ export function App() {
           <h1>Backgammon Studio</h1>
           <span className="badge">MVP v0.1.0</span>
         </div>
+        {snapshot?.state.clock && snapshot.state.clock.config.mode !== "disabled" && (
+          <div className="clock-strip" dir="ltr" aria-label="Match clock">
+            {(["White", "Black"] as const).map((player, index) => {
+              const clock = snapshot.state.clock!;
+              const elapsed = clock.running && clock.active_player === player
+                ? Math.max(0, Date.now() - clock.last_tick_ms - clock.delay_remaining_ms) : 0;
+              const remaining = Math.max(0, clock.remaining_ms[index] - elapsed);
+              return <div key={player} className={clock.active_player === player && clock.running ? "clock-player clock-active" : "clock-player"} data-testid={"clock-" + player.toLowerCase()}>
+                <span>{player}</span><strong>{formatClockTime(remaining)}</strong>
+              </div>;
+            })}
+            <button type="button" className="clock-pause" onClick={async () => {
+              try {
+                const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: snapshot.state.clock?.running ?? false });
+                setSnapshot(next);
+              } catch (error) { setErrorMsg("تغییر وضعیت ساعت ناموفق بود: " + String(error)); }
+            }}>{snapshot.state.clock.running ? "توقف" : "ادامه"}</button>
+          </div>
+        )}
 
         <div className="mode-controls">
           <button type="button" className="tutor-pill" onClick={async () => {
@@ -2647,13 +2678,14 @@ export function App() {
                 onClick={async () => {
                   const noCube = newMatchType === "unlimited" && newMatchCube === "no_cube";
                   const mode = (newMatchType === "match" ? "MatchPlay" : noCube ? "FreePlay" : "MoneyGame") as GameMode;
-                  const clockConfig = newMatchClockMode === "disabled"
+                  const selectedClockMode = newMatchClockMode === "wbgf" && mode !== "MatchPlay" ? "disabled" : newMatchClockMode;
+                  const clockConfig = selectedClockMode === "disabled"
                     ? { mode: "disabled", base_time_seconds: 600, reserve_per_point_seconds: 0, delay_seconds: 0, increment_seconds: 0, reset_each_game: false, timeout_rule: "lose_game", timeout_penalty_points: 1 }
-                    : newMatchClockMode === "wbgf"
+                    : selectedClockMode === "wbgf"
                       ? { mode: "wbgf", base_time_seconds: 600, reserve_per_point_seconds: 120, delay_seconds: 12, increment_seconds: 0, reset_each_game: false, timeout_rule: "forfeit_match", timeout_penalty_points: 1 }
-                      : { mode: newMatchClockMode, base_time_seconds: newMatchClockMinutes * 60, reserve_per_point_seconds: 0,
-                          delay_seconds: newMatchClockMode === "bronstein" ? newMatchClockDelay : 0,
-                          increment_seconds: newMatchClockMode === "fischer" ? newMatchClockIncrement : 0,
+                      : { mode: selectedClockMode, base_time_seconds: newMatchClockMinutes * 60, reserve_per_point_seconds: 0,
+                          delay_seconds: selectedClockMode === "bronstein" ? newMatchClockDelay : 0,
+                          increment_seconds: selectedClockMode === "fischer" ? newMatchClockIncrement : 0,
                           reset_each_game: newMatchClockReset, timeout_rule: newMatchTimeoutRule, timeout_penalty_points: 1 };
                   const args = mode === "MatchPlay"
                     ? { mode, targetScore: matchLength, jacoby: false, beaver: false, clockConfig }
