@@ -138,7 +138,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .board-bar {
   background: #171310; border-left: 2px solid #352c25; border-right: 2px solid #352c25;
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; justify-items: center; gap: 6px;
   padding: 8px 0; cursor: pointer; z-index: 5;
 }
 .bar-pip { font-size: 13px; font-weight: 700; color: var(--muted); }
@@ -1029,10 +1030,10 @@ body, button, select, input, textarea {
   justify-content: center;
   pointer-events: auto;
 }
-.board-bar > .bar-checkers-top { align-self: start; }
-.board-bar > .bar-checkers-bottom { align-self: end; }
+.board-bar > .bar-checkers-top { align-self: stretch; justify-self: stretch; }
+.board-bar > .bar-checkers-bottom { align-self: stretch; justify-self: stretch; }
 .board-bar > .cube-badge {
-  grid-row: 3;
+  grid-row: 2;
   position: relative;
   z-index: 4;
   margin: 0;
@@ -1109,4 +1110,23 @@ body, button, select, input, textarea {
 .pip-count-hover .board-frame:hover .board-bar .bar-pip,
 .pip-count-hover .board-frame:focus-within .board-bar .bar-pip {
   opacity: 1;
+}
+
+
+/* Compact, reference-style play surface: keep the board dominant and sidebar quiet. */
+.main-grid { grid-template-columns: minmax(0, 1fr) minmax(270px, 300px); gap: 10px; }
+.sidebar { gap: 7px; }
+.sidebar > .panel, .sidebar > .sidebar-card { padding: 8px 9px; }
+.tutor-feedback.sidebar-card { gap: 4px; min-height: 0; }
+.tutor-mode-description { margin: 0; font-size: 10px; line-height: 1.4; color: var(--muted); }
+.tutor-feedback [data-testid="match-play-tutor-engine"] { display: none; }
+.hint-panel.sidebar-card { gap: 6px; }
+.hint-panel .hint-table-wrap { max-height: min(190px, 28vh); }
+.history-panel .scroll-list { max-height: min(170px, 24vh); }
+.settings-modal { width: min(520px, 100%); }
+.settings-tabs { position: sticky; top: -1px; z-index: 2; background: var(--panel); }
+.settings-tab-content { gap: 11px; }
+@media (max-width: 900px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
