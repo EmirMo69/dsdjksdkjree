@@ -141,7 +141,6 @@ export function App() {
       return window.localStorage?.getItem("bg_tutor_hold_from") === "blunders" ? "blunders" : "errors";
     } catch { return "errors"; }
   });
-  const [showTutorSettings, setShowTutorSettings] = useState(false);
   const [tutorWarning, setTutorWarning] = useState<{
     messageFa: string;
     pendingSteps: CheckerStep[];
@@ -2060,7 +2059,7 @@ export function App() {
           <button
             type="button"
             className="tutor-pill"
-            onClick={() => setShowSettings(true)}
+            onClick={() => { setActiveSettingsTab("play"); setShowSettings(true); }}
             aria-label="تنظیمات"
             title="تنظیمات"
           >
@@ -2141,6 +2140,29 @@ export function App() {
                 <option value="hands_off">Hands-off — بدون کمک</option>
                 <option value="hints">Hints — راهنما با دکمهٔ Tutor</option>
                 <option value="tutor">Tutor — فلش خودکار و هشدار اشتباه</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>کمک برای</span>
+              <select value={tutorHelpFor} onChange={(event) => {
+                const next = event.target.value as TutorHelpFor;
+                setTutorHelpFor(next);
+                try { window.localStorage?.setItem("bg_tutor_help_for", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="all">همهٔ تصمیم‌ها</option>
+                <option value="checker">فقط حرکت مهره‌ها</option>
+                <option value="cube">فقط تصمیم‌های کیوب</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>توقف روی</span>
+              <select value={tutorHoldFrom} onChange={(event) => {
+                const next = event.target.value as TutorHoldFrom;
+                setTutorHoldFrom(next);
+                try { window.localStorage?.setItem("bg_tutor_hold_from", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="errors">اشتباه‌ها و خطاهای فاحش</option>
+                <option value="blunders">فقط خطاهای فاحش</option>
               </select>
             </label>
             <label className="settings-toggle">
@@ -2972,35 +2994,10 @@ export function App() {
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
               {tutorMode === "tutor" && (
-                <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی" onClick={() => setShowTutorSettings((value) => !value)}>⚙</button>
+                <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی"
+                  onClick={() => { setActiveSettingsTab("play"); setShowSettings(true); }}>⚙</button>
               )}
             </div>
-            {showTutorSettings && tutorMode === "tutor" && (
-              <>
-              <label className="settings-field tutor-settings-field">
-                <span>کمک برای</span>
-                <select value={tutorHelpFor} onChange={(event) => changeTutorHelpFor(event.target.value as TutorHelpFor)}>
-                  <option value="all">همهٔ تصمیم‌ها</option>
-                  <option value="checker">فقط حرکت مهره‌ها</option>
-                  <option value="cube">فقط تصمیم‌های کیوب</option>
-                </select>
-              </label>
-              <label className="settings-field tutor-settings-field">
-                <span>توقف روی</span>
-                <select
-                  value={tutorHoldFrom}
-                  onChange={(event) => {
-                    const value = event.target.value as TutorHoldFrom;
-                    setTutorHoldFrom(value);
-                    try { window.localStorage?.setItem("bg_tutor_hold_from", value); } catch { /* session choice still applies */ }
-                  }}
-                >
-                  <option value="errors">اشتباه‌ها و خطاهای فاحش</option>
-                  <option value="blunders">فقط خطاهای فاحش</option>
-                </select>
-              </label>
-              </>
-            )}
             {tutorMode !== "hands_off" && (
               <div className="tutor-mode-picker" role="group" aria-label="مربی">
                 <button
