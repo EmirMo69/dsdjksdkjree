@@ -932,7 +932,14 @@ impl MatchState {
             _ => {
                 self.dice = None;
                 self.resignation_offer = None;
-                self.award_game(winner, GameOutcomeType::Normal, self.cube.value);
+                // Timing out while responding to a Beaver is equivalent to
+                // dropping it: the beaverer wins half of the displayed cube.
+                let points = if self.phase == TurnPhase::BeaverOffered {
+                    (self.cube.value / 2).max(1)
+                } else {
+                    self.cube.value
+                };
+                self.award_game(winner, GameOutcomeType::Normal, points);
                 self.clock.running = false;
             }
         }
@@ -981,6 +988,43 @@ impl MatchState {
 mod clock_timeout_tests {
     use super::*;
     use crate::core::clock::{ClockConfig, ClockMode, ClockState, TimeoutRule};
+
+    #[test]
+    fn cube_response_timeout_is_equivalent_to_passing_the_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.clock.timed_out_by = Some(Player::Black);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn beaver_response_timeout_uses_the_beaver_drop_value_not_the_full_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.cube.value, 4);
+        state.clock.timed_out_by = Some(Player::White);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 2)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn resignation_response_timeout_awards_the_game_to_the_offerer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.clock.timed_out_by = Some(Player::Black);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.resignation_offer, None);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
 
     #[test]
     fn wbgf_timeout_forfeits_the_match_not_only_the_current_game() {
