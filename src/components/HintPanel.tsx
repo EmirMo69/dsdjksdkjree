@@ -37,7 +37,6 @@ interface HintPanelProps {
 
 export const HintPanel: React.FC<HintPanelProps> = ({
   activeEngine,
-  hedgehogModel,
   uiMode,
   engineInfo,
   hintResult,
