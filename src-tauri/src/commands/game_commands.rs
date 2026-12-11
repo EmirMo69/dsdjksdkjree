@@ -746,6 +746,8 @@ pub fn prepare_new_match_and_persist(
     let mut next_state = MatchState::new(mode, target_score, jacoby, beaver);
     if let Some(config) = clock_config {
         next_state.clock = ClockState::new(config, next_state.target_score, next_state.turn, crate::core::clock::now_ms())?;
+        // The opening roll is simultaneous; the active player's clock begins only after it resolves.
+        next_state.clock.running = false;
     }
     // Reject invalid state before archiving the current game or replacing its
     // autosave. Validation must precede every persistent side effect.

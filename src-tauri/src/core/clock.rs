@@ -117,6 +117,13 @@ impl ClockState {
         if matches!(next_phase, TurnPhase::GameOver | TurnPhase::MatchOver) {
             self.running = false; self.paused = false; self.last_tick_ms = now; return;
         }
+        if previous_phase == TurnPhase::OpeningRoll && next_phase != TurnPhase::OpeningRoll {
+            self.active_player = next_player;
+            self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
+            self.last_tick_ms = now;
+            self.running = !self.paused;
+            return;
+        }
         if previous_player != next_player {
             self.active_player = next_player;
             self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
@@ -135,7 +142,7 @@ impl ClockState {
             self.initial_time_ms = initial; self.remaining_ms = [initial, initial];
         }
         self.active_player = player; self.delay_remaining_ms = self.config.delay_seconds as u64 * 1000;
-        self.last_tick_ms = now; self.timed_out_by = None; self.paused = false; self.running = self.config.mode != ClockMode::Disabled;
+        self.last_tick_ms = now; self.timed_out_by = None; self.paused = false; self.running = false;
     }
 }
 
@@ -146,6 +153,18 @@ mod tests {
         let c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
         assert_eq!(c.remaining_ms, [600_000, 600_000]); assert_eq!(c.delay_remaining_ms, 12_000);
     }
+
+    #[test] fn opening_roll_starts_the_clock_for_the_winner_without_charging_the_roll() {
+        let mut c = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        c.running = false;
+        c.transition(Player::White, super::super::match_state::TurnPhase::OpeningRoll,
+            Player::Black, super::super::match_state::TurnPhase::NeedMove, 20_000);
+        assert!(c.running);
+        assert_eq!(c.active_player, Player::Black);
+        assert_eq!(c.remaining_ms, [600_000, 600_000]);
+        assert_eq!(c.delay_remaining_ms, 12_000);
+    }
+
     #[test] fn simple_delay_is_consumed_before_main_reserve() {
         let mut c = ClockState::new(ClockConfig::wbgf(), 3, Player::White, 1_000).unwrap();
         assert!(!c.settle(8_000)); assert_eq!(c.delay_remaining_ms, 5_000); assert_eq!(c.remaining_ms[0], 360_000);

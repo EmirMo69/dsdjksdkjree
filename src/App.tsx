@@ -2015,7 +2015,7 @@ export function App() {
                 <span>{player}</span><strong>{formatClockTime(remaining)}</strong>
               </div>;
             })}
-            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && <button type="button" className="clock-pause" onClick={async () => {
+            {snapshot.state.clock.timed_out_by === null && snapshot.state.phase !== "OpeningRoll" && snapshot.state.phase !== "GameOver" && snapshot.state.phase !== "MatchOver" && <button type="button" className="clock-pause" onClick={async () => {
               try {
                 const next = await invoke<MatchSnapshot>("set_match_clock_paused", { paused: snapshot.state.clock?.running ?? false });
                 setSnapshot(next);
