@@ -1392,20 +1392,22 @@ export const Board: React.FC<BoardProps> = ({
         />
       </div>
 
-      <div className="point-numbers-strip">
-        <div className="point-numbers-half">
-          {bottomLeft.map((i) => (
-            <span key={i}>{i + 1}</span>
-          ))}
+      {showPointNumbers && (
+        <div className="point-numbers-strip">
+          <div className="point-numbers-half">
+            {bottomLeft.map((i) => (
+              <span key={i}>{i + 1}</span>
+            ))}
+          </div>
+          <div className="point-numbers-spacer" />
+          <div className="point-numbers-half">
+            {bottomRight.map((i) => (
+              <span key={i}>{i + 1}</span>
+            ))}
+          </div>
+          <div className="point-numbers-tray" />
         </div>
-        <div className="point-numbers-spacer" />
-        <div className="point-numbers-half">
-          {bottomRight.map((i) => (
-            <span key={i}>{i + 1}</span>
-          ))}
-        </div>
-        <div className="point-numbers-tray" />
-      </div>
+      )}
     </div>
   );
 };
