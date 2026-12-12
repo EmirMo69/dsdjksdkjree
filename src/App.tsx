@@ -3406,7 +3406,7 @@ export function App() {
                     <div className="ref-cube-table" data-testid="cube-offer-advice" dir="ltr" aria-busy={cubeOfferAdviceLoading}>
                       {probsWanted && (
                         <div className="ref-prob-row" data-testid="cube-probs">
-                          {([["برد", cubeProbs?.win], ["برد گامون", cubeProbs?.gw], ["برد بک‌گامون", cubeProbs?.bgw], ["باخت گامون", cubeProbs?.gl], ["باخت بک‌گامون", cubeProbs?.bgl]] as const).map(([label, v]) => (
+                          {([["Win", cubeProbs?.win], ["W g", cubeProbs?.gw], ["W bg", cubeProbs?.bgw], ["L g", cubeProbs?.gl], ["L bg", cubeProbs?.bgl]] as const).map(([label, v]) => (
                             <div key={label}><span>{label}</span><b className="mono">{hasProbs && v != null ? (v * 100).toFixed(1) : "—"}</b></div>
                           ))}
                         </div>
