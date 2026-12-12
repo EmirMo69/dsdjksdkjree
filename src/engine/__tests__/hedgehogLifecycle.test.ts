@@ -1,6 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HedgeHogClient, HedgeHogShardedClient } from "../hedgehog";
 
+class OgxmCodecWorker {
+  static instances: OgxmCodecWorker[] = [];
+  static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  terminated = false;
+
+  constructor() {
+    OgxmCodecWorker.instances.push(this);
+    queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
+  }
+
+  postMessage(message: { id: number; action: string; params?: Record<string, unknown> }): void {
+    OgxmCodecWorker.requests.push(message);
+    const result = message.action === "ogxmParse"
+      ? { success: true, json: { format: "OGXM/2", games: [] } }
+      : message.action === "ogxmSerialize"
+        ? { success: true, data: new Uint8Array([79, 71, 88, 77]).buffer }
+        : { success: false, error: "Unexpected action" };
+    queueMicrotask(() => this.onmessage?.({
+      data: { id: message.id, type: "result", result },
+    } as MessageEvent));
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
 class PendingWorker {
   static instances: PendingWorker[] = [];
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -69,6 +99,40 @@ class ThrowingRequestWorker {
     this.terminated = true;
   }
 }
+
+describe("HedgeHogClient OGXM binary codec", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    OgxmCodecWorker.instances = [];
+    OgxmCodecWorker.requests = [];
+  });
+
+  it("parses and serializes official OGXM binary through the worker without loading a model", async () => {
+    vi.stubGlobal("Worker", OgxmCodecWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+    const document = await client.parseOgxm(new Uint8Array([79, 71, 88, 77]).buffer);
+    const binary = await client.serializeOgxm(document);
+
+    expect(document).toEqual({ format: "OGXM/2", games: [] });
+    expect(Array.from(new Uint8Array(binary))).toEqual([79, 71, 88, 77]);
+    expect(OgxmCodecWorker.requests.map((request) => request.action)).toEqual([
+      "ogxmParse",
+      "ogxmSerialize",
+    ]);
+    expect(OgxmCodecWorker.requests[0].params?.data).toBeInstanceOf(ArrayBuffer);
+    expect(OgxmCodecWorker.requests[1].params?.json).toBe(JSON.stringify(document));
+    client.dispose();
+  });
+
+  it("rejects an empty OGXM buffer before starting the worker", async () => {
+    vi.stubGlobal("Worker", OgxmCodecWorker as unknown as typeof Worker);
+    const client = new HedgeHogClient();
+
+    await expect(client.parseOgxm(new ArrayBuffer(0))).rejects.toThrow("non-empty OGXM");
+    expect(OgxmCodecWorker.instances).toHaveLength(0);
+    client.dispose();
+  });
+});
 
 describe("HedgeHogClient live-turn interruption", () => {
   it("cancels the active and queued analysis so the next live request can restart cleanly", async () => {
@@ -294,12 +358,16 @@ class ParallelMoveWorker {
   static requests: Array<{ id: number; action: string; params?: Record<string, unknown> }> = [];
   static shardSupported = true;
   static omitMiddleIndex = false;
+  static failShardRequest = false;
+  static failSecondaryModelLoad = false;
+  private readonly instanceIndex: number;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   onmessageerror: ((event: MessageEvent) => void) | null = null;
   terminated = false;
 
   constructor() {
+    this.instanceIndex = ParallelMoveWorker.instances.length;
     ParallelMoveWorker.instances.push(this);
     queueMicrotask(() => this.onmessage?.({ data: { type: "ready", success: true } } as MessageEvent));
   }
@@ -308,9 +376,13 @@ class ParallelMoveWorker {
     ParallelMoveWorker.requests.push(message);
     let result: unknown;
     if (message.action === "loadModel") {
-      result = { success: true };
+      result = ParallelMoveWorker.failSecondaryModelLoad && this.instanceIndex === 1
+        ? { success: false, error: "Secondary worker model load failed" }
+        : { success: true };
     } else if (message.action === "getMovesShard") {
-      if (!ParallelMoveWorker.shardSupported) {
+      if (ParallelMoveWorker.failShardRequest && this.instanceIndex === 1) {
+        result = { success: false, error: "Secondary shard worker failed" };
+      } else if (!ParallelMoveWorker.shardSupported) {
         result = { success: false, error: "Engine has no getMovesShard" };
       } else {
         const shard = message.params?.shard as number;
@@ -346,6 +418,8 @@ describe("HedgeHogShardedClient", () => {
     ParallelMoveWorker.requests = [];
     ParallelMoveWorker.shardSupported = true;
     ParallelMoveWorker.omitMiddleIndex = false;
+    ParallelMoveWorker.failShardRequest = false;
+    ParallelMoveWorker.failSecondaryModelLoad = false;
   });
 
   it("merges and restores the original order of two complete shards for live AI", async () => {
@@ -379,6 +453,41 @@ describe("HedgeHogShardedClient", () => {
 
     expect(moves).toEqual([{ resulting_ogid: "single-fallback", move_notation: "13/8" }]);
     expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(true);
+    client.dispose();
+  });
+
+  it("falls back to the primary worker when the secondary shard request fails", async () => {
+    ParallelMoveWorker.failShardRequest = true;
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+
+    expect(moves).toEqual([{ resulting_ogid: "single-fallback", move_notation: "13/8" }]);
+    expect(ParallelMoveWorker.instances[1].terminated).toBe(true);
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMoves")).toBe(true);
+    client.dispose();
+  });
+
+  it("keeps the primary worker ready when secondary model preload fails", async () => {
+    ParallelMoveWorker.failSecondaryModelLoad = true;
+    vi.stubGlobal("Worker", ParallelMoveWorker as unknown as typeof Worker);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const client = new HedgeHogShardedClient(() => true);
+
+    await expect(client.preloadModel("fox")).resolves.toBeUndefined();
+    const moves = await client.getMoves("valid-ogid", 6, 2, 2, undefined, "fox", "high");
+
+    expect(moves[0].resulting_ogid).toBe("single-fallback");
+    expect(ParallelMoveWorker.instances[1].terminated).toBe(true);
+    expect(ParallelMoveWorker.requests.some((request) => request.action === "getMovesShard")).toBe(false);
     client.dispose();
   });
 

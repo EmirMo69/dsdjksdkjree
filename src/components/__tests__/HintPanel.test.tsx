@@ -36,7 +36,7 @@ function makeHintResult(): HintAnalysisResult {
 
 describe("HedgeHog HintPanel", () => {
 
-  it("disables optional analysis and engine changes while the live engine is busy", () => {
+  it("disables analysis while the live engine is busy and keeps engine configuration in Settings", () => {
     render(
       <HintPanel
         activeEngine="hedgehog"
@@ -65,8 +65,9 @@ describe("HedgeHog HintPanel", () => {
     );
 
     expect((screen.getByRole("button", { name: "تحلیل حرکت" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("موتور تحلیل") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByLabelText("مدل عصبی محلی") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("موتور تحلیل")).toBeNull();
+    expect(screen.queryByLabelText("مدل عصبی محلی")).toBeNull();
+    expect(screen.getByText(/عمق: ۲-ply ثابت/)).toBeTruthy();
   });
 
   it("renders percentage chances and negative relative values for ranked moves", () => {
@@ -101,7 +102,7 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getByText("48.3%")).toBeTruthy();
     expect(screen.getByText("12.0%")).toBeTruthy();
     expect(screen.getByText("+0.500")).toBeTruthy();
-    expect(screen.getByText("(-0.020)")).toBeTruthy();
+    expect(screen.getByText("−0.020")).toBeTruthy();
     expect(screen.getByText("بدون کیوب / اختلاف")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
@@ -178,7 +179,7 @@ describe("HedgeHog HintPanel", () => {
 
     expect(screen.getByText("MWC / اختلاف")).toBeTruthy();
     expect(screen.getByText("48.27%")).toBeTruthy();
-    expect(screen.getByText("(-0.18%)")).toBeTruthy();
+    expect(screen.getByText("−0.18%")).toBeTruthy();
   });
   it("exposes deep and custom rollout controls and lets a paused run resume or reset", () => {
     const onRunRollout = vi.fn();

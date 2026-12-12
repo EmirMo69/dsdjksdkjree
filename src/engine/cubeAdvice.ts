@@ -1,5 +1,5 @@
-import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchState } from "../types/game";
-import type { HedgeHogCubeDecision } from "./hedgehog";
+import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchSnapshot, MatchState } from "../types/game";
+import type { HedgeHogCubeContext, HedgeHogCubeDecision, HedgeHogCubeOwner } from "./hedgehog";
 
 export function getCubeDecisionPositionKey(state: MatchState): string {
   return JSON.stringify({
@@ -11,15 +11,99 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
     target_score: state.target_score,
     score: state.score,
     board: state.board,
-    cube: { value: state.cube.value, owner: state.cube.owner },
     jacoby: state.jacoby,
     beaver: state.beaver,
     is_crawford: state.is_crawford,
+    crawford_used: state.crawford_used,
+    phase: state.phase,
+    cube: { value: state.cube.value, owner: state.cube.owner, offered_by: state.cube.offered_by },
     dice: state.dice,
   });
 }
 
+export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHogCubeContext {
+  const { state } = snapshot;
+  const offerer = state.cube.offered_by;
+  if (state.phase !== "CubeOffered" || !offerer || offerer === state.turn) {
+    throw new Error("A pending opponent cube offer is required for shouldTake.");
+  }
+  if (state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
+    throw new Error("HedgeHog shouldTake supports Match Play and Money Game positions only.");
+  }
+  if (state.mode === "MoneyGame" && state.beaver) {
+    throw new Error("HedgeHog shouldTake does not model Beaver responses; Take/Pass advice is unavailable.");
+  }
+  if (state.dice !== null || state.cube.value < 1 || state.cube.value > 64 ||
+      !Number.isInteger(Math.log2(state.cube.value)) ||
+      (state.cube.owner !== null && state.cube.owner !== offerer)) {
+    throw new Error("The pending offer does not contain a valid pre-double cube context.");
+  }
+
+  const sourceOgid = snapshot.ogid;
+  if (!sourceOgid) throw new Error("The pending cube offer has no OGID snapshot.");
+  const fields = sourceOgid.split(":");
+  const cubeField = fields[2] ?? "";
+  if (fields.length < 10 || cubeField.length !== 3 || cubeField[2] !== "O" ||
+      fields[3] !== "" || fields[4] !== (offerer === "White" ? "W" : "B") ||
+      fields[5] !== "D") {
+    throw new Error("The pending-offer OGID is not in the expected pre-double offer state.");
+  }
+  const ownerChar = state.cube.owner === null ? "N" : state.cube.owner === "White" ? "W" : "B";
+  const cubePower = Math.log2(state.cube.value);
+  const matchLength = state.mode === "MatchPlay" ? state.target_score : 0;
+  const matchLengthField = `${matchLength}${state.is_crawford ? "C" : ""}`;
+  if (cubeField[0] !== ownerChar || Number(cubeField[1]) !== cubePower ||
+      Number(fields[6]) !== state.score[0] || Number(fields[7]) !== state.score[1] ||
+      fields[8] !== matchLengthField || Number(fields[9]) !== state.turn_index) {
+    throw new Error("The pending-offer OGID does not match the live pre-double cube and match state.");
+  }
+
+  // encode_ogid marks a pending offer as [owner][pre-double value]O / D.
+  // shouldTake needs that exact board with the offer marker removed, before
+  // the cube changes, and with the responder (state.turn) on roll.
+  fields[2] = `${cubeField.slice(0, 2)}N`;
+  fields[3] = "";
+  fields[5] = "C";
+
+  const responderIndex = state.turn === "White" ? 0 : 1;
+  const cubeOwner: HedgeHogCubeOwner = state.cube.owner === null
+    ? "center"
+    : state.cube.owner === state.turn ? "self" : "opponent";
+
+  return {
+    ogid: fields.join(":"),
+    cubeValue: state.cube.value,
+    cubeOwner,
+    matchLength,
+    myScore: state.score[responderIndex],
+    oppScore: state.score[1 - responderIndex],
+    isCrawford: state.is_crawford,
+  };
+}
+
 export type CubeDecisionMetadata = Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">;
+
+function sameBoardPosition(left: MatchState["board"], right: MatchState["board"]): boolean {
+  return left.points.length === right.points.length &&
+    left.points.every((count, index) => count === right.points[index]) &&
+    left.bar[0] === right.bar[0] && left.bar[1] === right.bar[1] &&
+    left.off[0] === right.off[0] && left.off[1] === right.off[1];
+}
+
+function matchesRecordedCubeContext(
+  current: MatchState,
+  context: NonNullable<MatchState["move_history"][number]["cube_context_before"]>,
+): boolean {
+  return context.mode === current.mode &&
+    context.target_score === current.target_score &&
+    context.score[0] === current.score[0] &&
+    context.score[1] === current.score[1] &&
+    context.is_crawford === current.is_crawford &&
+    context.jacoby === current.jacoby &&
+    context.beaver === current.beaver &&
+    context.cube.value === current.cube.value &&
+    context.cube.owner === current.cube.owner;
+}
 
 export function isCubeDecisionActionRecorded(
   current: MatchState | null | undefined,
@@ -34,21 +118,27 @@ export function isCubeDecisionActionRecorded(
       !player || current.game_number !== gameNumber ||
       current.turn_index !== turnIndex + 1) return false;
 
-  const action = current.move_history.find((record) =>
-    record.game_number === gameNumber &&
-    record.turn_index === turnIndex + 1 &&
-    record.player === player &&
-    (record.action_type === "double_offer" || record.action_type === "no_double")
-  );
-  if (!action) return false;
-
+  // Only the exact latest action at the analyzed board/cube/match context can
+  // keep advice visible. Matching turn numbers alone is unsafe after a loaded,
+  // imported, or branched history replaces the live position.
+  const action = current.move_history[current.move_history.length - 1];
+  if (!action ||
+      action.game_number !== gameNumber ||
+      action.turn_index !== turnIndex + 1 ||
+      action.player !== player ||
+      (action.action_type !== "double_offer" && action.action_type !== "no_double") ||
+      !sameBoardPosition(action.board_after, current.board) ||
+      !action.cube_context_before ||
+      !matchesRecordedCubeContext(current, action.cube_context_before)) return false;
   // A Double recommendation is relevant only while that exact offer is
   // awaiting the opponent's response. Once Take/Pass is resolved, hide it.
   if (action.action_type === "double_offer") {
-    // MatchState.offer_double records the offer but deliberately keeps turn
-    // on the offerer until Take/Pass is resolved. The pending offer owner,
-    // not current.turn, identifies the responder state.
-    return current.phase === "CubeOffered" && current.cube.offered_by === player;
+    // offer_double transfers the turn to the responder while the original
+    // offer remains pending. Match the backend transition exactly.
+    const responder = player === "White" ? "Black" : "White";
+    return current.phase === "CubeOffered" &&
+      current.turn === responder &&
+      current.cube.offered_by === player;
   }
 
   // A No Double decision remains visible while the same player is playing
@@ -171,6 +261,7 @@ export function buildHedgeHogCubeResponseAdvice(
     // cost of choosing Take when Pass is the better response.
     equity_loss_emg: decision.shouldTake ? 0 : Math.max(0, passEquity - takeEquity),
     match_mwc_before: matchMwc?.before ?? null,
+    match_mwc_after_take: null,
     match_mwc_after_pass: matchMwc?.after_pass ?? null,
     match_mwc_status: matchMwc?.status ?? null,
     match_mwc_met: matchMwc?.met ?? null,

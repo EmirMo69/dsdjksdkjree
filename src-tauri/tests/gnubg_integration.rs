@@ -6,6 +6,10 @@ static GNU_BG_TEST_LOCK: Mutex<()> = Mutex::new(());
 use std::thread;
 use std::time::Duration;
 
+use backgammon_studio_lib::analysis::{
+    compare_beaver_enabled_cube_decision, compare_beaver_response, compare_cube_decision,
+    MatchEquityTable,
+};
 use backgammon_studio_lib::core::{
     decode_xgid, encode_xgid, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
 };
@@ -193,6 +197,278 @@ fn test_gnubg_combined_ai_pre_roll_analysis() {
     assert!(quick_only.is_some());
     assert!(cube_none.is_none());
     assert!(beaver_none.is_none());
+}
+
+#[test]
+#[ignore = "Requires real GNU Backgammon CLI installed (run in CI gnubg job)"]
+fn test_gnubg_real_cube_decisions_match_play_post_crawford_and_beaver() {
+    let _guard = GNU_BG_TEST_LOCK.lock().expect("GNUbg test lock poisoned");
+    let adapter = require_gnubg();
+
+    let mut pre_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    pre_crawford.phase = TurnPhase::NeedRollOrDouble;
+    pre_crawford.score = [3, 5];
+    let pre = adapter.analyze_cube_hint(&pre_crawford, 2)
+        .expect("GNUbg should return real Match Play cube equities before Crawford");
+    assert_eq!(pre.lookahead_rolls, 2, "Match Play comparison must use the HedgeHog 2-ply depth");
+    assert!(pre.no_double_equity.is_finite());
+    assert!(pre.double_pass_equity.is_finite());
+    assert!(pre.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Match Play 3-5] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        pre.proper_cube_action, pre.no_double_equity, pre.double_pass_equity,
+        pre.double_take_equity, pre.raw_output
+    );
+
+    let pre_response = compare_cube_decision(
+        "double_take", pre.no_double_equity, pre.double_pass_equity, pre.double_take_equity,
+    ).expect("GNUbg response equities should classify Take or Pass");
+    println!("[GNUbg Match Play 3-5 responder choice] {}", pre_response.best_action);
+
+    // Exact score match for the HedgeHog 3-away / 3-away reference fixture.
+    let mut three_away_each = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    three_away_each.phase = TurnPhase::NeedRollOrDouble;
+    three_away_each.score = [4, 4];
+    let balanced = adapter.analyze_cube_hint(&three_away_each, 2)
+        .expect("GNUbg should evaluate the exact HedgeHog 4-4 Match Play reference score");
+    assert_eq!(balanced.lookahead_rolls, 2);
+    assert!(balanced.no_double_equity.is_finite());
+    assert!(balanced.double_pass_equity.is_finite());
+    assert!(balanced.double_take_equity.is_finite());
+    let balanced_offer = compare_cube_decision(
+        "double_offer", balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+    ).expect("Exact 4-4 reference offer equities should classify");
+    let balanced_response = compare_cube_decision(
+        "double_take", balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+    ).expect("Exact 4-4 reference response equities should classify");
+    println!(
+        "[GNUbg Match Play 4-4 HedgeHog reference] offer={} response={} no-double={:.6} pass={:.6} take={:.6}\\n{}",
+        balanced_offer.best_action, balanced_response.best_action,
+        balanced.no_double_equity, balanced.double_pass_equity, balanced.double_take_equity,
+        balanced.raw_output
+    );
+
+    let mut post_crawford = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    post_crawford.phase = TurnPhase::NeedRollOrDouble;
+    post_crawford.score = [6, 4];
+    post_crawford.crawford_used = true;
+    post_crawford.turn = Player::Black;
+    assert!(post_crawford.can_double());
+    let post = adapter.analyze_cube_hint(&post_crawford, 2)
+        .expect("GNUbg should return real Post-Crawford trailer cube equities");
+    assert_eq!(post.lookahead_rolls, 2, "Post-Crawford comparison must use the HedgeHog 2-ply depth");
+    assert!(post.no_double_equity.is_finite());
+    assert!(post.double_pass_equity.is_finite());
+    assert!(post.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Post-Crawford 6-4] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        post.proper_cube_action, post.no_double_equity, post.double_pass_equity,
+        post.double_take_equity, post.raw_output
+    );
+
+    // HedgeHog's reference uses Kazaross-XG2. GNUbg installations can retain
+    // another user-selected MET, so repeat the identical position with the
+    // bundled Kazaross-XG2 table to isolate MET effects from depth/position.
+    let kazaross_met = "/usr/share/gnubg/met/Kazaross-XG2.xml";
+    if std::path::Path::new(kazaross_met).is_file() {
+        let post_kazaross = adapter
+            .analyze_cube_hint_with_met_path(&post_crawford, 2, Some(kazaross_met))
+            .expect("GNUbg should evaluate the same Post-Crawford position with Kazaross-XG2 MET");
+        let no_double_line = post_kazaross.raw_output.lines()
+            .find(|line| line.contains("No double") && !line.contains("Proper cube action"))
+            .expect("GNUbg raw cube report should contain its No double line");
+        let printed_equity = no_double_line.split_whitespace().last()
+            .expect("GNUbg No double line should end in its equity");
+        let printed_digits = printed_equity.split('.').nth(1).map(str::len).unwrap_or(0);
+        assert!(
+            printed_digits >= 6,
+            "GNUbg must expose at least six decimal places for exact cross-engine comparison; got {printed_equity}"
+        );
+
+        let probability_line = post_kazaross.raw_output.lines().find(|line| {
+            let fields = line.split_whitespace().collect::<Vec<_>>();
+            fields.len() == 7 && fields[3] == "-"
+                && fields[0].parse::<f64>().is_ok()
+                && fields[1].parse::<f64>().is_ok()
+                && fields[2].parse::<f64>().is_ok()
+                && fields[4].parse::<f64>().is_ok()
+                && fields[5].parse::<f64>().is_ok()
+                && fields[6].parse::<f64>().is_ok()
+        }).expect("GNUbg raw cube report should contain its six-outcome probability row");
+        let fields = probability_line.split_whitespace().collect::<Vec<_>>();
+        let gnubg_probabilities = [
+            fields[0].parse::<f64>().unwrap(),
+            fields[1].parse::<f64>().unwrap(),
+            fields[2].parse::<f64>().unwrap(),
+            fields[4].parse::<f64>().unwrap(),
+            fields[5].parse::<f64>().unwrap(),
+            fields[6].parse::<f64>().unwrap(),
+        ];
+        // Exact Fox v1.0 probabilities captured from the same standard-opening
+        // Post-Crawford OGID at 2-ply in the HedgeHog reference artifact.
+        let hedgehog_probabilities = [
+            0.5239623188972473,
+            0.15365846455097198,
+            0.007793392054736614,
+            0.12654651701450348,
+            0.00702175498008728,
+        ];
+        let probability_deltas = [
+            gnubg_probabilities[0] - hedgehog_probabilities[0],
+            gnubg_probabilities[1] - hedgehog_probabilities[1],
+            gnubg_probabilities[2] - hedgehog_probabilities[2],
+            gnubg_probabilities[4] - hedgehog_probabilities[3],
+            gnubg_probabilities[5] - hedgehog_probabilities[4],
+        ];
+        let official_pc_pass_mwc = MatchEquityTable::kazaross_xg2()
+            .mwc(2, 1, true)
+            .expect("Kazaross-XG2 Post-Crawford 2-away vs 1-away MWC should be exact");
+        let gnubg_no_double_mwc =
+            (post_kazaross.no_double_equity + 1.0) * 0.5 * official_pc_pass_mwc;
+        println!(
+            "[Cross-engine Post-Crawford exact] GNUbg-EMG={:.8} GNUbg-MWC={:.8} KXG2-pass-anchor={:.8} HedgeHog-MWC={:.8} HedgeHog-EMG={:.8} HedgeHog-pass-anchor={:.8}",
+            post_kazaross.no_double_equity,
+            gnubg_no_double_mwc,
+            official_pc_pass_mwc,
+            0.33942911028862_f64,
+            0.39202427864074707_f64,
+            0.4876770079135895_f64
+        );
+        println!(
+            "[Cross-engine Post-Crawford probabilities] GNUbg={:.8}/{:.8}/{:.8}/{:.8}/{:.8} HedgeHog={:.8}/{:.8}/{:.8}/{:.8}/{:.8} delta={:.8}/{:.8}/{:.8}/{:.8}/{:.8}",
+            gnubg_probabilities[0], gnubg_probabilities[1], gnubg_probabilities[2],
+            gnubg_probabilities[4], gnubg_probabilities[5],
+            hedgehog_probabilities[0], hedgehog_probabilities[1], hedgehog_probabilities[2],
+            hedgehog_probabilities[3], hedgehog_probabilities[4],
+            probability_deltas[0], probability_deltas[1], probability_deltas[2],
+            probability_deltas[3], probability_deltas[4]
+        );
+        println!(
+            "[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] action={:?} no-double={:.8} pass={:.8} take={:.8}\\n{}",
+            post_kazaross.proper_cube_action, post_kazaross.no_double_equity,
+            post_kazaross.double_pass_equity, post_kazaross.double_take_equity,
+            post_kazaross.raw_output
+        );    } else {
+        println!("[GNUbg Post-Crawford 6-4 Kazaross-XG2 MET] skipped: {kazaross_met} not installed");
+    }
+
+    let post_offer = compare_cube_decision(
+        "double_offer", post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+    ).expect("Post-Crawford GNUbg equities should classify Double or No Double");
+    let post_response = compare_cube_decision(
+        "double_take", post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+    ).expect("Post-Crawford GNUbg response equities should classify Take or Pass");
+    println!(
+        "[GNUbg Post-Crawford decisions] offer={} response={}",
+        post_offer.best_action, post_response.best_action
+    );
+
+    // Color/turn reflection control: same 4-away trailer vs 6-away leader,
+    // with colors and score slots mirrored. The opening board is symmetric,
+    // so current-player cube equities must agree within GNUbg's printed
+    // precision. This catches accidental score-perspective or XGID turn swaps.
+    let mut post_crawford_mirror = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    post_crawford_mirror.phase = TurnPhase::NeedRollOrDouble;
+    post_crawford_mirror.score = [4, 6];
+    post_crawford_mirror.crawford_used = true;
+    post_crawford_mirror.turn = Player::White;
+    assert!(post_crawford_mirror.can_double());
+    let post_mirror = adapter
+        .analyze_cube_hint_with_met_path(&post_crawford_mirror, 2, Some(kazaross_met))
+        .expect("GNUbg should evaluate the color-reflected Post-Crawford position");
+    for (label, a, b) in [
+        ("No Double", post.no_double_equity, post_mirror.no_double_equity),
+        ("Double/Pass", post.double_pass_equity, post_mirror.double_pass_equity),
+        ("Double/Take", post.double_take_equity, post_mirror.double_take_equity),
+    ] {
+        assert!(
+            (a - b).abs() <= 0.0011,
+            "Post-Crawford color reflection changed {label}: original={a:.6}, mirror={b:.6}"
+        );
+    }
+    println!(
+        "[GNUbg Post-Crawford color-reflection] original={:.6}/{:.6}/{:.6} mirror={:.6}/{:.6}/{:.6}",
+        post.no_double_equity, post.double_pass_equity, post.double_take_equity,
+        post_mirror.no_double_equity, post_mirror.double_pass_equity, post_mirror.double_take_equity
+    );
+
+    let mut two_cube = MatchState::new(GameMode::MatchPlay, 7, false, false);
+    two_cube.phase = TurnPhase::NeedRollOrDouble;
+    two_cube.score = [2, 2];
+    two_cube.cube.value = 2;
+    let two = adapter.analyze_cube_hint(&two_cube, 2)
+        .expect("GNUbg should preserve a centered two-point cube in Match Play");
+    assert_eq!(two.lookahead_rolls, 2, "Centered-cube comparison must use the HedgeHog 2-ply depth");
+    assert!(two.no_double_equity.is_finite());
+    assert!(two.double_pass_equity.is_finite());
+    assert!(two.double_take_equity.is_finite());
+    println!(
+        "[GNUbg Match Play centered 2-cube 2-2] action={:?} no-double={:.6} pass={:.6} take={:.6}\n{}",
+        two.proper_cube_action, two.no_double_equity, two.double_pass_equity,
+        two.double_take_equity, two.raw_output
+    );
+
+    let offer_comparison = compare_cube_decision(
+        "double_offer", two.no_double_equity, two.double_pass_equity, two.double_take_equity,
+    ).expect("GNUbg two-cube offer equities should classify");
+    println!("[GNUbg Match Play centered 2-cube decision] {}", offer_comparison.best_action);
+
+    let mut beaver = MatchState::new(GameMode::MoneyGame, 0, false, true);
+    beaver.phase = TurnPhase::NeedRollOrDouble;
+    let (ordinary, beaver_equity) = adapter.analyze_cube_hint_with_beaver(&beaver, 2)
+        .expect("GNUbg should return real Double/Take/Pass and Beaver response equities");
+    assert_eq!(ordinary.lookahead_rolls, 2, "Beaver comparison must use the HedgeHog 2-ply depth");
+    assert!(ordinary.no_double_equity.is_finite());
+    assert!(ordinary.double_pass_equity.is_finite());
+    assert!(ordinary.double_take_equity.is_finite());
+    assert!(beaver_equity.is_finite());
+    println!(
+        "[GNUbg Money Game Beaver original cube 1] no-double={:.6} pass={:.6} take={:.6} beaver-response={:.6}\n{}",
+        ordinary.no_double_equity, ordinary.double_pass_equity,
+        ordinary.double_take_equity, beaver_equity, ordinary.raw_output
+    );
+
+    let beaver_comparison = compare_beaver_enabled_cube_decision(
+        "double_offer",
+        ordinary.no_double_equity,
+        ordinary.double_pass_equity,
+        ordinary.double_take_equity,
+        beaver_equity * 4.0,
+        -2.0,
+    ).expect("GNUbg Beaver-enabled decision should classify Double/No Double");
+    let beaver_response = compare_beaver_enabled_cube_decision(
+        "double_take",
+        ordinary.no_double_equity,
+        ordinary.double_pass_equity,
+        ordinary.double_take_equity,
+        beaver_equity * 4.0,
+        -2.0,
+    ).expect("GNUbg Beaver-enabled response should classify Take/Pass/Beaver");
+    let beaver_take_or_drop = compare_beaver_response(
+        "beaver_take", beaver_equity * 4.0, -2.0,
+    ).expect("GNUbg Beaver follow-up should classify Take or Drop");
+    println!(
+        "[GNUbg Beaver decisions] offer={} response={} original-doubler-followup={}",
+        beaver_comparison.best_action, beaver_response.best_action,
+        beaver_take_or_drop.best_action
+    );
+
+    beaver.cube.value = 2;
+    let (ordinary_two, beaver_two) = adapter.analyze_cube_hint_with_beaver(&beaver, 2)
+        .expect("GNUbg should scale Beaver response from an original two-point cube");
+    let mut expected = beaver.clone();
+    expected.cube.value = 8;
+    expected.cube.owner = Some(Player::Black);
+    let standalone = adapter.analyze_no_double_equity(&expected, 2)
+        .expect("GNUbg should evaluate the matching eight-point Beaver cube");
+    assert!(ordinary_two.double_take_equity.is_finite());
+    assert!(beaver_two.is_finite());
+    assert!((beaver_two - standalone).abs() < 1e-6);
+    println!(
+        "[GNUbg Money Game Beaver original cube 2] no-double={:.6} pass={:.6} take={:.6} beaver-response={:.6} standalone-8-cube={:.6}",
+        ordinary_two.no_double_equity, ordinary_two.double_pass_equity,
+        ordinary_two.double_take_equity, beaver_two, standalone
+    );
 }
 
 #[test]

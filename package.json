@@ -9,7 +9,9 @@
     "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:build": "tauri build --bundles nsis"
+    "tauri:build": "tauri build --bundles nsis",
+    "test:hedgehog-view": "node --test reference/hedgehog-public-source/extracted/hedgehog-public-main/js/ogxm-view/tests/*.test.mjs",
+    "test:csp": "node scripts/validate-tauri-csp.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",

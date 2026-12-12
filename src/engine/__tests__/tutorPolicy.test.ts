@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTutorPolicyAction, isTutorEvaluationCurrent } from "../tutorPolicy";
+import { getDeferredTutorOutcome, getTutorPolicyAction, isTutorEvaluationCurrent, shouldShowTutorBestMoveArrows } from "../tutorPolicy";
 
 describe("getTutorPolicyAction", () => {
   it("keeps Hands-off completely advisory-free regardless of evaluation", () => {
@@ -43,5 +43,62 @@ describe("isTutorEvaluationCurrent", () => {
     expect(isTutorEvaluationCurrent(10, 11)).toBe(true);
     expect(isTutorEvaluationCurrent(10, 10)).toBe(false);
     expect(isTutorEvaluationCurrent(10, 12)).toBe(false);
+  });
+});
+
+describe("getDeferredTutorOutcome", () => {
+  it("discards results when the staged position changed", () => {
+    expect(getDeferredTutorOutcome(false, "Blunder")).toBe("discard");
+  });
+
+  it("holds classified Mistakes and Blunders for explicit review", () => {
+    expect(getDeferredTutorOutcome(true, "Mistake")).toBe("warn");
+    expect(getDeferredTutorOutcome(true, "Blunder")).toBe("warn");
+  });
+
+  it("requires a second confirmation for clean, unclassified, or unavailable analysis", () => {
+    expect(getDeferredTutorOutcome(true, "Inaccuracy")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, "None")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, "NotClassified")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, null)).toBe("confirm_again");
+  });
+
+  it("honors the Blunders-only Tutor threshold", () => {
+    expect(getDeferredTutorOutcome(true, "Mistake", "blunders")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, "Blunder", "blunders")).toBe("warn");
+  });
+});
+
+
+describe("getDeferredTutorOutcome", () => {
+  it("discards deferred analysis after the live position changes", () => {
+    expect(getDeferredTutorOutcome(false, "Blunder")).toBe("discard");
+  });
+
+  it("shows a Tutor warning when the selected hold threshold is reached", () => {
+    expect(getDeferredTutorOutcome(true, "Mistake", "errors")).toBe("warn");
+    expect(getDeferredTutorOutcome(true, "Blunder", "blunders")).toBe("warn");
+  });
+
+  it("requires the player to confirm again for a clean, below-threshold, or unavailable result", () => {
+    expect(getDeferredTutorOutcome(true, "Inaccuracy", "errors")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, "Mistake", "blunders")).toBe("confirm_again");
+    expect(getDeferredTutorOutcome(true, null, "errors")).toBe("confirm_again");
+  });
+});
+
+
+describe("shouldShowTutorBestMoveArrows", () => {
+  it("shows the best-move arrows automatically for a held Tutor warning", () => {
+    expect(shouldShowTutorBestMoveArrows("tutor", true, false)).toBe(true);
+  });
+
+  it("keeps the explicit Hint toggle in Hints mode", () => {
+    expect(shouldShowTutorBestMoveArrows("hints", true, false)).toBe(false);
+    expect(shouldShowTutorBestMoveArrows("hints", true, true)).toBe(true);
+  });
+
+  it("never shows warning arrows without a current warning", () => {
+    expect(shouldShowTutorBestMoveArrows("tutor", false, false)).toBe(false);
   });
 });

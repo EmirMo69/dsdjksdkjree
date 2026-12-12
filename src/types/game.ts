@@ -65,6 +65,8 @@ export interface TurnRecord {
   turn_index: number;
   player: Player;
   action_type: string;
+  /** Resignation scope on offer and response records; absent on legacy records. */
+  resignation_level?: ResignationLevel | null;
   dice: DiceRoll | null;
   steps: CheckerStep[];
   /** Exact board before the action; absent on legacy saved match records. */
@@ -72,6 +74,19 @@ export interface TurnRecord {
   /** Exact cube and match context before the action; absent on legacy saved records. */
   cube_context_before?: CubeDecisionContext | null;
   board_after: Board;
+}
+
+export type ClockMode = "disabled" | "wbgf" | "bronstein" | "fischer" | "custom";
+export type TimeoutRule = "forfeit_match" | "lose_game" | "penalty_points";
+export interface ClockConfig {
+  mode: ClockMode; base_time_seconds: number; reserve_per_point_seconds: number;
+  delay_seconds: number; increment_seconds: number; reset_each_game: boolean;
+  timeout_rule: TimeoutRule; timeout_penalty_points: number;
+}
+export interface ClockState {
+  config: ClockConfig; remaining_ms: [number, number]; initial_time_ms: number;
+  delay_remaining_ms: number; turn_elapsed_ms: number; last_persist_ms: number;
+  active_player: Player; running: boolean; last_tick_ms: number; paused: boolean; timed_out_by: Player | null;
 }
 
 export interface MatchState {
@@ -93,6 +108,8 @@ export interface MatchState {
   move_history: TurnRecord[];
   last_game_winner: [Player, string, number] | null;
   resignation_offer: ResignationOffer | null;
+  clock?: ClockState;
+  cube_disabled_for_game?: boolean;
 }
 
 export interface MatchSnapshot {
@@ -222,6 +239,7 @@ export interface CubeResponseAdvice {
   beaver_equity: number | null;
   equity_loss_emg: number;
   match_mwc_before: number | null;
+  match_mwc_after_take: number | null;
   match_mwc_after_pass: number | null;
   match_mwc_status: string | null;
   match_mwc_met: string | null;

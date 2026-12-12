@@ -7,6 +7,8 @@ import {
   getAutoPlayStepWaitMs,
   getAutoPlayTiming,
   shouldAutoPlayStartAnotherGame,
+  shouldCancelComputerTurnOnAutoPlayStop,
+  shouldCancelComputerTurnBeforeModeSwitch,
 } from "../autoPlay";
 
 afterEach(() => {
@@ -25,6 +27,21 @@ describe("Cancellable AI pacing", () => {
     await pending;
 
     expect(resolved).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels every outstanding wait when overlapping work is invalidated", async () => {
+    vi.useFakeTimers();
+    const pacing = createCancellableSleep();
+    let resolved = 0;
+    const first = pacing.sleep(1200).then(() => { resolved += 1; });
+    const second = pacing.sleep(2400).then(() => { resolved += 1; });
+
+    expect(vi.getTimerCount()).toBe(2);
+    pacing.cancel();
+    await Promise.all([first, second]);
+
+    expect(resolved).toBe(2);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -93,5 +110,23 @@ describe("Auto-play match scope", () => {
     expect(shouldAutoPlayStartAnotherGame("GameOver", "whole_match")).toBe(true);
     expect(shouldAutoPlayStartAnotherGame("GameOver", "one_game")).toBe(false);
     expect(shouldAutoPlayStartAnotherGame("MatchOver", "whole_match")).toBe(false);
+  });
+});
+
+
+describe("Auto-play stop ownership", () => {
+  it("cancels only turns owned by whole-board Auto-play, not the normal Black opponent", () => {
+    expect(shouldCancelComputerTurnOnAutoPlayStop(false, "White")).toBe(true);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "White")).toBe(true);
+    expect(shouldCancelComputerTurnOnAutoPlayStop(true, "Black")).toBe(false);
+  });
+});
+
+describe("Computer mode handoff", () => {
+  it("cancels only when handing a computer-owned Black turn to a human", () => {
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, false, "Black")).toBe(true);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, false, "White")).toBe(false);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(false, true, "Black")).toBe(false);
+    expect(shouldCancelComputerTurnBeforeModeSwitch(true, false, "Black")).toBe(false);
   });
 });

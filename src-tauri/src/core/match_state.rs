@@ -3,7 +3,19 @@ use uuid::Uuid;
 
 use super::board::{Board, GameOutcomeType, Player};
 use super::dice::DiceRoll;
+use super::clock::{now_ms, ClockState, TimeoutRule};
 use super::movegen::{generate_legal_moves, validate_and_apply_step_sequence, CheckerStep};
+
+/// A Crawford game is due exactly once, at the first completed-game boundary
+/// where either player is one-away. The same predicate is used by validation
+/// and the next-game transition to prevent lifecycle rules from drifting.
+fn is_first_crawford_score(target_score: u32, score: [u32; 2], crawford_used: bool) -> bool {
+    target_score > 1
+        && !crawford_used
+        && score
+            .iter()
+            .any(|points| target_score.saturating_sub(*points) == 1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameMode {
@@ -58,6 +70,9 @@ pub struct TurnRecord {
     pub turn_index: u32,
     pub player: Player,
     pub action_type: String, // "move", "no_double", cube responses, or resignation actions
+    /// Resignation scope on offer and response events; absent on legacy records and other actions.
+    #[serde(default)]
+    pub resignation_level: Option<ResignationLevel>,
     pub dice: Option<DiceRoll>,
     pub steps: Vec<CheckerStep>,
     /// Exact pre-action board for reproducible analysis; absent only in legacy saved matches.
@@ -101,6 +116,8 @@ pub struct MatchState {
     pub dice: Option<DiceRoll>,
     pub board: Board,
     pub cube: CubeState,
+    #[serde(default)]
+    pub cube_disabled_for_game: bool,
     pub game_number: u32,
     pub turn_index: u32,
     pub move_history: Vec<TurnRecord>,
@@ -108,9 +125,162 @@ pub struct MatchState {
     /// Legacy-only field; load paths clear it and restore the original turn phase.
     #[serde(default)]
     pub resignation_offer: Option<ResignationOffer>,
+    #[serde(default)]
+    pub clock: ClockState,
 }
 
 impl MatchState {
+
+    /// Validate structural invariants shared by all persisted and imported
+    /// match-state entry points. This deliberately does not validate history;
+    /// OGXM history has its own chain validator.
+    pub fn validate_for_play(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("Match ID cannot be empty.".into());
+        }
+        if !self.board.is_valid() {
+            return Err("Each player must have exactly fifteen checkers.".into());
+        }
+        if self.board.is_game_over()
+            && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
+        {
+            return Err("A terminal checker board cannot remain in an active Play phase.".into());
+        }
+        if self.game_number == 0 {
+            return Err("Game number must be at least one.".into());
+        }
+        if self.cube.value == 0 || self.cube.value > 64 || !self.cube.value.is_power_of_two() {
+            return Err("Doubling cube must be a power of two between 1 and 64.".into());
+        }
+        match self.mode {
+            GameMode::MatchPlay if self.target_score == 0 =>
+                return Err("Match Play requires a positive target score.".into()),
+            GameMode::MoneyGame | GameMode::FreePlay if self.target_score != 0 =>
+                return Err("Money Game and Free Play must not have a match target.".into()),
+            _ => {}
+        }
+        self.clock.config.validate()?;
+        if self.mode != GameMode::MoneyGame && (self.jacoby || self.beaver) {
+            return Err("Jacoby and Beaver rules are available only in Money Game.".into());
+        }
+        if self.mode != GameMode::MatchPlay && (self.is_crawford || self.crawford_used) {
+            return Err("Crawford state is available only in Match Play.".into());
+        }
+        if self.is_crawford && self.crawford_used {
+            return Err("A match cannot be in Crawford game after Crawford has already been used.".into());
+        }
+        if self.is_crawford && self.target_score <= 1 {
+            return Err("A one-point match cannot have a Crawford game.".into());
+        }
+        if self.mode == GameMode::MatchPlay
+            && !matches!(self.phase, TurnPhase::GameOver | TurnPhase::MatchOver)
+        {
+            let expected_crawford = is_first_crawford_score(
+                self.target_score,
+                self.score,
+                self.crawford_used,
+            );
+            if self.is_crawford != expected_crawford {
+                return Err("An active Match Play game must be Crawford exactly when the first one-away score is reached.".into());
+            }
+        }
+        if self.mode == GameMode::MatchPlay {
+            let white_reached_target = self.score[Player::White.index()] >= self.target_score;
+            let black_reached_target = self.score[Player::Black.index()] >= self.target_score;
+            if white_reached_target && black_reached_target {
+                return Err("Both players cannot have reached the match target.".into());
+            }
+            if (self.phase == TurnPhase::MatchOver) != (white_reached_target || black_reached_target) {
+                return Err("Match phase must agree with whether exactly one player reached the target score.".into());
+            }
+        } else if self.phase == TurnPhase::MatchOver {
+            return Err("Match-over phase is available only in Match Play.".into());
+        }
+        if let Some(dice) = self.dice {
+            if !(1..=6).contains(&dice.d1) || !(1..=6).contains(&dice.d2) {
+                return Err("Dice values must be between 1 and 6.".into());
+            }
+        }
+        match self.phase {
+            TurnPhase::OpeningRoll => {
+                if self.dice.is_some_and(|dice| dice.d1 != dice.d2) {
+                    return Err("Opening-roll dice must be tied until the opening roll is resolved.".into());
+                }
+                if self.cube.value != 1 || self.cube.owner.is_some()
+                    || self.cube.offered_by.is_some() || self.resignation_offer.is_some()
+                {
+                    return Err("Opening roll must start with a centered one-point cube and no pending offers.".into());
+                }
+            }
+            TurnPhase::NeedRollOrDouble => {
+                if self.dice.is_some() || self.resignation_offer.is_some() {
+                    return Err("Pre-roll phase cannot contain dice or a pending resignation.".into());
+                }
+                if self.cube.offered_by.is_some() {
+                    return Err("Pre-roll phase cannot contain a pending cube offer.".into());
+                }
+            }
+            TurnPhase::NeedMove => {
+                if self.dice.is_none() || self.cube.offered_by.is_some() || self.resignation_offer.is_some() {
+                    return Err("Move phase requires valid dice and no pending cube or resignation offer.".into());
+                }
+            }
+            TurnPhase::CubeOffered => {
+                let offerer = self.cube.offered_by;
+                let offerer = offerer.ok_or("Cube-offered phase is missing its offerer.")?;
+                if self.dice.is_some()
+                    || self.turn != offerer.opponent()
+                    || self.cube.owner.is_some_and(|owner| owner != offerer)
+                    || self.cube.value >= 64
+                    || self.is_crawford
+                    || (self.mode == GameMode::MatchPlay
+                        && self.target_score.saturating_sub(self.score[offerer.index()]) <= self.cube.value)
+                    || self.resignation_offer.is_some()
+                {
+                    return Err("Cube-offered phase requires the responder to be on turn and a legal pre-roll double by the offerer: centered or offerer-owned cube below 64, outside Crawford, with sufficient match-away points, and no dice or resignation offer.".into());
+                }
+            }
+            TurnPhase::BeaverOffered => {
+                let beaverer = self.cube.offered_by;
+                if self.mode != GameMode::MoneyGame || !self.beaver || self.dice.is_some()
+                    || beaverer.is_none()
+                    || self.cube.owner != beaverer
+                    || beaverer != Some(self.turn.opponent())
+                    || !(4..=64).contains(&self.cube.value)
+                    || self.cube.value % 4 != 0
+                    || self.resignation_offer.is_some()
+                {
+                    return Err("Beaver-offered phase has inconsistent Money Game cube ownership, responder turn, value, or transient state.".into());
+                }
+            }
+            TurnPhase::ResignationOffered => {
+                if self.cube.offered_by.is_some() {
+                    return Err("A resignation offer cannot overlap a pending cube offer.".into());
+                }
+                let offer = self.resignation_offer.ok_or("Resignation-offered phase is missing offer metadata.")?;
+                if offer.offered_by != self.turn
+                    || !matches!(offer.resume_phase, TurnPhase::NeedRollOrDouble | TurnPhase::NeedMove)
+                    || (offer.resume_phase == TurnPhase::NeedMove) != self.dice.is_some()
+                    || (offer.level == ResignationLevel::Match && self.mode != GameMode::MatchPlay)
+                    || (matches!(offer.level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
+                        && self.board.off[offer.offered_by.index()] != 0)
+                    || (offer.level == ResignationLevel::Backgammon
+                        && (self.board.off[offer.offered_by.opponent().index()] != 0
+                            || (self.board.bar[offer.offered_by.index()] == 0
+                                && !(19..=24u8).any(|point| self.board.relative_at(offer.offered_by, point) > 0))))
+                {
+                    return Err("Pending resignation metadata is inconsistent with the match position.".into());
+                }
+            }
+            TurnPhase::GameOver | TurnPhase::MatchOver => {
+                if self.dice.is_some() || self.resignation_offer.is_some() {
+                    return Err("Completed game cannot retain dice or a pending resignation.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Migration helper for old save formats that treated pending resignation offers
     /// as non-resumable. Live Play preserves active offers and does not call this helper.
     pub fn normalize_legacy_resignation(&mut self) -> bool {
@@ -161,11 +331,13 @@ impl MatchState {
             dice: None,
             board: Board::standard(),
             cube: CubeState::default(),
+            cube_disabled_for_game: false,
             game_number: 1,
             turn_index: 0,
             move_history: Vec::new(),
             last_game_winner: None,
             resignation_offer: None,
+            clock: ClockState::default(),
         }
     }
 
@@ -182,7 +354,7 @@ impl MatchState {
     }
 
     pub fn can_double(&self) -> bool {
-        if self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
+        if self.cube_disabled_for_game || self.phase != TurnPhase::NeedRollOrDouble || self.dice.is_some()
             || self.cube.offered_by.is_some() || self.is_crawford || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two() {
             return false;
@@ -206,20 +378,24 @@ impl MatchState {
             return Err("Doubling is not legal in the current state.".into());
         }
         let cube_context_before = self.cube_decision_context();
-        self.cube.offered_by = Some(self.turn);
+        let offerer = self.turn;
+        self.cube.offered_by = Some(offerer);
         self.phase = TurnPhase::CubeOffered;
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,
             turn_index: self.turn_index,
-            player: self.turn,
+            player: offerer,
             action_type: "double_offer".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before.clone()),
             board_after: self.board.clone(),
         });
+        // The responder is now on turn while the offer remains pending.
+        self.turn = offerer.opponent();
         Ok(())
     }
 
@@ -228,9 +404,12 @@ impl MatchState {
             return Err("No cube offer is currently pending.".into());
         }
         let offerer = self.cube.offered_by.ok_or("Missing cube offerer.")?;
-        if offerer != self.turn || self.dice.is_some() || self.cube.value == 0
+        if self.turn != offerer.opponent() || self.dice.is_some() || self.cube.value == 0
             || self.cube.value >= 64 || !self.cube.value.is_power_of_two()
             || self.cube.owner.is_some_and(|owner| owner != offerer)
+            || self.is_crawford
+            || (self.mode == GameMode::MatchPlay
+                && self.target_score.saturating_sub(self.score[offerer.index()]) <= self.cube.value)
         { return Err("The pending cube offer is not valid for this game state.".into()); }
         if is_beaver && (!take || self.mode != GameMode::MoneyGame || !self.beaver || self.cube.value > 16)
         { return Err("Beaver is only valid as an enabled Money Game take.".into()); }
@@ -245,6 +424,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: responder,
                 action_type: "double_pass".into(),
+                resignation_level: None,
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -270,6 +450,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: responder,
                 action_type: "beaver_offer".into(),
+                resignation_level: None,
                 dice: None,
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -290,6 +471,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: responder,
             action_type: "double_take".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -317,6 +499,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: responder,
             action_type: if take { "beaver_take" } else { "beaver_pass" }.into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -348,12 +531,33 @@ impl MatchState {
             turn_index: self.turn_index,
             player: self.turn,
             action_type: "no_double".into(),
+            resignation_level: None,
             dice: None,
             steps: vec![],
             board_before: Some(self.board.clone()),
             cube_context_before: Some(cube_context_before),
             board_after: self.board.clone(),
         });
+    }
+
+    /// Resolve a position imported directly into NeedMove when the current player
+    /// has no legal checker move. Live dice rolls already do this in apply_rolled_dice;
+    /// XGID/OGID imports must not leave the board stuck on an unplayable turn.
+    pub fn resolve_forced_pass_if_needed(&mut self) -> Result<bool, String> {
+        if self.phase != TurnPhase::NeedMove {
+            return Ok(false);
+        }
+        let roll = self.dice.ok_or("Move phase requires dice.")?;
+        DiceRoll::new(roll.d1, roll.d2)?;
+        if !self.board.is_valid() {
+            return Err("Cannot resolve a forced pass on an invalid board.".into());
+        }
+        let legal = generate_legal_moves(&self.board, self.turn, roll);
+        if legal.len() == 1 && legal[0].steps.is_empty() {
+            self.apply_rolled_dice(roll);
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn apply_rolled_dice(&mut self, roll: DiceRoll) -> DiceRoll {
@@ -369,6 +573,7 @@ impl MatchState {
                 turn_index: self.turn_index,
                 player: self.turn,
                 action_type: "pass_no_legal_move".into(),
+                resignation_level: None,
                 dice: Some(roll),
                 steps: vec![],
                 board_before: Some(self.board.clone()),
@@ -391,7 +596,14 @@ impl MatchState {
         {
             return Err("Cannot roll dice in current phase or with a pending/stale decision.".into());
         }
-        self.record_no_double_decision();
+        if !self.board.is_valid() {
+            return Err("Cannot roll dice on an invalid board.".into());
+        }
+        // Validate injected/test dice before recording a no-double decision or
+        // mutating the live turn. Random rolls are generated by the trusted RNG.
+        if let Some(roll) = custom_dice {
+            DiceRoll::new(roll.d1, roll.d2)?;
+        }
         let roll = match custom_dice {
             Some(roll) => roll,
             None => {
@@ -404,6 +616,7 @@ impl MatchState {
                 roll
             }
         };
+        self.record_no_double_decision();
         Ok(self.apply_rolled_dice(roll))
     }
 
@@ -416,6 +629,9 @@ impl MatchState {
     pub fn roll_opening_dice(&mut self, custom: Option<(u8, u8)>) -> Result<(u8, u8, bool), String> {
         if self.phase != TurnPhase::OpeningRoll {
             return Err("Opening roll-off is only valid during OpeningRoll phase.".into());
+        }
+        if !self.board.is_valid() {
+            return Err("Cannot resolve an opening roll on an invalid board.".into());
         }
         let (d_white, d_black) = match custom {
             Some((w, b)) => {
@@ -472,6 +688,9 @@ impl MatchState {
             return Err("Not in NeedMove phase.".into());
         }
         let roll = self.dice.ok_or("No dice rolled.")?;
+        if steps.is_empty() {
+            return Err("An empty checker move cannot be committed; forced passes are resolved when dice are rolled.".into());
+        }
         let board_before = self.board.clone();
         let cube_context_before = self.cube_decision_context();
         let resulting_board = validate_and_apply_step_sequence(&self.board, self.turn, roll, &steps)
@@ -484,6 +703,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: self.turn,
             action_type: "move".into(),
+            resignation_level: None,
             dice: Some(roll),
             steps,
             board_before: Some(board_before),
@@ -523,6 +743,9 @@ impl MatchState {
             return Err("Cannot offer resignation from an inconsistent turn state.".into());
         }
         let loser = self.turn;
+        if self.cube.offered_by.is_some() {
+            return Err("Cannot offer resignation while a cube offer is pending.".into());
+        }
         if self.resignation_offer.is_some() {
             return Err("A resignation offer is already pending.".into());
         }
@@ -531,10 +754,15 @@ impl MatchState {
         {
             return Err("Whole-match resignation is available only in a match.".into());
         }
-        if !matches!(level, ResignationLevel::Single | ResignationLevel::Match)
+        if matches!(level, ResignationLevel::Gammon | ResignationLevel::Backgammon)
             && self.board.off[loser.index()] != 0
         {
             return Err("Gammon or backgammon resignation is unavailable after bearing off a checker.".into());
+        }
+        if level == ResignationLevel::Backgammon
+            && self.board.off[loser.opponent().index()] != 0
+        {
+            return Err("Backgammon resignation is unavailable after the opponent has borne off a checker.".into());
         }
         if level == ResignationLevel::Backgammon {
             let loser_in_winner_home = self.board.bar[loser.index()] > 0
@@ -554,6 +782,7 @@ impl MatchState {
             turn_index: self.turn_index,
             player: loser,
             action_type: "resignation_offer".into(),
+            resignation_level: Some(level),
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -580,13 +809,28 @@ impl MatchState {
             ResignationLevel::Single => true,
             ResignationLevel::Gammon => self.board.off[offer.offered_by.index()] == 0,
             ResignationLevel::Backgammon => self.board.off[offer.offered_by.index()] == 0
+                && self.board.off[offer.offered_by.opponent().index()] == 0
                 && (self.board.bar[offer.offered_by.index()] > 0 || (19..=24u8).any(|p| self.board.relative_at(offer.offered_by, p) > 0)),
         };
-        if offer.offered_by != self.turn || !valid_resume || !valid_level {
+        if self.cube.offered_by.is_some()
+            || offer.offered_by != self.turn
+            || !valid_resume
+            || !valid_level
+        {
             return Err("The pending resignation offer is not valid for this game state.".into());
         }
         let responder = offer.offered_by.opponent();
         let cube_context_before = self.cube_decision_context();
+        // Backfill the offer's scope when responding to a legacy saved match
+        // whose historical offer predates the structured resignation field.
+        let game_number = self.game_number;
+        if let Some(previous_offer) = self.move_history.last_mut().filter(|record| {
+            record.game_number == game_number
+                && record.action_type == "resignation_offer"
+                && record.player == offer.offered_by
+        }) {
+            previous_offer.resignation_level = Some(offer.level);
+        }
         self.turn_index += 1;
         self.move_history.push(TurnRecord {
             game_number: self.game_number,
@@ -598,6 +842,7 @@ impl MatchState {
                 (_, true) => "resignation_accept",
                 (_, false) => "resignation_reject",
             }.into(),
+            resignation_level: Some(offer.level),
             dice: self.dice,
             steps: vec![],
             board_before: Some(self.board.clone()),
@@ -629,8 +874,18 @@ impl MatchState {
         Ok(())
     }
 
-    fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
-        self.score[winner.index()] += pts;
+    pub fn award_game(&mut self, winner: Player, outcome_type: GameOutcomeType, pts: u32) {
+        self.clock.running = false;
+        self.clock.paused = false;
+        // Keep cube.offered_by as the terminal pass marker: OGID encodes a
+        // completed double/Beaver pass with cube action "P". The full offer
+        // and response context is also retained in move_history.
+        self.resignation_offer = None;
+        self.dice = None;
+        // Money Game scores can accumulate indefinitely, and imported match
+        // records may already be near the u32 limit. Never let a completed game
+        // wrap the persisted score back to zero (or panic in debug builds).
+        self.score[winner.index()] = self.score[winner.index()].saturating_add(pts);
         self.last_game_winner = Some((winner, outcome_type, pts));
 
         if self.mode == GameMode::MatchPlay
@@ -643,31 +898,576 @@ impl MatchState {
         }
     }
 
+    pub fn resolve_clock_timeout(&mut self) -> Result<(), String> {
+        let loser = self.clock.timed_out_by.ok_or("Clock has not expired.")?;
+        let winner = loser.opponent();
+        match self.clock.config.timeout_rule {
+            TimeoutRule::ForfeitMatch if self.mode == GameMode::MatchPlay => {
+                self.score[winner.index()] = self.target_score;
+                self.phase = TurnPhase::MatchOver;
+                self.dice = None;
+                self.resignation_offer = None;
+                self.clock.running = false;
+                self.clock.paused = false;
+            }
+            TimeoutRule::PenaltyPoints if self.mode == GameMode::MatchPlay => {
+                let penalty = self.clock.config.timeout_penalty_points.max(1);
+                self.score[winner.index()] = self.score[winner.index()].saturating_add(penalty);
+                if self.score[winner.index()] >= self.target_score {
+                    self.score[winner.index()] = self.target_score;
+                    self.phase = TurnPhase::MatchOver;
+                    self.clock.running = false;
+                    self.clock.paused = false;
+                } else {
+                    if self.score[winner.index()] == self.target_score.saturating_sub(1) {
+                        self.cube_disabled_for_game = true;
+                    }
+                    self.clock.remaining_ms[loser.index()] = self.clock.initial_time_ms / 2;
+                    self.clock.timed_out_by = None;
+                    self.clock.turn_elapsed_ms = 0;
+                    self.clock.delay_remaining_ms = self.clock.config.delay_seconds as u64 * 1000;
+                    self.clock.resume(now_ms(), loser);
+                }
+            }
+            _ => {
+                self.dice = None;
+                self.resignation_offer = None;
+                // Timing out while responding to a Beaver is equivalent to
+                // dropping it: the beaverer wins half of the displayed cube.
+                let points = if self.phase == TurnPhase::BeaverOffered {
+                    (self.cube.value / 2).max(1)
+                } else {
+                    self.cube.value
+                };
+                self.award_game(winner, GameOutcomeType::Normal, points);
+                self.clock.running = false;
+            }
+        }
+        Ok(())
+    }
+
     pub fn start_next_game(&mut self) -> Result<(), String> {
         if self.phase != TurnPhase::GameOver {
             return Err("Current game is not over.".into());
         }
+        if self.mode == GameMode::MatchPlay
+            && (self.target_score == 0
+                || self.score.iter().any(|score| *score >= self.target_score))
+        {
+            return Err("The match is already complete or has an invalid target score.".into());
+        }
         if self.is_crawford {
             self.is_crawford = false;
             self.crawford_used = true;
-        } else if self.mode == GameMode::MatchPlay && self.target_score > 1 && !self.crawford_used {
-            let a_away = self.target_score.saturating_sub(self.score[0]);
-            let b_away = self.target_score.saturating_sub(self.score[1]);
-            if a_away == 1 || b_away == 1 {
-                self.is_crawford = true;
-            }
+        } else if self.mode == GameMode::MatchPlay {
+            self.is_crawford = is_first_crawford_score(
+                self.target_score,
+                self.score,
+                self.crawford_used,
+            );
         }
 
         self.game_number += 1;
         self.turn_index = 0;
         self.board = Board::standard();
         self.cube = CubeState::default();
+        self.cube_disabled_for_game = false;
         self.dice = None;
         self.turn = Player::White;
         self.phase = TurnPhase::OpeningRoll;
         self.last_game_winner = None;
         self.resignation_offer = None;
+        self.clock.reset_for_game(self.target_score, self.turn, now_ms());
         Ok(())
+    }
+}
+
+
+
+#[cfg(test)]
+mod clock_timeout_tests {
+    use super::*;
+    use crate::core::clock::{ClockConfig, ClockMode, ClockState, TimeoutRule};
+
+    #[test]
+    fn cube_response_timeout_is_equivalent_to_passing_the_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.clock.timed_out_by = Some(Player::Black);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn beaver_response_timeout_uses_the_beaver_drop_value_not_the_full_cube() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.cube.value, 4);
+        state.clock.timed_out_by = Some(Player::White);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::Black, GameOutcomeType::Normal, 2)));
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn resignation_response_timeout_awards_the_game_to_the_offerer() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Single).unwrap();
+        state.clock.timed_out_by = Some(Player::Black);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.last_game_winner, Some((Player::White, GameOutcomeType::Normal, 1)));
+        assert_eq!(state.resignation_offer, None);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn wbgf_timeout_forfeits_the_match_not_only_the_current_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.clock = ClockState::new(ClockConfig::wbgf(), 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score, [0, 5]);
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+        state.validate_for_play().unwrap();
+    }
+
+    #[test]
+    fn xg2_game_loss_policy_awards_only_the_current_game() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Bronstein;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::LoseGame;
+        state.clock = ClockState::new(config, 0, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 1);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert!(!state.clock.running);
+    }
+
+
+    #[test]
+    fn xg2_penalty_points_award_score_and_return_half_the_base_time() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::PenaltyPoints;
+        config.timeout_penalty_points = 2;
+        state.clock = ClockState::new(config, 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 2);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.clock.remaining_ms[Player::White.index()], 150_000);
+        assert!(state.clock.running);
+        assert_eq!(state.clock.timed_out_by, None);
+    }
+
+    #[test]
+    fn penalty_points_disable_the_cube_when_the_opponent_reaches_one_away() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.score = [0, 2];
+        let mut config = ClockConfig::default();
+        config.mode = ClockMode::Custom;
+        config.base_time_seconds = 300;
+        config.reserve_per_point_seconds = 0;
+        config.timeout_rule = TimeoutRule::PenaltyPoints;
+        config.timeout_penalty_points = 2;
+        state.clock = ClockState::new(config, 5, Player::White, 1_000).unwrap();
+        state.clock.timed_out_by = Some(Player::White);
+        state.clock.running = false;
+        state.resolve_clock_timeout().unwrap();
+        assert_eq!(state.score[Player::Black.index()], 4);
+        assert!(state.cube_disabled_for_game);
+        assert!(!state.can_double());
+    }
+
+    #[test]
+    fn clock_state_is_backward_compatible_with_legacy_match_json() {
+        let state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut value = serde_json::to_value(state).unwrap();
+        value.as_object_mut().unwrap().remove("clock");
+        value.as_object_mut().unwrap().remove("cube_disabled_for_game");
+        let restored: MatchState = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.clock.config.mode, ClockMode::Disabled);
+    }
+}
+
+#[cfg(test)]
+mod score_saturation_tests {
+    use super::*;
+
+    #[test]
+    fn awarding_a_game_saturates_cumulative_money_game_score_instead_of_wrapping() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.score[Player::White.index()] = u32::MAX - 1;
+
+        state.award_game(Player::White, GameOutcomeType::Normal, 3);
+
+        assert_eq!(state.score[Player::White.index()], u32::MAX);
+        assert_eq!(state.phase, TurnPhase::GameOver);
+    }
+
+    #[test]
+    fn reaching_the_maximum_match_target_does_not_overflow_the_score() {
+        let mut state = MatchState::new(GameMode::MatchPlay, u32::MAX, false, false);
+        state.score[Player::White.index()] = u32::MAX - 1;
+
+        state.award_game(Player::White, GameOutcomeType::Normal, 3);
+
+        assert_eq!(state.score[Player::White.index()], u32::MAX);
+        assert_eq!(state.phase, TurnPhase::MatchOver);
+    }
+}
+
+#[cfg(test)]
+mod play_transition_atomicity_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_board_rejects_normal_and_opening_rolls_without_mutation() {
+        let mut normal = MatchState::new(GameMode::FreePlay, 0, false, false);
+        normal.phase = TurnPhase::NeedRollOrDouble;
+        normal.board.points[0] = i8::MIN;
+        let normal_before = serde_json::to_string(&normal).unwrap();
+        assert!(normal.roll_dice(Some(DiceRoll::new(4, 2).unwrap())).is_err());
+        assert_eq!(serde_json::to_string(&normal).unwrap(), normal_before);
+
+        let mut opening = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opening.board.points[0] = i8::MIN;
+        let opening_before = serde_json::to_string(&opening).unwrap();
+        assert!(opening.roll_opening_dice(Some((6, 2))).is_err());
+        assert_eq!(serde_json::to_string(&opening).unwrap(), opening_before);
+    }
+
+    #[test]
+    fn invalid_injected_roll_does_not_record_no_double_or_mutate_play_state() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let before = serde_json::to_value(&state).unwrap();
+
+        let invalid = DiceRoll { d1: 0, d2: 6 };
+        assert!(state.roll_dice(Some(invalid)).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert!(state.move_history.is_empty());
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.turn, Player::White);
+        assert!(state.dice.is_none());
+    }
+
+    #[test]
+    fn rejected_move_sequence_preserves_board_dice_turn_phase_and_history() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.apply_move(Vec::new()).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert_eq!(state.board, Board::standard());
+        assert_eq!(state.dice, Some(DiceRoll::new(1, 2).unwrap()));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert!(state.move_history.is_empty());
+    }
+
+    #[test]
+    fn empty_move_cannot_bypass_forced_pass_resolution() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 3;
+        for point in 1..=6 {
+            board.set_relative_at(Player::Black, point, 2);
+        }
+        assert!(board.is_valid());
+
+        state.board = board;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let legal = generate_legal_moves(&state.board, state.turn, state.dice.unwrap());
+        assert_eq!(legal.len(), 1);
+        assert!(legal[0].steps.is_empty());
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.apply_move(Vec::new()).is_err());
+
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(1, 2).unwrap()));
+        assert!(state.move_history.is_empty());
+    }
+
+    #[test]
+    fn incomplete_or_mid_sequence_invalid_moves_are_rejected_atomically() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(1, 2).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, state.turn, roll);
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+        let first = legal[0].steps[0];
+
+        let rejected_sequences = [
+            vec![first],
+            vec![first, CheckerStep { from: 25, to: 24, hit: false }],
+        ];
+        for steps in rejected_sequences {
+            let before = serde_json::to_value(&state).unwrap();
+            assert!(state.apply_move(steps).is_err());
+            assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod match_state_validation_tests {
+    use super::*;
+    use crate::core::encode_ogid;
+
+    #[test]
+    fn validates_a_new_match_and_allows_a_tied_opening_roll() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        assert!(state.validate_for_play().is_ok());
+        state.dice = Some(DiceRoll::new(4, 4).unwrap());
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn terminal_checker_board_is_rejected_in_active_play_phases() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.board = Board::empty();
+        state.board.off[Player::White.index()] = 15;
+        state.board.off[Player::Black.index()] = 14;
+        state.board.set_relative_at(Player::Black, 1, 1);
+        assert!(state.board.is_valid());
+        assert!(state.board.is_game_over());
+
+        state.phase = TurnPhase::NeedRollOrDouble;
+        assert!(state.validate_for_play().unwrap_err().contains("terminal checker board"));
+
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(3, 1).unwrap());
+        assert!(state.validate_for_play().unwrap_err().contains("terminal checker board"));
+
+        state.phase = TurnPhase::GameOver;
+        state.dice = None;
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_cube_and_mode_rule_combinations() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.cube.value = 3;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        state.beaver = true;
+        assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn match_target_score_requires_match_over_and_exactly_one_winner() {
+        let mut active = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        active.score[Player::White.index()] = 5;
+        assert!(active.validate_for_play().is_err());
+
+        let mut game_over = active.clone();
+        game_over.phase = TurnPhase::GameOver;
+        assert!(game_over.validate_for_play().is_err());
+
+        let mut valid_match_over = active.clone();
+        valid_match_over.phase = TurnPhase::MatchOver;
+        assert!(valid_match_over.validate_for_play().is_ok());
+
+        let mut both_won = valid_match_over;
+        both_won.score[Player::Black.index()] = 5;
+        assert!(both_won.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn completed_double_pass_retains_terminal_ogid_pass_marker() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+
+        state.respond_double(false, false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.cube.offered_by, Some(Player::White));
+        assert!(state.dice.is_none());
+        assert!(state.resignation_offer.is_none());
+        assert!(state.validate_for_play().is_ok());
+        assert_eq!(encode_ogid(&state).split(':').nth(2).unwrap(), "N0P");
+        assert_eq!(state.move_history.last().unwrap().action_type, "double_pass");
+    }
+
+    #[test]
+    fn completed_beaver_pass_retains_terminal_ogid_pass_marker() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_double().unwrap();
+        state.respond_double(true, true).unwrap();
+        assert_eq!(state.phase, TurnPhase::BeaverOffered);
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
+
+        state.respond_beaver(false).unwrap();
+        assert_eq!(state.phase, TurnPhase::GameOver);
+        assert_eq!(state.cube.offered_by, Some(Player::Black));
+        assert!(state.dice.is_none());
+        assert!(state.resignation_offer.is_none());
+        assert!(state.validate_for_play().is_ok());
+        assert_eq!(encode_ogid(&state).split(':').nth(2).unwrap(), "B2P");
+        assert_eq!(state.move_history.last().unwrap().action_type, "beaver_pass");
+    }
+
+    #[test]
+    fn one_point_match_cannot_enter_crawford() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.is_crawford = true;
+        assert!(state.validate_for_play().unwrap_err().contains("one-point match"));
+    }
+
+    #[test]
+    fn opening_roll_requires_a_centered_one_point_cube() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.cube.value = 2;
+        assert!(state.validate_for_play().unwrap_err().contains("centered one-point cube"));
+
+        let mut owned = MatchState::new(GameMode::FreePlay, 0, false, false);
+        owned.cube.owner = Some(Player::White);
+        assert!(owned.validate_for_play().unwrap_err().contains("centered one-point cube"));
+    }
+
+    #[test]
+    fn rejects_phase_and_transient_state_mismatches() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.dice = Some(DiceRoll::new(2, 5).unwrap());
+        assert!(state.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn cube_offer_phase_requires_responder_turn_and_valid_cube_ownership_and_value() {
+        let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        assert_eq!(valid.turn, Player::Black);
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut wrong_turn = valid.clone();
+        wrong_turn.turn = Player::White;
+        assert!(wrong_turn.validate_for_play().is_err());
+
+        let mut wrong_owner = valid.clone();
+        wrong_owner.cube.owner = Some(Player::Black);
+        assert!(wrong_owner.validate_for_play().is_err());
+
+        let mut max_cube = valid.clone();
+        max_cube.cube.value = 64;
+        assert!(max_cube.validate_for_play().is_err());
+    }
+
+    #[test]
+    fn cube_offer_phase_rejects_crawford_and_match_scores_that_forbid_doubling() {
+        let mut valid = MatchState::new(GameMode::MatchPlay, 7, false, false);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut crawford = valid.clone();
+        crawford.is_crawford = true;
+        assert!(crawford.validate_for_play().is_err());
+
+        let mut too_close_to_target = valid.clone();
+        too_close_to_target.score[Player::White.index()] = 6;
+        assert!(too_close_to_target.validate_for_play().is_err());
+
+        let mut still_doubleable = valid;
+        still_doubleable.score[Player::White.index()] = 5;
+        assert!(still_doubleable.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn beaver_offer_phase_requires_beaverer_owner_opponent_turn_and_valid_value() {
+        let mut valid = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_double().unwrap();
+        valid.respond_double(true, true).unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut wrong_turn = valid.clone();
+        wrong_turn.turn = Player::Black;
+        assert!(wrong_turn.validate_for_play().is_err());
+
+        let mut wrong_owner = valid.clone();
+        wrong_owner.cube.owner = Some(Player::White);
+        assert!(wrong_owner.validate_for_play().is_err());
+
+        let mut too_small = valid.clone();
+        too_small.cube.value = 2;
+        assert!(too_small.validate_for_play().is_err());
+
+        let mut valid_higher_value = valid.clone();
+        valid_higher_value.cube.value = 8;
+        assert!(valid_higher_value.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn pending_backgammon_resignation_requires_a_checker_on_bar_or_in_winner_home() {
+        let mut invalid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        invalid.phase = TurnPhase::NeedRollOrDouble;
+        invalid.board = Board::empty();
+        invalid.board.set_relative_at(Player::White, 1, 15);
+        invalid.board.set_relative_at(Player::Black, 1, 15);
+        invalid.offer_resignation(ResignationLevel::Single).unwrap();
+        invalid.resignation_offer.as_mut().unwrap().level = ResignationLevel::Backgammon;
+        assert!(invalid.validate_for_play().is_err());
+
+        let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.board = Board::empty();
+        valid.board.bar[Player::White.index()] = 1;
+        valid.board.set_relative_at(Player::White, 1, 14);
+        valid.board.set_relative_at(Player::Black, 1, 15);
+        valid.offer_resignation(ResignationLevel::Backgammon).unwrap();
+        assert!(valid.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn rejects_inconsistent_beaver_and_resignation_offers() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, true);
+        state.phase = TurnPhase::BeaverOffered;
+        assert!(state.validate_for_play().is_err());
+
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::ResignationOffered;
+        assert!(state.validate_for_play().is_err());
     }
 }
 
@@ -689,7 +1489,7 @@ mod beaver_tests {
         let mut wrong_turn = MatchState::new(GameMode::MoneyGame, 0, false, true);
         wrong_turn.phase = TurnPhase::NeedRollOrDouble;
         wrong_turn.offer_double().unwrap();
-        wrong_turn.turn = Player::Black;
+        wrong_turn.turn = Player::White;
         let mut invalid_owner = MatchState::new(GameMode::MoneyGame, 0, false, true);
         invalid_owner.phase = TurnPhase::NeedRollOrDouble;
         invalid_owner.offer_double().unwrap();
@@ -800,6 +1600,17 @@ mod beaver_tests {
     }
 
     #[test]
+    fn invalid_custom_roll_is_rejected_without_recording_a_no_double_or_mutating_state() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(state.roll_dice(Some(DiceRoll { d1: 0, d2: 5 })).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        assert!(state.move_history.is_empty());
+    }
+
+    #[test]
     fn invalid_imported_cube_values_cannot_be_doubled() {
         for value in [0, 3, 12, 63] {
             let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
@@ -881,6 +1692,125 @@ mod beaver_tests {
 #[cfg(test)]
 mod resignation_tests {
     use super::*;
+
+    #[test]
+    fn backgammon_resignation_requires_the_winner_to_have_borne_off_no_checkers() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 1, 14);
+        board.set_relative_at(Player::Black, 1, 14);
+        board.bar[Player::White.index()] = 1;
+        board.off[Player::Black.index()] = 1;
+        assert!(board.is_valid());
+
+        let mut offered = MatchState::new(GameMode::FreePlay, 0, false, false);
+        offered.board = board.clone();
+        offered.phase = TurnPhase::NeedRollOrDouble;
+        let before_offer = serde_json::to_value(&offered).unwrap();
+        assert!(offered.offer_resignation(ResignationLevel::Backgammon).is_err());
+        assert_eq!(serde_json::to_value(&offered).unwrap(), before_offer);
+
+        let mut imported = MatchState::new(GameMode::FreePlay, 0, false, false);
+        imported.board = board;
+        imported.phase = TurnPhase::ResignationOffered;
+        imported.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Backgammon,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        let before_response = serde_json::to_value(&imported).unwrap();
+        assert!(imported.respond_resignation(true).is_err());
+        assert_eq!(serde_json::to_value(&imported).unwrap(), before_response);
+    }
+
+    #[test]
+    fn gammon_resignation_is_valid_after_the_winner_has_borne_off_checkers() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 1, 14);
+        board.set_relative_at(Player::White, 2, 1);
+        board.set_relative_at(Player::Black, 1, 14);
+        board.off[Player::Black.index()] = 1;
+        assert!(board.is_valid());
+
+        let mut offered = MatchState::new(GameMode::FreePlay, 0, false, false);
+        offered.board = board.clone();
+        offered.phase = TurnPhase::NeedRollOrDouble;
+        offered.offer_resignation(ResignationLevel::Gammon).unwrap();
+        assert!(offered.validate_for_play().is_ok());
+        offered.respond_resignation(true).unwrap();
+        assert_eq!(
+            offered.last_game_winner,
+            Some((Player::Black, GameOutcomeType::Gammon, 2))
+        );
+
+        // Imported pending offers must obey the same Gammon rule at validation
+        // and response time, not just when created through the live command.
+        let mut imported = MatchState::new(GameMode::FreePlay, 0, false, false);
+        imported.board = board;
+        imported.phase = TurnPhase::ResignationOffered;
+        imported.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Gammon,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        assert!(imported.validate_for_play().is_ok());
+        imported.respond_resignation(true).unwrap();
+        assert_eq!(
+            imported.last_game_winner,
+            Some((Player::Black, GameOutcomeType::Gammon, 2))
+        );
+    }
+
+    #[test]
+    fn resignation_transitions_reject_overlapping_cube_offers_without_mutation() {
+        let mut offering = MatchState::new(GameMode::FreePlay, 0, false, false);
+        offering.phase = TurnPhase::NeedRollOrDouble;
+        offering.cube.offered_by = Some(Player::White);
+        let before_offer = serde_json::to_value(&offering).unwrap();
+        assert!(offering.offer_resignation(ResignationLevel::Single).is_err());
+        assert_eq!(serde_json::to_value(&offering).unwrap(), before_offer);
+
+        let mut responding = MatchState::new(GameMode::FreePlay, 0, false, false);
+        responding.phase = TurnPhase::ResignationOffered;
+        responding.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Single,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        responding.cube.offered_by = Some(Player::White);
+        let before_response = serde_json::to_value(&responding).unwrap();
+        assert!(responding.respond_resignation(true).is_err());
+        assert_eq!(serde_json::to_value(&responding).unwrap(), before_response);
+    }
+
+    #[test]
+    fn active_match_requires_the_first_one_away_game_to_be_crawford() {
+        let one_point_match = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        assert!(one_point_match.validate_for_play().is_ok());
+
+        let mut skipped_crawford = MatchState::new(GameMode::MatchPlay, 3, false, false);
+        skipped_crawford.score = [2, 0];
+        assert!(skipped_crawford.validate_for_play().is_err());
+
+        // Reaching one-away at the end of a game does not retroactively mark
+        // that completed game Crawford; the next game is the Crawford game.
+        let mut game_over = MatchState::new(GameMode::MatchPlay, 3, false, false);
+        game_over.score = [1, 0];
+        game_over.award_game(Player::White, GameOutcomeType::Normal, 1);
+        assert_eq!(game_over.phase, TurnPhase::GameOver);
+        assert!(game_over.validate_for_play().is_ok());
+
+        game_over.start_next_game().unwrap();
+        assert!(game_over.is_crawford);
+        assert!(!game_over.crawford_used);
+        assert!(game_over.validate_for_play().is_ok());
+
+        game_over.award_game(Player::Black, GameOutcomeType::Normal, 1);
+        assert!(game_over.validate_for_play().is_ok());
+        game_over.start_next_game().unwrap();
+        assert!(!game_over.is_crawford);
+        assert!(game_over.crawford_used);
+        assert!(game_over.validate_for_play().is_ok());
+    }
 
     #[test]
     fn current_pending_resignation_with_metadata_survives_normalization() {
@@ -1101,17 +2031,111 @@ mod resignation_tests {
         state.phase = TurnPhase::NeedRollOrDouble;
         assert!(state.offer_resignation(ResignationLevel::Gammon).is_ok());
 
+        let mut opponent_has_borne_off = MatchState::new(GameMode::FreePlay, 0, false, false);
+        opponent_has_borne_off.phase = TurnPhase::NeedRollOrDouble;
+        opponent_has_borne_off.board = Board::empty();
+        opponent_has_borne_off.board.set_relative_at(Player::White, 1, 15);
+        opponent_has_borne_off.board.set_relative_at(Player::Black, 1, 14);
+        opponent_has_borne_off.board.off[Player::Black.index()] = 1;
+        assert!(opponent_has_borne_off.offer_resignation(ResignationLevel::Gammon).is_ok());
+        assert_eq!(opponent_has_borne_off.phase, TurnPhase::ResignationOffered);
+        assert_eq!(
+            opponent_has_borne_off.resignation_offer.map(|offer| offer.level),
+            Some(ResignationLevel::Gammon)
+        );
+        assert!(opponent_has_borne_off.validate_for_play().is_ok());
+
         let mut backgammon = MatchState::new(GameMode::FreePlay, 0, false, false);
         backgammon.phase = TurnPhase::NeedRollOrDouble;
         backgammon.board.bar[Player::White.index()] = 1;
         backgammon.board.points[23] -= 1;
         assert!(backgammon.offer_resignation(ResignationLevel::Backgammon).is_ok());
     }
+
+    #[test]
+    fn pending_gammon_resignation_remains_valid_after_opponent_bears_off() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.board = Board::empty();
+        state.board.set_relative_at(Player::White, 1, 15);
+        state.board.set_relative_at(Player::Black, 1, 14);
+        state.board.off[Player::Black.index()] = 1;
+        state.phase = TurnPhase::ResignationOffered;
+        state.resignation_offer = Some(ResignationOffer {
+            offered_by: Player::White,
+            level: ResignationLevel::Gammon,
+            resume_phase: TurnPhase::NeedRollOrDouble,
+        });
+        assert!(state.validate_for_play().is_ok());
+        state.respond_resignation(true).unwrap();
+        assert_eq!(
+            state.last_game_winner,
+            Some((Player::Black, GameOutcomeType::Gammon, 2))
+        );
+    }
+
+    #[test]
+    fn pending_backgammon_resignation_requires_opponent_to_have_borne_off_none() {
+        let mut valid = MatchState::new(GameMode::FreePlay, 0, false, false);
+        valid.board = Board::empty();
+        valid.board.bar[Player::White.index()] = 1;
+        valid.board.set_relative_at(Player::White, 1, 14);
+        valid.board.set_relative_at(Player::Black, 1, 15);
+        valid.phase = TurnPhase::NeedRollOrDouble;
+        valid.offer_resignation(ResignationLevel::Backgammon).unwrap();
+        assert!(valid.validate_for_play().is_ok());
+
+        let mut invalid = valid;
+        invalid.board.off[Player::Black.index()] = 1;
+        invalid.board.set_relative_at(Player::Black, 1, 14);
+        assert!(invalid.board.is_valid());
+        assert!(invalid.validate_for_play().is_err());
+    }
 }
 
 #[cfg(test)]
 mod forced_pass_tests {
     use super::*;
+
+    #[test]
+    fn imported_need_move_positions_resolve_forced_pass_for_both_players() {
+        for player in [Player::White, Player::Black] {
+            let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+            let mut board = Board::empty();
+            board.bar[player.index()] = 1;
+            board.off[player.index()] = 14;
+            board.off[player.opponent().index()] = 3;
+            for point in 1..=6 {
+                board.set_relative_at(player.opponent(), point, 2);
+            }
+            assert!(board.is_valid());
+
+            state.board = board;
+            state.turn = player;
+            state.phase = TurnPhase::NeedMove;
+            state.dice = Some(DiceRoll::new(1, 2).unwrap());
+
+            assert!(state.resolve_forced_pass_if_needed().unwrap());
+            assert_eq!(state.turn, player.opponent());
+            assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+            assert!(state.dice.is_none());
+            let pass = state.move_history.last().unwrap();
+            assert_eq!(pass.action_type, "pass_no_legal_move");
+            assert_eq!(pass.player, player);
+            assert!(pass.steps.is_empty());
+            assert!(state.validate_for_play().is_ok());
+        }
+    }
+
+    #[test]
+    fn imported_need_move_position_with_legal_moves_is_unchanged() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(!state.resolve_forced_pass_if_needed().unwrap());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+    }
 
     #[test]
     fn blocked_bar_entry_is_recorded_as_a_forced_pass_and_advances_turn() {
@@ -1147,6 +2171,81 @@ mod forced_pass_tests {
         assert!(last.steps.is_empty());
         assert_eq!(last.board_before, Some(original_board));
         assert_eq!(last.board_after, state.board);
+        assert_eq!(last.turn_index, 2);
+        assert_eq!(state.turn_index, 2);
+        assert_eq!(state.move_history.len(), 2);
+    }
+
+    #[test]
+    fn forced_single_die_move_is_accepted_and_advances_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 6, 1);
+        board.set_relative_at(Player::White, 5, -2);
+        board.set_relative_at(Player::White, 3, -2);
+        board.off[Player::White.index()] = 14;
+        board.off[Player::Black.index()] = 11;
+        assert!(board.is_valid());
+
+        state.board = board.clone();
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(2, 1).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert_eq!(legal.len(), 1);
+        assert_eq!(legal[0].steps.len(), 1);
+        assert_eq!(legal[0].steps[0].from, 6);
+        assert_eq!(legal[0].steps[0].to, 4);
+
+        state.apply_move(legal[0].steps.clone()).expect("forced single-die move should commit");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        assert_eq!(state.turn_index, 1);
+        let last = state.move_history.last().expect("forced move should be recorded");
+        assert_eq!(last.action_type, "move");
+        assert_eq!(last.player, Player::White);
+        assert_eq!(last.steps, legal[0].steps);
+        assert_eq!(last.board_before, Some(board));
+        assert_eq!(last.board_after, state.board);
+        state.validate_for_play().expect("next player's state should be valid");
+    }
+
+    #[test]
+    fn partially_playable_doubles_commit_the_maximum_steps_and_advance_turn() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 6, 2);
+        board.set_relative_at(Player::White, 2, -2);
+        board.off[Player::White.index()] = 13;
+        board.off[Player::Black.index()] = 13;
+        assert!(board.is_valid());
+
+        state.board = board.clone();
+        state.turn = Player::White;
+        state.phase = TurnPhase::NeedMove;
+        let roll = DiceRoll::new(2, 2).unwrap();
+        state.dice = Some(roll);
+
+        let legal = generate_legal_moves(&state.board, Player::White, roll);
+        assert!(!legal.is_empty());
+        assert!(legal.iter().all(|sequence| sequence.steps.len() == 2));
+
+        state.apply_move(legal[0].steps.clone()).expect("maximum playable double steps should commit");
+
+        assert_eq!(state.turn, Player::Black);
+        assert_eq!(state.phase, TurnPhase::NeedRollOrDouble);
+        assert_eq!(state.dice, None);
+        assert_eq!(state.turn_index, 1);
+        let last = state.move_history.last().expect("double move should be recorded");
+        assert_eq!(last.action_type, "move");
+        assert_eq!(last.steps.len(), 2);
+        assert_eq!(last.board_before, Some(board));
+        assert_eq!(last.board_after, state.board);
+        state.validate_for_play().expect("next player's state should be valid");
     }
 }
 
@@ -1285,6 +2384,44 @@ mod history_compatibility_tests {
     use super::*;
 
     #[test]
+    fn tied_opening_roll_retries_and_the_next_non_tie_selects_the_winner() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+
+        assert_eq!(state.roll_opening_dice(Some((4, 4))).unwrap(), (4, 4, false));
+        assert_eq!(state.phase, TurnPhase::OpeningRoll);
+        assert_eq!(state.dice, Some(DiceRoll::new(4, 4).unwrap()));
+        assert!(state.validate_for_play().is_ok());
+
+        assert_eq!(state.roll_opening_dice(Some((6, 2))).unwrap(), (6, 2, true));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.phase, TurnPhase::NeedMove);
+        assert_eq!(state.dice, Some(DiceRoll::new(6, 2).unwrap()));
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn invalid_opening_roll_does_not_mutate_the_match_state() {
+        let mut state = MatchState::new(GameMode::FreePlay, 0, false, false);
+        let before = serde_json::to_string(&state).unwrap();
+
+        assert!(state.roll_opening_dice(Some((0, 6))).is_err());
+        assert_eq!(serde_json::to_string(&state).unwrap(), before);
+        assert!(state.validate_for_play().is_ok());
+    }
+
+    #[test]
+    fn white_opening_winner_gets_the_higher_die_first_for_their_turn() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        let (white_die, black_die, resolved) = state
+            .roll_opening_dice(Some((5, 2)))
+            .expect("opening roll should resolve");
+        assert!(resolved);
+        assert_eq!((white_die, black_die), (5, 2));
+        assert_eq!(state.turn, Player::White);
+        assert_eq!(state.dice, Some(DiceRoll::new(5, 2).unwrap()));
+    }
+
+    #[test]
     fn black_opening_winner_gets_the_higher_die_first_for_their_turn() {
         let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
         let (white_die, black_die, resolved) = state
@@ -1313,6 +2450,7 @@ mod history_compatibility_tests {
             turn_index: 1,
             player: Player::White,
             action_type: "move".into(),
+            resignation_level: None,
             dice: Some(DiceRoll::new(1, 2).unwrap()),
             steps: vec![],
             board_before: Some(Board::standard()),
@@ -1437,6 +2575,30 @@ mod next_game_lifecycle_tests {
     }
 
     #[test]
+    fn next_game_rejects_malformed_game_over_state_after_match_target_is_reached() {
+        for score in [[5, 2], [2, 6]] {
+            let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
+            state.score = score;
+            state.phase = TurnPhase::GameOver;
+            let before = serde_json::to_value(&state).unwrap();
+
+            assert!(state.start_next_game().is_err());
+            assert_eq!(serde_json::to_value(&state).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn next_game_rejects_match_play_with_zero_target_without_mutation() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.target_score = 0;
+        state.phase = TurnPhase::GameOver;
+        let before = serde_json::to_value(&state).unwrap();
+
+        assert!(state.start_next_game().is_err());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    }
+
+    #[test]
     fn game_after_crawford_clears_crawford_and_marks_it_used() {
         let mut state = MatchState::new(GameMode::MatchPlay, 5, false, false);
         state.score = [4, 2];
@@ -1496,6 +2658,46 @@ mod scoring_regression_tests {
             .unwrap();
     }
 
+    fn final_black_bearoff_state(
+        mode: GameMode,
+        target_score: u32,
+        cube_value: u32,
+        black_score: u32,
+        white_off: u8,
+        white_bar: u8,
+    ) -> MatchState {
+        let mut state = MatchState::new(mode, target_score, false, false);
+        let mut board = Board::empty();
+        board.off[Player::Black.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 1);
+
+        board.off[Player::White.index()] = white_off;
+        board.bar[Player::White.index()] = white_bar;
+        let white_on_board = 15 - white_off - white_bar;
+        if white_on_board > 0 {
+            board.set_relative_at(Player::Black, 7, -(white_on_board as i8));
+        }
+
+        assert!(board.is_valid());
+        state.board = board;
+        state.turn = Player::Black;
+        state.phase = TurnPhase::NeedMove;
+        state.dice = Some(DiceRoll::new(1, 2).unwrap());
+        state.cube.value = cube_value;
+        state.score[Player::Black.index()] = black_score;
+        state
+    }
+
+    fn bear_off_last_black_checker(state: &mut MatchState) {
+        state
+            .apply_move(vec![CheckerStep {
+                from: 1,
+                to: 0,
+                hit: false,
+            }])
+            .unwrap();
+    }
+
     #[test]
     fn bearoff_scores_normal_gammon_and_backgammon_with_cube_multiplier() {
         let cases = [
@@ -1520,6 +2722,34 @@ mod scoring_regression_tests {
             assert_eq!(
                 state.last_game_winner,
                 Some((Player::White, outcome, points))
+            );
+            assert_eq!(state.phase, TurnPhase::GameOver);
+        }
+    }
+
+    #[test]
+    fn black_bearoff_scores_normal_gammon_and_backgammon_symmetrically() {
+        let cases = [
+            (1, 0, GameOutcomeType::Normal, 2),
+            (0, 0, GameOutcomeType::Gammon, 4),
+            (0, 1, GameOutcomeType::Backgammon, 6),
+        ];
+
+        for (white_off, white_bar, outcome, points) in cases {
+            let mut state = final_black_bearoff_state(
+                GameMode::MoneyGame,
+                0,
+                2,
+                0,
+                white_off,
+                white_bar,
+            );
+            bear_off_last_black_checker(&mut state);
+
+            assert_eq!(state.score[Player::Black.index()], points);
+            assert_eq!(
+                state.last_game_winner,
+                Some((Player::Black, outcome, points))
             );
             assert_eq!(state.phase, TurnPhase::GameOver);
         }
@@ -1559,5 +2789,82 @@ mod scoring_regression_tests {
             match_state.last_game_winner,
             Some((Player::White, GameOutcomeType::Normal, 2))
         );
+    }
+}
+
+
+#[cfg(test)]
+mod resignation_history_tests {
+    use super::*;
+
+    #[test]
+    fn resignation_level_is_kept_on_offer_and_response_records() {
+        let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        state.phase = TurnPhase::NeedRollOrDouble;
+        state.offer_resignation(ResignationLevel::Gammon).unwrap();
+        // Simulate a pre-migration save whose pending offer lacks the new field.
+        state.move_history.last_mut().unwrap().resignation_level = None;
+        state.respond_resignation(false).unwrap();
+        assert_eq!(state.move_history.last().unwrap().resignation_level, Some(ResignationLevel::Gammon));
+    }
+}
+
+
+#[cfg(test)]
+mod exhaustive_crawford_score_matrix_tests {
+    use super::*;
+
+    #[test]
+    fn first_crawford_game_is_selected_for_every_valid_match_score() {
+        for target in 1..=11 {
+            for white in 0..target {
+                for black in 0..target {
+                    let expected = target > 1 && (white + 1 == target || black + 1 == target);
+                    let mut state = MatchState::new(GameMode::MatchPlay, target, false, false);
+                    state.score = [white, black];
+                    state.phase = TurnPhase::GameOver;
+
+                    state.start_next_game().unwrap();
+
+                    assert_eq!(
+                        state.is_crawford,
+                        expected,
+                        "target={target}, score=({white},{black})"
+                    );
+                    assert!(!state.crawford_used);
+                    state.validate_for_play().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn post_crawford_never_reenters_crawford_for_any_valid_match_score() {
+        for target in 2..=11 {
+            for white in 0..target {
+                for black in 0..target {
+                    let mut state = MatchState::new(GameMode::MatchPlay, target, false, false);
+                    state.score = [white, black];
+                    state.phase = TurnPhase::GameOver;
+                    state.is_crawford = true;
+
+                    state.start_next_game().unwrap();
+
+                    assert!(!state.is_crawford, "target={target}, score=({white},{black})");
+                    assert!(state.crawford_used);
+                    state.validate_for_play().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_point_match_never_schedules_a_crawford_game() {
+        let mut state = MatchState::new(GameMode::MatchPlay, 1, false, false);
+        state.phase = TurnPhase::GameOver;
+        state.start_next_game().unwrap();
+        assert!(!state.is_crawford);
+        assert!(!state.crawford_used);
+        state.validate_for_play().unwrap();
     }
 }

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { EngineInfo, EngineKind, HintAnalysisResult, RolloutProfile, RolloutResult } from "../types/game";
 import type { HedgeHogModelId } from "../engine/hedgehog";
 
@@ -13,6 +13,8 @@ interface HintPanelProps {
   onEnginePathInputChange: (val: string) => void;
   onSaveEnginePath: () => void;
   hintResult: HintAnalysisResult | null;
+  onOpenTutorSettings?: () => void;
+  onDismissHint?: () => void;
   selectedMoveIdx?: number;
   onSelectMoveIdx?: (idx: number) => void;
   isAnalyzing: boolean;
@@ -20,6 +22,8 @@ interface HintPanelProps {
   engineBusy?: boolean;
   lookaheadRolls: number;
   onLookaheadChange: (val: number) => void;
+  equityPrecision?: 1 | 2 | 3 | 4;
+  moveListDensity?: "compact" | "detailed";
   onAnalyze: () => void;
   onCancel: () => void;
   analysisError: string | null;
@@ -30,27 +34,28 @@ interface HintPanelProps {
   onRolloutTrialsChange?: (trials: number) => void;
   onResetRollout?: () => void;
   rolloutLastProfile?: RolloutProfile | null;
+  /** Tutor mode already previews the selected move on the board; avoid duplicating its move list. */
+  hideMoveList?: boolean;
+  /** Render as an unboxed subsection of the Tutor card. */
+  embedded?: boolean;
   onCancelRollout: () => void;
 }
 
 export const HintPanel: React.FC<HintPanelProps> = ({
   activeEngine,
-  hedgehogModel,
-  onHedgehogModelChange,
-  onEngineChange,
   uiMode,
   engineInfo,
-  enginePathInput,
-  onEnginePathInputChange,
-  onSaveEnginePath,
   hintResult,
+  onOpenTutorSettings,
+  onDismissHint,
   selectedMoveIdx = 0,
   onSelectMoveIdx,
   isAnalyzing,
   canAnalyze,
   engineBusy = false,
   lookaheadRolls,
-  onLookaheadChange,
+  equityPrecision,
+  moveListDensity = "detailed",
   onAnalyze,
   onCancel,
   analysisError,
@@ -62,86 +67,49 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   onRolloutTrialsChange = () => {},
   onResetRollout = () => {},
   rolloutLastProfile = null,
+  hideMoveList = false,
+  embedded = false,
 }) => {
+  const [displayHintResult, setDisplayHintResult] = useState(hintResult);
+  useEffect(() => {
+    if (hintResult) setDisplayHintResult(hintResult);
+  }, [hintResult]);
+
   const isHedgeHog = activeEngine === "hedgehog";
   const isReady = isHedgeHog || (engineInfo?.capabilities.is_ready ?? false);
   const canResumeRollout = Boolean(rolloutResult?.stopped_reason.includes("Paused / Cancelled"));
 
   return (
-    <div className="panel hint-panel">
+    <div className={embedded ? "hint-panel hint-panel-embedded" : "panel hint-panel sidebar-card"}>
       <div className="hint-header">
-        <h3>{uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
-        <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
-          {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
-        </span>
+        <h3>{embedded ? "Hint" : uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
+        {embedded && (
+          <span className="hint-header-actions">
+            {onOpenTutorSettings && (
+              <button type="button" className="btn-small hint-header-btn" aria-label="تنظیمات مربی" title="تنظیمات مربی" data-testid="hint-gear" onClick={onOpenTutorSettings}>⚙</button>
+            )}
+            {onDismissHint && hintResult && (
+              <button type="button" className="btn-small hint-header-btn" data-testid="hint-dismiss" onClick={onDismissHint}>Dismiss</button>
+            )}
+          </span>
+        )}
+        {!embedded && (
+          <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
+            {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}
+          </span>
+        )}
       </div>
-      <label className="analysis-engine-select">
-        موتور تحلیل
-        <select value={activeEngine} onChange={(e) => onEngineChange(e.target.value as EngineKind)} disabled={isAnalyzing || engineBusy}>
-          <option value="auto">خودکار (GNUbg / ابتکاری)</option>
-          <option value="gnubg">GNU Backgammon</option>
-          <option value="heuristic">موتور ابتکاری داخلی</option>
-          <option value="hedgehog">HedgeHog محلی (FOX / Aureus · ۲-ply)</option>
-        </select>
-      </label>
 
-      {isHedgeHog && (
-        <label className="analysis-engine-select">
-          مدل عصبی محلی
-          <select value={hedgehogModel} onChange={(e) => onHedgehogModelChange(e.target.value as HedgeHogModelId)} disabled={isAnalyzing || engineBusy}>
-            <option value="fox">FOX v1.0 — سریع و قدرتمند</option>
-            <option value="aureus">Aureus v0.12 — قوی‌تر، اما کندتر</option>
-          </select>
-        </label>
-      )}
-
-      {uiMode === "expert" && (
-        <>
-          <div className="engine-meta">
-            <div>
-              <strong>موتور:</strong>{" "}
-              {isHedgeHog ? "HedgeHog WebAssembly" : engineInfo?.capabilities.display_name ?? "GNU Backgammon (External)"}
-            </div>
-            <div>
-              <strong>نسخه:</strong>{" "}
-              {isHedgeHog ? (hedgehogModel === "aureus" ? "Aureus v0.12 · ۲-ply max" : "Fox v1.0 · ۲-ply max") : engineInfo?.capabilities.version ?? "Unavailable"}
-            </div>
-          </div>
-
-          {!isHedgeHog && <div className="engine-path-row">
-            <input
-              type="text"
-              placeholder="مسیر gnubg-cli.exe (در صورت خالی‌بودن، تشخیص خودکار)"
-              value={enginePathInput}
-              onChange={(e) => onEnginePathInputChange(e.target.value)}
-            />
-            <button onClick={onSaveEnginePath}>ثبت مسیر</button>
-          </div>}
-        </>
-      )}
-
-      {!isReady && (
+      {!embedded && !isReady && (
         <p className="muted">
           GNU Backgammon شناسایی نشد؛ تحلیل حرکت و شبیه‌سازی با موتور ابتکاری داخلی انجام می‌شود. برای محاسبهٔ Equity با شبکهٔ عصبی، gnubg-cli.exe را نصب کنید.
         </p>
       )}
 
-      {isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
+      {!embedded && isHedgeHog && <p className="muted">HedgeHog با فایل‌های WebAssembly همراه برنامه و به‌صورت محلی اجرا می‌شود. عمق نسخهٔ عمومی حداکثر ۲-ply است.</p>}
 
-      <div className="analyze-controls">
-        {isHedgeHog ? (
-          <span className="muted">عمق ثابت: HedgeHog {hedgehogModel === "aureus" ? "Aureus" : "Fox"} · ۲-ply</span>
-        ) : (
-          <label title="GNUbg: صفر-ply = شبکهٔ عصبی ثابت؛ ۱ و ۲-ply با نگاه به حرکت‌های بعدی همراه‌اند">
-            عمق:
-            <select value={lookaheadRolls} onChange={(e) => onLookaheadChange(Number(e.target.value))} disabled={isAnalyzing || engineBusy}>
-              <option value={0}>۰-ply (شبکهٔ عصبی ثابت)</option>
-              <option value={1}>۱-ply</option>
-              <option value={2}>۲-ply</option>
-            </select>
-          </label>
-        )}
-
+      {!embedded && <div className="analyze-controls">
+        <span className="muted">عمق: {isHedgeHog ? "۲-ply ثابت" : lookaheadRolls + "-ply"}</span>
         {!isAnalyzing ? (
           <button
             className="btn-primary"
@@ -155,32 +123,35 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             لغو
           </button>
         )}
-      </div>
+      </div>}
 
-      {analysisError && <div className="alert alert-error">{analysisError}</div>}
+      {!embedded && analysisError && <div className="alert alert-error">{analysisError}</div>}
 
-      {hintResult && (
-        <div className="hint-results">
-          {(hintResult.engine_id === "heuristic-internal" ||
-            hintResult.moves[0]?.equity_kind === "Heuristic") && (
+      {(displayHintResult || isAnalyzing) && (
+        <div className={`hint-results${isAnalyzing ? " hint-results-refreshing" : ""}`} aria-busy={isAnalyzing}>
+          {isAnalyzing && <div className="hint-refresh-indicator" role="status">در حال به‌روزرسانی داده‌های تحلیل…</div>}
+          {!displayHintResult && isAnalyzing && <div className="hint-refresh-placeholder" /> }
+          {displayHintResult && <>
+          {(displayHintResult.engine_id === "heuristic-internal" ||
+            displayHintResult.moves[0]?.equity_kind === "Heuristic") && (
             <p className="muted" role="status">
               Heuristic fallback: move ordering only. Win probabilities and equity are unavailable
               without a neural-network engine, so no numerical equity is displayed.
             </p>
           )}
-          <div className="hint-stats-bar">
+          {!embedded && <div className="hint-stats-bar">
             <span>
-              <strong>عمق:</strong> {hintResult.native_ply_label}
+              <strong>عمق:</strong> {displayHintResult.native_ply_label}
             </span>
             <span>
-              <strong>زمان:</strong> {hintResult.elapsed_ms} ms
+              <strong>زمان:</strong> {displayHintResult.elapsed_ms} ms
             </span>
-          </div>
+          </div>}
 
-          {hintResult.engine_id !== "heuristic-internal" &&
-            hintResult.moves[0]?.equity_kind !== "Heuristic" &&
+          {displayHintResult.engine_id !== "heuristic-internal" &&
+            displayHintResult.moves[0]?.equity_kind !== "Heuristic" &&
             (() => {
-              const active = hintResult.moves[selectedMoveIdx] ?? hintResult.moves[0];
+              const active = displayHintResult.moves[selectedMoveIdx] ?? displayHintResult.moves[0];
               if (!active) return null;
               return (
               <div className="hh-prob-grid">
@@ -193,25 +164,25 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               );
             })()}
 
-          <div className="hint-table-wrap">
-            <table className="hint-table">
+          {!hideMoveList && <div className="hint-table-wrap">
+            <table className={`hint-table hint-table-${moveListDensity}`}>
               <thead>
                 <tr>
                   <th>#</th>
                   <th>حرکت</th>
                   <th>
-                    {hintResult.moves[0]?.equity_kind === "Heuristic"
+                    {displayHintResult.moves[0]?.equity_kind === "Heuristic"
                       ? "رتبهٔ حرکت"
-                      : hintResult.moves[0]?.equity_kind === "MWC"
+                      : displayHintResult.moves[0]?.equity_kind === "MWC"
                         ? "MWC / اختلاف"
-                        : hintResult.moves[0]?.equity_kind === "Cubeless"
+                        : displayHintResult.moves[0]?.equity_kind === "Cubeless"
                           ? "بدون کیوب / اختلاف"
                           : "Equity / اختلاف"}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {hintResult.moves.map((m, idx) => (
+                {displayHintResult.moves.map((m, idx) => (
                   <tr
                     key={m.rank}
                     className={`hint-row-click ${idx === selectedMoveIdx ? "hint-row-active" : ""}`}
@@ -233,22 +204,25 @@ export const HintPanel: React.FC<HintPanelProps> = ({
                         ? "—"
                         : m.equity_kind === "MWC"
                           ? idx === 0 || m.equity_diff == null
-                            ? `${m.engine_equity.toFixed(2)}%`
-                            : `(-${m.equity_diff.toFixed(2)}%)`
+                            ? <bdi dir="ltr">{`${m.engine_equity.toFixed(equityPrecision ?? 2)}%`}</bdi>
+                            : <bdi dir="ltr">{`−${m.equity_diff.toFixed(equityPrecision ?? 2)}%`}</bdi>
                           : idx === 0 || m.equity_diff == null
-                            ? `${(m.engine_equity >= 0 ? "+" : "") + m.engine_equity.toFixed(3)}`
-                            : `(-${m.equity_diff.toFixed(3)})`}
+                            ? <bdi dir="ltr">{`${m.engine_equity >= 0 ? "+" : ""}${m.engine_equity.toFixed(equityPrecision ?? 3)}`}</bdi>
+                            : <bdi dir="ltr">{`−${m.equity_diff.toFixed(equityPrecision ?? 3)}`}</bdi>}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
+          </>}
         </div>
       )}
 
-      {uiMode === "expert" && (
-        <div className="rollout-box">
+      {!embedded && uiMode === "expert" && (
+        <details className="hint-advanced-settings">
+          <summary>شبیه‌سازی و تحلیل پیشرفته</summary>
+          <div className="rollout-box">
           <div className="rollout-actions">
             <strong title="شبیه‌سازی مونت‌کارلو با heuristic-playout-v1 (نه شبکهٔ عصبی آموزش‌دیده)">
               شبیه‌سازی (موتور ابتکاری):
@@ -313,7 +287,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </details>
       )}
     </div>
   );

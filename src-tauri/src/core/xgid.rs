@@ -28,8 +28,8 @@ fn char_to_count(c: char) -> Result<i8, String> {
 /// `XGID=<26-chars>:<cube_pow>:<cube_owner>:<turn>:<dice>:<score_w>:<score_b>:<crawford_jacoby>:<match_len>:<max_cube>`
 ///
 /// Note: Standard XGID has no dedicated field for an unresolved `TurnPhase::OpeningRoll`.
-/// During `OpeningRoll`, `dice` is encoded as `"00"` (or the tied opening dice if tied),
-/// and `decode_xgid` maps positions with/without dice to `NeedMove` / `NeedRollOrDouble`.
+/// During `OpeningRoll`, `dice` is encoded as `"00"` (or the tied opening dice if tied).
+/// Decoding infers terminal GameOver/MatchOver phases from the board and match score.
 pub fn encode_xgid(state: &MatchState) -> String {
     let mut chars = String::with_capacity(26);
     chars.push(count_to_char(-(state.board.bar[1] as i8))); // Black bar
@@ -122,29 +122,35 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
     board.off[1] = (15 - b_on_board) as u8;
 
     let cube_pow: u32 = parts[1].parse().map_err(|_| "Invalid cube power")?;
-    let cube_val = 1u32 << cube_pow.min(6);
+    if cube_pow > 6 {
+        return Err("XGID cube power must be between 0 and 6.".into());
+    }
+    let cube_val = 1u32 << cube_pow;
     let cube_owner = match parts[2].parse::<i8>().map_err(|_| "Invalid cube owner")? {
+        0 => None,
         1 => Some(Player::White),
         -1 => Some(Player::Black),
-        _ => None,
+        _ => return Err("XGID cube owner must be -1, 0, or 1.".into()),
     };
 
     let turn = match parts[3].parse::<i8>().map_err(|_| "Invalid turn")? {
         -1 => Player::Black,
-        _ => Player::White,
+        1 => Player::White,
+        _ => return Err("XGID turn must be -1 or 1.".into()),
     };
 
-    let dice = if parts[4] == "00" || parts[4] == "D" || parts[4].len() != 2 {
-        None
-    } else {
-        let d_chars: Vec<char> = parts[4].chars().collect();
-        let d1 = d_chars[0].to_digit(10).ok_or("Invalid die 1")? as u8;
-        let d2 = d_chars[1].to_digit(10).ok_or("Invalid die 2")? as u8;
-        if d1 == 0 && d2 == 0 {
-            None
-        } else {
+    let dice = match parts[4] {
+        "00" | "D" => None,
+        value if value.len() == 2 && value.is_ascii() => {
+            let bytes = value.as_bytes();
+            if !bytes[0].is_ascii_digit() || !bytes[1].is_ascii_digit() {
+                return Err("XGID dice must be 00, D, or two digits from 1 to 6.".into());
+            }
+            let d1 = bytes[0] - b'0';
+            let d2 = bytes[1] - b'0';
             Some(DiceRoll::new(d1, d2)?)
         }
+        _ => return Err("XGID dice must be 00, D, or two digits from 1 to 6.".into()),
     };
 
     let score_w: u32 = parts[5].parse().map_err(|_| "Invalid White score")?;
@@ -157,6 +163,14 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
     } else {
         GameMode::MoneyGame
     };
+    let valid_cj_flag = match mode {
+        GameMode::MatchPlay => cj_flag <= 1,
+        GameMode::MoneyGame => cj_flag <= 3,
+        GameMode::FreePlay => false,
+    };
+    if !valid_cj_flag {
+        return Err("Invalid XGID Crawford/Jacoby/Beaver flag for the selected game mode.".into());
+    }
 
     let mut state = MatchState::new(
         mode,
@@ -174,11 +188,114 @@ pub fn decode_xgid(xgid: &str) -> Result<MatchState, String> {
     state.dice = dice;
     state.score = [score_w, score_b];
     state.is_crawford = mode == GameMode::MatchPlay && cj_flag == 1;
-    state.phase = if dice.is_some() {
+    state.phase = if mode == GameMode::MatchPlay
+        && (score_w >= target_score || score_b >= target_score)
+    {
+        TurnPhase::MatchOver
+    } else if state.board.is_game_over() {
+        if dice.is_some() {
+            return Err("A terminal XGID checker board cannot contain active dice.".into());
+        }
+        TurnPhase::GameOver
+    } else if dice.is_some() {
         TurnPhase::NeedMove
     } else {
         TurnPhase::NeedRollOrDouble
     };
 
+    state.validate_for_play()?;
     Ok(state)
+}
+
+
+#[cfg(test)]
+mod strict_parser_tests {
+    use super::*;
+
+    fn valid_xgid() -> String {
+        encode_xgid(&MatchState::new(GameMode::MoneyGame, 0, false, false))
+    }
+
+    fn replace_field(xgid: &str, index: usize, value: &str) -> String {
+        let mut fields: Vec<String> = xgid
+            .strip_prefix("XGID=")
+            .unwrap()
+            .split(':')
+            .map(str::to_owned)
+            .collect();
+        fields[index] = value.to_owned();
+        format!("XGID={}", fields.join(":"))
+    }
+
+    #[test]
+    fn rejects_cube_powers_above_the_supported_limit() {
+        let xgid = replace_field(&valid_xgid(), 1, "7");
+        assert!(decode_xgid(&xgid).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_cube_owners_and_turn_values() {
+        let base = valid_xgid();
+        assert!(decode_xgid(&replace_field(&base, 2, "2")).is_err());
+        assert!(decode_xgid(&replace_field(&base, 3, "0")).is_err());
+    }
+
+    #[test]
+    fn accepts_only_explicit_no_dice_markers_or_two_valid_dice() {
+        let base = valid_xgid();
+        for malformed in ["", "0", "0x", "70", "77", "123", "  "] {
+            assert!(
+                decode_xgid(&replace_field(&base, 4, malformed)).is_err(),
+                "unexpectedly accepted dice field {malformed:?}"
+            );
+        }
+        assert!(decode_xgid(&replace_field(&base, 4, "00")).is_ok());
+        assert!(decode_xgid(&replace_field(&base, 4, "D")).is_ok());
+
+        let mut rolled = replace_field(&base, 4, "65");
+        assert!(decode_xgid(&rolled).is_ok());
+        rolled = replace_field(&base, 4, "12");
+        assert!(decode_xgid(&rolled).is_ok());
+    }
+
+    #[test]
+    fn infers_terminal_game_and_match_phases_from_xgid_position() {
+        let mut finished_game = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        finished_game.board = Board::empty();
+        finished_game.board.off[Player::White.index()] = 15;
+        finished_game.board.off[Player::Black.index()] = 14;
+        finished_game.board.set_relative_at(Player::Black, 1, 1);
+        finished_game.phase = TurnPhase::GameOver;
+        let decoded_game = decode_xgid(&encode_xgid(&finished_game)).unwrap();
+        assert_eq!(decoded_game.phase, TurnPhase::GameOver);
+        assert_eq!(decoded_game.board, finished_game.board);
+
+        let mut finished_match = MatchState::new(GameMode::MatchPlay, 5, false, false);
+        finished_match.score[Player::White.index()] = 5;
+        finished_match.phase = TurnPhase::MatchOver;
+        let decoded_match = decode_xgid(&encode_xgid(&finished_match)).unwrap();
+        assert_eq!(decoded_match.phase, TurnPhase::MatchOver);
+    }
+
+    #[test]
+    fn rejects_terminal_xgid_positions_that_still_contain_dice() {
+        let mut terminal = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        terminal.board = Board::empty();
+        terminal.board.off[Player::White.index()] = 15;
+        terminal.board.off[Player::Black.index()] = 14;
+        terminal.board.set_relative_at(Player::Black, 1, 1);
+        terminal.phase = TurnPhase::GameOver;
+        let encoded = encode_xgid(&terminal);
+        let with_dice = replace_field(&encoded, 4, "31");
+        assert!(decode_xgid(&with_dice).unwrap_err().contains("terminal XGID"));
+    }
+
+    #[test]
+    fn rejects_mode_incompatible_flag_bits() {
+        let base = valid_xgid();
+        assert!(decode_xgid(&replace_field(&base, 7, "4")).is_err());
+
+        let match_play = encode_xgid(&MatchState::new(GameMode::MatchPlay, 5, false, false));
+        assert!(decode_xgid(&replace_field(&match_play, 7, "2")).is_err());
+    }
 }
