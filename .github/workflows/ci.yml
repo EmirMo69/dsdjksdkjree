@@ -1,6 +1,13 @@
 name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 
 on:
+  workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "Build and test the Windows installer"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [ main, master ]
   pull_request:
