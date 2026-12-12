@@ -1,5 +1,5 @@
-import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchState } from "../types/game";
-import type { HedgeHogCubeDecision } from "./hedgehog";
+import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchSnapshot, MatchState } from "../types/game";
+import type { HedgeHogCubeContext, HedgeHogCubeDecision, HedgeHogCubeOwner } from "./hedgehog";
 
 export function getCubeDecisionPositionKey(state: MatchState): string {
   return JSON.stringify({
@@ -19,6 +19,61 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
     cube: { value: state.cube.value, owner: state.cube.owner, offered_by: state.cube.offered_by },
     dice: state.dice,
   });
+}
+
+export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHogCubeContext {
+  const { state } = snapshot;
+  const offerer = state.cube.offered_by;
+  if (state.phase !== "CubeOffered" || !offerer || offerer === state.turn) {
+    throw new Error("A pending opponent cube offer is required for shouldTake.");
+  }
+  if (state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
+    throw new Error("HedgeHog shouldTake supports Match Play and Money Game positions only.");
+  }
+  if (state.dice !== null || state.cube.value < 1 || state.cube.value > 64 ||
+      !Number.isInteger(Math.log2(state.cube.value)) ||
+      (state.cube.owner !== null && state.cube.owner !== offerer)) {
+    throw new Error("The pending offer does not contain a valid pre-double cube context.");
+  }
+
+  const fields = snapshot.ogid.split(":");
+  const cubeField = fields[2] ?? "";
+  if (fields.length < 10 || cubeField.length !== 3 || cubeField[2] !== "O" ||
+      fields[3] !== "" || fields[4] !== (offerer === "White" ? "W" : "B") ||
+      fields[5] !== "D") {
+    throw new Error("The pending-offer OGID is not in the expected pre-double offer state.");
+  }
+  const ownerChar = state.cube.owner === null ? "N" : state.cube.owner === "White" ? "W" : "B";
+  const cubePower = Math.log2(state.cube.value);
+  const matchLength = state.mode === "MatchPlay" ? state.target_score : 0;
+  const matchLengthField = `${matchLength}${state.is_crawford ? "C" : ""}`;
+  if (cubeField[0] !== ownerChar || Number(cubeField[1]) !== cubePower ||
+      Number(fields[6]) !== state.score[0] || Number(fields[7]) !== state.score[1] ||
+      fields[8] !== matchLengthField || Number(fields[9]) !== state.turn_index) {
+    throw new Error("The pending-offer OGID does not match the live pre-double cube and match state.");
+  }
+
+  // encode_ogid marks a pending offer as [owner][pre-double value]O / D.
+  // shouldTake needs that exact board with the offer marker removed, before
+  // the cube changes, and with the responder (state.turn) on roll.
+  fields[2] = `${cubeField.slice(0, 2)}N`;
+  fields[3] = "";
+  fields[5] = "C";
+
+  const responderIndex = state.turn === "White" ? 0 : 1;
+  const cubeOwner: HedgeHogCubeOwner = state.cube.owner === null
+    ? "center"
+    : state.cube.owner === state.turn ? "self" : "opponent";
+
+  return {
+    ogid: fields.join(":"),
+    cubeValue: state.cube.value,
+    cubeOwner,
+    matchLength,
+    myScore: state.score[responderIndex],
+    oppScore: state.score[1 - responderIndex],
+    isCrawford: state.is_crawford,
+  };
 }
 
 export type CubeDecisionMetadata = Pick<CubeOfferAdvice, "decision_match_id" | "decision_game_number" | "decision_turn_index" | "decision_player" | "position_key">;

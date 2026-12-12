@@ -1336,6 +1336,12 @@ body, button, select, input, textarea {
 .tutor-cube-card { min-height: 9.5rem; display: flex; flex-direction: column; }
 .tutor-cube-card-body { display: flex; flex-direction: column; gap: 6px; }
 .tutor-cube-card-body > :not(.tutor-cube-empty) ~ .tutor-cube-empty { display: none; }
+.cube-response-advice { display: flex; flex-direction: column; justify-content: center; gap: 7px; min-height: 7rem; }
+.cube-response-advice-content { display: flex; flex-direction: column; gap: 7px; font-size: 12px; line-height: 1.5; }
+.cube-response-advice-content > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cube-response-action { font-size: 15px; font-weight: 800; line-height: 1.4; }
+.cube-response-action--take { color: var(--accent); }
+.cube-response-action--pass { color: #ef4444; }
 
 /* Embedded Hint table: LTR, fixed columns, no ugly scrollbar. */
 .hint-panel-embedded .hint-table-wrap { direction:ltr; max-height:none; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:#4a3f35 transparent; }

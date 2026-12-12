@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   getMoves: vi.fn(),
   getCubeDecision: vi.fn(),
+  shouldTake: vi.fn(),
   interrupt: vi.fn(),
   interruptSingle: vi.fn(),
   dispose: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("./engine/hedgehog", () => ({
     preloadModel: mocks.preloadModel,
     getMoves: mocks.getMoves,
     getCubeDecision: mocks.getCubeDecision,
+    shouldTake: mocks.shouldTake,
   },
   hedgeHogSharded: {
     interrupt: mocks.interrupt,
@@ -186,6 +188,7 @@ beforeEach(() => {
   mocks.invoke.mockReset();
   mocks.getMoves.mockReset().mockResolvedValue([]);
   mocks.getCubeDecision.mockReset();
+  mocks.shouldTake.mockReset();
   mocks.interrupt.mockReset();
   mocks.interruptSingle.mockReset();
   mocks.dispose.mockReset();
@@ -381,7 +384,7 @@ describe("Play integration", () => {
     });
   });
 
-  it("shows separate pre-response, actual Take and Pass MWC labels for Match Play cube advice", async () => {
+  it("keeps the cube response card mounted and shows only HedgeHog Take plus responder MWC probabilities", async () => {
     window.localStorage.setItem("bg_tutor_mode", "tutor");
     window.localStorage.setItem("bg_vs_computer", "true");
     currentSnapshot = makeSnapshot({
@@ -391,35 +394,88 @@ describe("Play integration", () => {
       turn: "White",
       phase: "CubeOffered",
       cube: { value: 2, owner: null, offered_by: "Black" },
+      turn_index: 0,
     });
-    const advice = {
-      recommended_action: "Take",
-      take_equity: 0.12,
-      pass_equity: 0.08,
-      beaver_equity: null,
-      equity_loss_emg: 0,
-      match_mwc_before: 0.61,
-      match_mwc_after_take: 0.67,
-      match_mwc_after_pass: 0.54,
-      match_mwc_status: "Exact",
-      match_mwc_met: "Kazaross-XG2",
-      explanation_fa: "Take is preferred.",
-      lookahead_rolls: 2,
-      elapsed_ms: 12,
-      engine_version: "GNUbg",
-    };
-    const previousImplementation = mocks.invoke.getMockImplementation();
-    mocks.invoke.mockImplementation(async (command: string, args?: any) => {
-      if (command === "get_cube_response_advice") return advice;
-      return previousImplementation?.(command, args);
+    currentSnapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:N1O::B:D:2:3:7:0";
+    mocks.shouldTake.mockResolvedValue({
+      shouldTake: true,
+      takePoint: 0.2564574182033539,
+      winProb: 0.4988517165184021,
+      equity: -0.01828974485397339,
+      cubeDisabled: false,
     });
 
     render(<App />);
-    expect(await screen.findByText(/شانس برد مسابقه در صورت Take/)).toBeTruthy();
-    expect(screen.getByText(/پیش از پاسخ/)).toBeTruthy();
-    expect(screen.getByText(/شانس برد مسابقه در صورت Pass/)).toBeTruthy();
-    expect(screen.queryByText(/شانس برد مسابقهٔ شما با Take/)).toBeNull();
-    expect(screen.getByText("67.0٪")).toBeTruthy();
+    const card = await screen.findByTestId("cube-response-advice");
+    const action = await screen.findByTestId("cube-response-action");
+    expect(action.textContent).toBe("Take");
+    expect(action.className).toContain("cube-response-action--take");
+    expect(card.textContent).toContain("Win probability:");
+    expect(card.textContent).toContain("49.9% MWC");
+    expect(card.textContent).toContain("Take point:");
+    expect(card.textContent).toContain("25.6% MWC");
+    expect(card.textContent).not.toContain("EMG");
+    expect(card.textContent).not.toContain("GNUbg");
+    expect(card.textContent).not.toContain("توضیح");
+    expect(mocks.shouldTake).toHaveBeenCalledWith({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::B:C:2:3:7:0",
+      cubeValue: 2,
+      cubeOwner: "center",
+      matchLength: 7,
+      myScore: 2,
+      oppScore: 3,
+      isCrawford: false,
+    }, expect.any(String));
+    expect(mocks.invoke).not.toHaveBeenCalledWith("get_cube_response_advice");
+  });
+
+  it("shows Pass in red with Money Game win probability and the pre-double opponent-owned cube", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    currentSnapshot = makeSnapshot({
+      mode: "MoneyGame",
+      target_score: 0,
+      score: [0, 0],
+      turn: "White",
+      phase: "CubeOffered",
+      cube: { value: 1, owner: "Black", offered_by: "Black" },
+      turn_index: 0,
+    });
+    currentSnapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:B0O::B:D:0:0:0:0";
+    mocks.shouldTake.mockResolvedValue({
+      shouldTake: false,
+      takePoint: 0.3800729811191559,
+      winProb: 0.2303546518087387,
+      equity: -1.0691380500793457,
+      cubeDisabled: false,
+    });
+
+    render(<App />);
+    const card = await screen.findByTestId("cube-response-advice");
+    const action = await screen.findByTestId("cube-response-action");
+    expect(action.textContent).toBe("Pass");
+    expect(action.className).toContain("cube-response-action--pass");
+    expect(card.textContent).toContain("Win probability:");
+    expect(card.textContent).toContain("23.0%");
+    expect(card.textContent).toContain("Take point:");
+    expect(card.textContent).toContain("38.0%");
+    expect(card.textContent).not.toContain("MWC");
+    expect(mocks.shouldTake).toHaveBeenCalledWith({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:B0N::B:C:0:0:0:0",
+      cubeValue: 1,
+      cubeOwner: "opponent",
+      matchLength: 0,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    }, expect.any(String));
+  });
+
+  it("keeps the cube response card mounted while no cube offer is pending", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    render(<App />);
+    const card = await screen.findByTestId("cube-response-advice");
+    expect(card.textContent).toContain("در انتظار پیشنهاد کیوب");
+    expect(screen.queryByTestId("cube-response-action")).toBeNull();
   });
 
   it("shows the Tutor button only above Hands-off and keeps the three coaching levels", async () => {

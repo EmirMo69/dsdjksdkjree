@@ -8,8 +8,8 @@ import { PracticePanel } from "./components/PracticePanel";
 import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
-import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove, HedgeHogShouldTake } from "./engine/hedgehog";
+import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, shouldShowTutorBestMoveArrows, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
@@ -48,7 +48,6 @@ import {
   CheckerStep,
   ClockMode,
   ClockState,
-  CubeResponseAdvice,
   CubeOfferAdvice,
   EngineInfo,
   EngineKind,
@@ -161,7 +160,7 @@ export function App() {
     positionOgid: string;
   } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
-  const [cubeResponseAdvice, setCubeResponseAdvice] = useState<CubeResponseAdvice | null>(null);
+  const [cubeResponseAdvice, setCubeResponseAdvice] = useState<(HedgeHogShouldTake & { winProb: number; takePoint: number }) | null>(null);
   const [cubeAdviceLoading, setCubeAdviceLoading] = useState(false);
   const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
   const [cubeOfferAdvice, setCubeOfferAdvice] = useState<CubeOfferAdvice | null>(null);
@@ -605,19 +604,24 @@ export function App() {
     });
   }, [activeEngine, vsComputer, autoPlay, hedgehogModel]);
 
-  // Tutor evaluates a computer's cube offer before the human chooses Take/Pass.
-  // The backend binds the result to the exact pending offer and rejects stale analysis.
+  // Evaluate the exact pending offer from the responder's pre-double perspective.
+  // A stable position key keeps the card mounted without re-running analysis on clock ticks.
+  const cubeResponseOffer = snapshot?.state;
+  const shouldAnalyzeCubeResponse = Boolean(
+    cubeResponseOffer &&
+    replayIndex === null &&
+    shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
+    cubeResponseOffer.phase === "CubeOffered" &&
+    cubeResponseOffer.cube.offered_by &&
+    cubeResponseOffer.cube.offered_by !== cubeResponseOffer.turn
+  );
+  const cubeResponsePositionKey = shouldAnalyzeCubeResponse && cubeResponseOffer
+    ? getCubeDecisionPositionKey(cubeResponseOffer)
+    : null;
+  const cubeResponseOgid = shouldAnalyzeCubeResponse ? snapshot?.ogid ?? null : null;
+
   useEffect(() => {
-    const offer = snapshot?.state;
-    const shouldAnalyze = Boolean(
-      offer &&
-      replayIndex === null &&
-      shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
-      vsComputer &&
-      (offer.phase === "CubeOffered" || offer.phase === "BeaverOffered") &&
-      offer.cube.offered_by === "Black"
-    );
-    if (!shouldAnalyze) {
+    if (!cubeResponsePositionKey || !cubeResponseOgid || !snapshot) {
       setCubeResponseAdvice(null);
       setCubeAdviceError(null);
       setCubeAdviceLoading(false);
@@ -628,21 +632,37 @@ export function App() {
     setCubeResponseAdvice(null);
     setCubeAdviceError(null);
     setCubeAdviceLoading(true);
-    const responseCommand = offer?.phase === "BeaverOffered"
-      ? "get_beaver_response_advice"
-      : "get_cube_response_advice";
-    invoke<CubeResponseAdvice>(responseCommand)
-      .then((advice) => {
-        if (!cancelled) setCubeResponseAdvice(advice);
-      })
-      .catch((error) => {
-        if (!cancelled) setCubeAdviceError(String(error));
-      })
-      .finally(() => {
-        if (!cancelled) setCubeAdviceLoading(false);
-      });
+
+    try {
+      const context = buildHedgeHogShouldTakeContext({ ...snapshot, ogid: cubeResponseOgid });
+      hedgeHog.shouldTake(context, hedgehogModel)
+        .then((advice) => {
+          if (typeof advice.winProb !== "number" || !Number.isFinite(advice.winProb) ||
+              typeof advice.takePoint !== "number" || !Number.isFinite(advice.takePoint) ||
+              advice.cubeDisabled) {
+            throw new Error("HedgeHog did not return a valid win probability and take point for this cube offer.");
+          }
+          if (!cancelled) {
+            setCubeResponseAdvice({
+              ...advice,
+              winProb: advice.winProb,
+              takePoint: advice.takePoint,
+            });
+          }
+        })
+        .catch((error) => {
+          if (!cancelled) setCubeAdviceError(String(error));
+        })
+        .finally(() => {
+          if (!cancelled) setCubeAdviceLoading(false);
+        });
+    } catch (error) {
+      setCubeAdviceError(String(error));
+      setCubeAdviceLoading(false);
+    }
+
     return () => { cancelled = true; };
-  }, [snapshot, replayIndex, tutorMode, tutorHelpFor, vsComputer]);
+  }, [cubeResponsePositionKey, cubeResponseOgid, hedgehogModel]);
 
 
   // Tutor evaluates the current player's Double/No Double decision before it is committed.
@@ -3360,47 +3380,33 @@ export function App() {
             {cubeOfferAdviceError && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
               <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
             )}
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && vsComputer &&
-              (state.phase === "CubeOffered" || state.phase === "BeaverOffered") &&
-              state.cube.offered_by === "Black" && (
-              <div className="tutor-feedback-line" data-testid="cube-response-advice" role="status">
-                <strong>راهنمای تصمیم کیوب</strong>
-                {cubeAdviceLoading ? (
-                  <span>در حال ارزیابی کیوب با GNUbg…</span>
-                ) : cubeResponseAdvice ? (
-                  <>
-                    <strong>
-                      پیشنهاد مربی: {{
-                        Take: "قبول (Take)",
-                        Pass: "رد (Pass)",
-                        Beaver: "بیور (Beaver)",
-                        "Take Beaver": "قبول بیور (Take Beaver)",
-                        "Drop Beaver": "رد بیور (Drop Beaver)",
-                      }[cubeResponseAdvice.recommended_action] ?? cubeResponseAdvice.recommended_action}
-                    </strong>
-                    <span>{state.phase === "BeaverOffered" ? "ارزش قبول Beaver" : "ارزش قبول"}: <b className="mono">{cubeResponseAdvice.take_equity.toFixed(3)}</b></span>
-                    <span>{state.phase === "BeaverOffered" ? "ارزش رد Beaver" : "ارزش رد"}: <b className="mono">{cubeResponseAdvice.pass_equity.toFixed(3)}</b></span>
-                    {cubeResponseAdvice.beaver_equity !== null && (
-                      <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
-                    )}
-                    <span>{cubeResponseAdvice.explanation_fa}</span>
-                    <span>فاصلهٔ Take و Pass: <b className="mono">{Math.abs(cubeResponseAdvice.take_equity - cubeResponseAdvice.pass_equity).toFixed(3)} EMG</b></span>
-                    {typeof cubeResponseAdvice.match_mwc_before === "number" && typeof cubeResponseAdvice.match_mwc_after_take === "number" && typeof cubeResponseAdvice.match_mwc_after_pass === "number" && (
-                      <>
-                        <span>شانس برد مسابقه پیش از پاسخ: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
-                        <span>شانس برد مسابقه در صورت Take: <b className="mono">{(cubeResponseAdvice.match_mwc_after_take * 100).toFixed(1)}٪</b></span>
-                        <span>شانس برد مسابقه در صورت Pass: <b className="mono">{(cubeResponseAdvice.match_mwc_after_pass * 100).toFixed(1)}٪</b></span>
-                        <span className="muted-inline">{cubeResponseAdvice.match_mwc_met} · {cubeResponseAdvice.match_mwc_status}</span>
-                      </>
-                    )}
-                    <span className="muted-inline">Equityها از دید شما و برحسب EMG هستند.</span>
-                  </>
-                ) : cubeAdviceError ? (
-                  <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
-                ) : null}
-              </div>
-            )}
-                  <div className="tutor-cube-empty muted-inline">تصمیم کیوبی در این لحظه وجود ندارد.</div>
+            <section className="cube-response-advice" data-testid="cube-response-advice" role="status" aria-label="راهنمای پاسخ کیوب">
+              {cubeResponsePositionKey && cubeAdviceLoading && (
+                <span className="muted-inline">در حال تحلیل پاسخ کیوب…</span>
+              )}
+              {cubeResponsePositionKey && cubeResponseAdvice && (
+                <div className="cube-response-advice-content">
+                  <strong
+                    className={`cube-response-action ${cubeResponseAdvice.shouldTake ? "cube-response-action--take" : "cube-response-action--pass"}`}
+                    data-testid="cube-response-action"
+                  >
+                    {cubeResponseAdvice.shouldTake ? "Take" : "Pass"}
+                  </strong>
+                  <span>
+                    Win probability: <bdi dir="ltr">{(cubeResponseAdvice.winProb * 100).toFixed(1)}%{state.mode === "MatchPlay" ? " MWC" : ""}</bdi>
+                  </span>
+                  <span>
+                    Take point: <bdi dir="ltr">{(cubeResponseAdvice.takePoint * 100).toFixed(1)}%{state.mode === "MatchPlay" ? " MWC" : ""}</bdi>
+                  </span>
+                </div>
+              )}
+              {cubeResponsePositionKey && cubeAdviceError && (
+                <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
+              )}
+              {!cubeResponsePositionKey && (
+                <div className="tutor-cube-empty muted-inline">در انتظار پیشنهاد کیوب…</div>
+              )}
+            </section>
                 </div>
               </section>
             )}

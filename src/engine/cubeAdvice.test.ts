@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant } from "./cubeAdvice";
+import { buildHedgeHogShouldTakeContext, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant } from "./cubeAdvice";
 import type { CubeDecisionMetadata } from "./cubeAdvice";
-import type { MatchState } from "../types/game";
+import type { MatchSnapshot, MatchState } from "../types/game";
 
 const metadata: CubeDecisionMetadata = {
   decision_match_id: "match-1",
@@ -97,5 +97,71 @@ describe("cube decision freshness", () => {
     const wrongTurn = pendingDouble("White");
     expect(isCubeDecisionActionRecorded(wrongTurn, metadata)).toBe(false);
     expect(isCubeOfferAdviceRelevant(wrongTurn, metadata)).toBe(false);
+  });
+});
+
+function pendingDoubleSnapshot(): MatchSnapshot {
+  const state = pendingDouble("Black");
+  return {
+    state,
+    xgid: "XGID:test",
+    ogid: "11jjjjjhhhccccc:ooddddd88866666:N1O::W:D:0:0:7:5",
+    pip_white: 100,
+    pip_black: 100,
+    can_double: false,
+    legal_moves: [],
+  };
+}
+
+describe("HedgeHog shouldTake pre-double context", () => {
+  it("normalizes a centered pending offer to the responder's pre-double OGID", () => {
+    const snapshot = pendingDoubleSnapshot();
+    expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::W:C:0:0:7:5",
+      cubeValue: 2,
+      cubeOwner: "center",
+      matchLength: 7,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    });
+  });
+
+  it("maps a pre-double cube owned by the offerer to opponent from the taker's view", () => {
+    const snapshot = pendingDoubleSnapshot();
+    snapshot.state.cube = { value: 4, owner: "White", offered_by: "White" };
+    snapshot.state.score = [2, 3];
+    snapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:W2O::W:D:2:3:7:5";
+
+    expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:W2N::W:C:2:3:7:5",
+      cubeValue: 4,
+      cubeOwner: "opponent",
+      matchLength: 7,
+      myScore: 3,
+      oppScore: 2,
+      isCrawford: false,
+    });
+  });
+
+  it("uses money-game units and rejects an OGID that does not match the live offer", () => {
+    const snapshot = pendingDoubleSnapshot();
+    snapshot.state.mode = "MoneyGame";
+    snapshot.state.target_score = 0;
+    snapshot.state.cube = { value: 1, owner: "White", offered_by: "White" };
+    snapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:W0O::W:D:0:0:0:5";
+
+    expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:W0N::W:C:0:0:0:5",
+      cubeValue: 1,
+      cubeOwner: "opponent",
+      matchLength: 0,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    });
+
+    snapshot.ogid = snapshot.ogid.replace("W0O", "N0O");
+    expect(() => buildHedgeHogShouldTakeContext(snapshot)).toThrow(/does not match/);
   });
 });
