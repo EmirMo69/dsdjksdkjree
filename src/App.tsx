@@ -266,6 +266,7 @@ export function App() {
   const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showTutorPopover, setShowTutorPopover] = useState(false);
+  const [missedDoublePrompt, setMissedDoublePrompt] = useState<number | null>(null);
   const [activeSettingsTab, setActiveSettingsTab] = useState<"play" | "analysis" | "board" | "engine" | "general">("play");
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -1700,6 +1701,17 @@ export function App() {
     try { window.localStorage?.setItem("bg_tutor_help_for", helpFor); } catch { /* session choice still applies */ }
   };
 
+  // Tutor: rolling while a clear Double is available asks for confirmation first.
+  const missedDoubleGain: number | null = (() => {
+    if (tutorMode !== "tutor" || !shouldAnalyzeTutorCube(tutorMode, tutorHelpFor)) return null;
+    const st = snapshot?.state;
+    if (!st || st.phase !== "NeedRollOrDouble" || !cubeOfferAdvice || !isCubeOfferAdviceRelevant(st, cubeOfferAdvice)) return null;
+    if (cubeOfferAdvice.recommended_action !== "Double") return null;
+    const gain = cubeOfferAdvice.equity_loss_if_no_double;
+    if (gain === null || !Number.isFinite(gain)) return null;
+    return gain >= (tutorHoldFrom === "blunders" ? 0.1 : 0.05) ? gain : null;
+  })();
+
   const changeTutorMode = (mode: "hands_off" | "hints" | "tutor") => {
     tutorRunIdRef.current += 1;
     if (isTutorAnalyzing) {
@@ -2950,6 +2962,23 @@ export function App() {
             </div>
           </div>
 
+          {missedDoublePrompt !== null && (
+            <div className="resume-modal-backdrop">
+              <div className="panel tutor-popover" role="alertdialog" aria-modal="true" data-testid="missed-double-dialog" dir="rtl">
+                <div className="tutor-popover-head">
+                  <strong>You are missing a double — دابل را از دست می‌دهید</strong>
+                  <button type="button" className="btn-small" aria-label="بستن" onClick={() => setMissedDoublePrompt(null)}>✕</button>
+                </div>
+                <p>Doubling gains <bdi dir="ltr">{missedDoublePrompt.toFixed(3)}</bdi> over rolling.</p>
+                <div className="nm-footer">
+                  <button type="button" className="btn-small" data-testid="missed-double-anyway"
+                    onClick={() => { setMissedDoublePrompt(null); void runAction("roll_dice"); }}>Play it anyway</button>
+                  <button type="button" className="btn-small btn-warn" data-testid="missed-double-rethink"
+                    onClick={() => setMissedDoublePrompt(null)}>Undo &amp; rethink</button>
+                </div>
+              </div>
+            </div>
+          )}
           {showTutorPopover && (
             <div className="resume-modal-backdrop" onClick={() => setShowTutorPopover(false)}>
               <div className="panel tutor-popover" role="dialog" aria-modal="true" aria-label="تنظیمات مربی" data-testid="tutor-popover" dir="rtl" onClick={(e) => e.stopPropagation()}>
@@ -3201,11 +3230,15 @@ export function App() {
                 }
               }
             }}
-            onRollDice={() =>
-              state.phase === "OpeningRoll"
-                ? runAction("roll_opening_dice")
-                : runAction("roll_dice")
-            }
+            onRollDice={() => {
+              if (state.phase === "OpeningRoll") return runAction("roll_opening_dice");
+              const gain = missedDoubleGain;
+              if (gain !== null) {
+                setMissedDoublePrompt(gain);
+                return Promise.resolve(false);
+              }
+              return runAction("roll_dice");
+            }}
             onOfferDouble={() => runAction("offer_double")}
             onRespondDouble={(take, isBeaver) =>
               runAction("respond_double", { take, isBeaver })
@@ -3264,6 +3297,9 @@ export function App() {
                   onClick={() => setShowTutorPopover(true)}>⚙</button>
               )}
             </div>
+            {tutorMode === "tutor" && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && state.phase === "NeedRollOrDouble" && cubeOfferAdvice.recommended_action === "Double" && (
+              <div className="tutor-bubble" role="status" data-testid="tutor-bubble">اینجا دابل کن.</div>
+            )}
             {tutorMode !== "hands_off" && (
               <div className="tutor-mode-picker" role="group" aria-label="مربی">
                 <button

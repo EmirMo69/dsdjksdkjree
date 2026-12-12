@@ -1353,3 +1353,5 @@ body, button, select, input, textarea {
 .tutor-popover { width:min(420px,92vw); padding:16px; display:flex; flex-direction:column; gap:10px; }
 .tutor-popover-head { display:flex; justify-content:space-between; align-items:center; font-size:16px; }
 .tutor-popover-label { color:var(--muted); font-size:12px; margin-top:4px; }
+
+.tutor-bubble { align-self:flex-start; background:#2b2119; border:1px solid #8a5a35; color:var(--text, #eee); border-radius:12px; padding:7px 12px; font-size:13px; margin-bottom:6px; }
