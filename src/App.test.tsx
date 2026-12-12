@@ -470,11 +470,11 @@ describe("Play integration", () => {
     }, expect.any(String));
   });
 
-  it("keeps the cube response card mounted while no cube offer is pending", async () => {
+  it("shows no cube card until a cube decision exists", async () => {
     window.localStorage.setItem("bg_tutor_mode", "tutor");
     render(<App />);
-    const card = await screen.findByTestId("cube-response-advice");
-    expect(card.textContent).toContain("در انتظار پیشنهاد کیوب");
+    await screen.findByTestId("board");
+    expect(screen.queryByTestId("tutor-cube-card")).toBeNull();
     expect(screen.queryByTestId("cube-response-action")).toBeNull();
   });
 
@@ -551,7 +551,7 @@ describe("Play integration", () => {
 
     const advice = await screen.findByTestId("cube-offer-advice");
     expect(advice.textContent).toContain("Double");
-    expect(advice.textContent).toContain("No Double");
+    expect(advice.textContent).toContain("No double");
     expect(mocks.getCubeDecision).toHaveBeenCalled();
     expect(mocks.getCubeDecision.mock.calls[0].slice(0, 8)).toEqual([
       "OGID:test",

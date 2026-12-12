@@ -9,7 +9,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove, HedgeHogShouldTake } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, formatCubeEquity, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, shouldShowTutorBestMoveArrows, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
@@ -1722,6 +1722,14 @@ export function App() {
     try { window.localStorage?.setItem("bg_tutor_help_for", helpFor); } catch { /* session choice still applies */ }
   };
 
+  // Cube card: appears when a cube decision first exists, then stays mounted while only its data changes.
+  const lastOfferAdviceRef = useRef<typeof cubeOfferAdvice>(null);
+  const liveOfferAdvice = cubeOfferAdvice && snapshot?.state && isCubeOfferAdviceRelevant(snapshot.state, cubeOfferAdvice) ? cubeOfferAdvice : null;
+  if (liveOfferAdvice) lastOfferAdviceRef.current = liveOfferAdvice;
+  const shownOfferAdvice = liveOfferAdvice ?? (cubeOfferAdviceLoading && snapshot?.state?.phase === "NeedRollOrDouble" ? lastOfferAdviceRef.current : null);
+  if (!liveOfferAdvice && !cubeOfferAdviceLoading) lastOfferAdviceRef.current = null;
+  const cubeCardVisible = Boolean(shownOfferAdvice) || Boolean(cubeResponsePositionKey) || (cubeOfferAdviceLoading && snapshot?.state?.phase === "NeedRollOrDouble") || (Boolean(cubeOfferAdviceError) && snapshot?.state?.phase === "NeedRollOrDouble");
+
   // Tutor: rolling while a clear Double is available asks for confirmation first.
   const missedDoubleGain: number | null = (() => {
     if (tutorMode !== "tutor" || !shouldAnalyzeTutorCube(tutorMode, tutorHelpFor)) return null;
@@ -3304,42 +3312,31 @@ export function App() {
         </section>
 
         <aside className="sidebar" aria-label="Game controls and analysis">
-          <section className="panel tutor-feedback sidebar-card" dir="rtl" data-testid="tutor-feedback" aria-live="polite">
-            <div className="tutor-feedback-header">
-              <strong>مربی حرکت</strong>
-              <span className="muted-inline" role="status">
-                {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
-              </span>
-              {tutorMode !== "hands_off" && (
-                <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی"
-                  data-testid="tutor-gear"
-                  onClick={() => setShowTutorPopover(true)}>⚙</button>
+          <section className="ref-sidebar-top" dir="ltr" data-testid="tutor-feedback" aria-live="polite">
+            <div className="ref-actions">
+              {tutorMode !== "hands_off" && tutorFeedback && !isTutorAnalyzing && (() => {
+                const cls = tutorFeedback.error_class;
+                const text = cls === "Blunder" ? "خطای فاحش بود."
+                  : cls === "Mistake" ? "اشتباه بود."
+                  : cls === "Inaccuracy" ? "کمی دقیق‌تر ممکن بود."
+                  : "خوب بود.";
+                const showBest = cls === "Blunder" || cls === "Mistake" || cls === "Inaccuracy";
+                return (
+                  <div className={`tutor-bubble tutor-bubble-${cls === "None" || !cls ? "good" : "bad"}`} dir="rtl" role="status" data-testid="tutor-bubble-move">
+                    <span>{text}</span>
+                    {showBest && tutorFeedback.best_move && (
+                      <span className="mono"> بهترین: <bdi dir="ltr">{tutorFeedback.best_move}</bdi></span>
+                    )}
+                  </div>
+                );
+              })()}
+              {tutorMode === "tutor" && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && state.phase === "NeedRollOrDouble" && cubeOfferAdvice.recommended_action === "Double" && (
+                <div className="tutor-bubble" dir="rtl" role="status" data-testid="tutor-bubble">اینجا دابل کن.</div>
               )}
-            </div>
-            {tutorMode !== "hands_off" && tutorFeedback && !isTutorAnalyzing && (() => {
-              const cls = tutorFeedback.error_class;
-              const text = cls === "Blunder" ? "خطای فاحش بود."
-                : cls === "Mistake" ? "اشتباه بود."
-                : cls === "Inaccuracy" ? "کمی دقیق‌تر ممکن بود."
-                : "خوب بود.";
-              const showBest = cls === "Blunder" || cls === "Mistake" || cls === "Inaccuracy";
-              return (
-                <div className={`tutor-bubble tutor-bubble-${cls === "None" || !cls ? "good" : "bad"}`} role="status" data-testid="tutor-bubble-move">
-                  <span>{text}</span>
-                  {showBest && tutorFeedback.best_move && (
-                    <span className="mono"> بهترین: <bdi dir="ltr">{tutorFeedback.best_move}</bdi></span>
-                  )}
-                </div>
-              );
-            })()}
-            {tutorMode === "tutor" && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && state.phase === "NeedRollOrDouble" && cubeOfferAdvice.recommended_action === "Double" && (
-              <div className="tutor-bubble" role="status" data-testid="tutor-bubble">اینجا دابل کن.</div>
-            )}
-            {tutorMode !== "hands_off" && (
-              <div className="tutor-mode-picker" role="group" aria-label="مربی">
+              {tutorMode !== "hands_off" && (
                 <button
                   type="button"
-                  className={visibleHintResult ? "tutor-mode-btn tutor-mode-active" : "tutor-mode-btn"}
+                  className={visibleHintResult ? "ref-btn ref-btn-active" : "ref-btn"}
                   aria-pressed={Boolean(visibleHintResult)}
                   data-testid="tutor-toggle"
                   disabled={!visibleHintResult && (state.phase !== "NeedMove" || state.dice === null || (vsComputer && state.turn !== "White") || isAnalyzing || isTutorAnalyzing || isAiThinking)}
@@ -3355,32 +3352,51 @@ export function App() {
                 >
                   Tutor
                 </button>
-              </div>
-            )}
+              )}
+              <button type="button" className="ref-btn" data-testid="sidebar-new-match" onClick={() => setShowMatchMenu(true)}>+ New Match</button>
+            </div>
 
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && (
-              <section className="tutor-cube-card" data-testid="tutor-cube-card" aria-label="راهنمای کیوب">
-                <div className="tutor-cube-card-body">
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
-              <section className="tutor-cube-decision" data-testid="cube-offer-advice" aria-label="راهنمای تصمیم دابل">
-                <div className="tutor-cube-decision-head">
-                  <strong>تصمیم دابل</strong>
-                  <span className="tutor-cube-recommendation">پیشنهاد مربی: {cubeOfferAdvice.recommended_action === "Double" ? "Double" : "No Double"}</span>
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeCardVisible && (
+              <section className="ref-hint-card" data-testid="tutor-cube-card" aria-label="راهنمای کیوب">
+                <div className="ref-hint-head">
+                  <strong>Hint</strong>
+                  <span className="ref-hint-head-actions">
+                    <button type="button" className="ref-icon-btn" aria-label="تنظیمات مربی" title="تنظیمات مربی" data-testid="tutor-gear" onClick={() => setShowTutorPopover(true)}>⚙</button>
+                  </span>
                 </div>
-                <div className="tutor-cube-values">
-                  <div><span>No Double</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.no_double_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
-                  <div><span>Double / Take</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.double_take_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
-                  <div><span>Double / Pass</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.double_pass_equity, cubeOfferAdvice.primary_unit)}</bdi></div>
-                  <div><span>اختلاف تصمیم</span><bdi dir="ltr">{formatCubeEquity(cubeOfferAdvice.recommended_action === "Double" ? cubeOfferAdvice.equity_loss_if_no_double : cubeOfferAdvice.equity_loss_if_double, cubeOfferAdvice.grade_unit)}</bdi></div>
-                </div>
-              </section>
-            )}
-            {cubeOfferAdviceLoading && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
-              <div className="tutor-feedback-line muted-inline" data-testid="cube-offer-advice-loading">در حال تحلیل Double / No Double…</div>
-            )}
-            {cubeOfferAdviceError && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && state.phase === "NeedRollOrDouble" && (
-              <div className="tutor-feedback-line muted-inline" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
-            )}
+                {shownOfferAdvice && (() => {
+                  const adv = shownOfferAdvice;
+                  const unit = adv.primary_unit;
+                  const nd = adv.no_double_equity;
+                  const dt = adv.double_take_equity;
+                  const dp = adv.double_pass_equity;
+                  const doubled = dt != null && dp != null ? Math.min(dt, dp) : null;
+                  const best = nd != null && doubled != null ? Math.max(nd, doubled) : null;
+                  const diff = (v: number | null) => v == null || best == null ? "—" : Math.abs(v - best) < 1e-9 ? "-" : `${v - best > 0 ? "+" : ""}${unit === "MWC" ? ((v - best) * 100).toFixed(2) + "%" : (v - best).toFixed(3)}`;
+                  const val = (v: number | null) => v == null ? "—" : unit === "MWC" ? `${(v * 100).toFixed(2)}%` : v.toFixed(3);
+                  const wantsDouble = adv.recommended_action === "Double";
+                  const takes = dt != null && dp != null ? dt <= dp : true;
+                  const rows: Array<[string, number | null, boolean]> = [
+                    ["No double", nd, !wantsDouble],
+                    ["Double/Take", dt, wantsDouble && takes],
+                    ["Double/Pass", dp, wantsDouble && !takes],
+                  ];
+                  return (
+                    <div className="ref-cube-table" data-testid="cube-offer-advice" dir="ltr">
+                      <div className="ref-cube-row ref-cube-row-head"><span>Action</span><span>{unit}</span><span>Diff</span></div>
+                      {rows.map(([name, v, isBest]) => (
+                        <div key={name} className={`ref-cube-row${isBest ? " ref-cube-row-best" : ""}`}><span>{name}</span><span className="mono">{val(v)}</span><span className="mono">{diff(v)}</span></div>
+                      ))}
+                      <div className="ref-cube-verdict">{wantsDouble ? "Double" : "No double"}, {takes ? "take" : "pass"}</div>
+                    </div>
+                  );
+                })()}
+                {!shownOfferAdvice && cubeOfferAdviceLoading && state.phase === "NeedRollOrDouble" && (
+                  <div className="ref-muted" data-testid="cube-offer-advice-loading">در حال تحلیل…</div>
+                )}
+                {cubeOfferAdviceError && state.phase === "NeedRollOrDouble" && (
+                  <div className="ref-muted" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
+                )}
             <section className="cube-response-advice" data-testid="cube-response-advice" role="status" aria-label="راهنمای پاسخ کیوب">
               {cubeResponsePositionKey && cubeAdviceLoading && (
                 <span className="muted-inline">در حال تحلیل پاسخ کیوب…</span>
@@ -3404,11 +3420,7 @@ export function App() {
               {cubeResponsePositionKey && cubeAdviceError && (
                 <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
               )}
-              {!cubeResponsePositionKey && (
-                <div className="tutor-cube-empty muted-inline">در انتظار پیشنهاد کیوب…</div>
-              )}
             </section>
-                </div>
               </section>
             )}
           {tutorMode === "tutor" ? (

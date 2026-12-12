@@ -1380,3 +1380,27 @@ body, button, select, input, textarea {
 .tutor-bubble-bad { border-color:#a8573a; }
 /* While Take/Pass is pending the cube that is being redoubled is shown upside-down on the offerer's side. */
 .bar-side-top > .cube-owned.cube-offering { transform: rotate(180deg); }
+
+/* ---- Reference-style sidebar: flat, quiet, few lines ---- */
+.ref-sidebar-top { display:flex; flex-direction:column; gap:10px; }
+.ref-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.ref-actions .tutor-bubble { margin:0; margin-right:auto; }
+.ref-btn { background:#262019; color:inherit; border:1px solid #3a3027; border-radius:10px; padding:9px 16px; font-size:14px; cursor:pointer; }
+.ref-btn:hover:not(:disabled) { background:#30281f; }
+.ref-btn:disabled { opacity:.5; cursor:default; }
+.ref-btn-active { border-color:#8a5a35; }
+.ref-hint-card { background:#262019; border:1px solid #332a22; border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+.ref-hint-head { display:flex; justify-content:space-between; align-items:center; direction:ltr; font-size:15px; }
+.ref-hint-head-actions { display:inline-flex; gap:10px; }
+.ref-icon-btn { background:none; border:none; color:inherit; cursor:pointer; font-size:16px; opacity:.8; }
+.ref-muted { opacity:.6; font-size:13px; }
+.ref-cube-table { display:flex; flex-direction:column; gap:2px; font-size:14px; }
+.ref-cube-row { display:grid; grid-template-columns: 1.4fr 1fr 1fr; padding:6px 4px; }
+.ref-cube-row span:nth-child(n+2) { text-align:right; }
+.ref-cube-row-head { opacity:.6; border-bottom:1px solid #3a3027; }
+.ref-cube-row-best { color:#c4895f; }
+.ref-cube-verdict { color:#c4895f; padding:10px 4px 2px; font-size:15px; }
+.cube-response-advice { display:flex; flex-direction:column; gap:4px; font-size:14px; }
+.cube-response-advice:empty { display:none; }
+.ref-sidebar-top .hint-panel-embedded { background:#262019; border:1px solid #332a22; border-radius:12px; padding:14px 16px; }
+.ref-sidebar-top .tutor-match-score { background:#262019; border:1px solid #332a22; border-radius:12px; }
