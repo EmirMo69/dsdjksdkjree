@@ -99,6 +99,12 @@ describe("HedgeHog HintPanel", () => {
       />
     );
 
+    expect(screen.getByText("Win")).toBeTruthy();
+    expect(screen.getByText("W g")).toBeTruthy();
+    expect(screen.getByText("W bg")).toBeTruthy();
+    expect(screen.getByText("L g")).toBeTruthy();
+    expect(screen.getByText("L bg")).toBeTruthy();
+    expect(screen.queryByText("برد گامون")).toBeNull();
     expect(screen.getByText("48.3%")).toBeTruthy();
     expect(screen.getByText("12.0%")).toBeTruthy();
     expect(screen.getByText("+0.500")).toBeTruthy();
