@@ -1345,3 +1345,7 @@ body, button, select, input, textarea {
 .hint-panel-embedded .hint-table th:nth-child(1), .hint-panel-embedded .hint-table td:nth-child(1) { width:28px; text-align:center; }
 .hint-panel-embedded .hint-table th:nth-child(2), .hint-panel-embedded .hint-table td:nth-child(2) { text-align:left; }
 .hint-panel-embedded .hint-table th:nth-child(3), .hint-panel-embedded .hint-table td:nth-child(3) { width:42%; text-align:right; white-space:nowrap; }
+
+/* .tutor-feedback .mono turns cells into inline-blocks, which breaks table layout. */
+.hint-panel .hint-table td.mono, .tutor-feedback .hint-table td.mono { display: table-cell; text-align: left; }
+.hint-panel-embedded .hint-table td:nth-child(3), .tutor-feedback .hint-table td:nth-child(3) { text-align: right; }
