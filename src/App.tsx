@@ -265,6 +265,7 @@ export function App() {
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showResignationMenu, setShowResignationMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showTutorPopover, setShowTutorPopover] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState<"play" | "analysis" | "board" | "engine" | "general">("play");
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
@@ -2949,6 +2950,37 @@ export function App() {
             </div>
           </div>
 
+          {showTutorPopover && (
+            <div className="resume-modal-backdrop" onClick={() => setShowTutorPopover(false)}>
+              <div className="panel tutor-popover" role="dialog" aria-modal="true" aria-label="تنظیمات مربی" data-testid="tutor-popover" dir="rtl" onClick={(e) => e.stopPropagation()}>
+                <div className="tutor-popover-head">
+                  <strong>Tutor</strong>
+                  <button type="button" className="btn-small" aria-label="بستن" onClick={() => setShowTutorPopover(false)}>✕</button>
+                </div>
+                <div className="tutor-popover-label">سطح مربی</div>
+                <div className="nm-options nm-options-3">
+                  {([["hands_off", "Hands-off"], ["hints", "Hints"], ["tutor", "Tutor"]] as const).map(([value, label]) => (
+                    <button key={value} type="button" className={`nm-option${tutorMode === value ? " nm-option-active" : ""}`}
+                      onClick={() => { changeTutorMode(value); if (value === "hands_off") setShowTutorPopover(false); }}>{label}</button>
+                  ))}
+                </div>
+                {tutorMode === "tutor" && (
+                  <>
+                    <div className="tutor-popover-label">توقف روی</div>
+                    <div className="nm-options">
+                      {([["errors", "اشتباه‌ها و فاحش‌ها"], ["blunders", "فقط خطاهای فاحش"]] as const).map(([value, label]) => (
+                        <button key={value} type="button" className={`nm-option${tutorHoldFrom === value ? " nm-option-active" : ""}`}
+                          onClick={() => {
+                            setTutorHoldFrom(value);
+                            try { window.localStorage?.setItem("bg_tutor_hold_from", value); } catch { /* session choice still applies */ }
+                          }}>{label}</button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           {tutorWarning && (
             <div
               className={tutorWarning.committed ? "tutor-warning-committed" : "tutor-warning-backdrop"}
@@ -3226,9 +3258,10 @@ export function App() {
               <span className="muted-inline" role="status">
                 {isTutorAnalyzing ? "در حال تحلیل حرکت…" : tutorFeedback ? "آخرین ارزیابی" : tutorMode === "hands_off" ? "Hands-off" : tutorMode === "hints" ? "Hints فعال" : "Tutor فعال"}
               </span>
-              {tutorMode === "tutor" && (
+              {tutorMode !== "hands_off" && (
                 <button type="button" className="btn-small" aria-label="تنظیمات مربی" title="تنظیمات مربی"
-                  onClick={() => { setActiveSettingsTab("play"); setShowSettings(true); }}>⚙</button>
+                  data-testid="tutor-gear"
+                  onClick={() => setShowTutorPopover(true)}>⚙</button>
               )}
             </div>
             {tutorMode !== "hands_off" && (

@@ -1349,3 +1349,7 @@ body, button, select, input, textarea {
 /* .tutor-feedback .mono turns cells into inline-blocks, which breaks table layout. */
 .hint-panel .hint-table td.mono, .tutor-feedback .hint-table td.mono { display: table-cell; text-align: left; }
 .hint-panel-embedded .hint-table td:nth-child(3), .tutor-feedback .hint-table td:nth-child(3) { text-align: right; }
+
+.tutor-popover { width:min(420px,92vw); padding:16px; display:flex; flex-direction:column; gap:10px; }
+.tutor-popover-head { display:flex; justify-content:space-between; align-items:center; font-size:16px; }
+.tutor-popover-label { color:var(--muted); font-size:12px; margin-top:4px; }
