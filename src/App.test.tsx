@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getMoves: vi.fn(),
   getCubeDecision: vi.fn(),
   shouldTake: vi.fn(),
+  evaluate: vi.fn(),
   interrupt: vi.fn(),
   interruptSingle: vi.fn(),
   dispose: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("./engine/hedgehog", () => ({
     getMoves: mocks.getMoves,
     getCubeDecision: mocks.getCubeDecision,
     shouldTake: mocks.shouldTake,
+    evaluate: mocks.evaluate,
   },
   hedgeHogSharded: {
     interrupt: mocks.interrupt,
@@ -178,6 +180,8 @@ function configureInvoke() {
 
 beforeEach(() => {
   cleanup();
+  mocks.evaluate.mockReset();
+  mocks.evaluate.mockResolvedValue({ win: 0.484, gammon_win: 0.133, bg_win: 0.007, gammon_loss: 0.208, bg_loss: 0.01, equity: 0 });
   window.localStorage.clear();
   window.localStorage.setItem("bg_active_engine", "hedgehog");
   window.localStorage.setItem("bg_vs_computer", "false");
@@ -552,6 +556,8 @@ describe("Play integration", () => {
     const advice = await screen.findByTestId("cube-offer-advice");
     expect(advice.textContent).toContain("Double");
     expect(advice.textContent).toContain("No double");
+    const probs = await screen.findByTestId("cube-probs");
+    expect(probs.textContent).toContain("48.4");
     expect(mocks.getCubeDecision).toHaveBeenCalled();
     expect(mocks.getCubeDecision.mock.calls[0].slice(0, 8)).toEqual([
       "OGID:test",

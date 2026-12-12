@@ -1722,6 +1722,19 @@ export function App() {
     try { window.localStorage?.setItem("bg_tutor_help_for", helpFor); } catch { /* session choice still applies */ }
   };
 
+  // Win / gammon / backgammon chances shown above the cube table (cubeless HedgeHog evaluation, player on roll).
+  const [cubeProbs, setCubeProbs] = useState<{ key: string; win: number; gw: number; bgw: number; gl: number; bgl: number } | null>(null);
+  const probsOgid = snapshot?.state?.phase === "NeedRollOrDouble" ? snapshot?.ogid ?? null : null;
+  const probsWanted = probsOgid !== null && tutorMode !== "hands_off" && shouldAnalyzeTutorCube(tutorMode, tutorHelpFor);
+  useEffect(() => {
+    if (!probsWanted || !probsOgid) { setCubeProbs(null); return; }
+    let cancelled = false;
+    hedgeHog.evaluate(probsOgid, hedgehogModel).then((ev) => {
+      if (!cancelled) setCubeProbs({ key: probsOgid, win: ev.win, gw: ev.gammon_win, bgw: ev.bg_win, gl: ev.gammon_loss, bgl: ev.bg_loss });
+    }).catch(() => { if (!cancelled) setCubeProbs(null); });
+    return () => { cancelled = true; };
+  }, [probsWanted, probsOgid, hedgehogModel]);
+
   // Cube card: appears when a cube decision first exists, then stays mounted while only its data changes.
   const lastOfferAdviceRef = useRef<typeof cubeOfferAdvice>(null);
   const liveOfferAdvice = cubeOfferAdvice && snapshot?.state && isCubeOfferAdviceRelevant(snapshot.state, cubeOfferAdvice) ? cubeOfferAdvice : null;
@@ -3383,6 +3396,13 @@ export function App() {
                   ];
                   return (
                     <div className="ref-cube-table" data-testid="cube-offer-advice" dir="ltr">
+                      {cubeProbs && cubeProbs.key === probsOgid && (
+                        <div className="ref-prob-row" data-testid="cube-probs">
+                          {([["Win", cubeProbs.win], ["W g", cubeProbs.gw], ["W bg", cubeProbs.bgw], ["L g", cubeProbs.gl], ["L bg", cubeProbs.bgl]] as const).map(([label, v]) => (
+                            <div key={label}><span>{label}</span><b className="mono">{(v * 100).toFixed(1)}</b></div>
+                          ))}
+                        </div>
+                      )}
                       <div className="ref-cube-row ref-cube-row-head"><span>Action</span><span>{unit}</span><span>Diff</span></div>
                       {rows.map(([name, v, isBest]) => (
                         <div key={name} className={`ref-cube-row${isBest ? " ref-cube-row-best" : ""}`}><span>{name}</span><span className="mono">{val(v)}</span><span className="mono">{diff(v)}</span></div>

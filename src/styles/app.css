@@ -1404,3 +1404,18 @@ body, button, select, input, textarea {
 .cube-response-advice:empty { display:none; }
 .ref-sidebar-top .hint-panel-embedded { background:#262019; border:1px solid #332a22; border-radius:12px; padding:14px 16px; }
 .ref-sidebar-top .tutor-match-score { background:#262019; border:1px solid #332a22; border-radius:12px; }
+
+.ref-prob-row { display:grid; grid-template-columns:repeat(5,1fr); text-align:center; gap:4px; padding:4px 0 10px; }
+.ref-prob-row span { display:block; opacity:.6; font-size:13px; margin-bottom:4px; }
+.ref-prob-row b { font-weight:500; font-size:15px; }
+
+/* Attention-grabbing Tutor bubble, as in the reference: larger, accent border, tail pointing at the Tutor button. */
+.ref-actions .tutor-bubble { position:relative; order:-1; flex:1 0 100%; margin:0 0 12px; padding:12px 20px; font-size:17px; line-height:1.4; background:#1f1a15; border:1px solid #b5683d; border-radius:12px; color:#f2ece4; box-shadow:0 6px 18px rgba(0,0,0,.45); animation:tutor-bubble-in .22s ease-out; display:flex; align-items:center; gap:10px; }
+.ref-actions .tutor-bubble::before { content:"✦"; color:#c4895f; font-size:16px; }
+.ref-actions .tutor-bubble::after { content:""; position:absolute; right:150px; bottom:-8px; width:14px; height:14px; background:#1f1a15; border-bottom:1px solid #b5683d; border-right:1px solid #b5683d; transform:rotate(45deg); }
+.ref-actions .tutor-bubble-good { border-color:#6f8f5f; }
+.ref-actions .tutor-bubble-good::after { border-color:#6f8f5f; }
+.ref-actions .tutor-bubble:not(.tutor-bubble-good):not(.tutor-bubble-bad)::after { border-color:#b5683d; }
+.ref-actions .tutor-bubble-good::before { color:#8fb27b; }
+@keyframes tutor-bubble-in { from { opacity:0; transform:translateX(8px) scale(.96); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .ref-actions .tutor-bubble { animation:none; } }
