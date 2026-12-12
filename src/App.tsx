@@ -1709,7 +1709,10 @@ export function App() {
     if (cubeOfferAdvice.recommended_action !== "Double") return null;
     const gain = cubeOfferAdvice.equity_loss_if_no_double;
     if (gain === null || !Number.isFinite(gain)) return null;
-    return gain >= (tutorHoldFrom === "blunders" ? 0.1 : 0.05) ? gain : null;
+    // HedgeHog's error ladder (reference/hedgehog-public-source ladder.js), in EMG:
+    // Error >= 0.050, Blunder >= 0.080. Other units are not compared, never guessed.
+    if (cubeOfferAdvice.grade_unit !== "EMG") return null;
+    return gain >= (tutorHoldFrom === "blunders" ? 0.08 : 0.05) ? gain : null;
   })();
 
   const changeTutorMode = (mode: "hands_off" | "hints" | "tutor") => {
