@@ -612,6 +612,7 @@ export function App() {
     replayIndex === null &&
     shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) &&
     cubeResponseOffer.phase === "CubeOffered" &&
+    (cubeResponseOffer.mode === "MatchPlay" || cubeResponseOffer.mode === "MoneyGame") &&
     cubeResponseOffer.cube.offered_by &&
     cubeResponseOffer.cube.offered_by !== cubeResponseOffer.turn
   );

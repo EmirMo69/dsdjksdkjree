@@ -144,6 +144,16 @@ describe("HedgeHog shouldTake pre-double context", () => {
     });
   });
 
+  it("does not claim Take/Pass advice for Money Game Beaver rules the API cannot model", () => {
+    const snapshot = pendingDoubleSnapshot();
+    snapshot.state.mode = "MoneyGame";
+    snapshot.state.target_score = 0;
+    snapshot.state.beaver = true;
+    snapshot.state.cube = { value: 1, owner: "White", offered_by: "White" };
+    snapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:W0O::W:D:0:0:0:5";
+    expect(() => buildHedgeHogShouldTakeContext(snapshot)).toThrow(/does not model Beaver/);
+  });
+
   it("uses money-game units and rejects an OGID that does not match the live offer", () => {
     const snapshot = pendingDoubleSnapshot();
     snapshot.state.mode = "MoneyGame";

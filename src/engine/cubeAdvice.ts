@@ -30,6 +30,9 @@ export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHo
   if (state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
     throw new Error("HedgeHog shouldTake supports Match Play and Money Game positions only.");
   }
+  if (state.mode === "MoneyGame" && state.beaver) {
+    throw new Error("HedgeHog shouldTake does not model Beaver responses; Take/Pass advice is unavailable.");
+  }
   if (state.dice !== null || state.cube.value < 1 || state.cube.value > 64 ||
       !Number.isInteger(Math.log2(state.cube.value)) ||
       (state.cube.owner !== null && state.cube.owner !== offerer)) {
