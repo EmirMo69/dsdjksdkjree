@@ -107,6 +107,40 @@ describe("HedgeHog HintPanel", () => {
     expect(screen.getAllByRole("row")).toHaveLength(6);
   });
 
+  it("hides stale move probabilities when live cube-position probabilities are authoritative", () => {
+    render(
+      <HintPanel
+        activeEngine="hedgehog"
+        hedgehogModel="fox"
+        onHedgehogModelChange={vi.fn()}
+        onEngineChange={vi.fn()}
+        uiMode="simple"
+        engineInfo={null}
+        enginePathInput=""
+        onEnginePathInputChange={vi.fn()}
+        onSaveEnginePath={vi.fn()}
+        hintResult={makeHintResult()}
+        hideProbabilities={true}
+        selectedMoveIdx={0}
+        isAnalyzing={false}
+        canAnalyze={false}
+        lookaheadRolls={0}
+        onLookaheadChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onCancel={vi.fn()}
+        analysisError={null}
+        rolloutResult={null}
+        isRollingOut={false}
+        onRunRollout={vi.fn()}
+        onCancelRollout={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText("48.3%")).toBeNull();
+    expect(screen.queryByText("12.0%")).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(6);
+  });
+
   it("selects a ranked row so the board can preview that move", () => {
     const onSelectMoveIdx = vi.fn();
     render(
