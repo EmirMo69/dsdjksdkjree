@@ -2473,7 +2473,7 @@ export function App() {
             </div>
             <details className="panel advanced-analysis" data-testid="advanced-analysis">
               <summary dir="rtl">تحلیل دستی و تنظیمات موتور</summary>
-          <HintPanel
+          {state.phase !== "CubeOffered" && <HintPanel
             activeEngine={activeEngine}
             hedgehogModel={hedgehogModel}
             onHedgehogModelChange={async (model) => {
@@ -2537,7 +2537,7 @@ export function App() {
             }}
             onResetRollout={handleResetRollout}
             rolloutLastProfile={rolloutLastProfile}
-          />
+          />}
             </details>
               </div>
             )}
@@ -3373,7 +3373,7 @@ export function App() {
               <button type="button" className="ref-btn" data-testid="sidebar-new-match" onClick={() => setShowMatchMenu(true)}>+ New Match</button>
             </div>
 
-            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeCardVisible && (
+            {((shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeCardVisible) || Boolean(cubeResponsePositionKey)) && (
               <section className="ref-hint-card" data-testid="tutor-cube-card" aria-label="راهنمای کیوب">
                 <div className="ref-hint-head">
                   <strong>Hint</strong>
@@ -3381,7 +3381,7 @@ export function App() {
                     <button type="button" className="ref-icon-btn" aria-label="تنظیمات مربی" title="تنظیمات مربی" data-testid="tutor-gear" onClick={() => setShowTutorPopover(true)}>⚙</button>
                   </span>
                 </div>
-                {(shownOfferAdvice || cubeOfferAdviceLoading || cubeOfferAdviceError) && (() => {
+                {state.phase === "NeedRollOrDouble" && (shownOfferAdvice || cubeOfferAdviceLoading || cubeOfferAdviceError) && (() => {
                   // Keep the cube table mounted during refreshes; only its values change.
                   // Missing values are shown as placeholders instead of replacing the table with a loader.
                   const adv = shownOfferAdvice;
