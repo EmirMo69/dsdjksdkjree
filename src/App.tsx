@@ -267,7 +267,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showTutorPopover, setShowTutorPopover] = useState(false);
   const [missedDoublePrompt, setMissedDoublePrompt] = useState<number | null>(null);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<"play" | "analysis" | "board" | "engine" | "general">("play");
+  const [activeSettingsTab, setActiveSettingsTab] = useState<"play" | "analysis" | "board" | "engine">("play");
   const [showGuide, setShowGuide] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<"moves" | "legal" | "saved">("moves");
   const [historyGameFilter, setHistoryGameFilter] = useState<number | "all">("all");
@@ -2208,7 +2208,6 @@ export function App() {
                 ["analysis", "Analysis"],
                 ["board", "Board"],
                 ["engine", "Engine"],
-                ["general", "عمومی"],
               ] as const).map(([tab, label]) => (
                 <button key={tab} type="button" role="tab" aria-selected={activeSettingsTab === tab}
                   className={activeSettingsTab === tab ? "settings-tab settings-tab-active" : "settings-tab"}
@@ -2358,6 +2357,17 @@ export function App() {
               }}>
                 <option value="one_game">فقط یک دست</option>
                 <option value="whole_match">تمام مسابقه</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              <span>حالت رابط</span>
+              <select value={uiMode} onChange={(e) => {
+                const next = e.target.value as "simple" | "expert";
+                setUiMode(next);
+                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
+              }}>
+                <option value="simple">ساده — بازی و راهنمای ضروری</option>
+                <option value="expert">حرفه‌ای — تحلیل و ابزارهای پیشرفته</option>
               </select>
             </label>
               </div>
@@ -2640,21 +2650,6 @@ export function App() {
                 ? (hedgehogModel === "aureus" ? "Aureus v0.12" : "FOX v1.0")
                 : engineInfo?.capabilities.version ?? "در دسترس نیست"}</strong>
             </div>
-              </div>
-            )}
-            {activeSettingsTab === "general" && (
-              <div className="settings-tab-content" role="tabpanel">
-            <label className="settings-field">
-              <span>حالت رابط</span>
-              <select value={uiMode} onChange={(e) => {
-                const next = e.target.value as "simple" | "expert";
-                setUiMode(next);
-                try { window.localStorage?.setItem("bg_ui_mode", next); } catch { /* session choice still applies */ }
-              }}>
-                <option value="simple">ساده — بازی و راهنمای ضروری</option>
-                <option value="expert">حرفه‌ای — تحلیل و ابزارهای پیشرفته</option>
-              </select>
-            </label>
               </div>
             )}
           </section>
@@ -3300,6 +3295,22 @@ export function App() {
                   onClick={() => setShowTutorPopover(true)}>⚙</button>
               )}
             </div>
+            {tutorMode !== "hands_off" && tutorFeedback && !isTutorAnalyzing && (() => {
+              const cls = tutorFeedback.error_class;
+              const text = cls === "Blunder" ? "خطای فاحش بود."
+                : cls === "Mistake" ? "اشتباه بود."
+                : cls === "Inaccuracy" ? "کمی دقیق‌تر ممکن بود."
+                : "خوب بود.";
+              const showBest = cls === "Blunder" || cls === "Mistake" || cls === "Inaccuracy";
+              return (
+                <div className={`tutor-bubble tutor-bubble-${cls === "None" || !cls ? "good" : "bad"}`} role="status" data-testid="tutor-bubble-move">
+                  <span>{text}</span>
+                  {showBest && tutorFeedback.best_move && (
+                    <span className="mono"> بهترین: <bdi dir="ltr">{tutorFeedback.best_move}</bdi></span>
+                  )}
+                </div>
+              );
+            })()}
             {tutorMode === "tutor" && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && state.phase === "NeedRollOrDouble" && cubeOfferAdvice.recommended_action === "Double" && (
               <div className="tutor-bubble" role="status" data-testid="tutor-bubble">اینجا دابل کن.</div>
             )}
@@ -3434,6 +3445,8 @@ export function App() {
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
             hintResult={state.phase === "NeedMove" ? visibleHintResult : null}
+            onOpenTutorSettings={() => setShowTutorPopover(true)}
+            onDismissHint={() => { autoHintKeyRef.current = autoHintPositionKey; clearHintResult(); }}
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}

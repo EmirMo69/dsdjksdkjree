@@ -1129,7 +1129,7 @@ export const Board: React.FC<BoardProps> = ({
           <div className="bar-side bar-side-top">
             {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
             {cube.owner === "Black" && (
-              <div className="cube-badge cube-owned" title={`Doubling Cube: ${cube.value} (Black)`}>
+              <div className={`cube-badge cube-owned${(phase === "CubeOffered" || phase === "BeaverOffered") && cube.offered_by === "Black" ? " cube-offering" : ""}`} title={`Doubling Cube: ${cube.value} (Black)`}>
                 {cubeDisplay}
               </div>
             )}
@@ -1211,6 +1211,15 @@ export const Board: React.FC<BoardProps> = ({
             {arrowLayout.items.map((it, idx) => {
               const mx = (it.x1 + it.x2) / 2;
               const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
+              // Long moves are drawn straight and tapering, like the reference; short hops keep a gentle curve.
+              const dx = it.x2 - it.x1;
+              const dy = it.y2 - it.y1;
+              const len = Math.hypot(dx, dy) || 1;
+              const ux = dx / len;
+              const uy = dy / len;
+              const nx = -uy;
+              const ny = ux;
+              const isLong = len > arrowLayout.w * 0.28;
               // The destination is the exact center of the live checker slot.
               // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
@@ -1227,6 +1236,19 @@ export const Board: React.FC<BoardProps> = ({
                       style={{ width: "100%", height: "100%", opacity: 0.5 }}
                     />
                   </foreignObject>
+                  {isLong ? (
+                    <>
+                      <polygon
+                        data-testid="board-arrow-straight"
+                        points={`${it.x1 + nx * 1.5},${it.y1 + ny * 1.5} ${it.x2 - ux * 15 + nx * 4.5},${it.y2 - uy * 15 + ny * 4.5} ${it.x2 - ux * 15 - nx * 4.5},${it.y2 - uy * 15 - ny * 4.5} ${it.x1 - nx * 1.5},${it.y1 - ny * 1.5}`}
+                        fill="rgba(210, 158, 120, 0.82)"
+                      />
+                      <polygon
+                        points={`${it.x2},${it.y2} ${it.x2 - ux * 16 + nx * 8},${it.y2 - uy * 16 + ny * 8} ${it.x2 - ux * 16 - nx * 8},${it.y2 - uy * 16 - ny * 8}`}
+                        fill="rgba(210, 158, 120, 0.9)"
+                      />
+                    </>
+                  ) : (
                   <path
                     d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"
@@ -1235,6 +1257,7 @@ export const Board: React.FC<BoardProps> = ({
                     strokeLinecap="round"
                     markerEnd="url(#hh-arrow)"
                   />
+                  )}
                 </g>
               );
             })}

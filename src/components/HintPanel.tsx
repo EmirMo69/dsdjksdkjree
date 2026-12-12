@@ -13,6 +13,8 @@ interface HintPanelProps {
   onEnginePathInputChange: (val: string) => void;
   onSaveEnginePath: () => void;
   hintResult: HintAnalysisResult | null;
+  onOpenTutorSettings?: () => void;
+  onDismissHint?: () => void;
   selectedMoveIdx?: number;
   onSelectMoveIdx?: (idx: number) => void;
   isAnalyzing: boolean;
@@ -44,6 +46,8 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   uiMode,
   engineInfo,
   hintResult,
+  onOpenTutorSettings,
+  onDismissHint,
   selectedMoveIdx = 0,
   onSelectMoveIdx,
   isAnalyzing,
@@ -79,6 +83,16 @@ export const HintPanel: React.FC<HintPanelProps> = ({
     <div className={embedded ? "hint-panel hint-panel-embedded" : "panel hint-panel sidebar-card"}>
       <div className="hint-header">
         <h3>{embedded ? "Hint" : uiMode === "simple" ? "راهنما و بهترین حرکت" : "راهنما و تحلیل"}</h3>
+        {embedded && (
+          <span className="hint-header-actions">
+            {onOpenTutorSettings && (
+              <button type="button" className="btn-small hint-header-btn" aria-label="تنظیمات مربی" title="تنظیمات مربی" data-testid="hint-gear" onClick={onOpenTutorSettings}>⚙</button>
+            )}
+            {onDismissHint && hintResult && (
+              <button type="button" className="btn-small hint-header-btn" data-testid="hint-dismiss" onClick={onDismissHint}>Dismiss</button>
+            )}
+          </span>
+        )}
         {!embedded && (
           <span className={`status-pill ${isReady ? "pill-ok" : "pill-warn"}`}>
             {isHedgeHog ? "HedgeHog Local" : isReady ? "GNUbg Connected" : "Heuristic"}

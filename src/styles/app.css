@@ -1358,7 +1358,7 @@ body, button, select, input, textarea {
 
 /* The cube is pushed toward the player who must answer the double. */
 .board-bar { position: relative; }
-.cube-offer-arrow { position: absolute; left: 50%; transform: translateX(-50%); top: 22%; bottom: 22%; width: 26px; display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 6; }
+.cube-offer-arrow { position: absolute; left: 50%; transform: translateX(-50%); top: calc(22% + 38px); bottom: calc(22% + 38px); width: 26px; display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 6; }
 .cube-offer-arrow.to-top { flex-direction: column-reverse; }
 .cube-offer-shaft { flex: 1 1 auto; width: 8px; background: var(--accent, #c47f5a); border-radius: 3px; opacity: .9; }
 .cube-offer-head { width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; flex: 0 0 auto; }
@@ -1367,3 +1367,10 @@ body, button, select, input, textarea {
 .cube-offer-value { position: absolute; min-width: 34px; padding: 3px 0; text-align: center; font-weight: 700; font-size: 1.1rem; background: #e8e4ee; color: #1b1722; border-radius: 6px; border: 1px solid #4a3f35; }
 .cube-offer-arrow.to-bottom .cube-offer-value { bottom: -38px; }
 .cube-offer-arrow.to-top .cube-offer-value { top: -38px; }
+
+.hint-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.hint-header-actions { display:inline-flex; gap:6px; align-items:center; }
+.tutor-bubble-good { border-color:#5a7d4f; }
+.tutor-bubble-bad { border-color:#a8573a; }
+/* While Take/Pass is pending the cube that is being redoubled is shown upside-down on the offerer's side. */
+.bar-side-top > .cube-owned.cube-offering { transform: rotate(180deg); }
