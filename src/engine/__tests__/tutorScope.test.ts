@@ -12,10 +12,12 @@ describe("Tutor help scope", () => {
     expect(shouldAnalyzeTutorCube("tutor", "checker")).toBe(false);
   });
 
-  it("keeps all decisions enabled by default and restricts cube coaching to Tutor mode", () => {
+  it("keeps cube coaching available in both Hints and Tutor modes unless explicitly limited to checker moves", () => {
     expect(shouldAnalyzeTutorChecker("tutor", "all")).toBe(true);
     expect(shouldAnalyzeTutorCube("tutor", "all")).toBe(true);
-    expect(shouldAnalyzeTutorCube("hints", "all")).toBe(false);
+    expect(shouldAnalyzeTutorCube("hints", "all")).toBe(true);
+    expect(shouldAnalyzeTutorCube("hints", "cube")).toBe(true);
+    expect(shouldAnalyzeTutorCube("hints", "checker")).toBe(false);
     expect(shouldAnalyzeTutorChecker("hands_off", "all")).toBe(false);
   });
 });
