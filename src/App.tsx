@@ -3377,29 +3377,32 @@ export function App() {
                     <button type="button" className="ref-icon-btn" aria-label="تنظیمات مربی" title="تنظیمات مربی" data-testid="tutor-gear" onClick={() => setShowTutorPopover(true)}>⚙</button>
                   </span>
                 </div>
-                {shownOfferAdvice && (() => {
+                {(shownOfferAdvice || cubeOfferAdviceLoading || cubeOfferAdviceError) && (() => {
+                  // Keep the cube table mounted during refreshes; only its values change.
+                  // Missing values are shown as placeholders instead of replacing the table with a loader.
                   const adv = shownOfferAdvice;
-                  const unit = adv.primary_unit;
-                  const nd = adv.no_double_equity;
-                  const dt = adv.double_take_equity;
-                  const dp = adv.double_pass_equity;
+                  const unit = adv?.primary_unit ?? "EMG";
+                  const nd = adv?.no_double_equity ?? null;
+                  const dt = adv?.double_take_equity ?? null;
+                  const dp = adv?.double_pass_equity ?? null;
                   const doubled = dt != null && dp != null ? Math.min(dt, dp) : null;
                   const best = nd != null && doubled != null ? Math.max(nd, doubled) : null;
                   const diff = (v: number | null) => v == null || best == null ? "—" : Math.abs(v - best) < 1e-9 ? "-" : `${v - best > 0 ? "+" : ""}${unit === "MWC" ? ((v - best) * 100).toFixed(2) + "%" : (v - best).toFixed(3)}`;
                   const val = (v: number | null) => v == null ? "—" : unit === "MWC" ? `${(v * 100).toFixed(2)}%` : v.toFixed(3);
-                  const wantsDouble = adv.recommended_action === "Double";
+                  const wantsDouble = adv?.recommended_action === "Double";
                   const takes = dt != null && dp != null ? dt <= dp : true;
                   const rows: Array<[string, number | null, boolean]> = [
-                    ["No double", nd, !wantsDouble],
-                    ["Double/Take", dt, wantsDouble && takes],
-                    ["Double/Pass", dp, wantsDouble && !takes],
+                    ["No double", nd, Boolean(adv) && !wantsDouble],
+                    ["Double/Take", dt, Boolean(adv) && wantsDouble && takes],
+                    ["Double/Pass", dp, Boolean(adv) && wantsDouble && !takes],
                   ];
+                  const hasProbs = Boolean(cubeProbs && cubeProbs.key === probsOgid);
                   return (
-                    <div className="ref-cube-table" data-testid="cube-offer-advice" dir="ltr">
-                      {cubeProbs && cubeProbs.key === probsOgid && (
+                    <div className="ref-cube-table" data-testid="cube-offer-advice" dir="ltr" aria-busy={cubeOfferAdviceLoading}>
+                      {probsWanted && (
                         <div className="ref-prob-row" data-testid="cube-probs">
-                          {([["Win", cubeProbs.win], ["W g", cubeProbs.gw], ["W bg", cubeProbs.bgw], ["L g", cubeProbs.gl], ["L bg", cubeProbs.bgl]] as const).map(([label, v]) => (
-                            <div key={label}><span>{label}</span><b className="mono">{(v * 100).toFixed(1)}</b></div>
+                          {([["Win", cubeProbs?.win], ["W g", cubeProbs?.gw], ["W bg", cubeProbs?.bgw], ["L g", cubeProbs?.gl], ["L bg", cubeProbs?.bgl]] as const).map(([label, v]) => (
+                            <div key={label}><span>{label}</span><b className="mono">{hasProbs && v != null ? (v * 100).toFixed(1) : "—"}</b></div>
                           ))}
                         </div>
                       )}
@@ -3407,13 +3410,10 @@ export function App() {
                       {rows.map(([name, v, isBest]) => (
                         <div key={name} className={`ref-cube-row${isBest ? " ref-cube-row-best" : ""}`}><span>{name}</span><span className="mono">{val(v)}</span><span className="mono">{diff(v)}</span></div>
                       ))}
-                      <div className="ref-cube-verdict">{wantsDouble ? "Double" : "No double"}, {takes ? "take" : "pass"}</div>
+                      <div className="ref-cube-verdict">{adv ? `${wantsDouble ? "Double" : "No double"}, ${takes ? "take" : "pass"}` : cubeOfferAdviceLoading ? "در حال تحلیل…" : "—"}</div>
                     </div>
                   );
                 })()}
-                {!shownOfferAdvice && cubeOfferAdviceLoading && state.phase === "NeedRollOrDouble" && (
-                  <div className="ref-muted" data-testid="cube-offer-advice-loading">در حال تحلیل…</div>
-                )}
                 {cubeOfferAdviceError && state.phase === "NeedRollOrDouble" && (
                   <div className="ref-muted" role="status">{cubeOfferAdviceError.replace(/^Error: /, "")}</div>
                 )}
