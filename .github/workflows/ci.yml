@@ -169,6 +169,8 @@ jobs:
             }
             node scripts/hedgehog-browser-smoke.mjs
             if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog browser smoke test failed." }
+            node scripts/cube-should-take-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog shouldTake browser probe failed." }
           } finally {
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
@@ -178,7 +180,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hedgehog-reference-position-raw
-          path: hedgehog-smoke-fixture.json
+          path: |
+            hedgehog-smoke-fixture.json
+            cube-should-take-probe.json
           if-no-files-found: warn
           retention-days: 14
 

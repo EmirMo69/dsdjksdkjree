@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HedgeHog shouldTake browser probe</title></head>
+<body>
+<pre id="result">running</pre>
+<script type="module">
+import { hedgeHog } from "/src/engine/hedgehog.ts";
+
+const output = document.getElementById("result");
+const swapColor = (value) => value === "W" ? "B" : value === "B" ? "W" : value;
+function prepareOgid(value, matchLength, myScore = 0, oppScore = 0) {
+  const fields = String(value).split(":");
+  if (fields.length < 10) throw new Error("Fixture contains a malformed OGID: " + value);
+  fields[2] = "N0N"; // centered, pre-double cube
+  fields[3] = "";   // shouldTake evaluates the pre-roll board
+  fields[5] = "C";  // checker-play-complete / cube decision phase
+  fields[6] = String(myScore);
+  fields[7] = String(oppScore);
+  fields[8] = String(matchLength);
+  return fields.join(":");
+}
+function reversePerspective(value) {
+  const fields = value.split(":");
+  [fields[0], fields[1]] = [fields[1], fields[0]];
+  fields[2] = fields[2].replace(/^[WB]/, (owner) => swapColor(owner));
+  fields[4] = swapColor(fields[4]);
+  [fields[6], fields[7]] = [fields[7], fields[6]];
+  return fields.join(":");
+}
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
+try {
+  const bytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), ch => ch.charCodeAt(0));
+  const document = await hedgeHog.parseOgxm(bytes.buffer);
+  const candidates = [];
+  const seen = new Set();
+  for (const game of (document.games || [])) {
+    for (const ply of (game.plies || [])) {
+      if (!ply.ogid_before) continue;
+      const ogid = prepareOgid(ply.ogid_before, 0, 0, 0);
+      const boardKey = ogid.split(":").slice(0, 2).join(":") + ":" + ogid.split(":")[4];
+      if (seen.has(boardKey)) continue;
+      seen.add(boardKey);
+      candidates.push({ game_index: game.game_index, action_id: ply.action_id, ogid });
+    }
+  }
+  if (candidates.length < 3) throw new Error("The real HedgeHog OGXM fixture yielded fewer than three unique board positions.");
+
+  const results = [];
+  for (const candidate of candidates) {
+    const baseMoneyOgid = candidate.ogid;
+    const reverseMoneyOgid = reversePerspective(baseMoneyOgid);
+    const baseMatchOgid = prepareOgid(candidate.ogid, 7, 0, 0);
+    const reverseMatchOgid = reversePerspective(baseMatchOgid);
+    const [baseEval, reverseEval, money, moneyReverse, match, matchReverse] = await Promise.all([
+      hedgeHog.evaluate(baseMoneyOgid, "fox"),
+      hedgeHog.evaluate(reverseMoneyOgid, "fox"),
+      hedgeHog.shouldTake({ ogid: baseMoneyOgid, cubeValue: 1, cubeOwner: "center", matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false }, "fox"),
+      hedgeHog.shouldTake({ ogid: reverseMoneyOgid, cubeValue: 1, cubeOwner: "center", matchLength: 0, myScore: 0, oppScore: 0, isCrawford: false }, "fox"),
+      hedgeHog.shouldTake({ ogid: baseMatchOgid, cubeValue: 1, cubeOwner: "center", matchLength: 7, myScore: 0, oppScore: 0, isCrawford: false }, "fox"),
+      hedgeHog.shouldTake({ ogid: reverseMatchOgid, cubeValue: 1, cubeOwner: "center", matchLength: 7, myScore: 0, oppScore: 0, isCrawford: false }, "fox")
+    ]);
+    const values = [money.winProb, money.takePoint, money.equity, moneyReverse.winProb, moneyReverse.takePoint,
+      match.winProb, match.takePoint, match.equity, matchReverse.winProb, matchReverse.takePoint];
+    if (!values.every(finite)) continue;
+    results.push({
+      game_index: candidate.game_index,
+      action_id: candidate.action_id,
+      ogid: candidate.ogid,
+      reversed_ogid: reverseMoneyOgid,
+      eval: {
+        base: baseEval,
+        reversed: reverseEval
+      },
+      money: { base: money, reversed: moneyReverse },
+      match: { base: match, reversed: matchReverse }
+    });
+  }
+  if (results.length < 3) throw new Error("Fewer than three fixture positions returned complete shouldTake probabilities.");
+  const byWinProb = [...results].sort((a,b) => a.money.base.winProb - b.money.base.winProb);
+  const balanced = [...results].sort((a,b) => Math.abs(a.money.base.winProb - 0.5) - Math.abs(b.money.base.winProb - 0.5))[0];
+  const gammonHeavy = [...results].sort((a,b) => {
+    const ag = (a.eval.base.gammon_win || 0) + (a.eval.base.bg_win || 0) + (a.eval.base.gammon_loss || 0) + (a.eval.base.bg_loss || 0);
+    const bg = (b.eval.base.gammon_win || 0) + (b.eval.base.bg_win || 0) + (b.eval.base.gammon_loss || 0) + (b.eval.base.bg_loss || 0);
+    return bg - ag;
+  })[0];
+  const selected = {
+    lowest_win_probability: byWinProb[0],
+    balanced: balanced,
+    highest_win_probability: byWinProb[byWinProb.length - 1],
+    most_gammon_exposed: gammonHeavy
+  };
+  window.__cubeShouldTakeProbeResult = {
+    success: true,
+    source: "tests/fixtures/hedgehog/analysis.ogxm (real HedgeHog-exported OGXM match)",
+    model: "bundled FOX v1.0 WASM",
+    scanned_positions: candidates.length,
+    complete_positions: results.length,
+    selected,
+    all_results: results
+  };
+  output.textContent = JSON.stringify(window.__cubeShouldTakeProbeResult);
+} catch (error) {
+  window.__cubeShouldTakeProbeResult = { success: false, error: String(error?.stack || error) };
+  output.textContent = JSON.stringify(window.__cubeShouldTakeProbeResult);
+  throw error;
+} finally {
+  hedgeHog.dispose();
+}
+</script>
+</body>
+</html>
