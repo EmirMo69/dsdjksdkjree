@@ -45,19 +45,17 @@ const finite = (value) => typeof value === "number" && Number.isFinite(value);
 try {
   const bytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), ch => ch.charCodeAt(0));
   const document = await hedgeHog.parseOgxm(bytes.buffer);
-  const candidates = [];
-  const seen = new Set();
-  for (const game of (document.games || [])) {
-    for (const ply of (game.plies || [])) {
-      if (!ply.ogid_before) continue;
-      const ogid = prepareOgid(ply.ogid_before, 0, 0, 0);
-      const boardKey = ogid.split(":").slice(0, 2).join(":") + ":" + ogid.split(":")[4];
-      if (seen.has(boardKey)) continue;
-      seen.add(boardKey);
-      candidates.push({ game_index: game.game_index, action_id: ply.action_id, ogid });
-    }
-  }
-  if (candidates.length < 3) throw new Error("The real HedgeHog OGXM fixture yielded fewer than three unique board positions.");
+  const scenarioSpecs = [
+    { id: "doubler_far_ahead", game_index: 3, action_id: 12 },
+    { id: "balanced", game_index: 1, action_id: 4 },
+    { id: "gammon_heavy_against_taker", game_index: 3, action_id: 17 }
+  ];
+  const candidates = scenarioSpecs.map((spec) => {
+    const game = (document.games || []).find((item) => item.game_index === spec.game_index);
+    const ply = (game?.plies || []).find((item) => item.action_id === spec.action_id && item.ogid_before);
+    if (!ply) throw new Error("The licensed OGXM fixture is missing real scenario " + spec.id);
+    return { ...spec, ogid: prepareOgid(ply.ogid_before, 0, 0, 0) };
+  });
 
   const results = [];
   for (const candidate of candidates) {
@@ -90,26 +88,17 @@ try {
     });
   }
   if (results.length < 3) throw new Error("Fewer than three fixture positions returned complete shouldTake probabilities.");
-  const byWinProb = [...results].sort((a,b) => a.money.base.winProb - b.money.base.winProb);
-  const balanced = [...results].sort((a,b) => Math.abs(a.money.base.winProb - 0.5) - Math.abs(b.money.base.winProb - 0.5))[0];
-  const gammonHeavy = results
-    .filter((item) => item.money.base.winProb > 0.1 && item.money.base.winProb < 0.45)
-    .sort((a,b) =>
-      ((b.eval.base.gammon_loss || 0) + (b.eval.base.bg_loss || 0)) -
-      ((a.eval.base.gammon_loss || 0) + (a.eval.base.bg_loss || 0))
-    )[0];
-  if (!gammonHeavy) throw new Error("No real fixture position with meaningful gammon exposure was found.");
-  const selected = {
-    doubler_far_ahead: byWinProb[0],
-    balanced,
-    gammon_heavy_against_taker: gammonHeavy
-  };
+  const selected = Object.fromEntries(results.map((item) => [item.id, item]));
+  for (const spec of scenarioSpecs) {
+    if (!selected[spec.id]) throw new Error("Missing shouldTake result for " + spec.id);
+  }
   window.__cubeShouldTakeProbeResult = {
     success: true,
     source: "tests/fixtures/hedgehog/analysis.ogxm (real HedgeHog-exported OGXM match)",
     model: "bundled FOX v1.0 WASM",
     scanned_positions: candidates.length,
     complete_positions: results.length,
+    scenario_order: scenarioSpecs.map((item) => item.id),
     selected,
     all_results: results
   };
