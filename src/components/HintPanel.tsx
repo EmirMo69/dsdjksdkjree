@@ -38,6 +38,8 @@ interface HintPanelProps {
   hideMoveList?: boolean;
   /** Render as an unboxed subsection of the Tutor card. */
   embedded?: boolean;
+  /** Hide move-analysis probabilities when the live cube panel shows the same metrics. */
+  hideProbabilities?: boolean;
   onCancelRollout: () => void;
 }
 
@@ -69,6 +71,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
   rolloutLastProfile = null,
   hideMoveList = false,
   embedded = false,
+  hideProbabilities = false,
 }) => {
   const [displayHintResult, setDisplayHintResult] = useState(hintResult);
   useEffect(() => {
@@ -148,7 +151,7 @@ export const HintPanel: React.FC<HintPanelProps> = ({
             </span>
           </div>}
 
-          {displayHintResult.engine_id !== "heuristic-internal" &&
+          {!hideProbabilities && displayHintResult.engine_id !== "heuristic-internal" &&
             displayHintResult.moves[0]?.equity_kind !== "Heuristic" &&
             (() => {
               const active = displayHintResult.moves[selectedMoveIdx] ?? displayHintResult.moves[0];
