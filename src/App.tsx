@@ -3373,7 +3373,7 @@ export function App() {
                       <span>ارزش بیور: <b className="mono">{cubeResponseAdvice.beaver_equity.toFixed(3)}</b></span>
                     )}
                     <span>{cubeResponseAdvice.explanation_fa}</span>
-                    <span>اختلاف ارزش تصمیم: <b className="mono">{cubeResponseAdvice.equity_loss_emg.toFixed(3)} EMG</b></span>
+                    <span>فاصلهٔ Take و Pass: <b className="mono">{Math.abs(cubeResponseAdvice.take_equity - cubeResponseAdvice.pass_equity).toFixed(3)} EMG</b></span>
                     {typeof cubeResponseAdvice.match_mwc_before === "number" && typeof cubeResponseAdvice.match_mwc_after_take === "number" && typeof cubeResponseAdvice.match_mwc_after_pass === "number" && (
                       <>
                         <span>شانس برد مسابقه پیش از پاسخ: <b className="mono">{(cubeResponseAdvice.match_mwc_before * 100).toFixed(1)}٪</b></span>
@@ -3382,9 +3382,7 @@ export function App() {
                         <span className="muted-inline">{cubeResponseAdvice.match_mwc_met} · {cubeResponseAdvice.match_mwc_status}</span>
                       </>
                     )}
-                    <span className="muted-inline">
-                      Equityها از دید پاسخ‌دهنده و برحسب EMG هستند؛ MWC جداگانه و بر پایهٔ MET محاسبه می‌شود. GNUbg {cubeResponseAdvice.engine_version ?? ""} · {cubeResponseAdvice.lookahead_rolls}-ply · {cubeResponseAdvice.elapsed_ms} ms
-                    </span>
+                    <span className="muted-inline">Equityها از دید شما و برحسب EMG هستند.</span>
                   </>
                 ) : cubeAdviceError ? (
                   <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
@@ -3435,7 +3433,7 @@ export function App() {
             enginePathInput={enginePathInput}
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
-            hintResult={visibleHintResult}
+            hintResult={state.phase === "NeedMove" ? visibleHintResult : null}
             selectedMoveIdx={selectedHintIdx}
             onSelectMoveIdx={setSelectedHintIdx}
             isAnalyzing={isAnalyzing}
