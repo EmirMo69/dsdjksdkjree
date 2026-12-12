@@ -46,14 +46,18 @@ try {
   const bytes = Uint8Array.from(atob(window.__ogxmFixtureBase64), ch => ch.charCodeAt(0));
   const document = await hedgeHog.parseOgxm(bytes.buffer);
   const scenarioSpecs = [
-    { id: "doubler_far_ahead", game_index: 3, action_id: 12 },
-    { id: "balanced", game_index: 1, action_id: 4 },
-    { id: "gammon_heavy_against_taker", game_index: 3, action_id: 17 }
+    { id: "doubler_far_ahead", game_index: 3, board: "accefhjjjjkkmmn:1123333", lastMover: "B" },
+    { id: "balanced", game_index: 1, board: "44cchhiijjjjjmm:115566688ddddkk", lastMover: "B" },
+    { id: "gammon_heavy_against_taker", game_index: 3, board: "099cchhjjjjkkmm:2233344556668do", lastMover: "B" }
   ];
   const candidates = scenarioSpecs.map((spec) => {
     const game = (document.games || []).find((item) => item.game_index === spec.game_index);
-    const ply = (game?.plies || []).find((item) => item.action_id === spec.action_id && item.ogid_before);
-    if (!ply) throw new Error("The licensed OGXM fixture is missing real scenario " + spec.id);
+    const ply = (game?.plies || []).find((item) => {
+      if (!item.ogid_before) return false;
+      const fields = String(item.ogid_before).split(":");
+      return fields[0] + ":" + fields[1] === spec.board && fields[4] === spec.lastMover;
+    });
+    if (!ply) throw new Error("The licensed OGXM fixture is missing exact real scenario " + spec.id);
     return { ...spec, ogid: prepareOgid(ply.ogid_before, 0, 0, 0) };
   });
 
