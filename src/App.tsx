@@ -3489,6 +3489,7 @@ export function App() {
             onEnginePathInputChange={setEnginePathInput}
             onSaveEnginePath={handleSaveEnginePath}
             hintResult={state.phase === "NeedMove" ? visibleHintResult : null}
+            hideProbabilities={state.phase !== "NeedMove" || probsWanted}
             onOpenTutorSettings={() => setShowTutorPopover(true)}
             onDismissHint={() => { autoHintKeyRef.current = autoHintPositionKey; clearHintResult(); }}
             selectedMoveIdx={selectedHintIdx}
