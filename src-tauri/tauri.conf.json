@@ -26,10 +26,16 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "resources/gnubg/": "gnubg/",
+      "resources/licenses/gnubg/": "licenses/gnubg/"
+    }
   }
 }

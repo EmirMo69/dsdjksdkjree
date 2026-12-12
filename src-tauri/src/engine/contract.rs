@@ -101,6 +101,18 @@ pub struct RankedMoveEval {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CubeHintAnalysis {
+    pub no_double_equity: f64,
+    pub double_pass_equity: f64,
+    pub double_take_equity: f64,
+    pub proper_cube_action: Option<String>,
+    pub lookahead_rolls: u8,
+    pub elapsed_ms: u64,
+    pub engine_version: Option<String>,
+    pub raw_output: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HintAnalysisResult {
     pub engine_id: String,
     pub engine_version: Option<String>,

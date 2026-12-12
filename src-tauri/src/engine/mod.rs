@@ -3,7 +3,7 @@ pub mod gnubg;
 pub mod heuristic;
 
 pub use contract::{
-    BackgammonEngine, EngineAdapter, EngineCapabilities, EngineInfo, EngineKind, EvaluationResult,
+    BackgammonEngine, CubeHintAnalysis, EngineAdapter, EngineCapabilities, EngineInfo, EngineKind, EvaluationResult,
     HintAnalysisResult, ProbabilityVector, RankedMoveEval,
 };
 pub use gnubg::{resolve_gnubg_notation_steps, GnuBgAdapter};

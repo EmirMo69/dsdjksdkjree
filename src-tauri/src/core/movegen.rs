@@ -155,7 +155,6 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
     // If non-double and only 1 die can be used, must use the higher die if possible
     if !dice.is_double() && max_len == 1 {
         let high = dice.d1.max(dice.d2);
-        let low = dice.d1.min(dice.d2);
         let has_high = filtered.iter().any(|(s, _)| {
             let st = s[0];
             if st.to == 0 {
@@ -168,7 +167,8 @@ pub fn generate_legal_moves(board: &Board, player: Player, dice: DiceRoll) -> Ve
             filtered.retain(|(s, _)| {
                 let st = s[0];
                 if st.to == 0 {
-                    st.from == high || (st.from < high && st.from > low)
+                    st.from == high
+                        || (st.from < high && board.highest_home_point(player) == st.from)
                 } else {
                     st.from - st.to == high
                 }
@@ -234,5 +234,28 @@ pub fn validate_and_apply_step_sequence(
         Some(cur_board)
     } else {
         None
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn higher_die_bears_off_last_checker_from_one_point() {
+        let mut board = Board::empty();
+        board.set_relative_at(Player::White, 1, 1);
+        board.off[Player::White.index()] = 14;
+        board.set_relative_at(Player::Black, 1, 15);
+
+        let dice = DiceRoll::new(5, 2).unwrap();
+        let legal = generate_legal_moves(&board, Player::White, dice);
+
+        assert_eq!(legal.len(), 1);
+        assert_eq!(legal[0].steps.len(), 1);
+        assert_eq!(legal[0].steps[0].from, 1);
+        assert_eq!(legal[0].steps[0].to, 0);
+        assert_eq!(legal[0].resulting_board.off[Player::White.index()], 15);
     }
 }
