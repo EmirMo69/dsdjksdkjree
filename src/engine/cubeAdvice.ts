@@ -39,7 +39,9 @@ export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHo
     throw new Error("The pending offer does not contain a valid pre-double cube context.");
   }
 
-  const fields = snapshot.ogid.split(":");
+  const sourceOgid = snapshot.ogid;
+  if (!sourceOgid) throw new Error("The pending cube offer has no OGID snapshot.");
+  const fields = sourceOgid.split(":");
   const cubeField = fields[2] ?? "";
   if (fields.length < 10 || cubeField.length !== 3 || cubeField[2] !== "O" ||
       fields[3] !== "" || fields[4] !== (offerer === "White" ? "W" : "B") ||
