@@ -75,6 +75,7 @@ try {
       match.winProb, match.takePoint, match.equity, matchReverse.winProb, matchReverse.takePoint];
     if (!values.every(finite)) continue;
     results.push({
+      id: candidate.id,
       game_index: candidate.game_index,
       action_id: candidate.action_id,
       ogid: candidate.ogid,
