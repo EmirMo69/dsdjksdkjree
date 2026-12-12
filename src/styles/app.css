@@ -1336,3 +1336,12 @@ body, button, select, input, textarea {
 .tutor-cube-card { min-height: 9.5rem; display: flex; flex-direction: column; }
 .tutor-cube-card-body { display: flex; flex-direction: column; gap: 6px; }
 .tutor-cube-card-body > :not(.tutor-cube-empty) ~ .tutor-cube-empty { display: none; }
+
+/* Embedded Hint table: LTR, fixed columns, no ugly scrollbar. */
+.hint-panel-embedded .hint-table-wrap { direction:ltr; max-height:none; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:#4a3f35 transparent; }
+.hint-panel-embedded .hint-table-wrap::-webkit-scrollbar { width:6px; }
+.hint-panel-embedded .hint-table-wrap::-webkit-scrollbar-thumb { background:#4a3f35; border-radius:3px; }
+.hint-panel-embedded .hint-table { direction:ltr; table-layout:fixed; width:100%; }
+.hint-panel-embedded .hint-table th:nth-child(1), .hint-panel-embedded .hint-table td:nth-child(1) { width:28px; text-align:center; }
+.hint-panel-embedded .hint-table th:nth-child(2), .hint-panel-embedded .hint-table td:nth-child(2) { text-align:left; }
+.hint-panel-embedded .hint-table th:nth-child(3), .hint-panel-embedded .hint-table td:nth-child(3) { width:42%; text-align:right; white-space:nowrap; }

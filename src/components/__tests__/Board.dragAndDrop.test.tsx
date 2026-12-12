@@ -810,7 +810,7 @@ describe("Board OpeningRoll UI & 1-Click Interaction", () => {
       />
     );
 
-    expect(screen.getByTestId("opening-tie-banner").textContent).toContain("Tie (4 vs 4)");
+    expect(screen.queryByTestId("opening-tie-banner")).toBeNull();
     expect(screen.getByLabelText("Black opening die 4")).toBeTruthy();
     expect(screen.getByLabelText("White opening die 4")).toBeTruthy();
     expect(screen.getByTestId("btn-roll-opening").textContent).toBe("Re-roll Opening");

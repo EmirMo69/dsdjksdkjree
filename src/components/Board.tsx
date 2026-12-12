@@ -1232,13 +1232,6 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "OpeningRoll" && (
           <>
-            {dice && dice.d1 === dice.d2 && (
-              <div className="opening-tie-banner">
-                <span className="status-pill pill-warn" data-testid="opening-tie-banner">
-                  Tie ({dice.d1} vs {dice.d2}) — roll both dice again
-                </span>
-              </div>
-            )}
             <div className={`board-center-btn center-right opening-roll-action${dice && dice.d1 === dice.d2 ? " opening-roll-action-tie" : ""}`}>
               <button
                 type="button"
