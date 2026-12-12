@@ -1355,3 +1355,15 @@ body, button, select, input, textarea {
 .tutor-popover-label { color:var(--muted); font-size:12px; margin-top:4px; }
 
 .tutor-bubble { align-self:flex-start; background:#2b2119; border:1px solid #8a5a35; color:var(--text, #eee); border-radius:12px; padding:7px 12px; font-size:13px; margin-bottom:6px; }
+
+/* The cube is pushed toward the player who must answer the double. */
+.board-bar { position: relative; }
+.cube-offer-arrow { position: absolute; left: 50%; transform: translateX(-50%); top: 22%; bottom: 22%; width: 26px; display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 6; }
+.cube-offer-arrow.to-top { flex-direction: column-reverse; }
+.cube-offer-shaft { flex: 1 1 auto; width: 8px; background: var(--accent, #c47f5a); border-radius: 3px; opacity: .9; }
+.cube-offer-head { width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; flex: 0 0 auto; }
+.cube-offer-arrow.to-bottom .cube-offer-head { border-top: 20px solid var(--accent, #c47f5a); }
+.cube-offer-arrow.to-top .cube-offer-head { border-bottom: 20px solid var(--accent, #c47f5a); }
+.cube-offer-value { position: absolute; min-width: 34px; padding: 3px 0; text-align: center; font-weight: 700; font-size: 1.1rem; background: #e8e4ee; color: #1b1722; border-radius: 6px; border: 1px solid #4a3f35; }
+.cube-offer-arrow.to-bottom .cube-offer-value { bottom: -38px; }
+.cube-offer-arrow.to-top .cube-offer-value { top: -38px; }

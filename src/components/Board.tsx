@@ -1115,6 +1115,17 @@ export const Board: React.FC<BoardProps> = ({
           onClick={handleBarClick}
           title="Bar"
         >
+          {(phase === "CubeOffered" || phase === "BeaverOffered") && cube.offered_by && (
+            <div
+              className={`cube-offer-arrow ${cube.offered_by === "Black" ? "to-bottom" : "to-top"}`}
+              data-testid="cube-offer-arrow"
+              aria-hidden="true"
+            >
+              <span className="cube-offer-shaft" />
+              <span className="cube-offer-head" />
+              {phase === "CubeOffered" && <span className="cube-offer-value">{cube.value * 2}</span>}
+            </div>
+          )}
           <div className="bar-side bar-side-top">
             {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
             {cube.owner === "Black" && (
