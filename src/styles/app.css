@@ -210,7 +210,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .center-left { left: calc((100% - 120px) * 0.25); }
 .center-right { left: calc((100% - 120px) * 0.75 + 56px); }
-.opening-roll-action { left: 50%; top: 66%; }
+/* Opening roll: the button lives in the right half like the dice; on a tie the
+   dice stay on screen, so the Re-roll button sits just below them instead of
+   covering the bar or the dice. */
+.opening-roll-action-tie { top: calc(50% + clamp(46px, 6.8cqw, 76px)); }
 .cube-response-group { display: flex; gap: 6px; }
 .btn-board-action {
   background: #c89b7b; color: #141210; border: none;
@@ -1327,3 +1330,9 @@ body, button, select, input, textarea {
 .hint-refresh-indicator::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: hint-refresh-pulse 1s ease-in-out infinite; }
 .hint-refresh-placeholder { min-height: 40px; }
 @keyframes hint-refresh-pulse { 50% { opacity: .35; } }
+
+/* Cube advice card: always mounted while Tutor is on; only its content changes,
+   so the sidebar never jumps when a cube decision appears or disappears. */
+.tutor-cube-card { min-height: 9.5rem; display: flex; flex-direction: column; }
+.tutor-cube-card-body { display: flex; flex-direction: column; gap: 6px; }
+.tutor-cube-card-body > :not(.tutor-cube-empty) ~ .tutor-cube-empty { display: none; }

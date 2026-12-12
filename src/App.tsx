@@ -3254,6 +3254,9 @@ export function App() {
               </div>
             )}
 
+            {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && (
+              <section className="tutor-cube-card" data-testid="tutor-cube-card" aria-label="راهنمای کیوب">
+                <div className="tutor-cube-card-body">
             {shouldAnalyzeTutorCube(tutorMode, tutorHelpFor) && cubeOfferAdvice && isCubeOfferAdviceRelevant(state, cubeOfferAdvice) && (
               <section className="tutor-cube-decision" data-testid="cube-offer-advice" aria-label="راهنمای تصمیم دابل">
                 <div className="tutor-cube-decision-head">
@@ -3315,6 +3318,10 @@ export function App() {
                   <span className="muted-inline">{cubeAdviceError.replace(/^Error: /, "")}</span>
                 ) : null}
               </div>
+            )}
+                  <div className="tutor-cube-empty muted-inline">تصمیم کیوبی در این لحظه وجود ندارد.</div>
+                </div>
+              </section>
             )}
           {tutorMode === "tutor" ? (
           <HintPanel

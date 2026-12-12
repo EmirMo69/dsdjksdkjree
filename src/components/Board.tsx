@@ -1239,7 +1239,7 @@ export const Board: React.FC<BoardProps> = ({
                 </span>
               </div>
             )}
-            <div className="board-center-btn opening-roll-action">
+            <div className={`board-center-btn center-right opening-roll-action${dice && dice.d1 === dice.d2 ? " opening-roll-action-tie" : ""}`}>
               <button
                 type="button"
                 className="btn-board-action btn-board-primary"
