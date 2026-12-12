@@ -19,9 +19,23 @@ function prepareOgid(value, matchLength, myScore = 0, oppScore = 0) {
   fields[8] = String(matchLength);
   return fields.join(":");
 }
+function reflectCheckerField(value) {
+  return [...value].map((character) => {
+    const code = character >= "0" && character <= "9"
+      ? character.charCodeAt(0) - 48
+      : character.charCodeAt(0) - 87;
+    const reflected = 25 - code;
+    return reflected <= 9
+      ? String.fromCharCode(48 + reflected)
+      : String.fromCharCode(87 + reflected);
+  }).join("");
+}
 function reversePerspective(value) {
   const fields = value.split(":");
-  [fields[0], fields[1]] = [fields[1], fields[0]];
+  const oldWhite = fields[0];
+  const oldBlack = fields[1];
+  fields[0] = reflectCheckerField(oldBlack);
+  fields[1] = reflectCheckerField(oldWhite);
   fields[2] = fields[2].replace(/^[WB]/, (owner) => swapColor(owner));
   fields[4] = swapColor(fields[4]);
   [fields[6], fields[7]] = [fields[7], fields[6]];
@@ -78,16 +92,17 @@ try {
   if (results.length < 3) throw new Error("Fewer than three fixture positions returned complete shouldTake probabilities.");
   const byWinProb = [...results].sort((a,b) => a.money.base.winProb - b.money.base.winProb);
   const balanced = [...results].sort((a,b) => Math.abs(a.money.base.winProb - 0.5) - Math.abs(b.money.base.winProb - 0.5))[0];
-  const gammonHeavy = [...results].sort((a,b) => {
-    const ag = (a.eval.base.gammon_win || 0) + (a.eval.base.bg_win || 0) + (a.eval.base.gammon_loss || 0) + (a.eval.base.bg_loss || 0);
-    const bg = (b.eval.base.gammon_win || 0) + (b.eval.base.bg_win || 0) + (b.eval.base.gammon_loss || 0) + (b.eval.base.bg_loss || 0);
-    return bg - ag;
-  })[0];
+  const gammonHeavy = results
+    .filter((item) => item.money.base.winProb > 0.1 && item.money.base.winProb < 0.45)
+    .sort((a,b) =>
+      ((b.eval.base.gammon_loss || 0) + (b.eval.base.bg_loss || 0)) -
+      ((a.eval.base.gammon_loss || 0) + (a.eval.base.bg_loss || 0))
+    )[0];
+  if (!gammonHeavy) throw new Error("No real fixture position with meaningful gammon exposure was found.");
   const selected = {
-    lowest_win_probability: byWinProb[0],
-    balanced: balanced,
-    highest_win_probability: byWinProb[byWinProb.length - 1],
-    most_gammon_exposed: gammonHeavy
+    doubler_far_ahead: byWinProb[0],
+    balanced,
+    gammon_heavy_against_taker: gammonHeavy
   };
   window.__cubeShouldTakeProbeResult = {
     success: true,
