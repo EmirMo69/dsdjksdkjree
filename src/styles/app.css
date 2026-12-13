@@ -1419,3 +1419,17 @@ body, button, select, input, textarea {
 .ref-actions .tutor-bubble-good::before { color:#8fb27b; }
 @keyframes tutor-bubble-in { from { opacity:0; transform:translateX(8px) scale(.96); } to { opacity:1; transform:none; } }
 @media (prefers-reduced-motion: reduce) { .ref-actions .tutor-bubble { animation:none; } }
+
+
+/* Keep the resume/home dialog stationary; only its saved-game history scrolls. */
+.saved-match-list {
+  min-height: 0;
+  max-height: min(32vh, 260px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  scrollbar-gutter: stable;
+}
