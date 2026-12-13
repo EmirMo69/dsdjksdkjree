@@ -29,7 +29,7 @@ export function isPendingOpponentCubeOffer(
     state &&
     !isReplaying &&
     state.phase === "CubeOffered" &&
-    (state.mode === "MatchPlay" || state.mode === "MoneyGame") &&
+    (state.mode === "FreePlay" || state.mode === "MatchPlay" || state.mode === "MoneyGame") &&
     state.cube.offered_by &&
     state.cube.offered_by !== state.turn
   );
@@ -47,8 +47,8 @@ export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHo
   if (state.phase !== "CubeOffered" || !offerer || offerer === state.turn) {
     throw new Error("A pending opponent cube offer is required for shouldTake.");
   }
-  if (state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
-    throw new Error("HedgeHog shouldTake supports Match Play and Money Game positions only.");
+  if (state.mode !== "FreePlay" && state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
+    throw new Error("HedgeHog shouldTake supports Free Play, Match Play, and Money Game positions only.");
   }
   if (state.mode === "MoneyGame" && state.beaver) {
     throw new Error("HedgeHog shouldTake does not model Beaver responses; Take/Pass advice is unavailable.");
