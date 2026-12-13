@@ -9,7 +9,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove, HedgeHogShouldTake } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer, isUsableHedgeHogTakeAdvice, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, shouldShowTutorBestMoveArrows, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
@@ -636,7 +636,7 @@ export function App() {
           // HedgeHog's shouldTake API guarantees the decision itself, but
           // winProb/takePoint are optional in the public response. Do not discard
           // a valid Take/Pass verdict just because optional display metrics are absent.
-          if (typeof advice.shouldTake !== "boolean" || advice.cubeDisabled) {
+          if (!isUsableHedgeHogTakeAdvice(advice)) {
             throw new Error(advice.reason || "HedgeHog could not determine a Take/Pass decision for this cube offer.");
           }
           if (!cancelled) {
