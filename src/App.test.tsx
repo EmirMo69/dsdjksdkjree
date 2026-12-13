@@ -433,6 +433,41 @@ describe("Play integration", () => {
     expect(mocks.invoke).not.toHaveBeenCalledWith("get_cube_response_advice");
   });
 
+  it("shows Tutor Take/Pass advice for an opponent cube offer in Free Play", async () => {
+    window.localStorage.setItem("bg_tutor_mode", "tutor");
+    window.localStorage.setItem("bg_vs_computer", "true");
+    currentSnapshot = makeSnapshot({
+      mode: "FreePlay",
+      target_score: 0,
+      score: [0, 0],
+      turn: "White",
+      phase: "CubeOffered",
+      cube: { value: 2, owner: null, offered_by: "Black" },
+      turn_index: 0,
+    });
+    currentSnapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:N1O::B:D:0:0:0:0";
+    mocks.shouldTake.mockResolvedValue({
+      shouldTake: true,
+      cubeDisabled: false,
+    });
+
+    render(<App />);
+    const card = await screen.findByTestId("cube-response-advice");
+    expect(await screen.findByTestId("cube-response-action")).toBeTruthy();
+    expect(card.textContent).toContain("Take");
+    expect(card.textContent).toContain("پیشنهاد مربی: کیوب را قبول کن");
+    expect(card.textContent).not.toContain("MWC");
+    expect(mocks.shouldTake).toHaveBeenCalledWith({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::B:C:0:0:0:0",
+      cubeValue: 2,
+      cubeOwner: "center",
+      matchLength: 0,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    }, expect.any(String));
+  });
+
   it("shows Pass in red with Money Game win probability and the pre-double opponent-owned cube", async () => {
     window.localStorage.setItem("bg_tutor_mode", "tutor");
     currentSnapshot = makeSnapshot({
