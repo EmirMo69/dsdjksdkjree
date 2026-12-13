@@ -440,7 +440,7 @@ describe("Play integration", () => {
       mode: "FreePlay",
       target_score: 0,
       score: [0, 0],
-      turn: "White",
+      turn: "Black",
       phase: "CubeOffered",
       cube: { value: 2, owner: null, offered_by: "Black" },
       turn_index: 0,
