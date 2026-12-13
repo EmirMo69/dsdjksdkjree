@@ -160,7 +160,7 @@ export function App() {
     positionOgid: string;
   } | null>(null);
   const [tutorFeedback, setTutorFeedback] = useState<MoveDecisionEvaluation | null>(null);
-  const [cubeResponseAdvice, setCubeResponseAdvice] = useState<(HedgeHogShouldTake & { winProb: number; takePoint: number }) | null>(null);
+  const [cubeResponseAdvice, setCubeResponseAdvice] = useState<HedgeHogShouldTake | null>(null);
   const [cubeAdviceLoading, setCubeAdviceLoading] = useState(false);
   const [cubeAdviceError, setCubeAdviceError] = useState<string | null>(null);
   const [cubeOfferAdvice, setCubeOfferAdvice] = useState<CubeOfferAdvice | null>(null);
@@ -640,11 +640,7 @@ export function App() {
             throw new Error(advice.reason || "HedgeHog could not determine a Take/Pass decision for this cube offer.");
           }
           if (!cancelled) {
-            setCubeResponseAdvice({
-              ...advice,
-              winProb: advice.winProb,
-              takePoint: advice.takePoint,
-            });
+            setCubeResponseAdvice(advice);
           }
         })
         .catch((error) => {
@@ -2864,8 +2860,8 @@ export function App() {
       </div>
 
       {homeScreen && (
-        <section className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl" style={{ zIndex: 1200, alignItems: "flex-start", overflowY: "auto", padding: "5vh 16px" }}>
-          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxWidth: "760px", maxHeight: "90vh", overflowY: "auto", gap: 16 }}>
+        <section className="resume-modal-backdrop" role="dialog" aria-modal="true" dir="rtl" style={{ zIndex: 1200, padding: "16px" }}>
+          <div className="resume-modal-card" style={{ width: "min(760px, 100%)", maxWidth: "760px", maxHeight: "90vh", minHeight: 0, overflow: "hidden", gap: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div><h2 style={{ margin: 0 }}>Backgammon Studio</h2><p className="muted" style={{ margin: "6px 0 0" }}>خانه</p></div>
               {!resumePrompt && <button type="button" onClick={() => setHomeScreen(false)}>بازگشت به بازی</button>}
@@ -2923,8 +2919,9 @@ export function App() {
                 }}>Money Game</button>
               </div>
             </div>
-            <div style={{ display: "grid", gap: 8 }}>
-              <h3 style={{ margin: 0 }}>بازی‌های ذخیره‌شده</h3>
+            <div className="saved-match-section" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
+              <h3 style={{ margin: 0, flex: "0 0 auto" }}>بازی‌های ذخیره‌شده</h3>
+              <div className="saved-match-list">
               {savedList.length === 0 ? <p className="muted">هنوز بازی ذخیره‌شده‌ای وجود ندارد.</p> : savedList.slice(0, 8).map((item) => (
                 <div key={item.id} className="saved-match-row">
                   <button type="button" className="move-option saved-match-load" onClick={async () => {
@@ -2937,6 +2934,7 @@ export function App() {
                   </button>
                 </div>
               ))}
+              </div>
             </div>
           </div>
         </section>
