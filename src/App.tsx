@@ -607,9 +607,14 @@ export function App() {
   // Evaluate the exact pending offer from the responder's pre-double perspective.
   // A stable position key keeps the card mounted without re-running analysis on clock ticks.
   const cubeResponseOffer = snapshot?.state;
+  const cubeResponsePlayer = cubeResponseOffer?.cube.offered_by === "White" ? "Black" : "White";
   const shouldAnalyzeCubeResponse = Boolean(
     cubeResponseOffer &&
-    isPendingOpponentCubeOffer(cubeResponseOffer, replayIndex !== null)
+    isPendingOpponentCubeOffer(
+      cubeResponseOffer,
+      replayIndex !== null,
+      vsComputer ? "White" : cubeResponsePlayer,
+    )
   );
   const cubeResponsePositionKey = shouldAnalyzeCubeResponse && cubeResponseOffer
     ? getCubeDecisionPositionKey(cubeResponseOffer)
