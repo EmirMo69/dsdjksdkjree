@@ -81,7 +81,7 @@ export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHo
 
   // encode_ogid marks a pending offer as [owner][pre-double value]O / D.
   // shouldTake needs that exact board with the offer marker removed, before
-  // the cube changes, and with the responder (state.turn) on roll.
+  // the cube changes, and with the responder (opposite the offerer) on roll.
   fields[2] = `${cubeField.slice(0, 2)}N`;
   fields[3] = "";
   fields[5] = "C";
