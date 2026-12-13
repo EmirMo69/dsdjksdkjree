@@ -5,6 +5,7 @@
 <pre id="result">running</pre>
 <script type="module">
 import { hedgeHog } from "/src/engine/hedgehog.ts";
+import { buildHedgeHogShouldTakeContext } from "/src/engine/cubeAdvice.ts";
 
 const output = document.getElementById("result");
 const swapColor = (value) => value === "W" ? "B" : value === "B" ? "W" : value;
@@ -40,6 +41,33 @@ function reversePerspective(value) {
   fields[4] = swapColor(fields[4]);
   [fields[6], fields[7]] = [fields[7], fields[6]];
   return fields.join(":");
+}
+function pendingOfferContext(baseOgid, mode, cubeValue = 2, cubeOwner = null, offerer = "Black") {
+  const fields = String(baseOgid).split(":");
+  const ownerCode = cubeOwner ?? "N";
+  const ownerChar = ownerCode === "White" ? "W" : ownerCode === "Black" ? "B" : "N";
+  fields[2] = ownerChar + Math.round(Math.log2(cubeValue)) + "O";
+  fields[5] = "D";
+  fields[6] = "0";
+  fields[7] = "0";
+  fields[8] = mode === "MatchPlay" ? "7" : "0";
+  fields[4] = offerer === "White" ? "W" : "B";
+  const pendingOgid = fields.join(":");
+  const state = {
+    id: "real-wasm-cube-response-smoke",
+    mode,
+    target_score: mode === "MatchPlay" ? 7 : 0,
+    score: [0, 0],
+    is_crawford: false,
+    beaver: false,
+    turn: offerer === "White" ? "Black" : "White",
+    phase: "CubeOffered",
+    dice: null,
+    cube: { value: cubeValue, owner: cubeOwner, offered_by: offerer },
+    turn_index: Number(fields[9]),
+    board: { points: Array(24).fill(0), bar: [0, 0], off: [0, 0] }
+  };
+  return buildHedgeHogShouldTakeContext({ state, ogid: pendingOgid });
 }
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 try {
