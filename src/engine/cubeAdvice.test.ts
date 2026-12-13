@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHedgeHogShouldTakeContext, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer } from "./cubeAdvice";
+import { buildHedgeHogShouldTakeContext, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer, isUsableHedgeHogTakeAdvice } from "./cubeAdvice";
 import type { CubeDecisionMetadata } from "./cubeAdvice";
 import type { MatchSnapshot, MatchState } from "../types/game";
 
@@ -130,6 +130,18 @@ function pendingDoubleSnapshot(): MatchSnapshot {
     legal_moves: [],
   };
 }
+
+describe("HedgeHog shouldTake response validation", () => {
+  it("keeps a valid Take/Pass verdict when optional metrics are omitted", () => {
+    expect(isUsableHedgeHogTakeAdvice({ shouldTake: true, cubeDisabled: false })).toBe(true);
+    expect(isUsableHedgeHogTakeAdvice({ shouldTake: false, cubeDisabled: false })).toBe(true);
+  });
+
+  it("rejects unavailable or incomplete cube decisions", () => {
+    expect(isUsableHedgeHogTakeAdvice({ shouldTake: true, cubeDisabled: true })).toBe(false);
+    expect(isUsableHedgeHogTakeAdvice({ cubeDisabled: false })).toBe(false);
+  });
+});
 
 describe("HedgeHog shouldTake pre-double context", () => {
   it("normalizes a centered pending offer to the responder's pre-double OGID", () => {
