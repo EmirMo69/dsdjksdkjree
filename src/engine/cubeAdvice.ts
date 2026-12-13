@@ -1,5 +1,5 @@
 import type { CubeOfferAdvice, CubeResponseAdvice, CubeResponseMatchMwc, MatchSnapshot, MatchState } from "../types/game";
-import type { HedgeHogCubeContext, HedgeHogCubeDecision, HedgeHogCubeOwner } from "./hedgehog";
+import type { HedgeHogCubeContext, HedgeHogCubeDecision, HedgeHogCubeOwner, HedgeHogShouldTake } from "./hedgehog";
 
 export function getCubeDecisionPositionKey(state: MatchState): string {
   return JSON.stringify({
@@ -34,6 +34,13 @@ export function isPendingOpponentCubeOffer(
     state.cube.offered_by !== state.turn
   );
 }
+export function isUsableHedgeHogTakeAdvice(
+  advice: Partial<HedgeHogShouldTake>,
+): advice is HedgeHogShouldTake {
+  // winProb and takePoint are optional in HedgeHog's public shouldTake response.
+  return typeof advice.shouldTake === "boolean" && advice.cubeDisabled === false;
+}
+
 export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHogCubeContext {
   const { state } = snapshot;
   const offerer = state.cube.offered_by;
