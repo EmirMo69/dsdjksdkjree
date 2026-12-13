@@ -9,7 +9,7 @@ import { StudyPanel } from "./components/StudyPanel";
 import { TranscribePanel } from "./components/TranscribePanel";
 import { GuideModal } from "./components/GuideModal";
 import { hedgeHog, hedgeHogSharded, HedgeHogCubeOwner, HedgeHogModelId, HedgeHogMove, HedgeHogShouldTake } from "./engine/hedgehog";
-import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, type CubeDecisionMetadata } from "./engine/cubeAdvice";
+import { buildHedgeHogCubeOfferAdvice, buildHedgeHogShouldTakeContext, getCubeDecisionPositionKey, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer, type CubeDecisionMetadata } from "./engine/cubeAdvice";
 import { formatTutorScoreLoss, makeTutorMoveKey, topTutorCandidates } from "./engine/tutorMoves";
 import { getDeferredTutorOutcome, getTutorAnalysisEngine, getTutorPolicyAction, isTutorPositionCurrent, shouldShowTutorBestMoveArrows, type TutorHoldFrom } from "./engine/tutorPolicy";
 import { shouldAnalyzeTutorChecker, shouldAnalyzeTutorCube, type TutorHelpFor } from "./engine/tutorScope";
@@ -609,16 +609,7 @@ export function App() {
   const cubeResponseOffer = snapshot?.state;
   const shouldAnalyzeCubeResponse = Boolean(
     cubeResponseOffer &&
-    replayIndex === null &&
-    // An opponent's pending cube offer needs an immediate Take/Pass answer.
-    // Do not suppress this response analysis when the Tutor scope is set to
-    // checker-only; that scope controls optional cube-decision coaching, not
-    // the safety-critical response to an offer already made.
-    tutorMode === "tutor" &&
-    cubeResponseOffer.phase === "CubeOffered" &&
-    (cubeResponseOffer.mode === "MatchPlay" || cubeResponseOffer.mode === "MoneyGame") &&
-    cubeResponseOffer.cube.offered_by &&
-    cubeResponseOffer.cube.offered_by !== cubeResponseOffer.turn
+    isPendingOpponentCubeOffer(cubeResponseOffer, replayIndex !== null)
   );
   const cubeResponsePositionKey = shouldAnalyzeCubeResponse && cubeResponseOffer
     ? getCubeDecisionPositionKey(cubeResponseOffer)
@@ -3440,6 +3431,14 @@ export function App() {
                   <span>
                     Take point: <bdi dir="ltr">{(cubeResponseAdvice.takePoint * 100).toFixed(1)}%{state.mode === "MatchPlay" ? " MWC" : ""}</bdi>
                   </span>
+                  {tutorMode === "tutor" && (
+                    <div className="tutor-bubble" dir="rtl" role="status" data-testid="tutor-cube-response-message">
+                      {cubeResponseAdvice.shouldTake
+                        ? "پیشنهاد مربی: کیوب را قبول کن (Take)."
+                        : "پیشنهاد مربی: کیوب را رد کن (Pass)."}
+                      {cubeResponseAdvice.reason && <span> {cubeResponseAdvice.reason}</span>}
+                    </div>
+                  )}
                 </div>
               )}
               {cubeResponsePositionKey && cubeAdviceError && (
