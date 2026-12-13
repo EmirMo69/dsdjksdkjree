@@ -607,6 +607,23 @@ mod tests {
     }
 
     #[test]
+    fn pending_cube_offer_ogid_round_trips_with_responder_on_roll() {
+        let mut offered = MatchState::new(GameMode::MoneyGame, 0, false, false);
+        offered.turn = Player::Black;
+        offered.phase = TurnPhase::CubeOffered;
+        offered.cube.offered_by = Some(Player::White);
+
+        let encoded = encode_ogid(&offered);
+        assert_eq!(encoded.split(':').nth(4), Some("W"));
+        assert_eq!(encoded.split(':').nth(5), Some("D"));
+
+        let decoded = decode_ogid(&encoded).unwrap();
+        assert_eq!(decoded.turn, Player::Black);
+        assert_eq!(decoded.cube.offered_by, Some(Player::White));
+        assert_eq!(decoded.phase, TurnPhase::CubeOffered);
+    }
+
+    #[test]
     fn encodes_and_decodes_official_ogid_cube_actions() {
         let mut offered = MatchState::new(GameMode::MoneyGame, 0, false, false);
         offered.turn = Player::White;
