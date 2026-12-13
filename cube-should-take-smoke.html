@@ -60,7 +60,7 @@ function pendingOfferContext(baseOgid, mode, cubeValue = 1, cubeOwner = null, of
     score: [0, 0],
     is_crawford: false,
     beaver: false,
-    turn: offerer === "White" ? "Black" : "White",
+    turn: offerer, // Deliberately stale: the response perspective comes from the pending offer owner.
     phase: "CubeOffered",
     dice: null,
     cube: { value: cubeValue, owner: cubeOwner, offered_by: offerer },
