@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHedgeHogShouldTakeContext, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant } from "./cubeAdvice";
+import { buildHedgeHogShouldTakeContext, isCubeDecisionActionRecorded, isCubeOfferAdviceRelevant, isPendingOpponentCubeOffer } from "./cubeAdvice";
 import type { CubeDecisionMetadata } from "./cubeAdvice";
 import type { MatchSnapshot, MatchState } from "../types/game";
 
@@ -52,6 +52,24 @@ function pendingDouble(turn: "White" | "Black"): MatchState {
   };
 }
 
+describe("pending opponent cube offer detection", () => {
+  it("requests a response analysis for an opponent offer in either play mode", () => {
+    const match = pendingDouble("Black");
+    expect(isPendingOpponentCubeOffer(match, false)).toBe(true);
+    const money = { ...match, mode: "MoneyGame" as const, target_score: 0 };
+    expect(isPendingOpponentCubeOffer(money, false)).toBe(true);
+  });
+
+  it("does not analyze our own offer, resolved offers, replay positions, or unsupported modes", () => {
+    expect(isPendingOpponentCubeOffer(pendingDouble("White"), false)).toBe(false);
+    const resolved = pendingDouble("Black");
+    resolved.phase = "NeedRollOrDouble";
+    expect(isPendingOpponentCubeOffer(resolved, false)).toBe(false);
+    expect(isPendingOpponentCubeOffer(pendingDouble("Black"), true)).toBe(false);
+    const freePlay = { ...pendingDouble("Black"), mode: "FreePlay" as const };
+    expect(isPendingOpponentCubeOffer(freePlay, false)).toBe(false);
+  });
+});
 describe("cube decision freshness", () => {
   it("hides recorded cube advice when the board or cube context was replaced", () => {
     const changedBoard = pendingDouble("Black");
