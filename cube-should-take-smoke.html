@@ -42,7 +42,7 @@ function reversePerspective(value) {
   [fields[6], fields[7]] = [fields[7], fields[6]];
   return fields.join(":");
 }
-function pendingOfferContext(baseOgid, mode, cubeValue = 2, cubeOwner = null, offerer = "Black") {
+function pendingOfferContext(baseOgid, mode, cubeValue = 1, cubeOwner = null, offerer = "Black") {
   const fields = String(baseOgid).split(":");
   const ownerCode = cubeOwner ?? "N";
   const ownerChar = ownerCode === "White" ? "W" : ownerCode === "Black" ? "B" : "N";
