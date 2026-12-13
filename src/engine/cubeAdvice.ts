@@ -36,7 +36,7 @@ export function isPendingOpponentCubeOffer(
 }
 export function isUsableHedgeHogTakeAdvice(
   advice: Partial<HedgeHogShouldTake>,
-): advice is HedgeHogShouldTake {
+): boolean {
   // winProb and takePoint are optional in HedgeHog's public shouldTake response.
   return typeof advice.shouldTake === "boolean" && advice.cubeDisabled === false;
 }
