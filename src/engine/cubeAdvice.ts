@@ -21,6 +21,19 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
   });
 }
 
+export function isPendingOpponentCubeOffer(
+  state: MatchState | null | undefined,
+  isReplaying: boolean,
+): boolean {
+  return Boolean(
+    state &&
+    !isReplaying &&
+    state.phase === "CubeOffered" &&
+    (state.mode === "MatchPlay" || state.mode === "MoneyGame") &&
+    state.cube.offered_by &&
+    state.cube.offered_by !== state.turn
+  );
+}
 export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHogCubeContext {
   const { state } = snapshot;
   const offerer = state.cube.offered_by;
