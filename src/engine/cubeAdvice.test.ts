@@ -53,21 +53,21 @@ function pendingDouble(turn: "White" | "Black"): MatchState {
 }
 
 describe("pending opponent cube offer detection", () => {
-  it("requests a response analysis for an opponent offer in either play mode", () => {
+  it("requests a response analysis for an opponent offer in every supported play mode", () => {
     const match = pendingDouble("Black");
     expect(isPendingOpponentCubeOffer(match, false)).toBe(true);
     const money = { ...match, mode: "MoneyGame" as const, target_score: 0 };
     expect(isPendingOpponentCubeOffer(money, false)).toBe(true);
+    const freePlay = { ...match, mode: "FreePlay" as const, target_score: 0 };
+    expect(isPendingOpponentCubeOffer(freePlay, false)).toBe(true);
   });
 
-  it("does not analyze our own offer, resolved offers, replay positions, or unsupported modes", () => {
+  it("does not analyze our own offer, resolved offers, or replay positions", () => {
     expect(isPendingOpponentCubeOffer(pendingDouble("White"), false)).toBe(false);
     const resolved = pendingDouble("Black");
     resolved.phase = "NeedRollOrDouble";
     expect(isPendingOpponentCubeOffer(resolved, false)).toBe(false);
     expect(isPendingOpponentCubeOffer(pendingDouble("Black"), true)).toBe(false);
-    const freePlay = { ...pendingDouble("Black"), mode: "FreePlay" as const };
-    expect(isPendingOpponentCubeOffer(freePlay, false)).toBe(false);
   });
 });
 describe("cube decision freshness", () => {
@@ -151,6 +151,23 @@ describe("HedgeHog shouldTake pre-double context", () => {
       cubeValue: 2,
       cubeOwner: "center",
       matchLength: 7,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    });
+  });
+
+  it("maps Free Play cube responses to HedgeHog money-game units", () => {
+    const snapshot = pendingDoubleSnapshot();
+    snapshot.state.mode = "FreePlay";
+    snapshot.state.target_score = 0;
+    snapshot.ogid = "11jjjjjhhhccccc:ooddddd88866666:N1O::W:D:0:0:0:5";
+
+    expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::W:C:0:0:0:5",
+      cubeValue: 2,
+      cubeOwner: "center",
+      matchLength: 0,
       myScore: 0,
       oppScore: 0,
       isCrawford: false,
