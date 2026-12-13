@@ -125,6 +125,30 @@ try {
   for (const spec of scenarioSpecs) {
     if (!selected[spec.id]) throw new Error("Missing shouldTake result for " + spec.id);
   }
+  // Exercise the production pending-offer converter against the real bundled WASM.
+  // The stale state.turn is intentional: the responder must come from offered_by,
+  // while OGID itself carries the responder-on-roll perspective.
+  const balancedPosition = selected.balanced;
+  const freePlayContext = pendingOfferContext(prepareOgid(balancedPosition.ogid, 0, 0, 0), "FreePlay");
+  const matchPlayContext = pendingOfferContext(prepareOgid(balancedPosition.ogid, 7, 0, 0), "MatchPlay");
+  const [freePlayPending, matchPlayPending] = await Promise.all([
+    hedgeHog.shouldTake(freePlayContext, "fox"),
+    hedgeHog.shouldTake(matchPlayContext, "fox")
+  ]);
+  for (const [label, actual, expected] of [
+    ["FreePlay pending offer", freePlayPending, balancedPosition.money.base],
+    ["MatchPlay pending offer", matchPlayPending, balancedPosition.match.base]
+  ]) {
+    if (actual.shouldTake !== expected.shouldTake) {
+      throw new Error(label + " returned the wrong real-WASM Take/Pass verdict.");
+    }
+    for (const field of ["winProb", "takePoint", "equity"]) {
+      if (!finite(actual[field]) || Math.abs(actual[field] - expected[field]) > 1e-5) {
+        throw new Error(label + " " + field + " differs from the verified direct shouldTake result.");
+      }
+    }
+  }
+
   window.__cubeShouldTakeProbeResult = {
     success: true,
     source: "tests/fixtures/hedgehog/analysis.ogxm (real HedgeHog-exported OGXM match)",
@@ -133,6 +157,7 @@ try {
     complete_positions: results.length,
     scenario_order: scenarioSpecs.map((item) => item.id),
     selected,
+    pendingOfferChecks: { freePlay: freePlayPending, matchPlay: matchPlayPending },
     all_results: results
   };
   output.textContent = JSON.stringify(window.__cubeShouldTakeProbeResult);
