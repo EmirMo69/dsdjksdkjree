@@ -64,6 +64,7 @@ describe("pending opponent cube offer detection", () => {
 
   it("does not analyze our own offer, resolved offers, or replay positions", () => {
     expect(isPendingOpponentCubeOffer(pendingDouble("White"), false)).toBe(false);
+    expect(isPendingOpponentCubeOffer(pendingDouble("White"), false, "Black")).toBe(true);
     const resolved = pendingDouble("Black");
     resolved.phase = "NeedRollOrDouble";
     expect(isPendingOpponentCubeOffer(resolved, false)).toBe(false);
@@ -146,6 +147,20 @@ describe("HedgeHog shouldTake response validation", () => {
 describe("HedgeHog shouldTake pre-double context", () => {
   it("normalizes a centered pending offer to the responder's pre-double OGID", () => {
     const snapshot = pendingDoubleSnapshot();
+    expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
+      ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::W:C:0:0:7:5",
+      cubeValue: 2,
+      cubeOwner: "center",
+      matchLength: 7,
+      myScore: 0,
+      oppScore: 0,
+      isCrawford: false,
+    });
+  });
+
+  it("derives the responder from the cube offer even if the stored turn is stale", () => {
+    const snapshot = pendingDoubleSnapshot();
+    snapshot.state.turn = "White";
     expect(buildHedgeHogShouldTakeContext(snapshot)).toEqual({
       ogid: "11jjjjjhhhccccc:ooddddd88866666:N1N::W:C:0:0:7:5",
       cubeValue: 2,
