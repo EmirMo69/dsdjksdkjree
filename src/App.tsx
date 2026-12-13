@@ -633,10 +633,11 @@ export function App() {
       const context = buildHedgeHogShouldTakeContext({ ...snapshot, ogid: cubeResponseOgid });
       hedgeHog.shouldTake(context, hedgehogModel)
         .then((advice) => {
-          if (typeof advice.winProb !== "number" || !Number.isFinite(advice.winProb) ||
-              typeof advice.takePoint !== "number" || !Number.isFinite(advice.takePoint) ||
-              advice.cubeDisabled) {
-            throw new Error("HedgeHog did not return a valid win probability and take point for this cube offer.");
+          // HedgeHog's shouldTake API guarantees the decision itself, but
+          // winProb/takePoint are optional in the public response. Do not discard
+          // a valid Take/Pass verdict just because optional display metrics are absent.
+          if (typeof advice.shouldTake !== "boolean" || advice.cubeDisabled) {
+            throw new Error(advice.reason || "HedgeHog could not determine a Take/Pass decision for this cube offer.");
           }
           if (!cancelled) {
             setCubeResponseAdvice({
@@ -3426,10 +3427,10 @@ export function App() {
                     {cubeResponseAdvice.shouldTake ? "Take" : "Pass"}
                   </strong>
                   <span>
-                    Win probability: <bdi dir="ltr">{(cubeResponseAdvice.winProb * 100).toFixed(1)}%{state.mode === "MatchPlay" ? " MWC" : ""}</bdi>
+                    Win probability: <bdi dir="ltr">{typeof cubeResponseAdvice.winProb === "number" && Number.isFinite(cubeResponseAdvice.winProb) ? (cubeResponseAdvice.winProb * 100).toFixed(1) + "%" + (state.mode === "MatchPlay" ? " MWC" : "") : "—"}</bdi>
                   </span>
                   <span>
-                    Take point: <bdi dir="ltr">{(cubeResponseAdvice.takePoint * 100).toFixed(1)}%{state.mode === "MatchPlay" ? " MWC" : ""}</bdi>
+                    Take point: <bdi dir="ltr">{typeof cubeResponseAdvice.takePoint === "number" && Number.isFinite(cubeResponseAdvice.takePoint) ? (cubeResponseAdvice.takePoint * 100).toFixed(1) + "%" + (state.mode === "MatchPlay" ? " MWC" : "") : "—"}</bdi>
                   </span>
                   {tutorMode === "tutor" && (
                     <div className="tutor-bubble" dir="rtl" role="status" data-testid="tutor-cube-response-message">
