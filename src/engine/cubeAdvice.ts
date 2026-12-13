@@ -30,8 +30,7 @@ export function isPendingOpponentCubeOffer(
     !isReplaying &&
     state.phase === "CubeOffered" &&
     (state.mode === "FreePlay" || state.mode === "MatchPlay" || state.mode === "MoneyGame") &&
-    state.cube.offered_by &&
-    state.cube.offered_by !== state.turn
+    state.cube.offered_by
   );
 }
 export function isUsableHedgeHogTakeAdvice(
@@ -44,7 +43,7 @@ export function isUsableHedgeHogTakeAdvice(
 export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHogCubeContext {
   const { state } = snapshot;
   const offerer = state.cube.offered_by;
-  if (state.phase !== "CubeOffered" || !offerer || offerer === state.turn) {
+  if (state.phase !== "CubeOffered" || !offerer) {
     throw new Error("A pending opponent cube offer is required for shouldTake.");
   }
   if (state.mode !== "FreePlay" && state.mode !== "MatchPlay" && state.mode !== "MoneyGame") {
@@ -85,10 +84,11 @@ export function buildHedgeHogShouldTakeContext(snapshot: MatchSnapshot): HedgeHo
   fields[3] = "";
   fields[5] = "C";
 
-  const responderIndex = state.turn === "White" ? 0 : 1;
+  const responder = offerer === "White" ? "Black" : "White";
+  const responderIndex = responder === "White" ? 0 : 1;
   const cubeOwner: HedgeHogCubeOwner = state.cube.owner === null
     ? "center"
-    : state.cube.owner === state.turn ? "self" : "opponent";
+    : state.cube.owner === responder ? "self" : "opponent";
 
   return {
     ogid: fields.join(":"),
