@@ -35,25 +35,27 @@ export interface CancellableSleep {
   cancel: () => void;
 }
 
-/** A single pending AI pacing delay that can be released immediately on turn cancellation. */
+/** A cancellation handle that releases every outstanding AI pacing delay. */
 export function createCancellableSleep(): CancellableSleep {
-  let cancelPending: (() => void) | null = null;
+  const pendingCancels = new Set<() => void>();
   return {
     sleep(durationMs: number) {
       return new Promise((resolve) => {
+        let cancelPending: () => void;
         const timer = setTimeout(() => {
-          cancelPending = null;
+          pendingCancels.delete(cancelPending);
           resolve();
         }, Math.max(0, durationMs));
         cancelPending = () => {
           clearTimeout(timer);
-          cancelPending = null;
+          pendingCancels.delete(cancelPending);
           resolve();
         };
+        pendingCancels.add(cancelPending);
       });
     },
     cancel() {
-      cancelPending?.();
+      for (const cancelPending of [...pendingCancels]) cancelPending();
     },
   };
 }
@@ -89,13 +91,15 @@ export function shouldRunComputerTurn(
   aiAlreadyRunning: boolean,
   resumePromptOpen: boolean,
   replayActive: boolean,
+  aiCycleStopping = false,
 ): boolean {
   return (vsComputer || autoPlay) &&
     hasSnapshot &&
     !homeScreenOpen &&
     !aiAlreadyRunning &&
     !resumePromptOpen &&
-    !replayActive;
+    !replayActive &&
+    !aiCycleStopping;
 }
 
 
@@ -107,4 +111,14 @@ export function shouldCancelComputerTurnOnAutoPlayStop(
   // In versus-computer mode, Black remains the normal computer opponent even
   // after whole-board Auto-play is stopped; White's turn belongs to the user.
   return !vsComputer || activeDecisionPlayer !== "Black";
+}
+
+
+/** Only cancel before handing control to a human when Black's computer-owned turn is active. */
+export function shouldCancelComputerTurnBeforeModeSwitch(
+  nextVsComputer: boolean,
+  autoPlay: boolean,
+  activeDecisionPlayer: "White" | "Black",
+): boolean {
+  return !nextVsComputer && !autoPlay && activeDecisionPlayer === "Black";
 }

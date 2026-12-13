@@ -48,7 +48,11 @@ fn test_met_exact_symmetry_post_crawford_and_boundaries() {
     // Post-Crawford exact (1..=10) vs Approximate (>10)
     let pc_exact = met.lookup(1, 2, true);
     assert_eq!(pc_exact.status, MetLookupStatus::Exact);
-    assert!((pc_exact.mwc.unwrap() - 0.750).abs() < 1e-6);
+    assert!((pc_exact.mwc.unwrap() - 0.511970).abs() < 1e-6);
+    let pc_trailer = met.lookup(2, 1, true);
+    assert_eq!(pc_trailer.status, MetLookupStatus::Exact);
+    assert!((pc_trailer.mwc.unwrap() - 0.488030).abs() < 1e-6);
+    assert!((pc_exact.mwc.unwrap() + pc_trailer.mwc.unwrap() - 1.0).abs() < 1e-9);
 
     let pc_approx = met.lookup(1, 12, true);
     assert_eq!(pc_approx.status, MetLookupStatus::Approximate);

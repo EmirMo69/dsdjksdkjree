@@ -1,15 +1,29 @@
 # راهنمای نصب و استفاده — Backgammon Studio (Windows MVP v0.1.0)
 
-## ۱. نصب برنامه روی Windows 11
-1. فایل نصب‌کننده `Backgammon Studio_0.1.0_x64-setup.exe` را از بخش **Artifacts** در آخرین اجرای موفق `Backgammon Studio CI` در GitHub Actions دانلود و اجرا کنید.
-2. برنامه به‌صورت پیش‌فرض بدون نیاز به اینترنت یا موتور خارجی (در حالت **آفلاین کامل**) اجرا می‌شود:
-   - بازی آزاد (`Free Play`)، مسابقه (`Match Play` با جدول Crawford و MWC) و `Money Game` (Jacoby + Beaver)
-   - قوانین کامل تخته، ورود از Bar، Bear-off، دوبل و نمایش Pip Count
-   - ذخیره و بازیابی بازی‌ها در دیتابیس محلی SQLite و ورود/خروج `XGID`
-   - شبیه‌سازی آماری `Rollout (Heuristic Sim)` با سیاست `heuristic-playout-v1` (شبیه‌سازی مونت‌کارلو، نه شبکه عصبی)
+## ۱. وضعیت فایل نصب‌کننده
 
-## ۲. اتصال اختیاری GNU Backgammon (برای تحلیل حرکت و Tutor فارسی)
-فایل نصب‌کننده شامل باینری `GNU Backgammon` (مجوز GPLv3) **نیست**. برای فعال‌سازی تحلیل حرکت (`0-ply / 1-ply / 2-ply`) و مربی فارسی (`Tutor Mode`):
-1. `GNU Backgammon` را به‌صورت جداگانه روی Windows نصب کنید (در مسیر پیش‌فرض `C:\Program Files (x86)\gnubg\` یا `C:\Program Files\gnubg\`).
-2. در حالت `Expert Mode`، برنامه به‌طور خودکار `gnubg-cli.exe` / `gnubg.exe` را تشخیص می‌دهد؛ در صورت نصب در مسیر دلخواه، مسیر کامل `gnubg-cli.exe` را در کادر `Set Path` وارد و ذخیره کنید.
-3. برای استفاده از مربی فارسی، تیک `Tutor Mode` را در نوار بالا فعال کنید.
+اجرای عادی CI در push و Pull Request فقط تست‌ها، build فرانت‌اند، smoke مرورگر و تست‌های Rust/Windows را اجرا می‌کند؛ **به‌صورت پیش‌فرض فایل EXE یا NSIS installer تولید نمی‌کند**.
+
+ساخت و تست نصب‌کننده فقط با اجرای دستی GitHub Actions از نوع `workflow_dispatch` و فعال کردن ورودی `build_installer=true` انجام می‌شود. بنابراین از اجرای عادی CI انتظار Artifact نصب‌کننده نداشته باشید. ساخت EXE فقط برای اعتبارسنجی انتشار و با درخواست صریح انجام شود.
+
+## ۲. قابلیت‌های فعلی
+
+- بازی آزاد (Free Play)، مسابقه (Match Play با گزینه‌های فعلی ۳، ۵، ۷ و ۱۱ امتیازی و چرخهٔ Crawford/Post-Crawford) و Money Game با قوانین Jacoby و Beaver.
+- قوانین اصلی تخته، ورود از Bar، Bear-off، Double/Take/Pass/Beaver و ذخیرهٔ محلی بازی‌ها در SQLite.
+- ورود/خروج XGID، OGID و OGXM در مسیرهای پشتیبانی‌شده.
+- Tutor و Hints برای حرکت مهره‌ها، راهنمای Double/No Double و پاسخ کیوب؛ PR همچنان موقت و کالیبره‌نشده در برابر XG2 است.
+- Rollout بومی با سیاست heuristic و خروجی cubeless؛ این قابلیت شبکهٔ عصبی آموزش‌دیده یا Rollout cubeful هم‌ارز XG2 نیست.
+
+## ۳. اجرای آفلاین و دارایی‌های HedgeHog
+
+موتور WebAssembly و مدل‌های FOX v1.0 و Aureus v0.12 از فایل‌های همراه برنامه در `public/hedgehog` بارگذاری می‌شوند. پس از نصب، برای موتور HedgeHog به CDN، حساب کاربری، API key یا دانلود مدل از اینترنت نیاز نیست. شرایط غیرتجاری و انتساب در `public/hedgehog/LICENSE.txt` درج شده است.
+
+## ۴. اتصال اختیاری GNU Backgammon
+
+باینری GNU Backgammon با نصب‌کنندهٔ برنامه همراه نیست. برای استفاده از مسیرهای تحلیل GNUbg:
+
+1. GNU Backgammon را جداگانه روی Windows نصب کنید.
+2. در Expert Mode، برنامه مسیر `gnubg-cli.exe` یا `gnubg.exe` را تشخیص می‌دهد؛ در صورت نیاز مسیر کامل را در تنظیمات Engine وارد کنید.
+3. در Money Game، مسیرهای GNUbg برای تحلیل و Tutor در حالت‌های پشتیبانی‌شده استفاده می‌شوند. در Match Play، ارزیابی Tutor به‌صورت خودکار از HedgeHog و MWC استفاده می‌کند؛ Equity بازی پولی GNUbg جایگزین MWC نمی‌شود.
+
+GNU Backgammon در نسخهٔ فعلی به‌صورت فرآیند خارجی اختیاری است و در نصب‌کننده بسته‌بندی نشده است.

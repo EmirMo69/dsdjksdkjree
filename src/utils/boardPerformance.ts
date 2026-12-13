@@ -1,5 +1,13 @@
 import { CheckerStep } from "../types/game";
 
+/** Radius matching the currently rendered checker diameter. */
+export function getCheckerRadius(checkerWidth: number | null | undefined): number {
+  return typeof checkerWidth === "number" && Number.isFinite(checkerWidth) && checkerWidth > 0
+    ? checkerWidth / 2
+    : 22;
+}
+
+
 /**
  * Returns the recommended steps that have not yet been played.
  *
@@ -26,4 +34,22 @@ export function getRemainingBestMoveSteps(
   }
 
   return remaining;
+}
+
+
+/**
+ * Returns only the still-valid recommendation arrows for the current staged turn.
+ * Ordinary in-progress hints show only the remaining matching steps. Tutor warnings
+ * and manually requested warning hints can opt into the complete recommended route.
+ */
+export function getVisibleBestMoveArrowSteps(
+  bestMoveSteps: CheckerStep[] | null | undefined,
+  playedSteps: CheckerStep[],
+  canInteract: boolean,
+  showFullRoute = false,
+): CheckerStep[] {
+  if (!bestMoveSteps?.length) return [];
+  if (showFullRoute) return bestMoveSteps;
+  if (!canInteract || playedSteps.length === 0) return bestMoveSteps;
+  return getRemainingBestMoveSteps(bestMoveSteps, playedSteps) ?? [];
 }

@@ -1,4 +1,5 @@
 pub mod board;
+pub mod clock;
 pub mod dice;
 pub mod match_state;
 pub mod movegen;
@@ -9,6 +10,7 @@ pub mod xgid;
 
 pub use board::{Board, GameOutcomeType, Player};
 pub use dice::DiceRoll;
+pub use clock::{ClockConfig, ClockMode, ClockState, TimeoutRule};
 pub use match_state::{CubeDecisionContext, CubeState, GameMode, MatchState, ResignationLevel, ResignationOffer, TurnPhase, TurnRecord};
 pub use movegen::{
     generate_legal_moves, is_valid_partial_step_sequence, validate_and_apply_step_sequence, CheckerStep, MoveSequence,

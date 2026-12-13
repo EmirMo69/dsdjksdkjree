@@ -1,6 +1,6 @@
 name: Backgammon Studio CI (Windows 11 + GnuBG Integration)
 run-name: Backgammon validation (${{ github.event_name }})
-# Feature branches run the same regression and Windows installer checks as releases.
+# Feature branches run regression and Windows runtime checks; installer build/sign/install remains opt-in via workflow_dispatch.
 
 concurrency:
   group: backgammon-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, fix/remove-ai-highlight-and-keep-tutor-arrows, perf/restore-fast-checker-and-ai-pacing, perf/combine-ai-pre-roll-gnubg, perf/benchmark-hedgehog-sharded-search, perf/benchmark-hedgehog-cube-api, feat/tutor-detailed-equity-view, feat/game-summary-position-replay, perf/use-hedgehog-sharded-ai-search, integration/fast-sharded-no-resignation, feat/study-space-no-resignation-v2, release/test-candidate-2026-12-06 ]
+    branches: [ main, master, release/offline-persian-guide, feature/release-completion-bundle, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, fix/remove-ai-highlight-and-keep-tutor-arrows, perf/restore-fast-checker-and-ai-pacing, perf/combine-ai-pre-roll-gnubg, perf/benchmark-hedgehog-sharded-search, perf/benchmark-hedgehog-cube-api, feat/tutor-detailed-equity-view, feat/game-summary-position-replay, perf/use-hedgehog-sharded-ai-search, integration/fast-sharded-no-resignation, feat/study-space-no-resignation-v2, release/test-candidate-2026-12-06, fix/play-combined-regressions-2026-12-10-v2 ]
   pull_request:
     branches: [ feat/study-space-no-resignation-v2, integration/fast-sharded-no-resignation, feat/game-summary-position-replay, feat/tutor-detailed-equity-view, perf/benchmark-hedgehog-cube-api, perf/benchmark-hedgehog-sharded-search, perf/combine-ai-pre-roll-gnubg, perf/restore-fast-checker-and-ai-pacing, fix/remove-ai-highlight-and-keep-tutor-arrows, main, master, release/offline-persian-guide, fix/installed-smoke-use-real-opening-dice, fix/restore-ltr-board-layout, fix/rollout-horizontal-overflow, fix/ai-move-pace-and-highlight, fix/topbar-responsive-wrap, docs/verified-feature-status-debt, feat/tutor-cube-response-guidance, feat/tutor-persian-error-labels, feat/persian-settings-polish, release/test-candidate-2026-12-06 ]
   workflow_dispatch:
@@ -20,6 +20,77 @@ on:
         default: false
 
 jobs:
+  frontend-unit-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Validate restrictive Tauri WebView CSP
+        run: npm run test:csp
+      - name: Run complete frontend regression suite
+        run: npm test
+
+  play-interaction-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Test board input, dice presentation, hints and Tutor feedback
+        run: npx vitest run src/components/__tests__/Board.dragAndDrop.test.tsx src/components/__tests__/BoardDice.colors.test.tsx src/components/__tests__/HintPanel.test.tsx src/components/__tests__/TutorFeedbackDetails.test.tsx src/App.test.tsx
+
+  frontend-production-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: TypeScript and production bundle
+        run: npm run build
+
+  hedgehog-reference-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - name: Run upstream HedgeHog view and OGXM reference tests
+        run: npm run test:hedgehog-view
+
+  rust-play-core-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run complete Rust Play core regression suite
+        working-directory: src-tauri
+        run: cargo test --locked --lib --verbose
+
   windows-build-and-regression:
     runs-on: windows-latest
     steps:
@@ -47,10 +118,14 @@ jobs:
       - name: Install frontend dependencies, TypeScript check, Vitest & Vite build
         shell: powershell
         run: |
-          npm install
-          if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
+          npm run test:csp
+          if ($LASTEXITCODE -ne 0) { throw "Tauri WebView CSP validation failed." }
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Frontend regression tests failed." }
+          npm run test:hedgehog-view
+          if ($LASTEXITCODE -ne 0) { throw "Vendored HedgeHog OGXM view tests failed." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "Vite production build failed." }
 
@@ -68,11 +143,12 @@ jobs:
             [pscustomobject]@{ name = $entry.Name; severity = $v.severity; range = $v.range; fixAvailable = ($v.fixAvailable | ConvertTo-Json -Compress); via = ($via -join "; ") } | Format-List
           }
           if ($auditExit -ne 0) { Write-Host "npm audit reported advisories; details are listed above." }
+          if ($audit.metadata.vulnerabilities.high -gt 0 -or $audit.metadata.vulnerabilities.critical -gt 0) { throw "High or critical npm vulnerabilities must be resolved before merge." }
 
       - name: Run real HedgeHog WASM worker smoke test in Chromium
         shell: powershell
         run: |
-          npm install --no-save playwright
+          npm install --no-save --package-lock=false playwright
           npx playwright install chromium
           $server = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npx vite --host 127.0.0.1 --port 4173 --strictPort" -PassThru -RedirectStandardOutput vite-smoke.log -RedirectStandardError vite-smoke-error.log
           try {
@@ -93,9 +169,22 @@ jobs:
             }
             node scripts/hedgehog-browser-smoke.mjs
             if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog browser smoke test failed." }
+            node scripts/cube-should-take-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Real HedgeHog shouldTake browser probe failed." }
           } finally {
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
+
+      - name: Upload raw HedgeHog reference-position data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hedgehog-reference-position-raw
+          path: |
+            hedgehog-smoke-fixture.json
+            cube-should-take-probe.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify sidebar has no horizontal overflow at desktop widths
         shell: powershell
@@ -124,10 +213,10 @@ jobs:
         run: |
           $env:HEDGEHOG_SMOKE_FIXTURE = "../hedgehog-smoke-fixture.json"
           if (!$env:GNUBG_TEST_EXECUTABLE -or !(Test-Path $env:GNUBG_TEST_EXECUTABLE)) { throw "CI-only GNUbg CLI is missing." }
-          cargo test --verbose
+          cargo test --locked --verbose -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Rust regression tests failed." }
           python ../scripts/verify_movegen.py
-          if ($LASTEXITCODE -ne 0) { throw "Independent 36-roll move-generation oracle failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Independent 18-position hit-risk move-generation oracle failed." }
 
       # Build and smoke-test the installer on this feature branch; other branches remain opt-in.
       - name: Build Windows NSIS Installer & Verify Output
@@ -292,7 +381,7 @@ jobs:
           if-no-files-found: error
 
   gnubg-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -308,5 +397,5 @@ jobs:
 
       - name: Run GNU Backgammon integration tests against real CLI
         working-directory: src-tauri
-        run: cargo test --test gnubg_integration -- --ignored --nocapture
+        run: cargo test --locked --test gnubg_integration -- --ignored --nocapture
 

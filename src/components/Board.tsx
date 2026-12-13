@@ -11,8 +11,9 @@ import {
 } from "../types/game";
 import { BoardDice } from "./BoardDice";
 import { playHitSound, playMoveSound, playUndoSound } from "../utils/sound";
-import { computePlayableNextSteps } from "../utils/legalStepMatcher";
-import { getRemainingBestMoveSteps } from "../utils/boardPerformance";
+import { computePlayableNextSteps, getUsedDiceFlags, tryApplyStep } from "../utils/legalStepMatcher";
+import { getCheckerRadius, getVisibleBestMoveArrowSteps } from "../utils/boardPerformance";
+import { getAutoPlayStepWaitMs } from "../engine/autoPlay";
 
 interface FlyingItem {
   batchId: number;
@@ -101,16 +102,22 @@ interface BoardProps {
   pipBlack: number;
   legalMoves: MoveSequence[];
   bestArrowSteps?: CheckerStep[] | null;
+  showFullRoute?: boolean;
   externalPendingSteps?: CheckerStep[];
   initialPendingSteps?: CheckerStep[];
   initialDiceSwapped?: boolean;
   checkerAnimationDurationMs?: number;
+  boardTheme?: "slate" | "burrow" | "warren" | "bristle" | "hedgerow";
+  showPipCounts?: boolean;
+  pipCountMode?: "show" | "hover" | "hide";
+  showPointNumbers?: boolean;
   interactiveTurn?: boolean;
   lastGameWinner?: [Player, string, number] | null;
   score?: [number, number];
   targetScore?: number;
   vsComputer?: boolean;
   undoTrigger?: number;
+  clearPendingTrigger?: number;
   onPlayMove: (steps: CheckerStep[]) => Promise<boolean> | boolean | void;
   onPendingStateChange?: (steps: CheckerStep[], swapped: boolean) => void;
   onRollDice: () => void;
@@ -188,11 +195,9 @@ function getPointPercentXY(player: Player, relPt: number): { x: number; y: numbe
   return { x, y };
 }
 
-function stepMatchesDie(st: CheckerStep, die: number): boolean {
-  if (st.to > 0) {
-    return st.from - st.to === die;
-  }
-  return st.from <= die;
+function stepMatchesDie(board: BoardType, player: Player, st: CheckerStep, die: number): boolean {
+  const applied = tryApplyStep(board, player, st.from, die);
+  return Boolean(applied && applied.step.to === st.to && applied.step.hit === st.hit);
 }
 
 /** Hides destination checkers until their flying animation has actually landed. */
@@ -213,16 +218,22 @@ export const Board: React.FC<BoardProps> = ({
   pipBlack,
   legalMoves,
   bestArrowSteps,
+  showFullRoute = false,
   externalPendingSteps,
   initialPendingSteps,
   initialDiceSwapped = false,
   checkerAnimationDurationMs = 145,
+  boardTheme = "burrow",
+  showPipCounts = true,
+  pipCountMode = "show",
+  showPointNumbers = true,
   interactiveTurn = true,
   lastGameWinner,
   score,
   targetScore = 0,
   vsComputer = true,
   undoTrigger = 0,
+  clearPendingTrigger = 0,
   onPlayMove,
   onPendingStateChange,
   onRollDice,
@@ -235,15 +246,28 @@ export const Board: React.FC<BoardProps> = ({
   onNewMatch,
 }) => {
   const [pendingSteps, setPendingSteps] = useState<CheckerStep[]>([]);
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const confirmingMoveRef = useRef(false);
   const [swapped, setSwapped] = useState(false);
   const prevExtLenRef = React.useRef(0);
   const animCounterRef = React.useRef(1);
   const boardFrameRef = React.useRef<HTMLDivElement>(null);
   const [flyingList, setFlyingList] = useState<FlyingItem[]>([]);
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const autoCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragSessionRef = useRef<{
+    fromPt: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    movedFar: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const scheduleBoardTimeout = (callback: () => void, delayMs: number) => {
-    const timer = setTimeout(() => {
+    // Pair window.setTimeout with window.clearTimeout so jsdom/WebView
+    // and browser timer handles are always cancelled by the same scheduler.
+    const timer = window.setTimeout(() => {
       pendingTimersRef.current.delete(timer);
       callback();
     }, delayMs);
@@ -251,9 +275,24 @@ export const Board: React.FC<BoardProps> = ({
     return timer;
   };
 
-  useEffect(() => () => {
-    for (const timer of pendingTimersRef.current) clearTimeout(timer);
+  const cancelPendingAutoCommit = useCallback(() => {
+    const timer = autoCommitTimerRef.current;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      pendingTimersRef.current.delete(timer);
+      autoCommitTimerRef.current = null;
+    }
+  }, []);
+
+  // Run timer cancellation in the layout cleanup so pending board timers
+  // are gone synchronously before the unmounted board can leave stale work.
+  useLayoutEffect(() => () => {
+    for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
     pendingTimersRef.current.clear();
+    if (autoCommitTimerRef.current !== null) {
+      window.clearTimeout(autoCommitTimerRef.current);
+      autoCommitTimerRef.current = null;
+    }
   }, []);
   const [arrowLayout, setArrowLayout] = useState<{
     key: string;
@@ -263,11 +302,14 @@ export const Board: React.FC<BoardProps> = ({
   } | null>(null);
 
   const canInteract = phase === "NeedMove" && interactiveTurn;
-  const swapDiceOrder = useCallback(() => setSwapped((current) => {
-    const next = !current;
-    onPendingStateChange?.(pendingSteps, next);
-    return next;
-  }), [onPendingStateChange, pendingSteps]);
+  const swapDiceOrder = useCallback(() => {
+    dragSessionRef.current = null;
+    setSwapped((current) => {
+      const next = !current;
+      onPendingStateChange?.(pendingSteps, next);
+      return next;
+    });
+  }, [onPendingStateChange, pendingSteps]);
   const activePendingSteps = interactiveTurn ? pendingSteps : (externalPendingSteps ?? []);
 
   const boardKey = useMemo(
@@ -277,6 +319,7 @@ export const Board: React.FC<BoardProps> = ({
   );
 
   useEffect(() => {
+    cancelPendingAutoCommit();
     let restored: CheckerStep[] = [];
     if (interactiveTurn && initialPendingSteps && initialPendingSteps.length > 0) {
       const check = computePlayableNextSteps(board, turn, dice, initialPendingSteps, legalMoves);
@@ -289,7 +332,7 @@ export const Board: React.FC<BoardProps> = ({
     setFlyingList([]);
     prevExtLenRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardKey, interactiveTurn]);
+  }, [boardKey, interactiveTurn, cancelPendingAutoCommit]);
 
   useEffect(() => {
     if (interactiveTurn) return;
@@ -328,21 +371,23 @@ export const Board: React.FC<BoardProps> = ({
 
   // Keep the recommendation visible while the user plays its steps, including
   // a different legal die order. Any step outside the recommended line hides it.
-  const remainingBestArrowSteps = useMemo(() => {
-    if (!bestArrowSteps?.length) return [];
-    if (!canInteract || activePendingSteps.length === 0) return bestArrowSteps;
-    return getRemainingBestMoveSteps(bestArrowSteps, activePendingSteps) ?? [];
-  }, [bestArrowSteps, canInteract, activePendingSteps]);
+  const remainingBestArrowSteps = useMemo(
+    () => getVisibleBestMoveArrowSteps(bestArrowSteps, activePendingSteps, canInteract, showFullRoute),
+    [bestArrowSteps, activePendingSteps, canInteract, showFullRoute]
+  );
+  // Tutor warnings and manually requested warning hints describe the original
+  // position, not the staged (possibly incorrect) preview position.
+  const arrowPreviewBoard = showFullRoute ? board : previewBoard;
 
   const arrowLayoutKey = useMemo(
     () => JSON.stringify([
       remainingBestArrowSteps.map((step) => [step.from, step.to, Boolean(step.hit)]),
-      previewBoard.points,
-      previewBoard.bar,
-      previewBoard.off,
+      arrowPreviewBoard.points,
+      arrowPreviewBoard.bar,
+      arrowPreviewBoard.off,
       turn,
     ]),
-    [remainingBestArrowSteps, previewBoard, turn]
+    [remainingBestArrowSteps, arrowPreviewBoard, turn]
   );
 
   const { playableSteps: rawPlayableSteps, remainingDice, isMoveComplete } = useMemo(
@@ -395,27 +440,10 @@ export const Board: React.FC<BoardProps> = ({
     return s;
   }, [playableRemainingSteps]);
 
-  const usedFlags: [boolean, boolean] = useMemo(() => {
-    if (!dice || activePendingSteps.length === 0) return [false, false];
-    if (dice.d1 === dice.d2) {
-      return [activePendingSteps.length >= 2, activePendingSteps.length >= 4];
-    }
-    const [leftDie, rightDie] = diceOrder;
-    let leftUsed = false;
-    let rightUsed = false;
-    for (const st of activePendingSteps) {
-      if (!leftUsed && stepMatchesDie(st, leftDie)) {
-        leftUsed = true;
-      } else if (!rightUsed && stepMatchesDie(st, rightDie)) {
-        rightUsed = true;
-      } else if (!leftUsed) {
-        leftUsed = true;
-      } else {
-        rightUsed = true;
-      }
-    }
-    return [leftUsed, rightUsed];
-  }, [dice, diceOrder, activePendingSteps]);
+  const usedFlags: [boolean, boolean] = useMemo(
+    () => getUsedDiceFlags(board, turn, dice, diceOrder, activePendingSteps, legalMoves),
+    [board, turn, dice, diceOrder, activePendingSteps, legalMoves],
+  );
 
   const dieStates: [number, number] = useMemo(() => {
     if (!dice) return [0, 0];
@@ -536,10 +564,10 @@ export const Board: React.FC<BoardProps> = ({
       chosen = candidates[0];
     } else {
       if (!leftUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, leftDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, leftDie));
       }
       if (!chosen && !rightUsed) {
-        chosen = candidates.find((st) => stepMatchesDie(st, rightDie));
+        chosen = candidates.find((st) => stepMatchesDie(previewBoard, turn, st, rightDie));
       }
       if (!chosen) {
         chosen = candidates[0];
@@ -561,26 +589,61 @@ export const Board: React.FC<BoardProps> = ({
 
     triggerStepAnimation(stepToApply);
 
-    // If this step bears off the 15th checker, win immediately without requiring a dice click!
-    if (nextPreview.off[pIdx] === 15) {
-      const winCheck = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
-      if (winCheck.isMoveComplete) {
-        setPendingSteps(nextSteps);
-        scheduleBoardTimeout(() => {
-          void (async () => {
+    const completion = computePlayableNextSteps(board, turn, dice, nextSteps, legalMoves);
+    const diceCapacity = dice ? (dice.d1 === dice.d2 ? 4 : 2) : 0;
+    const maximumLegalSteps = legalMoves[0]?.steps.length ?? 0;
+    const gameWon = nextPreview.off[pIdx] === 15;
+    // HedgeHog advances automatically after a forced partial roll (one or more
+    // dice cannot be used). A full roll still waits for the player's confirmation.
+    const forcedTurnEnd =
+      completion.isMoveComplete &&
+      !gameWon &&
+      diceCapacity > 0 &&
+      maximumLegalSteps < diceCapacity;
+
+    if (completion.isMoveComplete && (gameWon || forcedTurnEnd)) {
+      setPendingSteps(nextSteps);
+      // Persist the completed staged sequence before the delayed commit. Tutor/Hints
+      // may pause or reject that commit, in which case the user must be able to resume it.
+      onPendingStateChange?.(nextSteps, swapped);
+      autoCommitTimerRef.current = scheduleBoardTimeout(() => {
+        autoCommitTimerRef.current = null;
+        if (confirmingMoveRef.current) return;
+        confirmingMoveRef.current = true;
+        setIsConfirmingMove(true);
+        void (async () => {
+          try {
             const ok = await onPlayMove(nextSteps);
             if (ok !== false) {
               setPendingSteps([]);
               onPendingStateChange?.([], false);
             }
-          })();
-        }, checkerAnimationDurationMs + 40);
-        return;
-      }
+          } finally {
+            confirmingMoveRef.current = false;
+            setIsConfirmingMove(false);
+          }
+        })();
+      }, getAutoPlayStepWaitMs(0, checkerAnimationDurationMs));
+      return;
     }
 
     setPendingSteps(nextSteps);
     onPendingStateChange?.(nextSteps, swapped);
+  };
+
+  const choosePreferredStep = (candidates: CheckerStep[]): CheckerStep | undefined => {
+    if (candidates.length === 0) return undefined;
+    if (dice?.d1 === dice?.d2) return candidates[0];
+    const [leftDie, rightDie] = diceOrder;
+    if (!usedFlags[0]) {
+      const left = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, leftDie));
+      if (left) return left;
+    }
+    if (!usedFlags[1]) {
+      const right = candidates.find((step) => stepMatchesDie(previewBoard, turn, step, rightDie));
+      if (right) return right;
+    }
+    return candidates[0];
   };
 
   const handlePointClick = (canonicalIdx: number) => {
@@ -588,39 +651,208 @@ export const Board: React.FC<BoardProps> = ({
     const relPt = canonicalToRel(turn, canonicalIdx);
     if (availableSources.has(relPt)) {
       playOneClickFrom(relPt);
-    } else {
-      logMoveDiag("point_click_not_available_source", relPt, null);
+      return;
     }
+    // HedgeHog also accepts a click on the destination point, not only on
+    // the source checker. Resolve it through the same authoritative legal
+    // next-step set used by click-to-move and drag-and-drop.
+    const destinationSteps = playableRemainingSteps.filter((step) => step.to === relPt);
+    const chosen = choosePreferredStep(destinationSteps);
+    if (chosen) applyChosenStep(chosen);
+    else logMoveDiag("point_click_not_available_source_or_destination", relPt, null);
   };
 
   const handleBoardFrameClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     const target = event.target;
     if (!(target instanceof Element)) return;
     const point = target.closest<HTMLElement>('[data-testid^="point-"]');
     if (!point) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
     if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
       handlePointClick(canonicalIdx);
     }
   };
 
+  const handleBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!canInteract || matchedCompleteMove) {
+      dragSessionRef.current = null;
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+    const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+    const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+    if (point || bar || tray) event.currentTarget.focus({ preventScroll: true });
+    let fromPt: number | null = null;
+    if (point) {
+      const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+      if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+        fromPt = canonicalToRel(turn, canonicalIdx);
+      }
+    } else if (bar) {
+      fromPt = 25;
+    }
+    if (fromPt !== null && availableSources.has(fromPt)) {
+      dragSessionRef.current = {
+        fromPt,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        movedFar: false,
+      };
+    } else {
+      dragSessionRef.current = null;
+    }
+  };
+
   const handleBarClick = () => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
     if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
     if (availableSources.has(25)) {
       playOneClickFrom(25);
     }
   };
 
   const handleBearOffClick = () => {
-    if (!canInteract || matchedCompleteMove) return;
-    const exact = playableRemainingSteps.find((st) => st.to === 0);
-    if (exact) {
-      applyChosenStep(exact);
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
     }
+    if (!canInteract || matchedCompleteMove) return;
+    boardFrameRef.current?.focus({ preventScroll: true });
+    const chosen = choosePreferredStep(playableRemainingSteps.filter((step) => step.to === 0));
+    if (chosen) applyChosenStep(chosen);
   };
 
+  const dragContextRef = useRef({
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  });
+  dragContextRef.current = {
+    canInteract,
+    matchedCompleteMove,
+    playableRemainingSteps,
+    turn,
+    applyChosenStep,
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      if (!session.movedFar && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) > 10) {
+        session.movedFar = true;
+      }
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      dragSessionRef.current = null;
+      if (!session.movedFar) return;
+
+      // Touch pointers may be implicitly captured by the source checker, so
+      // pointerup.target can still be the source. Prefer a hit-tested destination
+      // only when the event target is the original source or is not a board point.
+      const eventTarget = event.target instanceof Element ? event.target : null;
+      const frame = boardFrameRef.current;
+      const context = dragContextRef.current;
+      const hitTarget = document.elementFromPoint?.(event.clientX, event.clientY) ?? null;
+      const getDropPoint = (element: Element | null): number | null => {
+        if (!element || !frame?.contains(element)) return null;
+        const point = element.closest<HTMLElement>('[data-testid^="point-"]');
+        if (point) {
+          const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+          return Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24
+            ? canonicalToRel(context.turn, canonicalIdx)
+            : null;
+        }
+        if (element.closest('[data-testid="bearoff-tray"]')) return 0;
+        if (element.closest('[data-testid="bar"]')) return 25;
+        return null;
+      };
+      const eventTargetPoint = getDropPoint(eventTarget);
+      const hitTargetPoint = getDropPoint(hitTarget);
+      const target = hitTargetPoint !== null &&
+        (eventTargetPoint === null || eventTargetPoint === session.fromPt)
+        ? hitTarget
+        : eventTarget;
+      const insideBoard = Boolean(target && frame?.contains(target));
+      // With implicit touch capture, a release outside may still dispatch
+      // click at the original source element; suppress that synthetic click too.
+      const clickMayTargetBoard = insideBoard || Boolean(eventTarget && frame?.contains(eventTarget));
+      if (clickMayTargetBoard) suppressClickUntilRef.current = Date.now() + 350;
+      if (!insideBoard || !target || !context.canInteract || context.matchedCompleteMove) return;
+
+      const point = target.closest<HTMLElement>('[data-testid^="point-"]');
+      const tray = target.closest<HTMLElement>('[data-testid="bearoff-tray"]');
+      const bar = target.closest<HTMLElement>('[data-testid="bar"]');
+      let toPt: number | null = null;
+      if (point) {
+        const canonicalIdx = Number(point.dataset.testid?.slice("point-".length));
+        if (Number.isInteger(canonicalIdx) && canonicalIdx >= 0 && canonicalIdx < 24) {
+          toPt = canonicalToRel(context.turn, canonicalIdx);
+        }
+      } else if (tray) {
+        toPt = 0;
+      } else if (bar) {
+        toPt = 25;
+      }
+      if (toPt === null || toPt === session.fromPt) return;
+      const chosen = context.playableRemainingSteps.find((step) => step.from === session.fromPt && step.to === toPt);
+      if (chosen) context.applyChosenStep(chosen);
+    };
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (dragSessionRef.current?.pointerId === event.pointerId) dragSessionRef.current = null;
+    };
+    const handleWindowBlur = () => {
+      dragSessionRef.current = null;
+    };
+    const suppressSyntheticClickAfterDrag = (event: MouseEvent) => {
+      if (Date.now() < suppressClickUntilRef.current) {
+        suppressClickUntilRef.current = 0;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("click", suppressSyntheticClickAfterDrag, true);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("click", suppressSyntheticClickAfterDrag, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    dragSessionRef.current = null;
+  }, [boardKey, canInteract, pendingSteps]);
+
   const handleUndoStep = () => {
-    if (pendingSteps.length === 0) return;
+    dragSessionRef.current = null;
+    if (confirmingMoveRef.current || pendingSteps.length === 0) return;
+    cancelPendingAutoCommit();
     playUndoSound();
     const next = pendingSteps.slice(0, -1);
     setPendingSteps(next);
@@ -631,8 +863,10 @@ export const Board: React.FC<BoardProps> = ({
   // unfinished turn; with no checker steps pending it switches the active die.
   const handleBoardContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!canInteract || !dice) return;
+    dragSessionRef.current = null;
+    if (!canInteract || !dice || confirmingMoveRef.current) return;
     if (pendingSteps.length > 0) {
+      cancelPendingAutoCommit();
       playUndoSound();
       setPendingSteps([]);
       onPendingStateChange?.([], swapped);
@@ -647,6 +881,22 @@ export const Board: React.FC<BoardProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoTrigger]);
+
+  // Tutor's "Undo & rethink" cancels the entire staged turn, not just its
+  // final checker step. Clear transient animation/auto-commit work first.
+  useEffect(() => {
+    if (clearPendingTrigger > 0 && pendingSteps.length > 0) {
+      dragSessionRef.current = null;
+      cancelPendingAutoCommit();
+      for (const timer of pendingTimersRef.current) window.clearTimeout(timer);
+      pendingTimersRef.current.clear();
+      autoCommitTimerRef.current = null;
+      playUndoSound();
+      setPendingSteps([]);
+      onPendingStateChange?.([], swapped);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clearPendingTrigger]);
 
   useLayoutEffect(() => {
     const frame = boardFrameRef.current;
@@ -672,18 +922,37 @@ export const Board: React.FC<BoardProps> = ({
       rectCache.set(selector, rect);
       return rect;
     };
+    // Match the ghost checker to the rendered checker at the current board size.
+    const checkerRect = getCachedRect(".checker");
+    const checkerRadius = getCheckerRadius(checkerRect?.width);
 
     const simCount = new Map<number, number>();
     for (let rel = 1; rel <= 24; rel++) {
-      simCount.set(rel, Math.max(0, relativeAt(previewBoard, turn, rel)));
+      // Count opponent checkers too: when a recommended step hits a blot, the
+      // ghost sits on the slot above the blot (as in the reference UI) instead
+      // of overlapping it.
+      simCount.set(rel, Math.abs(relativeAt(arrowPreviewBoard, turn, rel)));
     }
     const pIdx = turn === "White" ? 0 : 1;
-    simCount.set(25, previewBoard.bar[pIdx]);
-    simCount.set(0, previewBoard.off[pIdx]);
+    simCount.set(25, arrowPreviewBoard.bar[pIdx]);
+    simCount.set(0, arrowPreviewBoard.off[pIdx]);
 
     const getCenterForSlot = (relPt: number, slotIdx: number): { x: number; y: number } => {
       const clampedSlot = Math.min(Math.max(slotIdx, 0), 4);
       if (relPt === 25) {
+        // Start/end exactly on the rendered bar checker: its vertical position
+        // depends on the cube badge and pip rows, so a fixed fraction of the bar
+        // height missed the checker.
+        const sideClass = turn === "White" ? ".bar-checkers-bottom" : ".bar-checkers-top";
+        const barChecker =
+          getCachedRect(`[data-testid="bar"] ${sideClass} .checker`) ??
+          getCachedRect(`[data-testid="bar"] ${sideClass}`);
+        if (barChecker && barChecker.width > 0 && barChecker.height > 0) {
+          return {
+            x: barChecker.left - fRect.left + barChecker.width / 2,
+            y: barChecker.top - fRect.top + barChecker.height / 2,
+          };
+        }
         const r = getCachedRect('[data-testid="bar"]');
         if (r) {
           return {
@@ -708,12 +977,14 @@ export const Board: React.FC<BoardProps> = ({
         return { x: (pct.x / 100) * fRect.width, y: (pct.y / 100) * fRect.height };
       }
       const isTop = cIdx >= 12;
-      const chipR = Math.min(r.width * 0.42, 22);
-      const stepY = chipR * 1.85;
+      // Real stacks use gap: 0, so the distance between neighbouring checker
+      // centres is exactly one rendered checker height. A smaller step made the
+      // ghost overlap the checker below it.
+      const stepY = checkerRect?.height && checkerRect.height > 0 ? checkerRect.height : checkerRadius * 2;
       const x = r.left - fRect.left + r.width / 2;
       const y = isTop
-        ? r.top - fRect.top + chipR + 4 + clampedSlot * stepY
-        : r.bottom - fRect.top - chipR - 4 - clampedSlot * stepY;
+        ? r.top - fRect.top + checkerRadius + clampedSlot * stepY
+        : r.bottom - fRect.top - checkerRadius - clampedSlot * stepY;
       return { x, y };
     };
 
@@ -728,22 +999,31 @@ export const Board: React.FC<BoardProps> = ({
 
       const p1 = getCenterForSlot(st.from, fromSlot);
       const p2 = getCenterForSlot(st.to, toSlot);
-      return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: 20 };
+      return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, r: checkerRadius };
     });
 
     setArrowLayout({ key: arrowLayoutKey, w: fRect.width, h: fRect.height, items });
-  }, [remainingBestArrowSteps, previewBoard, turn, arrowLayoutKey]);
+  }, [remainingBestArrowSteps, arrowPreviewBoard, turn, arrowLayoutKey]);
 
   const handleConfirmPendingMove = useCallback(async () => {
-    if (!matchedCompleteMove) return;
-    const ok = await onPlayMove(matchedCompleteMove.steps);
-    if (ok !== false) {
-      setPendingSteps([]);
-      onPendingStateChange?.([], false);
-    } else {
-      logMoveDiag("confirm_move_rejected_or_paused", null, null);
+    dragSessionRef.current = null;
+    if (!matchedCompleteMove || confirmingMoveRef.current) return;
+    cancelPendingAutoCommit();
+    confirmingMoveRef.current = true;
+    setIsConfirmingMove(true);
+    try {
+      const ok = await onPlayMove(matchedCompleteMove.steps);
+      if (ok !== false) {
+        setPendingSteps([]);
+        onPendingStateChange?.([], false);
+      } else {
+        logMoveDiag("confirm_move_rejected_or_paused", null, null);
+      }
+    } finally {
+      confirmingMoveRef.current = false;
+      setIsConfirmingMove(false);
     }
-  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag]);
+  }, [matchedCompleteMove, onPlayMove, onPendingStateChange, logMoveDiag, cancelPendingAutoCommit]);
 
   const topLeft = [12, 13, 14, 15, 16, 17];
   const topRight = [18, 19, 20, 21, 22, 23];
@@ -779,8 +1059,8 @@ export const Board: React.FC<BoardProps> = ({
   const cubeDisplay = cube.value === 1 ? 64 : cube.value;
 
   return (
-    <div className="board-wrapper" dir="ltr" style={{ direction: "ltr" }}>
-      <div className="point-numbers-strip">
+    <div className={`board-wrapper board-theme-${boardTheme} ${pipCountMode === "hover" ? "pip-count-hover" : ""}`} dir="ltr" style={{ direction: "ltr" }}>
+      {showPointNumbers && <div className="point-numbers-strip">
         <div className="point-numbers-half">
           {topLeft.map((i) => (
             <span key={i}>{i + 1}</span>
@@ -793,24 +1073,35 @@ export const Board: React.FC<BoardProps> = ({
           ))}
         </div>
         <div className="point-numbers-tray" />
-      </div>
+      </div>}
 
       <div
         className="board-frame"
         dir="ltr"
-        style={{ direction: "ltr" }}
+        style={{ direction: "ltr", touchAction: "none" }}
         ref={boardFrameRef}
+        onPointerDown={handleBoardPointerDown}
+        onLostPointerCapture={(event) => {
+          const session = dragSessionRef.current;
+          if (session?.pointerId === event.pointerId) {
+            if (session.movedFar) suppressClickUntilRef.current = Date.now() + 350;
+            dragSessionRef.current = null;
+          }
+        }}
         tabIndex={0}
-        aria-label="Backgammon board. Press Space to roll or switch dice; right-click to switch dice or cancel the current move."
+        aria-label="Backgammon board. Press Space to roll or confirm a complete move; right-click to switch dice or cancel the current move."
         onContextMenu={handleBoardContextMenu}
         onClick={handleBoardFrameClick}
         onKeyDown={(event) => {
           if (event.code !== "Space" || event.repeat) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest("button, input, textarea, select, [contenteditable='true']")) return;
-          if (!interactiveTurn || !canInteract || matchedCompleteMove) return;
+          if (!interactiveTurn || !canInteract) return;
           event.preventDefault();
-          swapDiceOrder();
+          // HedgeHog uses Space to confirm a complete checker play. Dice order
+          // is changed explicitly with right-click / the dice control, never by
+          // stealing the confirmation shortcut.
+          if (matchedCompleteMove) void handleConfirmPendingMove();
         }}
       >
         <div className="board-half">
@@ -824,30 +1115,52 @@ export const Board: React.FC<BoardProps> = ({
           onClick={handleBarClick}
           title="Bar"
         >
-          <div className="bar-pip">{pipBlack}</div>
-          <div className="bar-checkers-top">
-            {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
-              <div className="checker checker-black">
-                {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
+          {(phase === "CubeOffered" || phase === "BeaverOffered") && cube.offered_by && (
+            <div
+              className={`cube-offer-arrow ${cube.offered_by === "Black" ? "to-bottom" : "to-top"}`}
+              data-testid="cube-offer-arrow"
+              aria-hidden="true"
+            >
+              <span className="cube-offer-shaft" />
+              <span className="cube-offer-head" />
+              {phase === "CubeOffered" && <span className="cube-offer-value">{cube.value * 2}</span>}
+            </div>
+          )}
+          <div className="bar-side bar-side-top">
+            {showPipCounts && <div className="bar-pip">{pipBlack}</div>}
+            {cube.owner === "Black" && (
+              <div className={`cube-badge cube-owned${(phase === "CubeOffered" || phase === "BeaverOffered") && cube.offered_by === "Black" ? " cube-offering" : ""}`} title={`Doubling Cube: ${cube.value} (Black)`}>
+                {cubeDisplay}
               </div>
             )}
+            <div className="bar-checkers-top">
+              {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0) > 0 && (
+                <div className="checker checker-black">
+                  {getVisibleCheckerCount(previewBoard.bar[1], inFlightLandingCounts.get("Black")?.get(25) ?? 0)}
+                </div>
+              )}
+            </div>
           </div>
-          <div
-            className={`cube-badge ${
-              cube.owner === "Black" ? "cube-top" : cube.owner === "White" ? "cube-bottom" : ""
-            }`}
-            title={`Doubling Cube: ${cube.value}${cube.owner ? ` (${cube.owner})` : " (Centered)"}`}
-          >
-            {cubeDisplay}
-          </div>
-          <div className="bar-checkers-bottom">
-            {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
-              <div className="checker checker-white">
-                {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
+          {!cube.owner && (
+            <div className="cube-badge cube-centered" title={`Doubling Cube: ${cube.value} (Centered)`}>
+              {cubeDisplay}
+            </div>
+          )}
+          <div className="bar-side bar-side-bottom">
+            <div className="bar-checkers-bottom">
+              {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0) > 0 && (
+                <div className="checker checker-white">
+                  {getVisibleCheckerCount(previewBoard.bar[0], inFlightLandingCounts.get("White")?.get(25) ?? 0)}
+                </div>
+              )}
+            </div>
+            {cube.owner === "White" && (
+              <div className="cube-badge cube-owned" title={`Doubling Cube: ${cube.value} (White)`}>
+                {cubeDisplay}
               </div>
             )}
+            {showPipCounts && <div className="bar-pip">{pipWhite}</div>}
           </div>
-          <div className="bar-pip">{pipWhite}</div>
         </div>
 
         <div className="board-half">
@@ -898,10 +1211,44 @@ export const Board: React.FC<BoardProps> = ({
             {arrowLayout.items.map((it, idx) => {
               const mx = (it.x1 + it.x2) / 2;
               const my = (it.y1 + it.y2) / 2 + (it.y1 < arrowLayout.h / 2 ? 28 : -28);
+              // Long moves are drawn straight and tapering, like the reference; short hops keep a gentle curve.
+              const dx = it.x2 - it.x1;
+              const dy = it.y2 - it.y1;
+              const len = Math.hypot(dx, dy) || 1;
+              const ux = dx / len;
+              const uy = dy / len;
+              const nx = -uy;
+              const ny = ux;
+              const isLong = len > arrowLayout.w * 0.28;
               // The destination is the exact center of the live checker slot.
               // Keep the arrowhead anchored there; do not shift the move endpoint.
               return (
                 <g key={idx}>
+                  <foreignObject
+                    className="board-arrow-ghost-checker"
+                    x={it.x2 - it.r}
+                    y={it.y2 - it.r}
+                    width={it.r * 2}
+                    height={it.r * 2}
+                  >
+                    <div
+                      className={`checker ${turn === "White" ? "checker-white" : "checker-black"}`}
+                      style={{ width: "100%", height: "100%", opacity: 0.5 }}
+                    />
+                  </foreignObject>
+                  {isLong ? (
+                    <>
+                      <polygon
+                        data-testid="board-arrow-straight"
+                        points={`${it.x1 + nx * 1.5},${it.y1 + ny * 1.5} ${it.x2 - ux * 15 + nx * 4.5},${it.y2 - uy * 15 + ny * 4.5} ${it.x2 - ux * 15 - nx * 4.5},${it.y2 - uy * 15 - ny * 4.5} ${it.x1 - nx * 1.5},${it.y1 - ny * 1.5}`}
+                        fill="rgba(210, 158, 120, 0.82)"
+                      />
+                      <polygon
+                        points={`${it.x2},${it.y2} ${it.x2 - ux * 16 + nx * 8},${it.y2 - uy * 16 + ny * 8} ${it.x2 - ux * 16 - nx * 8},${it.y2 - uy * 16 - ny * 8}`}
+                        fill="rgba(210, 158, 120, 0.9)"
+                      />
+                    </>
+                  ) : (
                   <path
                     d={`M ${it.x1} ${it.y1} Q ${mx} ${my} ${it.x2} ${it.y2}`}
                     fill="none"
@@ -910,6 +1257,7 @@ export const Board: React.FC<BoardProps> = ({
                     strokeLinecap="round"
                     markerEnd="url(#hh-arrow)"
                   />
+                  )}
                 </g>
               );
             })}
@@ -918,14 +1266,7 @@ export const Board: React.FC<BoardProps> = ({
 
         {phase === "OpeningRoll" && (
           <>
-            {dice && dice.d1 === dice.d2 && (
-              <div className="opening-tie-banner">
-                <span className="status-pill pill-warn" data-testid="opening-tie-banner">
-                  Tie ({dice.d1} vs {dice.d2}) — roll both dice again
-                </span>
-              </div>
-            )}
-            <div className="board-center-btn center-right">
+            <div className={`board-center-btn center-right opening-roll-action${dice && dice.d1 === dice.d2 ? " opening-roll-action-tie" : ""}`}>
               <button
                 type="button"
                 className="btn-board-action btn-board-primary"
@@ -1091,27 +1432,29 @@ export const Board: React.FC<BoardProps> = ({
           phase={phase}
           diceOrder={diceOrder}
           dieStates={dieStates}
-          canSwap={canInteract && !matchedCompleteMove}
-          canConfirm={canInteract && matchedCompleteMove !== null}
+          canSwap={canInteract && !matchedCompleteMove && !isConfirmingMove}
+          canConfirm={canInteract && matchedCompleteMove !== null && !isConfirmingMove}
           onSwapDice={swapDiceOrder}
           onConfirmMove={handleConfirmPendingMove}
         />
       </div>
 
-      <div className="point-numbers-strip">
-        <div className="point-numbers-half">
-          {bottomLeft.map((i) => (
-            <span key={i}>{i + 1}</span>
-          ))}
+      {showPointNumbers && (
+        <div className="point-numbers-strip">
+          <div className="point-numbers-half">
+            {bottomLeft.map((i) => (
+              <span key={i}>{i + 1}</span>
+            ))}
+          </div>
+          <div className="point-numbers-spacer" />
+          <div className="point-numbers-half">
+            {bottomRight.map((i) => (
+              <span key={i}>{i + 1}</span>
+            ))}
+          </div>
+          <div className="point-numbers-tray" />
         </div>
-        <div className="point-numbers-spacer" />
-        <div className="point-numbers-half">
-          {bottomRight.map((i) => (
-            <span key={i}>{i + 1}</span>
-          ))}
-        </div>
-        <div className="point-numbers-tray" />
-      </div>
+      )}
     </div>
   );
 };

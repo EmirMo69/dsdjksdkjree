@@ -7,5 +7,5 @@ export function shouldAnalyzeTutorChecker(mode: TutorScopeMode, helpFor: TutorHe
 }
 
 export function shouldAnalyzeTutorCube(mode: TutorScopeMode, helpFor: TutorHelpFor): boolean {
-  return mode === "tutor" && helpFor !== "checker";
+  return mode !== "hands_off" && helpFor !== "checker";
 }

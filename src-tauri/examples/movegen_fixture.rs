@@ -1,5 +1,20 @@
-use backgammon_studio_lib::core::{generate_legal_moves, Board, DiceRoll, Player};
+use std::collections::BTreeSet;
+
+use backgammon_studio_lib::analysis::extract_board_features;
+use backgammon_studio_lib::core::{
+    decode_ogid, encode_ogid, generate_legal_moves, Board, DiceRoll, GameMode, MatchState, Player, TurnPhase,
+};
 use serde_json::{json, Value};
+
+fn position_ogid(board: &Board, turn: Player, dice: Option<DiceRoll>, phase: TurnPhase, turn_index: u32) -> String {
+    let mut state = MatchState::new(GameMode::MoneyGame, 0, false, false);
+    state.board = board.clone();
+    state.turn = turn;
+    state.dice = dice;
+    state.phase = phase;
+    state.turn_index = turn_index;
+    encode_ogid(&state)
+}
 
 fn standard() -> Board {
     Board::standard()
@@ -38,6 +53,37 @@ fn contact_position(player: Player, target_count: i8) -> Board {
     board
 }
 
+fn contact_multi_blot_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 13;
+    board.off[player.opponent().index()] = 13;
+    for point in [13, 10] {
+        board.set_relative_at(player, point, 1);
+    }
+    for point in [7, 4] {
+        board.set_relative_at(player, point, -1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
+fn prime_contact_position(player: Player) -> Board {
+    let mut board = Board::empty();
+    board.off[player.index()] = 1;
+    board.off[player.opponent().index()] = 13;
+    for point in 8..=13 {
+        board.set_relative_at(player, point, 2);
+    }
+    for point in [6, 5] {
+        board.set_relative_at(player, point, 1);
+    }
+    for point in [7, 4] {
+        board.set_relative_at(player, point, -1);
+    }
+    assert!(board.is_valid());
+    board
+}
+
 fn bar_blot_position(player: Player) -> Board {
     let mut board = Board::empty();
     board.bar[player.index()] = 1;
@@ -71,6 +117,10 @@ fn main() {
         ("contact-blot-black", contact_position(Player::Black, 1), Player::Black),
         ("contact-block-white", contact_position(Player::White, 2), Player::White),
         ("contact-block-black", contact_position(Player::Black, 2), Player::Black),
+        ("contact-multi-blot-white", contact_multi_blot_position(Player::White), Player::White),
+        ("contact-multi-blot-black", contact_multi_blot_position(Player::Black), Player::Black),
+        ("prime-contact-white", prime_contact_position(Player::White), Player::White),
+        ("prime-contact-black", prime_contact_position(Player::Black), Player::Black),
         ("bar-blot-white", bar_blot_position(Player::White), Player::White),
         ("bar-blot-black", bar_blot_position(Player::Black), Player::Black),
         ("bar-blocked-white", bar_blocked_position(Player::White), Player::White),
@@ -82,14 +132,42 @@ fn main() {
         for d1 in 1..=6 {
             for d2 in 1..=6 {
                 let dice = DiceRoll::new(d1, d2).expect("valid fixture dice");
-                let boards: Vec<Value> = generate_legal_moves(board, *player, dice)
-                    .into_iter()
-                    .map(|sequence| serde_json::to_value(sequence.resulting_board).expect("serialize board"))
+                let legal = generate_legal_moves(board, *player, dice);
+                let boards: Vec<Value> = legal
+                    .iter()
+                    .map(|sequence| serde_json::to_value(&sequence.resulting_board).expect("serialize board"))
+                    .collect();
+                let input_ogid = position_ogid(
+                    board,
+                    *player,
+                    Some(dice),
+                    TurnPhase::NeedMove,
+                    1,
+                );
+                let decoded_input = decode_ogid(&input_ogid).expect("fixture OGID must decode");
+                assert_eq!(decoded_input.board, *board, "OGID board round-trip: {name}");
+                assert_eq!(decoded_input.turn, *player, "OGID turn round-trip: {name}");
+                assert_eq!(decoded_input.dice, Some(dice), "OGID dice round-trip: {name}");
+                assert_eq!(decoded_input.phase, TurnPhase::NeedMove, "OGID phase round-trip: {name}");
+                let expected_board_keys: BTreeSet<String> = legal
+                    .iter()
+                    .map(|sequence| {
+                        let after_ogid = position_ogid(
+                            &sequence.resulting_board,
+                            player.opponent(),
+                            None,
+                            TurnPhase::NeedRollOrDouble,
+                            2,
+                        );
+                        after_ogid.split(':').take(2).collect::<Vec<_>>().join(":")
+                    })
                     .collect();
                 results.push(json!({
                     "position": name,
                     "player": if *player == Player::White { "White" } else { "Black" },
                     "dice": [d1, d2],
+                    "input_ogid": input_ogid,
+                    "expected_board_keys": expected_board_keys,
                     "boards": boards,
                 }));
             }
@@ -100,5 +178,8 @@ fn main() {
         "name": name,
         "player": if *player == Player::White { "White" } else { "Black" },
         "board": board,
+        "risk": {
+            "total_hit_shots": extract_board_features(board, *player).total_hit_shots,
+        },
     })).collect::<Vec<_>>(), "results": results }));
 }

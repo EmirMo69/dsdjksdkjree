@@ -10,11 +10,11 @@ use tauri::Manager;
 
 use commands::game_commands::{
     analyze_current_hint, analyze_transcribe_position, get_transcribe_snapshot, apply_transcribe_move, validate_transcribe_move, analyze_game_summary, analyze_move_decision, apply_move, apply_ai_move_if_unchanged, cancel_engine_analysis, cancel_rollout,
-    check_ai_cube, check_ai_turn_decision, apply_ai_cube_decision_from_hedgehog, apply_ai_turn_decision_from_hedgehog, get_cube_offer_advice, get_cube_response_advice, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
+    check_ai_cube, check_ai_turn_decision, apply_ai_cube_decision_from_hedgehog, get_cube_offer_advice, get_cube_response_advice, get_beaver_response_advice, check_resumable_game, discard_autosave_and_start_new, explain_move_persian, export_ogxm,
     get_active_engine_kind, get_ai_best_move, get_current_mwc, get_engine_info, get_match_snapshot, get_practice_snapshot, preview_ogid_position, preview_study_state,
     resolve_hedgehog_move, get_ogid_after_move, analyze_hedgehog_move_decision,
     import_ogxm, list_saved_matches, delete_saved_match, load_ogid_position, load_saved_match, load_xgid_position,
-    new_match, offer_double, offer_resignation, persist_autosave_state, play_ai_turn, respond_double, respond_beaver, respond_resignation,
+    new_match, tick_match_clock, set_match_clock_paused, offer_double, offer_resignation, persist_autosave_state, play_ai_turn, respond_double, respond_beaver, respond_resignation,
     resume_previous_game, roll_dice, roll_ai_dice_if_unchanged, begin_ai_turn, cancel_ai_turn, roll_opening_dice, roll_opening_dice_if_unchanged, run_position_rollout, reset_rollout_checkpoint, save_current_match,
     set_active_engine_kind, set_engine_path, start_next_game, start_next_game_if_unchanged, sync_ui_autosave,
     AppState,
@@ -65,6 +65,18 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 let state = window.state::<AppState>();
+                if let Ok(mut current) = state.current_match.lock() {
+                    let now = crate::core::clock::now_ms();
+                    let vs_computer = state.vs_computer.lock().map(|value| *value).unwrap_or(false);
+                    current.clock.suspend_computer_turn(vs_computer, now);
+                    if current.clock.settle(now) {
+                        let _ = current.resolve_clock_timeout();
+                    }
+                    // A closed offline application must not consume clock time while it is not running.
+                    current.clock.running = false;
+                    current.clock.paused = false;
+                    current.clock.last_tick_ms = now;
+                }
                 let _ = persist_autosave_state(&state, false);
             }
         })
@@ -77,6 +89,8 @@ pub fn run() {
             get_ogid_after_move,
             analyze_hedgehog_move_decision,
             new_match,
+            tick_match_clock,
+            set_match_clock_paused,
             roll_dice,
             roll_ai_dice_if_unchanged,
             roll_opening_dice,
@@ -91,9 +105,9 @@ pub fn run() {
             check_ai_cube,
             check_ai_turn_decision,
             apply_ai_cube_decision_from_hedgehog,
-            apply_ai_turn_decision_from_hedgehog,
             get_cube_offer_advice,
             get_cube_response_advice,
+            get_beaver_response_advice,
             play_ai_turn,
             begin_ai_turn,
             cancel_ai_turn,

@@ -54,8 +54,13 @@ describe("deferred Hints result handling", () => {
     },
   );
 
-  it.each([null, "None", "NotClassified"] as const)(
-    "requests confirmation after clean or unavailable deferred analysis (%s)",
+  it("reports unavailable when deferred analysis returns no result", () => {
+    expect(getDeferredHintsOutcome("hints", true, null)).toBe("unavailable");
+    expect(getDeferredHintsOutcome("hints", true, undefined)).toBe("unavailable");
+  });
+
+  it.each(["None", "NotClassified"] as const)(
+    "requests confirmation after a completed clean or unclassified analysis (%s)",
     (classification) => {
       expect(getDeferredHintsOutcome("hints", true, classification)).toBe("ready_to_confirm");
     },

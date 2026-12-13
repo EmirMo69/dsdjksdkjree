@@ -23,7 +23,7 @@ export function shouldDeferHintsUntilAiIdle(
   return aiRunning || isAiThinking;
 }
 
-export type DeferredHintsOutcome = "discard" | "warn" | "ready_to_confirm";
+export type DeferredHintsOutcome = "discard" | "unavailable" | "warn" | "ready_to_confirm";
 
 export function getDeferredHintsOutcome(
   mode: TutorModeForScheduling,
@@ -31,6 +31,7 @@ export function getDeferredHintsOutcome(
   classification: string | null | undefined,
 ): DeferredHintsOutcome {
   if (mode !== "hints" || !isPositionCurrent) return "discard";
+  if (classification == null) return "unavailable";
   return classification === "Inaccuracy" || classification === "Mistake" || classification === "Blunder"
     ? "warn"
     : "ready_to_confirm";
