@@ -24,13 +24,15 @@ export function getCubeDecisionPositionKey(state: MatchState): string {
 export function isPendingOpponentCubeOffer(
   state: MatchState | null | undefined,
   isReplaying: boolean,
+  responder: "White" | "Black" | null = state?.turn ?? null,
 ): boolean {
   return Boolean(
     state &&
     !isReplaying &&
     state.phase === "CubeOffered" &&
     (state.mode === "FreePlay" || state.mode === "MatchPlay" || state.mode === "MoneyGame") &&
-    state.cube.offered_by
+    state.cube.offered_by &&
+    state.cube.offered_by !== responder
   );
 }
 export function isUsableHedgeHogTakeAdvice(
